@@ -18,6 +18,7 @@ use crate::check::Revision;
 mod berth;
 mod close;
 mod margins;
+mod sets;
 
 const DAY: CheckLimits = CheckLimits {
     draft: 2.0,

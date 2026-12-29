@@ -13,6 +13,18 @@ pub const MAX_CHECK_METRES: f64 = 18_520_000.0;
 /// The most findings of one check.
 pub const MAX_FINDINGS: usize = 1_000;
 
+/// The margins that a leg is judged by (ADR-0020).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LegSet {
+    /// On passage: nothing nearer than the minimum, and a warning where a wanted value is not kept.
+    Passage,
+    /// Where no way keeps the minimum: nearer than it, with warnings.
+    BelowMinimum,
+    /// Leaving or arriving, within the length of close quarters of an end of the line; a leg
+    /// farther away is judged as on passage.
+    CloseQuarters,
+}
+
 /// A point of a line to check.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CheckPoint {
@@ -20,6 +32,9 @@ pub struct CheckPoint {
     pub position: Position,
     /// The path of the leg that ends here. The first point's is not used.
     pub method: LegMethod,
+    /// The set of the leg that ends here; `None` for a leg to be judged at the wanted values, as
+    /// one drawn by hand. The first point's is not used.
+    pub set: Option<LegSet>,
 }
 
 /// What the boat needs. Clearances are measured from the hull. All in metres.

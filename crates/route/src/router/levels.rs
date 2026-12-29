@@ -2,18 +2,16 @@
 //! wanted down to the minimum, then close quarters near the ends, then from the minimum towards
 //! nothing.
 
-use engine_api::CheckLimits;
-
-use super::Problem;
+use engine_api::{CheckLimits, LegSet, Margins};
 
 /// The level of the minimum; wanted is level 0.
-pub(super) const MINIMUM: u8 = 4;
+pub(crate) const MINIMUM: u8 = 4;
 
 /// The level of close quarters.
-pub(super) const CLOSE: u8 = 5;
+pub(crate) const CLOSE: u8 = 5;
 
 /// The lowest level at sea: nothing kept but the boat's own width and draft.
-pub(super) const LOWEST_AT_SEA: u8 = 8;
+pub(crate) const LOWEST_AT_SEA: u8 = 8;
 
 /// The first level of a berth: near an end, a charted depth of an area may be less than the draft.
 pub(super) const BERTH: u8 = 9;
@@ -39,12 +37,26 @@ pub(super) fn floor(draft: f64, level: u8) -> Option<f64> {
     )
 }
 
+/// The set that a leg of a level is judged by.
+pub(super) const fn set(level: u8) -> LegSet {
+    match level {
+        0..=MINIMUM => LegSet::Passage,
+        CLOSE | BERTH.. => LegSet::CloseQuarters,
+        _ => LegSet::BelowMinimum,
+    }
+}
+
 /// The wanted limits at a level.
-pub(super) fn lowered(wanted: CheckLimits, problem: &Problem, level: u8) -> CheckLimits {
+pub(crate) fn lowered(
+    wanted: CheckLimits,
+    minimum: &Margins,
+    close: &Margins,
+    level: u8,
+) -> CheckLimits {
     let margins = match level {
         0 => return wanted,
-        CLOSE => problem.close.margins,
-        _ => problem.minimum,
+        CLOSE => close,
+        _ => minimum,
     };
     let of = |wanted: f64, margin: f64| {
         let least = margin.min(wanted);

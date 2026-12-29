@@ -50,8 +50,13 @@ pub fn legs(points: &[CheckPoint], timing: &RouteTiming) -> Option<Vec<CheckedLe
                 departs: None,
                 arrives: None,
                 night: true,
+                set: None,
             };
-            return Some(vec![unknown; lines.len()]);
+            let named = points.iter().skip(1).map(|point| CheckedLeg {
+                set: point.set,
+                ..unknown
+            });
+            return Some(named.collect());
         }
         RouteTiming::Departing { at, speed } => (at, speed, false),
         RouteTiming::Arriving { at, speed } => (at, speed, true),
@@ -66,20 +71,25 @@ pub fn legs(points: &[CheckPoint], timing: &RouteTiming) -> Option<Vec<CheckedLe
         return None;
     }
     let mut sailed = 0.0;
-    let found = lines.into_iter().map(|(from, course, method, length)| {
-        let departs = start + time(sailed);
-        let samples = (length / speed / STEP).ceil().max(1.0) as u32;
-        let night = (0..=samples).any(|sample| {
-            let along = length * f64::from(sample) / f64::from(samples);
-            let place: Position = on(from, course, method, along).unwrap_or(from);
-            sun::elevation(place, departs + time(along)).degrees() < SUNSET
+    let named = points.iter().skip(1).map(|point| point.set);
+    let found = lines
+        .into_iter()
+        .zip(named)
+        .map(|((from, course, method, length), set)| {
+            let departs = start + time(sailed);
+            let samples = (length / speed / STEP).ceil().max(1.0) as u32;
+            let night = (0..=samples).any(|sample| {
+                let along = length * f64::from(sample) / f64::from(samples);
+                let place: Position = on(from, course, method, along).unwrap_or(from);
+                sun::elevation(place, departs + time(along)).degrees() < SUNSET
+            });
+            sailed += length;
+            CheckedLeg {
+                departs: Some(departs),
+                arrives: Some(start + time(sailed)),
+                night,
+                set,
+            }
         });
-        sailed += length;
-        CheckedLeg {
-            departs: Some(departs),
-            arrives: Some(start + time(sailed)),
-            night,
-        }
-    });
     Some(found.collect())
 }

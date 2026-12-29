@@ -24,6 +24,7 @@ fn check(dir: &Dir, north: f64, profile: Option<&str>) -> Result<CheckedRoute, C
     let point = |longitude| CheckPoint {
         position: at(longitude, 50.5 + north),
         method: LegMethod::Rhumb,
+        set: None,
     };
     open(dir).check_route(
         &[point(10.001), point(10.02)],
@@ -150,6 +151,7 @@ fn a_profile_changed_while_the_charts_are_open_counts_at_the_next_check() {
     let point = |longitude| CheckPoint {
         position: at(longitude, 50.501),
         method: LegMethod::Rhumb,
+        set: None,
     };
     let clear = |id| {
         charts
@@ -195,6 +197,7 @@ fn an_unlit_mark_is_kept_farther_off_at_night() {
     let point = |longitude| CheckPoint {
         position: at(longitude, 50.2),
         method: LegMethod::Rhumb,
+        set: None,
     };
     let check = |timing: RouteTiming| {
         open(&dir)
@@ -231,6 +234,7 @@ fn only_the_marks_beside_night_legs_are_kept_farther_off() {
         .map(|longitude| CheckPoint {
             position: at(*longitude, 50.2),
             method: LegMethod::Rhumb,
+            set: None,
         })
         .collect();
     // Each leg is about 7 km: an hour at 2 m/s.

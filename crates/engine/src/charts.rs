@@ -14,7 +14,7 @@ use engine_api::{
     CheckPoint, CheckedRoute, DepthAnswer, Distance, MAX_CHART_FEATURES, MAX_DEPTH_RADIUS_METRES,
     PlannedRoute, Position, ProfileEntry, ProfileRead, RouteAnswer, RouteTiming, RoutingProblem,
 };
-use route::check::{Revision, Source, check_legs};
+use route::check::{Revision, Source};
 
 use crate::routing_profiles;
 
@@ -132,11 +132,11 @@ impl ChartRead for Charts {
             } => RouteAnswer::Route(Box::new(PlannedRoute {
                 points,
                 length,
-                warnings,
                 checked: CheckedRoute {
                     profile,
                     legs,
                     check,
+                    warnings,
                 },
             })),
         })
@@ -151,15 +151,18 @@ impl ChartRead for Charts {
     ) -> Result<CheckedRoute, ChartQueryError> {
         let profile =
             routing_profiles::resolve(&self.data, profile).map_err(ChartQueryError::Profile)?;
-        let legs = route::timing::legs(points, timing).ok_or(ChartQueryError::BadRequest)?;
-        let day = route::profile::limits(boat, &profile.settings);
-        let night = route::profile::limits(boat, &profile.night);
-        let dark = |leg: usize| legs.get(leg).is_none_or(|leg| leg.night);
-        let check = check_legs(points, &|leg| if dark(leg) { night } else { day }, self)?;
+        let margins = route::sets::Margined {
+            day: route::profile::limits(boat, &profile.settings),
+            night: route::profile::limits(boat, &profile.night),
+            minimum: profile.minimum,
+            close: profile.close_quarters,
+        };
+        let judged = route::sets::judge(points, &margins, timing, self)?;
         Ok(CheckedRoute {
             profile,
-            legs,
-            check,
+            legs: judged.legs,
+            check: judged.check,
+            warnings: judged.warnings,
         })
     }
 }

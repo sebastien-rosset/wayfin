@@ -200,6 +200,7 @@ fn line(points: &[Position]) -> Vec<CheckPoint> {
         .map(|&position| CheckPoint {
             position,
             method: LegMethod::Rhumb,
+            set: None,
         })
         .collect()
 }
@@ -635,10 +636,12 @@ fn a_great_circle_and_the_180th_meridian() {
         CheckPoint {
             position: start,
             method: LegMethod::Rhumb,
+            set: None,
         },
         CheckPoint {
             position: end,
             method: LegMethod::GreatCircle,
+            set: None,
         },
     ];
     let clear = check(&points, &LIMITS, &Chart(things.clone())).unwrap();
