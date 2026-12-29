@@ -938,3 +938,33 @@ fn s101(number: u16) -> Code {
         .into(),
     )
 }
+
+// SPEC-0205, criterion 16: with the traffic rules off, the check says nothing of a lane, a zone or
+// a line, and still says what else is there.
+#[test]
+fn with_the_rules_off_nothing_is_said_of_a_scheme() {
+    let limits = CheckLimits {
+        traffic_rules: false,
+        ..LIMITS
+    };
+    let over = || square(900.0, -100.0, 1100.0, 100.0);
+    let said = |things: Vec<Thing>| {
+        let line = line(&[origin(), at(2000.0, 0.0)]);
+        let answer = check(&line, &limits, &Chart(things)).unwrap();
+        let kinds = answer.findings.iter().map(|f| f.kind.clone());
+        kinds.collect::<Vec<_>>()
+    };
+    let scheme = [
+        thing("B", Class::TrafficLane, over()).attribute(117, "270"),
+        thing("B", Class::TrafficSeparationZone, over()),
+        thing(
+            "B",
+            Class::TrafficSeparationLine,
+            Shape::Line(vec![m(1000.0, -100.0), m(1000.0, 100.0)]),
+        ),
+    ];
+    assert_eq!(said(with(scheme)), []);
+    // What may not be entered may not, whatever else the area is.
+    let closed = thing("B", Class::TrafficLane, over()).attribute(131, "7");
+    assert_eq!(said(with([closed])), [FindingKind::EntryProhibited]);
+}

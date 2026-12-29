@@ -443,3 +443,23 @@ fn the_solve_time_limit_is_600_seconds_unless_the_profile_says_less() {
         assert!(problems[0].starts_with("solve_time_limit"), "{problems:?}");
     }
 }
+
+// SPEC-0205, criteria 16 and 18: the profile says whether the traffic rules are heeded; they are
+// unless it says not, and a profile that says not is less safe.
+#[test]
+fn the_traffic_rules_are_on_unless_the_profile_switches_them_off() {
+    assert!(standard().settings.traffic_rules);
+    assert!(standard().night.traffic_rules);
+    assert!(cruise("").unwrap().settings.traffic_rules);
+    let off = cruise("traffic_rules = false").unwrap();
+    assert!(!off.settings.traffic_rules && !off.night.traffic_rules);
+    assert_eq!(off.less_safe, ["traffic_rules"]);
+    let boat = BoatDimensions {
+        draft: 2.0,
+        air_draft: 15.0,
+        beam: 4.0,
+    };
+    assert!(!limits(&boat, &off.settings).traffic_rules);
+    let problems = cruise("traffic_rules = 1").unwrap_err();
+    assert!(problems[0].starts_with("traffic_rules"), "{problems:?}");
+}
