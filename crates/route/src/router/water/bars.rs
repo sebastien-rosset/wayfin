@@ -8,6 +8,8 @@ use std::collections::HashMap;
 use chart::pieces::Point;
 use chart::plane::{Plane, Xy};
 
+#[cfg(test)]
+use super::Bar;
 use super::{Barrier, Span};
 
 /// The side of a square of the grid, in units of a stored position: 0.01°, about 1 km of latitude.
@@ -70,6 +72,13 @@ impl Bars {
             }
         }
         Self { all, squares, wide }
+    }
+
+    /// How many of them are lanes, separation zones and lines.
+    #[cfg(test)]
+    pub(super) fn of_traffic(&self) -> usize {
+        let of = |barrier: &&Barrier| matches!(barrier.bar, Bar::Lane(_) | Bar::Separation(_));
+        self.all.iter().filter(of).count()
     }
 
     /// Whether `test` says so of any thing whose box may come within `reach` metres of the box of

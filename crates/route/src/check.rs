@@ -596,10 +596,10 @@ fn under(around: &Around<'_, '_>, feature: &Stored<'_>, course: f64) -> Option<F
     }
     let by_class = match feature.class {
         Class::CautionArea | Class::MilitaryPracticeArea => Some(FindingKind::Restricted),
-        Class::TrafficSeparationZone | Class::TrafficSeparationLine => {
+        Class::TrafficSeparationZone | Class::TrafficSeparationLine if limits.traffic_rules => {
             Some(FindingKind::TrafficZone)
         }
-        Class::TrafficLane => lane(feature, course, limits.lane_angle),
+        Class::TrafficLane if limits.traffic_rules => lane(feature, course, limits.lane_angle),
         _ => None,
     };
     // A note of a restriction never takes the place of what blocks.
@@ -613,6 +613,16 @@ fn under(around: &Around<'_, '_>, feature: &Stored<'_>, course: f64) -> Option<F
 fn turn_from(direction: f64, course: f64) -> f64 {
     let turn = (course - direction).rem_euclid(360.0);
     turn.min(360.0 - turn)
+}
+
+/// Whether the feature is a lane, a separation zone or a separation line, and says nothing but
+/// that: with the traffic rules off such a thing is not looked at.
+pub(crate) fn only_of_traffic(feature: &Stored<'_>) -> bool {
+    let of_traffic = matches!(
+        feature.class,
+        Class::TrafficLane | Class::TrafficSeparationZone | Class::TrafficSeparationLine
+    );
+    of_traffic && restrictions(feature) == (false, false)
 }
 
 /// Whether the course makes any way against the direction of the lane: more than square to it.
@@ -741,6 +751,9 @@ fn look(
     let superseded =
         |distance: f64| distance <= reach || holds_all(&plane, &detailed, a, b, distance);
     for feature in features {
+        if !limits.traffic_rules && only_of_traffic(feature) {
+            continue;
+        }
         let danger = matches!(
             feature.class,
             Class::UnderwaterRock | Class::Wreck | Class::Obstruction

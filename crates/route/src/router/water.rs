@@ -23,8 +23,8 @@ mod tests;
 use bars::Bars;
 
 use crate::check::{
-    Source, against, charted_cable, clearance_under, lane, nearest, passes_charted, restrictions,
-    zone_margins,
+    Source, against, charted_cable, clearance_under, lane, nearest, only_of_traffic,
+    passes_charted, restrictions, zone_margins,
 };
 
 /// How far apart the places are that the zone of confidence is asked for along a leg, in metres.
@@ -304,15 +304,28 @@ impl Water {
         area: &Area,
         source: &dyn Source,
         kept: &Kept,
+        traffic: bool,
         halted: &Halted<'_>,
     ) -> Result<Result<Self, NoRoute>, ChartQueryError> {
         // Taken before the features, so that a change between the two is seen the next time.
         let revision = source.revision()?;
-        let built = if let Some(built) = kept.get(area, revision) {
+        let built = if let Some(built) = kept.get(area, revision, traffic) {
             built
         } else {
             let mut read = Err(NoRoute::NoWay(Vec::new()));
             source.near(area, &mut |features, cells| {
+                // What only the traffic rules use is left out before anything is built of it.
+                let heeded: Vec<Stored<'_>>;
+                let features = if traffic {
+                    features
+                } else {
+                    heeded = features
+                        .iter()
+                        .filter(|feature| !only_of_traffic(feature))
+                        .copied()
+                        .collect();
+                    &heeded
+                };
                 let halted = || halted().is_some();
                 read = match Index::build_within(area, features, cells, &halted) {
                     Ok(index) => Ok(Built {
@@ -332,7 +345,7 @@ impl Water {
                 Ok(built) => Arc::new(built),
                 Err(why) => return Ok(Err(why)),
             };
-            kept.put(*area, revision, Arc::clone(&built));
+            kept.put(*area, revision, traffic, Arc::clone(&built));
             built
         };
         Ok(Ok(Self {
@@ -360,6 +373,12 @@ impl Water {
             let middle = Position::from_degrees(middle(key.0), middle(key.1)).unwrap_or(at);
             self.built.index.zone(middle)
         })
+    }
+
+    /// How many lanes, separation zones and lines are held to bar a leg.
+    #[cfg(test)]
+    pub(super) fn barring(&self) -> usize {
+        self.built.bars.of_traffic()
     }
 
     pub(super) fn triangles(&self) -> &[Triangle] {

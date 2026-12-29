@@ -18,6 +18,7 @@ fn profile() -> RoutingProfile {
         lane_angle: 0.5,
         cable_margin: None,
         channel_preference: 0.25,
+        traffic_rules: true,
     };
     let margins = Margins {
         under_keel: 0.3,

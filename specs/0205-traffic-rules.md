@@ -60,12 +60,24 @@ Every rule.
 15. **Given** the NOAA cells, **then** a route along the Strait of Juan de Fuca, between ports on it, neither
     runs along a lane against it nor along a separation zone.
 
+The switch (ADR-0042).
+
+16. **Given** a profile with `traffic_rules` off, **then** neither a planned route nor a check is
+    shaped by or says anything of a lane, separation zone, separation line or channel side. An area
+    that may not be entered still may not.
+17. **Given** it off, **then** nothing that only serves these rules is built or run: no lane or zone
+    is held to bar a leg, the mesh has no places for them, the check looks at none of them, and what
+    was built with the rules on is not reused.
+18. **Given** a profile that does not say, **then** the rules are on; one that says off is listed as
+    less safe than Standard.
+
 Not implemented: #804, criteria 4, 7 to 15
 
 ## Design
 
 Backend only; the client reads the rules on each leg from the route answer.
 
+- `traffic_rules` (yes or no, yes in Standard) switches all of this; off, none of its work is done.
 - The profile gains: crossing tolerance (default 30°, at most 45°), whether to avoid schemes (off),
   the distance to keep from a scheme when not using it (default 200 m), whether to avoid ship
   channels (off).

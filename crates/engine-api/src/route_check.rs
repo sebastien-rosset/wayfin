@@ -68,6 +68,9 @@ pub struct CheckLimits {
     /// Where a cable charts no safe clearance, the margin below its charted one at which it is
     /// passed under, if at all: 0.1 to 50.
     pub cable_margin: Option<f64>,
+    /// Whether lanes, separation zones and channel sides are heeded at all (ADR-0042). Off,
+    /// nothing is said of them.
+    pub traffic_rules: bool,
 }
 
 /// What a finding is about. Depths and heights are in metres.

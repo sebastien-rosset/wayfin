@@ -26,6 +26,7 @@ const LIMITS: CheckLimits = CheckLimits {
     zone_margin: 500.0,
     lane_angle: std::f64::consts::FRAC_PI_6,
     cable_margin: None,
+    traffic_rules: true,
 };
 
 fn origin() -> Position {
@@ -817,6 +818,7 @@ fn the_lane_angle_says_what_is_noted_and_not_what_is_against() {
         let limits = CheckLimits {
             lane_angle: lane_angle.to_radians(),
             cable_margin: None,
+            traffic_rules: true,
             ..LIMITS
         };
         let over = square(900.0, -100.0, 1100.0, 100.0);
@@ -866,6 +868,7 @@ fn a_cable_is_passed_on_its_charted_clearance_only_when_the_profile_says_so() {
     let checked = |thing: Thing, cable_margin: Option<f64>| {
         let limits = CheckLimits {
             cable_margin,
+            traffic_rules: true,
             ..LIMITS
         };
         let points = line(&[origin(), at(2000.0, 0.0)]);

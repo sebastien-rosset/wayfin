@@ -157,6 +157,7 @@ fn a_lane_is_kept_strictly_except_from_an_end_in_it() {
         zone_margin: 500.0,
         lane_angle: std::f64::consts::FRAC_PI_6,
         cable_margin: None,
+        traffic_rules: true,
     };
     let at = |x, y| Xy { x, y };
     // Course 045, which is 135° from the lane's direction.
@@ -225,6 +226,7 @@ fn a_cable_bars_the_way_by_the_clearance_that_counts() {
         zone_margin: 500.0,
         lane_angle: std::f64::consts::FRAC_PI_6,
         cable_margin,
+        traffic_rules: true,
     };
     let (a, b) = (Xy { x: 900.0, y: 0.0 }, Xy { x: 1100.0, y: 0.0 });
     for (safe, charted, margin, expected) in [
@@ -299,6 +301,7 @@ fn a_leg_is_tested_once_for_the_same_margins() {
         zone_margin: 500.0,
         lane_angle: 0.5,
         cable_margin: None,
+        traffic_rules: true,
     };
     let first = water.clear(from, to, &limits, None);
     assert_eq!(water.clear(from, to, &limits, None), first);
@@ -335,6 +338,7 @@ fn what_is_ruled_out_after_a_leg_was_tested_still_bars_it() {
         zone_margin: 500.0,
         lane_angle: 0.5,
         cable_margin: None,
+        traffic_rules: true,
     };
     assert!(water.clear(from, to, &limits, None));
     water.ruled.push(Ruled {
@@ -397,6 +401,7 @@ fn a_zone_is_crossed_square_to_its_traffic_or_left_from_an_end_in_it() {
         zone_margin: 500.0,
         lane_angle: std::f64::consts::FRAC_PI_6,
         cable_margin: None,
+        traffic_rules: true,
     };
     let at = |x, y| Xy { x, y };
     let (west, east) = (at(0.0, 0.0), at(2_000.0, 0.0));

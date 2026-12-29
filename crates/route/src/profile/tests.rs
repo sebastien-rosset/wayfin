@@ -171,6 +171,7 @@ fn the_limits_of_a_check_are_the_boat_and_the_profile() {
         lane_angle: 0.2,
         cable_margin: None,
         channel_preference: 1.0,
+        traffic_rules: false,
     };
     let expected = CheckLimits {
         draft: 2.1,
@@ -186,6 +187,7 @@ fn the_limits_of_a_check_are_the_boat_and_the_profile() {
         zone_margin: 80.0,
         lane_angle: 0.2,
         cable_margin: None,
+        traffic_rules: false,
     };
     assert_eq!(limits(&boat, &settings), expected);
 }

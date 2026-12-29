@@ -167,7 +167,10 @@ fn with_the_rules_off_nothing_is_built_for_them() {
     let scheme = scheme_along_the_way();
     assert_eq!(built(&scheme, false), built(&open, false));
     let heeded = built(&scheme, true);
-    assert!(heeded.0 > built(&open, true).0 && heeded.1 > 0, "{heeded:?}");
+    assert!(
+        heeded.0 > built(&open, true).0 && heeded.1 > 0,
+        "{heeded:?}"
+    );
 }
 
 // Criterion 17: what was built with the rules on is not taken for a solve with them off.
