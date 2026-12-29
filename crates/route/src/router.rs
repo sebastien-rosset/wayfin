@@ -9,8 +9,8 @@ mod tests;
 mod water;
 
 use engine_api::{
-    Area, ChartQueryError, CheckLimits, CheckPoint, CheckedLeg, Finding, FindingKind, LegMethod,
-    Margins, NoRoute, RouteCheck, RouteTiming,
+    Area, ChartQueryError, CheckLimits, CheckPoint, CheckedLeg, CloseQuarters, Finding,
+    FindingKind, LegMethod, Margins, NoRoute, RouteCheck, RouteTiming,
 };
 use geodesy::{Distance, Position, rhumb_line, sun};
 
@@ -47,6 +47,8 @@ pub struct Problem {
     pub night: CheckLimits,
     /// What is not passed where a way keeps it, though less than `day` and `night` want.
     pub minimum: Margins,
+    /// What applies near an end that no way leaves or reaches while keeping `minimum`.
+    pub close: CloseQuarters,
     /// When it is sailed.
     pub timing: RouteTiming,
 }
@@ -89,7 +91,7 @@ impl Problem {
     /// The limits at a place that is `sailed` metres from the end whose time is stated, at a
     /// level of [`levels`].
     fn limits_at(&self, place: Position, sailed: f64, level: u8) -> CheckLimits {
-        levels::lowered(self.limits(place, sailed), &self.minimum, level)
+        levels::lowered(self.limits(place, sailed), self, level)
     }
 
     /// The wanted limits there.
@@ -147,7 +149,7 @@ fn checked(
     };
     let used = |leg: usize| {
         let level = levels.get(leg).copied().unwrap_or(0);
-        levels::lowered(wanted(leg), &problem.minimum, level)
+        levels::lowered(wanted(leg), problem, level)
     };
     let check = check_legs_within(&points, &used, source)?;
     let warnings = if levels.iter().all(|&level| level == 0) {
@@ -241,13 +243,21 @@ fn at_end(
     // there is not asked.
     let course = rhumb_line::inverse(place, to).course;
     let next = rhumb_line::direct(place, course, Distance::from_metres(1.0)).unwrap_or(place);
-    let limits = problem.limits_at(place, sailed, levels::MINIMUM);
-    let check = check_legs_within(&points_of(&[place, next]), &|_| limits, source)?;
-    Ok(check
-        .findings
-        .into_iter()
-        .filter(|finding| finding.kind.blocks() && finding.kind != FindingKind::AgainstLane)
-        .collect())
+    let found = |level| -> Result<Vec<Finding>, ChartQueryError> {
+        let limits = problem.limits_at(place, sailed, level);
+        let check = check_legs_within(&points_of(&[place, next]), &|_| limits, source)?;
+        Ok(check
+            .findings
+            .into_iter()
+            .filter(|f| f.kind.blocks() && f.kind != FindingKind::AgainstLane)
+            .collect())
+    };
+    // The end may be in close quarters, where less is kept.
+    let passage = found(levels::MINIMUM)?;
+    if passage.is_empty() {
+        return Ok(passage);
+    }
+    found(levels::CLOSE)
 }
 
 /// The box of the start and the goal, widened; none when they do not fit in [`SPAN`].

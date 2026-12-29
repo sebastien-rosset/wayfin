@@ -8,13 +8,14 @@ use chart::pieces::{Piece, Point, Shape};
 use chart::plane::{Plane, Xy};
 use chart::query::Stored;
 use chart::record::Record;
-use engine_api::{Area, Margins};
+use engine_api::{Area, CloseQuarters, Margins};
 use geodesy::sun;
 
 use super::*;
 
 use crate::check::Revision;
 
+mod close;
 mod margins;
 
 const DAY: CheckLimits = CheckLimits {
@@ -48,6 +49,12 @@ const LEAST: Margins = Margins {
     unlit_marks: 30.0,
     structures: 20.0,
     zone_margin: 500.0,
+};
+
+/// Close quarters that add nothing to [`LEAST`].
+const NOT_CLOSE: CloseQuarters = CloseQuarters {
+    margins: LEAST,
+    length: 50.0,
 };
 
 /// Noon and midnight at midsummer.
@@ -227,6 +234,7 @@ fn problem(timing: RouteTiming) -> Problem {
         day: DAY,
         night: NIGHT,
         minimum: LEAST,
+        close: NOT_CLOSE,
         timing,
     }
 }
@@ -264,6 +272,22 @@ fn none(problem: &Problem, chart: &Chart) -> NoRoute {
     match solve(problem, chart, &Kept::default()).unwrap() {
         Solved::NoRoute(why) => why,
         Solved::Route { points, .. } => panic!("a route: {points:?}"),
+    }
+}
+
+/// The route's places and what it warns of; it must be clear of what it was searched under.
+fn warned(problem: &Problem, chart: &Chart) -> (Vec<Position>, Vec<Finding>) {
+    match solve(problem, chart, &Kept::default()).unwrap() {
+        Solved::Route {
+            points,
+            check,
+            warnings,
+            ..
+        } => {
+            assert!(check.clear, "{check:?}");
+            (points.iter().map(|p| p.position).collect(), warnings)
+        }
+        Solved::NoRoute(why) => panic!("no route: {why:?}"),
     }
 }
 

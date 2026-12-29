@@ -31,7 +31,7 @@ const MOST_PLACES: usize = 4_000_000;
 /// How finely a place is moved, in halvings.
 const HALVINGS: usize = 8;
 
-/// What a metre below what is wanted counts for, and one below the minimum: each so much that the
+/// What a metre below what is wanted counts for, and one below the minimum or in close quarters: each so much that the
 /// way is long rather than lowered.
 const BELOW_WANTED: f64 = 1_000.0;
 const BELOW_MINIMUM: f64 = 1_000_000.0;
@@ -126,7 +126,11 @@ impl Graph {
         lowest: u8,
         most: usize,
     ) -> Option<Self> {
-        let floats = levels::lowered(problem.day, &problem.minimum, lowest);
+        // The water that the loosest margins of the search float in.
+        let mut floats = levels::lowered(problem.day, problem, lowest);
+        if lowest >= levels::CLOSE {
+            floats.under_keel = floats.under_keel.min(problem.close.margins.under_keel);
+        }
         let triangles = water.triangles();
         let mut graph = Self {
             places: ends.to_vec(),
@@ -420,12 +424,20 @@ pub(super) fn way(problem: &Problem, water: &Water, lowest: u8) -> Result<Option
             let other = problem.limits_at(to, far, kept);
             water.clear(first, second, &one) && (one == other || water.clear(first, second, &other))
         };
-        // Wanted, the minimum, then the lowest that is searched, each once.
+        // Close quarters are only near an end.
+        let near = |end: Position| {
+            [from, to]
+                .into_iter()
+                .all(|place| length(end, place) <= problem.close.length)
+        };
+        // Wanted, the minimum, close quarters, then the lowest that is searched, each once.
         let minimum = lowest.min(levels::MINIMUM);
+        let close = lowest >= levels::CLOSE && ends.into_iter().any(near);
         let tried = [
             Some(0),
             (minimum > 0).then_some(minimum),
-            (lowest > minimum).then_some(lowest),
+            close.then_some(levels::CLOSE),
+            (lowest > levels::CLOSE).then_some(lowest),
         ];
         tried.into_iter().flatten().find(|&kept| clear(kept))
     };
