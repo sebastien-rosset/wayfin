@@ -454,6 +454,72 @@ fn pulled(way: &mut [Position], level: Level<'_>) {
     }
 }
 
+/// Parts from a leg that keeps less than passage does what of it, at either end, passage keeps:
+/// close quarters go to the first water from which the passage set holds (SPEC-0003, criterion
+/// 27), which no place of the mesh need be at.
+///
+/// A part is taken off a leg on the side where the next leg keeps the passage set, and on the
+/// side away from an end that is shut; never between a shut end and its way out.
+fn parted(way: &[Position], shut: [bool; 2], level: Level<'_>) -> Vec<Position> {
+    let holds =
+        |from, to, so_far| level(from, to, so_far).is_some_and(|kept| kept <= levels::MINIMUM);
+    // The most of the leg, as a part of it, for which `holds` says so, by halving; none if not
+    // even a hundredth.
+    let most = |holds: &dyn Fn(f64) -> bool| {
+        let (mut good, mut bad) = (0.01, 1.0);
+        holds(good).then(|| {
+            for _ in 0..HALVINGS {
+                let t = f64::midpoint(good, bad);
+                if holds(t) {
+                    good = t;
+                } else {
+                    bad = t;
+                }
+            }
+            good
+        })
+    };
+    let along = sailed(way);
+    let mut out: Vec<Position> = way.first().copied().into_iter().collect();
+    let kept: Vec<bool> = way
+        .windows(2)
+        .zip(&along)
+        .map(|(pair, &so_far)| matches!(pair, &[from, to] if holds(from, to, so_far)))
+        .collect();
+    let [from_shut, to_shut] = shut;
+    for (leg, (pair, &so_far)) in way.windows(2).zip(&along).enumerate() {
+        let &[from, to] = pair else {
+            continue;
+        };
+        if kept.get(leg) == Some(&false) {
+            let metres = length(from, to);
+            let held = |leg: Option<usize>| leg.and_then(|leg| kept.get(leg)) == Some(&true);
+            let after_held = held(leg.checked_sub(1)) || to_shut;
+            let before_held = held(Some(leg + 1)) || from_shut;
+            let first = after_held
+                .then(|| most(&|t| holds(from, part(from, to, t), so_far)))
+                .flatten();
+            let last = before_held
+                .then(|| {
+                    most(&|t| {
+                        let at = part(from, to, 1.0 - t);
+                        holds(at, to, so_far + metres * (1.0 - t))
+                    })
+                })
+                .flatten();
+            let (first, last) = (first.unwrap_or(0.0), 1.0 - last.unwrap_or(0.0));
+            out.extend(
+                [first, last]
+                    .into_iter()
+                    .filter(|&t| t > 0.0 && t < 1.0)
+                    .map(|t| part(from, to, t)),
+            );
+        }
+        out.push(to);
+    }
+    out
+}
+
 /// A way, and the margins that each of its legs keeps.
 pub(super) struct Way {
     pub(super) places: Vec<Position>,
@@ -509,7 +575,8 @@ pub(super) fn way(problem: &Problem, water: &Water, lowest: u8) -> Result<Option
     };
     let mut places = shortened(&way, &level);
     pulled(&mut places, &level);
-    let mut places = shortened(&places, &level);
+    let places = shortened(&places, &level);
+    let mut places = parted(&places, close_by, &level);
     let along = sailed(&places);
     let mut kept: Vec<u8> = places
         .windows(2)

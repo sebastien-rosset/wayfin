@@ -24,7 +24,9 @@ is of no known depth. Where a finer chart takes over inside a hazard of a coarse
 chart's boundary bounds what is left. Hazards more than 0.1° outside the area are left out, and there is
 no distance to water that no chart covers: the mesh says where that is, and the route check refuses it.
 
-**Mesh.** A triangulation whose edges follow the boundaries of land and depth areas of every cell.
+**Mesh.** A triangulation whose edges follow the boundaries of land and depth areas of every cell, and
+the outlines of rocks, wrecks, obstructions, marks and structures; such a thing that is a point is a
+corner of the mesh, so that there is a place beside it to go round it by (SPEC-0203, criterion 15).
 The boundaries are cut where they cross, and into pieces of at most 500 m. A piece that rounding to the
 centimetre makes cross an edge is split where they cross, so that no piece is left out. The mesh
 guides the search. The distances to hazards do not depend on it, except the distance to water of

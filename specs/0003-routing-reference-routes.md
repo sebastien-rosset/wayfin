@@ -191,8 +191,7 @@ Not implemented: #850, criteria 28
 
 No UI in this spec. Results are checked as data.
 
-Criterion 28 is met but for naming the breakwater (#850). S23's rock is found round only where
-the chart outlines the water at the slip's mouth (#849).
+Criterion 28 is met but for naming the breakwater (#850).
 
 ## Budgets
 
