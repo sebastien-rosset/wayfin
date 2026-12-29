@@ -25,6 +25,7 @@ const LIMITS: CheckLimits = CheckLimits {
     structures: 20.0,
     zone_margin: 500.0,
     lane_angle: std::f64::consts::FRAC_PI_6,
+    cable_margin: None,
 };
 
 fn origin() -> Position {
@@ -786,6 +787,7 @@ fn the_lane_angle_says_what_is_noted_and_not_what_is_against() {
     let lane = |lane_angle: f64, orient: &str| {
         let limits = CheckLimits {
             lane_angle: lane_angle.to_radians(),
+            cable_margin: None,
             ..LIMITS
         };
         let over = square(900.0, -100.0, 1100.0, 100.0);
@@ -823,4 +825,46 @@ fn a_smaller_zone_margin_also_narrows_what_is_looked_at_overhead() {
     };
     assert!(blocked(500.0));
     assert!(!blocked(50.0));
+}
+
+// SPEC-0193, criterion 13: a profile may opt in to passing a cable that charts no safe clearance
+// on its charted one, less its margin.
+#[test]
+fn a_cable_is_passed_on_its_charted_clearance_only_when_the_profile_says_so() {
+    let span = || Shape::Line(vec![m(1000.0, -100.0), m(1000.0, 100.0)]);
+    let charted =
+        |class| thing("B", class, span()).values(|v| v.vertical_clearance = Value::Given(40.0));
+    let checked = |thing: Thing, cable_margin: Option<f64>| {
+        let limits = CheckLimits {
+            cable_margin,
+            ..LIMITS
+        };
+        let points = line(&[origin(), at(2000.0, 0.0)]);
+        check(&points, &limits, &Chart(with([thing]))).unwrap()
+    };
+    let low = FindingKind::OverheadTooLow { clearance: None };
+    let cable = || charted(Class::OverheadCable);
+
+    assert_eq!(checked(cable(), None).findings[0].kind, low);
+    // 15 m of air draft, 1 m above and 24 m more come to the 40 m charted.
+    let passed = checked(cable(), Some(24.0));
+    assert!(passed.clear);
+    assert_eq!(
+        passed.findings[0].kind,
+        FindingKind::PassUnderCharted {
+            clearance: 40.0,
+            datum: ChartValue::Given(17),
+        }
+    );
+    assert_eq!(checked(cable(), Some(24.1)).findings[0].kind, low);
+    // A safe clearance, where given, is the one that counts.
+    let safe = cable().values(|v| v.safe_clearance = Value::Given(10.0));
+    assert!(!checked(safe, Some(1.0)).clear);
+    // No clearance at all stays impassable, and only cables are meant.
+    let none = thing("B", Class::OverheadCable, span());
+    assert_eq!(checked(none, Some(1.0)).findings[0].kind, low);
+    assert_eq!(
+        checked(charted(Class::OverheadPipe), Some(1.0)).findings[0].kind,
+        low
+    );
 }
