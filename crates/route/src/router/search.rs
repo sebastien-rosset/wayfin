@@ -1,7 +1,10 @@
 //! The way through the water: A* over places on the edges of the mesh, then pulled straight.
 
+mod estimate;
 #[cfg(test)]
 mod tests;
+
+use estimate::Estimate;
 
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
@@ -256,6 +259,7 @@ fn shortest(
     graph: &Graph,
     level: Level<'_>,
     eager: f64,
+    estimate: &Estimate,
 ) -> Result<Vec<Position>, Option<(Position, f64)>> {
     let Some(&goal) = graph.places.get(1) else {
         return Err(None);
@@ -299,7 +303,7 @@ fn shortest(
                 let more = metres * (weight(kept) - 1.0);
                 cost += more;
                 open.push(Open {
-                    total: cost + eager * length(at, goal),
+                    total: cost + eager * estimate.left(node, length(at, goal)),
                     cost,
                     sailed,
                     weighed: true,
@@ -341,7 +345,7 @@ fn shortest(
             };
             let metres = length(at, place);
             open.push(Open {
-                total: cost + metres + eager * length(place, goal),
+                total: cost + metres + eager * estimate.left(next, length(place, goal)),
                 cost: cost + metres,
                 sailed: sailed + metres,
                 weighed: false,
@@ -697,7 +701,12 @@ pub(super) fn way(
     let close_by = [0, 1]
         .map(|end| lowest >= levels::CLOSE && shut(graph, end, problem.close.length, &passage));
     let level = |from, to, so_far| of(from, to, so_far, close_by);
-    let way = match shortest(graph, &level, eagerness(lowest, problem.clock().is_some())) {
+    let way = match shortest(
+        graph,
+        &level,
+        eagerness(lowest, problem.clock().is_some()),
+        &Estimate::new(graph),
+    ) {
         Ok(way) => way,
         Err(reached) => {
             water
