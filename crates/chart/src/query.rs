@@ -541,25 +541,33 @@ fn chart_feature(feature: &Stored<'_>) -> ChartFeature {
                 national: a.national,
             })
             .collect(),
-        marks: marks(&record.attributes),
+        marks: marks(record.told()),
     }
 }
 
 /// Metres in a nautical mile.
 const NAUTICAL_MILE: f64 = 1_852.0;
 
-/// The value of the attribute at the first of the paths that the feature has: absent, or unknown
+/// The value of the attribute with the S-57 number or at the first of the S-101 paths that the
+/// feature has: absent, or unknown
 /// when what is written is not one.
 fn read<T>(
     attributes: &[Attribute],
+    number: u16,
     paths: &[&str],
     of: impl FnOnce(&str) -> Option<T>,
 ) -> Value<T> {
-    let first = paths.iter().find_map(|&path| {
-        let mut all = attributes.iter().filter(|a| name(a) == Some(path));
-        // The one that is not in the national language, when there are both.
-        all.clone().find(|a| !a.national).or_else(|| all.next())
-    });
+    let numbered = |a: &&Attribute| a.code == Code::Number(number);
+    let first = std::iter::once(None)
+        .chain(paths.iter().map(|&path| Some(path)))
+        .find_map(|path| {
+            let mut all = attributes.iter().filter(|a| match path {
+                None => numbered(a),
+                Some(path) => name(a) == Some(path),
+            });
+            // The one that is not in the national language, when there are both.
+            all.clone().find(|a| !a.national).or_else(|| all.next())
+        });
     match first {
         None => Value::Absent,
         Some(a) if a.text.is_empty() => Value::Unknown,
@@ -583,9 +591,15 @@ fn listed(attribute: &Attribute, path: &str) -> bool {
 }
 
 /// A list of codes, which S-101 writes once for each, from the first of the paths that has any.
-fn list(attributes: &[Attribute], paths: &[&str]) -> Value<Vec<u8>> {
-    for &path in paths {
-        let mut all = attributes.iter().filter(|a| listed(a, path)).peekable();
+fn list(attributes: &[Attribute], number: u16, paths: &[&str]) -> Value<Vec<u8>> {
+    for path in std::iter::once(None).chain(paths.iter().map(|&path| Some(path))) {
+        let mut all = attributes
+            .iter()
+            .filter(|a| match path {
+                None => a.code == Code::Number(number),
+                Some(path) => listed(a, path),
+            })
+            .peekable();
         if all.peek().is_some() {
             return all
                 .map(|a| code_list(&a.text))
@@ -622,29 +636,34 @@ fn angle(written: &str) -> Option<Angle> {
         .map(Angle::from_degrees)
 }
 
-/// What a mark or light shows, from its S-101 attributes. Of a light with sectors, the first
-/// sector is read; the others are not yet (#819).
+/// What a mark or light shows, from the attributes of [`Record::told`]: S-57 numbers or S-101
+/// names. Of a light with sectors, the first sector is read; the others are not yet (#819).
 #[must_use]
 pub fn marks(attributes: &[Attribute]) -> Marks {
-    let one = |paths: &[&str]| read(attributes, paths, one_code);
+    let one = |number, paths: &[&str]| read(attributes, number, paths, one_code);
     Marks {
-        name: read(attributes, &["featureName.name"], text),
+        name: read(attributes, 116, &["featureName.name"], text),
         colours: list(
             attributes,
+            75,
             &["colour", "sectorCharacteristics.lightSector.colour"],
         ),
-        colour_pattern: list(attributes, &["colourPattern"]),
-        buoy_shape: one(&["buoyShape"]),
-        beacon_shape: one(&["beaconShape"]),
-        lateral: one(&["categoryOfLateralMark"]),
-        cardinal: one(&["categoryOfCardinalMark"]),
-        light_category: list(attributes, &["categoryOfLight"]),
-        characteristic: one(&[
-            "rhythmOfLight.lightCharacteristic",
-            "sectorCharacteristics.lightCharacteristic",
-        ]),
+        colour_pattern: list(attributes, 76, &["colourPattern"]),
+        buoy_shape: one(4, &["buoyShape"]),
+        beacon_shape: one(2, &["beaconShape"]),
+        lateral: one(36, &["categoryOfLateralMark"]),
+        cardinal: one(13, &["categoryOfCardinalMark"]),
+        light_category: list(attributes, 37, &["categoryOfLight"]),
+        characteristic: one(
+            107,
+            &[
+                "rhythmOfLight.lightCharacteristic",
+                "sectorCharacteristics.lightCharacteristic",
+            ],
+        ),
         group: read(
             attributes,
+            141,
             &[
                 "rhythmOfLight.signalGroup",
                 "sectorCharacteristics.signalGroup",
@@ -654,6 +673,7 @@ pub fn marks(attributes: &[Attribute]) -> Marks {
         ),
         period: read(
             attributes,
+            142,
             &[
                 "rhythmOfLight.signalPeriod",
                 "sectorCharacteristics.signalPeriod",
@@ -663,14 +683,16 @@ pub fn marks(attributes: &[Attribute]) -> Marks {
         ),
         visibility: list(
             attributes,
+            108,
             &[
                 "lightVisibility",
                 "sectorCharacteristics.lightSector.lightVisibility",
             ],
         ),
-        height: read(attributes, &["height"], number),
+        height: read(attributes, 95, &["height"], number),
         range: read(
             attributes,
+            178,
             &[
                 "valueOfNominalRange",
                 "sectorCharacteristics.lightSector.valueOfNominalRange",
@@ -679,16 +701,19 @@ pub fn marks(attributes: &[Attribute]) -> Marks {
         ),
         sector_from: read(
             attributes,
+            136,
             &["sectorCharacteristics.lightSector.sectorLimit.sectorLimitOne.sectorBearing"],
             angle,
         ),
         sector_to: read(
             attributes,
+            137,
             &["sectorCharacteristics.lightSector.sectorLimit.sectorLimitTwo.sectorBearing"],
             angle,
         ),
         orientation: read(
             attributes,
+            117,
             &[
                 "orientation.orientationValue",
                 "orientationValue",

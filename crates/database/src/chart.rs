@@ -33,7 +33,8 @@ const STORE: Store = Store {
     // 4: the files of each cell are kept.
     // 5: so are the text and picture files that its features name.
     // 6: a dredged area with no charted depth has the depth taken for it.
-    version: 6,
+    // 7: a feature has its S-101 names, and what its S-57 cell wrote.
+    version: 7,
     shrinks: true,
     schema: "
         CREATE TABLE meta(changes INTEGER NOT NULL);

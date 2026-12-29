@@ -714,3 +714,22 @@ fn s101(number: u16) -> Code {
         .into(),
     )
 }
+
+/// SPEC-0202: marks are read from what an S-57 cell wrote, under its numbers.
+#[test]
+fn marks_of_an_s57_feature_are_read_by_number() {
+    let by_number = |number, text: &str| Attribute {
+        code: Code::Number(number),
+        text: text.to_owned(),
+        national: false,
+    };
+    let written = [
+        by_number(108, "3"),
+        by_number(136, "100"),
+        by_number(75, "3,1"),
+    ];
+    let marks = marks(&written);
+    assert_eq!(marks.visibility, Value::Given(vec![3]));
+    assert_eq!(marks.sector_from, Value::Given(Angle::from_degrees(100.0)));
+    assert_eq!(marks.colours, Value::Given(vec![3, 1]));
+}

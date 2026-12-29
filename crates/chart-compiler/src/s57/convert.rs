@@ -218,6 +218,7 @@ pub(super) fn convert(
     let mut out = Out {
         attributes: Vec::with_capacity(written.len()),
         counts: Vec::with_capacity(written.len()),
+        opening: None,
     };
     let mut disallowed = Vec::new();
     // The one not in the national language first, so that it has the path without an index.
@@ -336,6 +337,8 @@ struct Out {
     attributes: Vec<Attribute>,
     /// How many of each path are written: few, so a list.
     counts: Vec<(&'static str, usize)>,
+    /// Where `openingBridge` is, so that many codes do not each search for it.
+    opening: Option<usize>,
 }
 
 impl Out {
@@ -365,15 +368,15 @@ impl Out {
         for &(path, value) in parts {
             // Several codes of a bridge say whether it opens: it does if one says so.
             if path == "openingBridge"
-                && let Some(held) = self
-                    .attributes
-                    .iter_mut()
-                    .find(|a| matches!(&a.code, Code::Name(name) if &**name == path))
+                && let Some(held) = self.opening.and_then(|at| self.attributes.get_mut(at))
             {
                 if value == "1" {
                     value.clone_into(&mut held.text);
                 }
                 continue;
+            }
+            if path == "openingBridge" {
+                self.opening = Some(self.attributes.len());
             }
             self.push(path, value, national);
         }

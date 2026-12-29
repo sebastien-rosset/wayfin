@@ -66,7 +66,9 @@ fn every_noaa_base_cell_is_read() {
     assert_eq!(refused, []);
     assert_eq!((cells, features, soundings), (186, 148_121, 94_747));
     // S-101 does not allow every value that the cells hold (SPEC-0202, criterion 5).
+    let all = warnings.len();
     warnings.retain(|(_, warning)| !matches!(warning, Warning::Disallowed { .. }));
+    assert_eq!(all - warnings.len(), 661);
     assert_eq!(warnings, []);
 }
 
@@ -122,7 +124,9 @@ fn every_noaa_cell_takes_its_updates() {
         }
     }
     // S-101 does not allow every value that the cells hold (SPEC-0202, criterion 5).
+    let all = warnings.len();
     warnings.retain(|(_, warning)| !matches!(warning, Warning::Disallowed { .. }));
+    assert_eq!(all - warnings.len(), 671);
     assert_eq!(warnings, []);
     assert_eq!(
         (cells, applied, features, soundings),

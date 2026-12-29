@@ -76,9 +76,13 @@ code.
 
 ## Consumers
 
-- The store keeps both the converted and the written attributes.
-- `features` (SPEC-0191) gives S-101 names and codes. Marks and lights are read from S-101 names
-  only. The names of files (SPEC-0200) are found by their S-101 names.
+- The store keeps both the converted and the written attributes, and its version is raised.
+- `features` (SPEC-0191) gives S-101 names and codes. The names of files (SPEC-0200) are found by
+  their S-101 names.
+- **Marks and lights**, which the route check and the router also read, are read like the typed
+  values: from what was written for a feature from an S-57 cell, and from the S-101 names otherwise.
+  A value that S-101 does not allow (a faint light, an interrupted quick light) is still a fact
+  about the light.
 - The route check (SPEC-0193) reads `restriction` for features from either kind of cell. Today it
   reads the S-57 number only, so it would miss a restriction from an S-101 cell.
 
