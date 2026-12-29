@@ -86,7 +86,8 @@ fn a_thing_on_the_other_side_of_the_180th_meridian_is_found() {
     for from in [179.9999, -179.9999] {
         let (plane, span) = leg((from, 0.0), (-from, 0.0));
         let given = given(&bars, &plane, span, 100.0);
-        assert!(given.contains(&1000) && given.contains(&1001), "{given:?}");
+        // The two beside the meridian, and none of those half the world away.
+        assert_eq!(given, [1000, 1001]);
     }
 }
 
@@ -103,13 +104,16 @@ proptest! {
         reach in 0.0..2000.0_f64,
     ) {
         // Cubed, so that most are small and a few are wide.
-        let things: Vec<Barrier> = boxes
+        let mut things: Vec<Barrier> = boxes
             .iter()
             .enumerate()
             .map(|(n, &(low, wide, high))| {
                 thing(n, low, (low.0 + wide.powi(3), low.1 + high.powi(3)))
             })
             .collect();
+        // Enough far off that the squares are looked at, not all the things.
+        let far = things.len();
+        things.extend((far..far + 2000).map(|n| thing(n, (20.0, 50.0), (20.001, 50.001))));
         let (plane, span) = leg(from, to);
         let near: Vec<usize> = things
             .iter()
