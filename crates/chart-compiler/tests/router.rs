@@ -137,10 +137,6 @@ fn routes_across_puget_sound_are_found() {
 fn a_route_from_brisbane_round_the_peninsula_to_santa_cruz_is_found() {
     let routes = run("enc-ca", &[((37.670, -122.340), (36.930, -122.020))]);
     let route = routes.first().unwrap();
-    for pair in route.windows(2) {
-        let i = geodesy::rhumb_line::inverse(pair[0], pair[1]);
-        println!("P {:.5} {:.5} {:.0} m", pair[0].latitude_degrees(), pair[0].longitude_degrees(), i.distance.metres());
-    }
     // Out through the Golden Gate, which is west of the start and away from the goal.
     assert!(
         route
@@ -148,4 +144,14 @@ fn a_route_from_brisbane_round_the_peninsula_to_santa_cruz_is_found() {
             .any(|p| p.latitude_degrees() > 37.80 && p.longitude_degrees() < -122.47),
         "{route:?}"
     );
+    // No run of short legs, as when the way was made against the lane off the city front in
+    // zigzags (SPEC-0199, criterion 15).
+    let short = |pair: &[Position]| {
+        geodesy::rhumb_line::inverse(pair[0], pair[1])
+            .distance
+            .metres()
+            < 250.0
+    };
+    let legs: Vec<bool> = route.windows(2).map(short).collect();
+    assert!(!legs.windows(2).any(|two| two == [true, true]), "{route:?}");
 }
