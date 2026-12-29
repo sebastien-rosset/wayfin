@@ -30,6 +30,7 @@ length = 1000.0
 
 | Setting | Wanted (Standard) | Minimum (Standard) | Close quarters (Standard) |
 | --- | --- | --- | --- |
+| 1 | `route::profile::tests` (`standard_has_the_three_sets_of_the_spec` and the three after it) | unit |
 | `land` | 50 | 25 | 0.5 |
 | `dangers` | 50 | 25 | 0.5 |
 | `lit_marks` | 20 | 10 | 0.5 |
@@ -47,7 +48,7 @@ minima and the close-quarters values are the same day and night.
 
 ## Acceptance criteria
 
-Not implemented: #815
+Not implemented: #815, criteria 2 to 12
 
 1. **Given** a profile document with the two tables, **then** each set has the values stated and
    Standard's where it states none; a minimum above its wanted value, a value outside its limits or
@@ -107,6 +108,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
+| 1 | `route::profile::tests` (`standard_has_the_three_sets_of_the_spec` and the three after it) | unit |
 
 ## Out of scope
 
