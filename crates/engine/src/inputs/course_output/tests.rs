@@ -2,7 +2,9 @@
 
 use std::time::Duration;
 
-use engine_api::{ActiveCourse, CoursePoint, LegMethod, LegValues, Monotonic, SteerTo};
+use engine_api::{
+    ActiveCourse, CoursePoint, LegMargins, LegMethod, LegSet, LegValues, Monotonic, SteerTo,
+};
 use geodesy::{Angle, Position};
 use ingest::nmea0183::checksum;
 use ingest::nmea0183::parse::{
@@ -267,6 +269,7 @@ fn course(method: LegMethod, steer: SteerTo, name: &str) -> ActiveCourse {
         },
         leg_start: Position::from_degrees(48.0, 11.4).unwrap(),
         method,
+        margins: None,
         route: None,
         arrived: false,
         restored: false,
@@ -508,4 +511,30 @@ fn choosing_other_sentences_keeps_the_caution_that_is_up() {
     p.set_course_output(None).unwrap();
     at(&mut p, 400);
     assert_eq!(cautions(&p), 0);
+}
+
+// SPEC-0203, criterion 10: nothing is sent along a leg that keeps less than passage does.
+#[test]
+fn no_course_is_sent_along_close_quarters_or_below_a_minimum() {
+    let of = |set| {
+        let mut course = course(LegMethod::Rhumb, SteerTo::Port, "MARK");
+        course.margins = Some(LegMargins {
+            set,
+            warnings: Vec::new(),
+        });
+        course
+    };
+    let mut alone = Alone::new(&ALL);
+    for (millis, set, sent) in [
+        (0, LegSet::Passage, true),
+        (2_000, LegSet::CloseQuarters, false),
+        (4_000, LegSet::Passage, true),
+        (6_000, LegSet::BelowMinimum, false),
+    ] {
+        let said = alone.step(&of(set), Some(100), millis);
+        assert_eq!(!said.is_empty(), sent, "{set:?}: {said:?}");
+        assert!(!alone.cautioned(), "{set:?}");
+    }
+    let quiet = alone.output.state(CourseSentence::Xte);
+    assert_eq!(quiet, engine_api::OutputState::Waiting);
 }
