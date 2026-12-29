@@ -135,10 +135,14 @@ The router reads chart features, never the rendered chart.
   - **Channels are not mandatory.** Dredged channels, fairways and recommended tracks are
     navigable water like any other; the router uses them when depth, clearances or the profile's
     preferences make them the best way, and goes outside them wherever the water is deep enough
-    for this boat. A deep-draft boat is held to a channel by depth, not by a rule. Where
-    two ways are alike, the channel is the better one: the profile states how much longer a way may
-    be to stay in a dredged channel, and Standard states a quarter. It is a preference only, and
-    never gives up a margin or a depth.
+    for this boat. A deep-draft boat is held to a channel by depth, not by a rule. A
+    dredged channel is preferred only where the water beside it leaves little to spare: where the
+    shallowest depth area that shares an edge with it charts less than 2 m more than the boat needs
+    (draft and clearance under the keel). There the channel is what the boat is meant to use, as
+    into a marina across mud. A channel with deeper water beside it, such as a ship channel across
+    a bay, does not draw the route; Rule 9 says how it is kept clear of. Where the preference
+    applies, the profile states how much longer a way may be to stay in the channel, and Standard
+    states a quarter. It is a preference only, and never gives up a margin or a depth.
   - **In a narrow channel or fairway (Rule 9)**, a leg along it keeps to the starboard side of the
     channel. Crossing it is allowed; the profile sets how strongly to avoid lingering in or
     crossing ship channels (Rule 9 requires sailing boats and boats under 20 m not to impede
