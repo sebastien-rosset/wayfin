@@ -10,9 +10,9 @@ use chart::model::Header;
 use chart::query::{AREA_CLASSES, DEPTH_CLASSES, Stored, area_answer, depth, search_box};
 use database::chart::{ChartError, Found};
 use engine_api::{
-    Area, ChartCell, ChartClass, ChartFeatures, ChartQueryError, ChartRead, CheckLimits,
-    CheckPoint, DepthAnswer, Distance, MAX_CHART_FEATURES, MAX_DEPTH_RADIUS_METRES, Position,
-    RouteCheck,
+    Area, BoatDimensions, ChartCell, ChartClass, ChartFeatures, ChartQueryError, ChartRead,
+    CheckPoint, CheckedRoute, DepthAnswer, Distance, MAX_CHART_FEATURES, MAX_DEPTH_RADIUS_METRES,
+    Position, ProfileEntry, ProfileRead, RouteTiming,
 };
 use route::check::{Source, check_legs};
 
