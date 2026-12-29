@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 
 use chart::index::Water as At;
+use proptest::prelude::*;
 
 use super::*;
 
@@ -31,6 +32,11 @@ fn a_triangle_holds_what_is_inside_it_also_across_180_degrees() {
     assert!(!holds(&across, place(178.5, 10.2)));
 }
 
+/// The shortest way, with what is left to the goal taken at its true length.
+fn shortest_of(graph: &Graph, level: Level<'_>) -> Result<Vec<Position>, Option<(Position, f64)>> {
+    shortest(graph, level, &NONE, 1.0)
+}
+
 /// Two ways round: over place 2, which is shorter, and over place 3.
 fn graph() -> Graph {
     Graph {
@@ -45,15 +51,11 @@ fn graph() -> Graph {
 fn the_shorter_way_is_taken_and_each_leg_knows_how_far_was_sailed() {
     let graph = graph();
     let seen = RefCell::new(Vec::new());
-    let way = shortest(
-        &graph,
-        &|from, to, sailed| {
-            seen.borrow_mut().push((from, to, sailed));
-            // The straight line is blocked.
-            (!(from == graph.places[0] && to == graph.places[1])).then_some(0)
-        },
-        &NONE,
-    )
+    let way = shortest_of(&graph, &|from, to, sailed| {
+        seen.borrow_mut().push((from, to, sailed));
+        // The straight line is blocked.
+        (!(from == graph.places[0] && to == graph.places[1])).then_some(0)
+    })
     .unwrap();
     assert_eq!(way, [graph.places[0], graph.places[2], graph.places[1]]);
     let first = length(graph.places[0], graph.places[2]);
@@ -62,11 +64,7 @@ fn the_shorter_way_is_taken_and_each_leg_knows_how_far_was_sailed() {
         assert!((sailed - expected).abs() < 1e-6, "{from:?} {to:?} {sailed}");
     }
     // Where no leg into the goal is clear there is no way.
-    let stopped = shortest(
-        &graph,
-        &|_, to, _| (to != graph.places[1]).then_some(0),
-        &NONE,
-    );
+    let stopped = shortest_of(&graph, &|_, to, _| (to != graph.places[1]).then_some(0));
     let (reached, sailed) = stopped.unwrap_err().unwrap();
     // The nearest to the goal that was reached, and how far it is from the start.
     assert_eq!(reached, graph.places[2]);
@@ -125,19 +123,15 @@ fn a_way_that_keeps_more_is_taken_though_it_is_longer() {
     let graph = graph();
     let (short, long) = (graph.places[2], graph.places[3]);
     let way = |over_short: u8, over_long: u8| {
-        shortest(
-            &graph,
-            &|from, to, _| {
-                if from == short || to == short {
-                    Some(over_short)
-                } else if from == long || to == long {
-                    Some(over_long)
-                } else {
-                    None
-                }
-            },
-            &NONE,
-        )
+        shortest_of(&graph, &|from, to, _| {
+            if from == short || to == short {
+                Some(over_short)
+            } else if from == long || to == long {
+                Some(over_long)
+            } else {
+                None
+            }
+        })
         .unwrap()[1]
     };
     assert_eq!(way(0, 0), short);
@@ -270,7 +264,7 @@ fn metres_outside_a_channel_count_for_a_way() {
         };
         // The straight line is blocked.
         let level = |from, to, _| (from != graph.places[0] || to != graph.places[1]).then_some(0);
-        shortest(&graph, &level, &outside).unwrap()[1]
+        shortest(&graph, &level, &outside, 1.0).unwrap()[1]
     };
     // The long way is a little over a quarter longer.
     assert_eq!(way(0.2), short);
@@ -301,7 +295,7 @@ fn metres_outside_a_channel_are_weighed_with_the_leg() {
                 0.0
             }
         };
-        shortest(&graph, &level, &outside).unwrap()[1]
+        shortest(&graph, &level, &outside, 1.0).unwrap()[1]
     };
     assert_eq!(way(999.5), short);
     assert_eq!(way(1_000.5), long);
@@ -336,4 +330,84 @@ fn a_corner_is_not_pulled_farther_out_of_a_channel() {
     let half = |from, to| 0.5 * length(from, to);
     pulled(&mut way, &|_, _, _| Some(0), &half);
     assert!(way[1].latitude_degrees() < 1e-6, "{way:?}");
+}
+
+/// A graph in which each place is joined to every other: all on the edges of one triangle, each
+/// on an edge of its own. The first two are the ends.
+fn joined(places: Vec<Position>) -> Graph {
+    let around = (0..places.len())
+        .map(|place| (place as u32, place as u8))
+        .collect();
+    let borders = vec![[0, 0]; places.len() - 2];
+    Graph {
+        places,
+        around: vec![around],
+        ends: [vec![0], vec![0]],
+        borders,
+    }
+}
+
+/// The length of a way.
+fn long(way: &[Position]) -> f64 {
+    sailed(way).last().copied().unwrap_or(0.0)
+}
+
+// SPEC-0199, criterion 20: a way a little longer than the shortest is taken where it leads more
+// straight to the goal, so that less is looked at; never below the wanted margins.
+#[test]
+fn a_way_a_little_longer_is_taken_to_look_at_less() {
+    let graph = joined(vec![
+        at(0.0, 0.0),
+        at(20.0, 0.0),
+        at(2.0, 5.0),
+        at(18.0, 5.8),
+    ]);
+    let [start, goal, early, late] = [0, 1, 2, 3].map(|place| graph.places[place]);
+    let level = |from: Position, to: Position, _| {
+        let legs = [(start, early), (early, goal), (start, late), (late, goal)];
+        legs.contains(&(from, to)).then_some(0)
+    };
+    let exact = shortest(&graph, &level, &NONE, 1.0).unwrap();
+    assert_eq!(exact, [start, early, goal]);
+    let eager = shortest(&graph, &level, &NONE, eagerness(0, false)).unwrap();
+    assert_eq!(eager, [start, late, goal]);
+    assert!(long(&eager) < long(&exact) * 1.1);
+    // Where margins are given up, the way that gives up the fewest is wanted.
+    for lowest in [1, levels::MINIMUM, levels::LOWEST] {
+        assert_eq!(eagerness(lowest, false), 1.0, "{lowest}");
+    }
+    // With a clock a longer way may come to a place after dark.
+    assert_eq!(eagerness(0, true), 1.0);
+}
+
+proptest! {
+    // SPEC-0199, criteria 2 and 20: never more than a tenth longer than the shortest way over the
+    // graph, whatever bars the legs.
+    #[test]
+    fn no_way_is_more_than_a_tenth_longer_than_the_shortest(
+        places in prop::collection::vec((0.0..20.0_f64, 0.0..20.0_f64), 3..14),
+        barred in prop::collection::vec((0..14_usize, 0..14_usize), 0..60),
+    ) {
+        let places: Vec<Position> = places.iter().map(|&(east, north)| at(east, north)).collect();
+        let graph = joined(places.clone());
+        let number = |place| places.iter().position(|&one| one == place).unwrap_or(0);
+        let clear = |from: usize, to: usize| {
+            !barred.contains(&(from, to)) && !barred.contains(&(to, from))
+        };
+        // The shortest, found by shortening until nothing gets shorter.
+        let mut least = vec![f64::INFINITY; places.len()];
+        least[0] = 0.0;
+        for _ in 0..places.len() {
+            for from in 0..places.len() {
+                for to in (0..places.len()).filter(|&to| clear(from, to)) {
+                    least[to] = least[to].min(least[from] + length(places[from], places[to]));
+                }
+            }
+        }
+        let level = |from, to, _| clear(number(from), number(to)).then_some(0);
+        match shortest(&graph, &level, &NONE, eagerness(0, false)) {
+            Ok(way) => prop_assert!(long(&way) <= least[1] * 1.1 + 0.001, "{} {}", long(&way), least[1]),
+            Err(_) => prop_assert!(least[1].is_infinite(), "{}", least[1]),
+        }
+    }
 }

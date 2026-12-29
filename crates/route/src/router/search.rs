@@ -28,6 +28,9 @@ const DOUBLINGS: u32 = 20;
 /// 1 GB.
 const MOST_PLACES: usize = 4_000_000;
 
+/// How much what is left to the goal is weighed where the wanted margins are kept.
+const EAGER: f64 = 1.1;
+
 /// How finely a place is moved, in halvings.
 const HALVINGS: usize = 8;
 
@@ -47,6 +50,16 @@ fn weight(level: u8) -> f64 {
         levels::CLOSE..=levels::LOWEST_AT_SEA => BELOW_MINIMUM,
         _ => BERTH,
     }
+}
+
+/// How eagerly the search makes for the goal with no leg below the level `lowest`.
+///
+/// What is left to the goal is weighed by this. At 1.1 a way is at most a tenth longer than the
+/// shortest over the graph (SPEC-0199, criterion 20), and far fewer places are looked at. Where
+/// margins are given up the cost is not a length, and the least is wanted. With a departure or an
+/// arrival a longer way comes later to each place, maybe into the dark, so the shortest is wanted.
+fn eagerness(lowest: u8, timed: bool) -> f64 {
+    if lowest == 0 && !timed { EAGER } else { 1.0 }
 }
 
 /// The highest margins that a leg keeps, if any that are searched.
@@ -249,12 +262,15 @@ impl Graph {
 
 /// The cheapest way over the graph from the first place to the second.
 ///
+/// `eager` weighs what is left to the goal, see [`eagerness`].
+///
 /// Where there is none, the error is the place nearest the goal that was reached, with how far
 /// was sailed there.
 fn shortest(
     graph: &Graph,
     level: Level<'_>,
     outside: Outside<'_>,
+    eager: f64,
 ) -> Result<Vec<Position>, Option<(Position, f64)>> {
     let Some(&goal) = graph.places.get(1) else {
         return Err(None);
@@ -299,7 +315,7 @@ fn shortest(
                 let more = (metres + out) * weight(kept) - metres;
                 cost += more;
                 open.push(Open {
-                    total: cost + length(at, goal),
+                    total: cost + eager * length(at, goal),
                     cost,
                     sailed,
                     weighed: true,
@@ -341,7 +357,7 @@ fn shortest(
             };
             let metres = length(at, place);
             open.push(Open {
-                total: cost + metres + length(place, goal),
+                total: cost + metres + eager * length(place, goal),
                 cost: cost + metres,
                 sailed: sailed + metres,
                 weighed: false,
@@ -663,7 +679,12 @@ pub(super) fn way(problem: &Problem, water: &Water, lowest: u8) -> Result<Option
     let close_by = [0, 1]
         .map(|end| lowest >= levels::CLOSE && shut(&graph, end, problem.close.length, &passage));
     let level = |from, to, so_far| of(from, to, so_far, close_by);
-    let way = match shortest(&graph, &level, &outside) {
+    let way = match shortest(
+        &graph,
+        &level,
+        &outside,
+        eagerness(lowest, problem.clock().is_some()),
+    ) {
         Ok(way) => way,
         Err(reached) => {
             water

@@ -20,6 +20,7 @@ mod channel;
 mod close;
 mod margins;
 mod sets;
+mod traffic;
 
 const DAY: CheckLimits = CheckLimits {
     draft: 2.0,
