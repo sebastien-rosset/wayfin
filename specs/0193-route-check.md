@@ -61,6 +61,7 @@ A depth, sounding or contour exactly at the required depth is deep enough.
 | Thing | Finding |
 | --- | --- |
 | bridge: closed clearance, else vertical clearance; overhead cable or pipe: safe clearance; conveyor: vertical clearance | blocks when unknown or less than air draft plus clearance overhead; otherwise a note with the clearance and its datum |
+| overhead cable with no safe clearance, where the profile opts in (`cable_margin`, SPEC-0194) | a note that names it as passed on a clearance that is not a safe one, when the charted vertical clearance less the margin is at least air draft plus clearance overhead; otherwise blocks |
 | area where entry is prohibited (RESTRN 7) | blocks |
 | area where entry is restricted or to be avoided (RESTRN 8, 14), military practice area, caution area, traffic separation zone or line, restriction that cannot be read | note |
 | traffic lane, course within 30° of the reverse of its direction | blocks |
@@ -118,6 +119,10 @@ those left out blocks.
 12. **Given** more than 1,000 findings, **then** the answer says so, and is not clear when any blocks.
 13. **Given** a compiled store, **when** a client checks a route through `engine-api`, **then** the
     findings are those above; a directory without a store blocks with no coverage.
+14. **Given** a cable that charts a vertical clearance and no safe one, **then** it blocks, unless the
+    limits state a cable margin and the charted clearance less it is high enough, which is a note that
+    says the clearance is not a safe one. A safe clearance, where charted, is the one that counts; a
+    cable with no clearance at all and a pipe are not passed this way.
 
 ## Design
 
@@ -140,6 +145,7 @@ Ordered by cost of changing later. Merging accepts them as written.
    state one and 53 state a plain vertical clearance, so every cable there blocks. Alternative: use the
    vertical clearance less a margin and note it; that needs ADR-0020 changed, and arcing from a power
    cable is the risk. Recommendation: leave it until a margin is chosen with sailors.
+   Since ADR-0020 was changed, a routing profile may opt in (criterion 14).
 2. **Zone margins as ADR-0020 has them.** 500 m for C, D and U closes channels charted U: of the finest
    zones on the same cells, 40 % are C, D, U. Each such finding says it rests on data quality, so a
    client can tell it apart, and a profile may state less, down to 50 m (SPEC-0194).
@@ -162,6 +168,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
 | 1 to 12 | `route::check::tests` | unit, on features built in the test |
+| 14 | `route::check::tests` | unit |
 | 13 | `crates/engine/tests/charts.rs` | integration, on a compiled store |
 
 ## Out of scope

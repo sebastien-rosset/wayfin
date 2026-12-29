@@ -50,6 +50,9 @@ pub struct CheckLimits {
     /// How far off a lane's direction, or off square to it, a course is not noted, in radians:
     /// 5° to 45°.
     pub lane_angle: f64,
+    /// Where a cable charts no safe clearance, the margin below its charted one at which it is
+    /// passed under, if at all: 0.1 to 50.
+    pub cable_margin: Option<f64>,
 }
 
 /// What a finding is about. Depths and heights are in metres.
@@ -77,6 +80,14 @@ pub enum FindingKind {
     },
     /// A pass under something high enough.
     PassUnder {
+        /// The charted clearance.
+        clearance: f64,
+        /// The datum it is above, as a `VERDAT` code.
+        datum: ChartValue<u8>,
+    },
+    /// A pass under a cable on its charted clearance, which is not a safe one: the routing
+    /// profile opted in to it.
+    PassUnderCharted {
         /// The charted clearance.
         clearance: f64,
         /// The datum it is above, as a `VERDAT` code.

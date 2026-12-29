@@ -40,10 +40,11 @@
             48.3,
             -122.5,
             48.8
-          ]
+          ],
+          "tacoma-narrows": [-122.57, 47.26, -122.53, 47.29]
         }
       },
-      "tree_sha256": "5b3b94b12514ea6433502a6d1a7cc030cd1aad09fc9f2f72bdce60cf75542b02",
+      "tree_sha256": "c483b5e5f4f76dfae7f0d0a0d764d5002d59f74f8532cce53b7c7c864c89c5d2",
       "snapshot_utc": "2026-12-21T04:16:56Z"
     },
     {

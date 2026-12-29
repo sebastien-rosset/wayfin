@@ -167,6 +167,7 @@ fn the_limits_of_a_check_are_the_boat_and_the_profile() {
         structures: 7.0,
         zone_margin: 80.0,
         lane_angle: 0.2,
+        cable_margin: None,
     };
     let expected = CheckLimits {
         draft: 2.1,
@@ -181,6 +182,7 @@ fn the_limits_of_a_check_are_the_boat_and_the_profile() {
         structures: 7.0,
         zone_margin: 80.0,
         lane_angle: 0.2,
+        cable_margin: None,
     };
     assert_eq!(limits(&boat, &settings), expected);
 }
@@ -274,4 +276,40 @@ fn the_zone_margin_and_lane_angle_are_those_of_adr_0020_unless_stated() {
     assert_eq!(found.less_safe, ["zone_margin", "lane_angle"]);
     let careful = cruise("lane_angle = 0.2\n[night]\nlane_angle = 0.6").unwrap();
     assert_eq!(careful.night.lane_angle, 0.2);
+}
+
+// SPEC-0194, criterion 11: the margin under a cable is off unless a document states it, and is
+// then less safe than Standard.
+#[test]
+fn the_cable_margin_is_off_unless_stated() {
+    assert_eq!(STANDARD.cable_margin, None);
+    let off = read("x", "schema = 1\nname = \"X\"").unwrap();
+    assert_eq!(
+        (off.settings.cable_margin, off.night.cable_margin),
+        (None, None)
+    );
+
+    let on = read("x", "schema = 1\nname = \"X\"\ncable_margin = 3.0").unwrap();
+    assert_eq!(
+        (on.settings.cable_margin, on.night.cable_margin),
+        (Some(3.0), Some(3.0))
+    );
+    assert_eq!(on.less_safe, ["cable_margin"]);
+    let boat = BoatDimensions {
+        draft: 2.0,
+        air_draft: 18.0,
+        beam: 4.0,
+    };
+    assert_eq!(limits(&boat, &on.settings).cable_margin, Some(3.0));
+
+    for wrong in [
+        "cable_margin = 0.0",
+        "cable_margin = 51.0",
+        "[night]\ncable_margin = 3.0",
+    ] {
+        assert!(
+            read("x", &format!("schema = 1\nname = \"X\"\n{wrong}")).is_err(),
+            "{wrong}"
+        );
+    }
 }

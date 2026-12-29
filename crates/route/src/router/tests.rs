@@ -27,6 +27,7 @@ const DAY: CheckLimits = CheckLimits {
     structures: 20.0,
     zone_margin: 500.0,
     lane_angle: std::f64::consts::FRAC_PI_6,
+    cable_margin: None,
 };
 
 /// The night keeps farther from unlit marks.
@@ -386,6 +387,22 @@ fn what_is_overhead_or_barred_is_kept_out_of() {
         let (places, length) = route(&by_day(), &with([barred]));
         assert!(length > 2100.0, "{class:?}: {places:?}");
     }
+}
+
+/// SPEC-0199, criterion 16: a cable with only a charted clearance bars the way unless the profile
+/// opts in.
+#[test]
+fn a_cable_is_passed_under_on_its_charted_clearance_when_opted_in() {
+    let cable = || {
+        let across = Shape::Line(vec![m(1000.0, -25_000.0), m(1000.0, 25_000.0)]);
+        thing("B", Class::OverheadCable, across)
+            .values(|v| v.vertical_clearance = Value::Given(40.0))
+    };
+    assert_eq!(none(&by_day(), &with([cable()])), NoRoute::NoWay);
+    let mut opted = by_day();
+    opted.day.cable_margin = Some(5.0);
+    opted.night.cable_margin = Some(5.0);
+    assert_eq!(route(&opted, &with([cable()])).0.len(), 2);
 }
 
 /// Criterion 9.

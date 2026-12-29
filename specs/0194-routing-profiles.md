@@ -46,6 +46,11 @@ lane taken the wrong way in such a cell is found only nearer to the leg. `lane_a
 courses through a lane are not noted: a course within 30° of the reverse of the lane's direction is
 against it and blocks, whatever the angle (SPEC-0193).
 
+One setting has no value in Standard: `cable_margin`, in metres, 0.1 to 50. A document that states
+it has a cable with no safe clearance passed under on its charted one, keeping that far below it
+(ADR-0020, SPEC-0193). Unstated, such a cable is in the way. A stated one is less safe than Standard.
+The night keeps the day's: the night table does not take it.
+
 The limits are those that SPEC-0193 gives the check. A mark without a light is kept at the larger
 of `lit_marks` and `unlit_marks` (SPEC-0193).
 
@@ -103,6 +108,9 @@ check reads the one document it names. The committed JSON Schema is
 10. **Given** a zone margin and a lane angle, **then** the check uses them: a smaller margin narrows
     only zones worse than B, and the angle never changes what is against a lane. Unless stated they
     are 500 m and 30°.
+11. **Given** a document, **then** there is no cable margin unless it states one, which is then used by
+    day and by night and named as less safe than Standard; one outside its limits or in the night
+    table is refused.
 
 ## Design
 
@@ -153,6 +161,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 | --- | --- | --- |
 | 1 to 5 | `route::profile::tests` | unit, property |
 | 10 | `route::profile::tests`, `route::check::tests` | unit |
+| 11 | `route::profile::tests` | unit |
 | 6 | `engine::config::tests` | unit |
 | 7, 8, 9 | `crates/engine/tests/charts/profiles.rs` | integration |
 
