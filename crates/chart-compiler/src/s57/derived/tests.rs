@@ -179,3 +179,15 @@ fn other_features_are_given_no_depths() {
             .any(|w| matches!(w, Warning::NotDerived { .. }))
     );
 }
+
+#[test]
+fn past_the_most_work_for_a_cell_the_rest_are_given_no_depths() {
+    // Criterion 13.
+    let mut cell = CellFile::default();
+    area(&mut cell, 1, -123.0, -122.9, DEPARE, &[(DRVAL1, "5")]);
+    hazard(&mut cell, -122.95, UWTROC, &[]);
+    let read = read_cell(&cell.bytes(), None, &[]).unwrap();
+    let (added, left) = super::depths_within(&read.cell, 0);
+    assert!(added.is_empty());
+    assert_eq!(left, 1);
+}

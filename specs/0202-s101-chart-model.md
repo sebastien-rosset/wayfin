@@ -134,7 +134,8 @@ and S-65 Annex B (clauses 6.1.2 and 6.2) say. Nothing but portrayal reads them.
 12. **Given** a hazard that meets two depth areas, **then** the deeper surrounds it and the shoaler
     bounds its clearance.
 13. **Given** a hazard in unsurveyed water, in an area of unknown depth, or in none, **then** the
-    tables for unknown depth apply, or nothing is derived.
+    tables for unknown depth apply, or nothing is derived; and past the work limit of a cell the
+    remaining hazards get neither, with a warning.
 
 ## Budgets
 
