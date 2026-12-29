@@ -2,6 +2,7 @@
 //! boat's profile, checked as any route is. Pure.
 
 mod kept;
+mod levels;
 mod search;
 #[cfg(test)]
 mod tests;
@@ -9,11 +10,11 @@ mod water;
 
 use engine_api::{
     Area, ChartQueryError, CheckLimits, CheckPoint, CheckedLeg, Finding, FindingKind, LegMethod,
-    NoRoute, RouteCheck, RouteTiming,
+    Margins, NoRoute, RouteCheck, RouteTiming,
 };
 use geodesy::{Distance, Position, rhumb_line, sun};
 
-use crate::check::{Source, check_legs};
+use crate::check::{Source, check_legs, check_legs_within};
 use crate::timing;
 pub use kept::Kept;
 use water::Water;
@@ -44,6 +45,8 @@ pub struct Problem {
     pub day: CheckLimits,
     /// And in the dark.
     pub night: CheckLimits,
+    /// What is not passed where a way keeps it, though less than `day` and `night` want.
+    pub minimum: Margins,
     /// When it is sailed.
     pub timing: RouteTiming,
 }
@@ -59,8 +62,10 @@ pub enum Solved {
         length: Distance,
         /// When each leg is sailed.
         legs: Vec<CheckedLeg>,
-        /// What the check says.
+        /// What the check says, with the margins that each leg was searched under.
         check: RouteCheck,
+        /// Where a wanted margin is not kept.
+        warnings: Vec<Finding>,
     },
     /// None.
     NoRoute(NoRoute),
@@ -81,7 +86,13 @@ impl Problem {
         }
     }
 
-    /// The limits at a place that is `sailed` metres from the end whose time is stated.
+    /// The limits at a place that is `sailed` metres from the end whose time is stated, at a
+    /// level of [`levels`].
+    fn limits_at(&self, place: Position, sailed: f64, level: u8) -> CheckLimits {
+        levels::lowered(self.limits(place, sailed), &self.minimum, level)
+    }
+
+    /// The wanted limits there.
     fn limits(&self, place: Position, sailed: f64) -> CheckLimits {
         let Some((speed, at, arriving)) = self.clock() else {
             return self.night;
@@ -110,27 +121,112 @@ fn points_of(places: &[Position]) -> Vec<CheckPoint> {
         .collect()
 }
 
-/// The legs' times and what the check says of the line.
+/// A line with its legs' times and what the check says of it.
+struct Checked {
+    points: Vec<CheckPoint>,
+    legs: Vec<CheckedLeg>,
+    check: RouteCheck,
+    warnings: Vec<Finding>,
+}
+
+/// The check of the line, each leg with the margins of its level.
 fn checked(
     problem: &Problem,
     places: &[Position],
+    levels: &[u8],
     source: &dyn Source,
-) -> Result<(Vec<CheckPoint>, Vec<CheckedLeg>, RouteCheck), ChartQueryError> {
+) -> Result<Checked, ChartQueryError> {
     let points = points_of(places);
     let legs = timing::legs(&points, &problem.timing).ok_or(ChartQueryError::BadRequest)?;
-    let dark = |leg: usize| legs.get(leg).is_none_or(|leg| leg.night);
-    let check = check_legs(
-        &points,
-        &|leg| {
-            if dark(leg) {
-                problem.night
-            } else {
-                problem.day
-            }
-        },
-        source,
-    )?;
-    Ok((points, legs, check))
+    let wanted = |leg: usize| {
+        if legs.get(leg).is_none_or(|leg| leg.night) {
+            problem.night
+        } else {
+            problem.day
+        }
+    };
+    let used = |leg: usize| {
+        let level = levels.get(leg).copied().unwrap_or(0);
+        levels::lowered(wanted(leg), &problem.minimum, level)
+    };
+    let check = check_legs_within(&points, &used, source)?;
+    let warnings = if levels.iter().all(|&level| level == 0) {
+        Vec::new()
+    } else {
+        let mut found = check_legs(&points, &wanted, source)?.findings;
+        found.retain(|finding| {
+            finding.kind.blocks() && levels.get(finding.leg).is_some_and(|&level| level > 0)
+        });
+        found
+    };
+    Ok(Checked {
+        points,
+        legs,
+        check,
+        warnings,
+    })
+}
+
+/// The route that the search finds in the water with no leg below the level, checked.
+fn attempt(
+    problem: &Problem,
+    water: &mut Water,
+    level: u8,
+    source: &dyn Source,
+) -> Result<Result<Option<Solved>, NoRoute>, ChartQueryError> {
+    water.ruled_at(level);
+    for _ in 0..ROUNDS {
+        let way = match search::way(problem, water, level) {
+            Ok(Some(way)) => way,
+            Ok(None) => break,
+            Err(why) => return Ok(Err(why)),
+        };
+        let found = checked(problem, &way.places, &way.levels, source)?;
+        if found.check.clear {
+            let total = way
+                .places
+                .windows(2)
+                .filter_map(|pair| match pair {
+                    &[from, to] => Some(length(from, to)),
+                    _ => None,
+                })
+                .sum();
+            return Ok(Ok(Some(Solved::Route {
+                points: found.points,
+                length: Distance::from_metres(total),
+                legs: found.legs,
+                check: found.check,
+                warnings: found.warnings,
+            })));
+        }
+        if !water.rule_out(&found.check.findings, problem) {
+            break;
+        }
+    }
+    Ok(Ok(None))
+}
+
+/// The route with the fewest margins given up, when none keeps them all: the highest level at
+/// which there is a way, found by halving.
+fn lower(
+    problem: &Problem,
+    water: &mut Water,
+    source: &dyn Source,
+) -> Result<Result<Option<Solved>, NoRoute>, ChartQueryError> {
+    let (mut without, mut with) = (0, levels::LOWEST);
+    let mut found = match attempt(problem, water, with, source)? {
+        Ok(Some(found)) => found,
+        other => return Ok(other),
+    };
+    while with - without > 1 {
+        let level = u8::midpoint(without, with);
+        match attempt(problem, water, level, source)? {
+            Ok(Some(route)) => (found, with) = (route, level),
+            Ok(None) => without = level,
+            Err(why) => return Ok(Err(why)),
+        }
+    }
+    Ok(Ok(Some(found)))
 }
 
 /// What blocks a boat that is at the place, going towards `to`.
@@ -145,8 +241,8 @@ fn at_end(
     // there is not asked.
     let course = rhumb_line::inverse(place, to).course;
     let next = rhumb_line::direct(place, course, Distance::from_metres(1.0)).unwrap_or(place);
-    let limits = problem.limits(place, sailed);
-    let check = check_legs(&points_of(&[place, next]), &|_| limits, source)?;
+    let limits = problem.limits_at(place, sailed, levels::MINIMUM);
+    let check = check_legs_within(&points_of(&[place, next]), &|_| limits, source)?;
     Ok(check
         .findings
         .into_iter()
@@ -214,6 +310,7 @@ pub fn solve(
     }
 
     let mut searched = false;
+    let mut largest = None;
     for times in [1.0, 2.0] {
         let Some(area) = area(start, goal, times) else {
             break;
@@ -225,34 +322,21 @@ pub fn solve(
             Err(why) => return Ok(Solved::NoRoute(why)),
         };
         water.ends = [start, goal].map(chart::pieces::Point::new).to_vec();
-        for _ in 0..ROUNDS {
-            let places = match search::way(problem, &water) {
-                Ok(Some(places)) => places,
-                Ok(None) => break,
-                Err(_) if searched => break,
-                Err(why) => return Ok(Solved::NoRoute(why)),
-            };
-            let (points, legs, check) = checked(problem, &places, source)?;
-            if check.clear {
-                let total = places
-                    .windows(2)
-                    .filter_map(|pair| match pair {
-                        &[from, to] => Some(length(from, to)),
-                        _ => None,
-                    })
-                    .sum();
-                return Ok(Solved::Route {
-                    points,
-                    length: Distance::from_metres(total),
-                    legs,
-                    check,
-                });
-            }
-            if !water.rule_out(&check.findings, problem) {
-                break;
-            }
+        match attempt(problem, &mut water, 0, source)? {
+            Ok(Some(found)) => return Ok(found),
+            Ok(None) => {}
+            Err(_) if searched => break,
+            Err(why) => return Ok(Solved::NoRoute(why)),
         }
-        searched = true;
+        (searched, largest) = (true, Some(water));
+    }
+    // No way keeps what is wanted, however long.
+    if let Some(mut water) = largest {
+        match lower(problem, &mut water, source)? {
+            Ok(Some(found)) => return Ok(found),
+            Ok(None) => {}
+            Err(why) => return Ok(Solved::NoRoute(why)),
+        }
     }
     Ok(Solved::NoRoute(NoRoute::NoWay))
 }

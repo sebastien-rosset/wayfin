@@ -8,11 +8,14 @@ use chart::pieces::{Piece, Point, Shape};
 use chart::plane::{Plane, Xy};
 use chart::query::Stored;
 use chart::record::Record;
-use engine_api::Area;
+use engine_api::{Area, Margins};
 use geodesy::sun;
 
 use super::*;
+
 use crate::check::Revision;
+
+mod margins;
 
 const DAY: CheckLimits = CheckLimits {
     draft: 2.0,
@@ -34,6 +37,17 @@ const DAY: CheckLimits = CheckLimits {
 const NIGHT: CheckLimits = CheckLimits {
     unlit_marks: 150.0,
     ..DAY
+};
+
+/// Never nearer than the wanted values, so that only what is below them is given up.
+const LEAST: Margins = Margins {
+    under_keel: 0.5,
+    land: 50.0,
+    dangers: 40.0,
+    lit_marks: 30.0,
+    unlit_marks: 30.0,
+    structures: 20.0,
+    zone_margin: 500.0,
 };
 
 /// Noon and midnight at midsummer.
@@ -212,6 +226,7 @@ fn problem(timing: RouteTiming) -> Problem {
         goal: at(2000.0, 0.0),
         day: DAY,
         night: NIGHT,
+        minimum: LEAST,
         timing,
     }
 }
@@ -231,8 +246,10 @@ fn route(problem: &Problem, chart: &Chart) -> (Vec<Position>, f64) {
             length,
             legs,
             check,
+            warnings,
         } => {
             assert!(check.clear, "{check:?}");
+            assert_eq!(warnings, []);
             assert_eq!(legs.len() + 1, points.len());
             let places: Vec<_> = points.iter().map(|p| p.position).collect();
             assert_eq!(places.first(), Some(&problem.start));
@@ -356,7 +373,8 @@ fn a_gap_is_taken_when_it_is_wide_enough() {
     let (problem, chart) = walls(200.0);
     let (places, _) = route(&problem, &chart);
     assert!(passes(&places, 1000.0, 0.0) < 50.0);
-    let (problem, chart) = walls(100.0);
+    // Narrower than the boat.
+    let (problem, chart) = walls(3.0);
     assert_eq!(none(&problem, &chart), NoRoute::NoWay);
 }
 

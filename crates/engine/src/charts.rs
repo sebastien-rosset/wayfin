@@ -117,6 +117,7 @@ impl ChartRead for Charts {
             goal: problem.goal,
             day: route::profile::limits(&problem.boat, &profile.settings),
             night: route::profile::limits(&problem.boat, &profile.night),
+            minimum: profile.minimum,
             timing: problem.timing,
         };
         Ok(match route::router::solve(&wanted, self, &self.kept)? {
@@ -126,9 +127,11 @@ impl ChartRead for Charts {
                 length,
                 legs,
                 check,
+                warnings,
             } => RouteAnswer::Route(Box::new(PlannedRoute {
                 points,
                 length,
+                warnings,
                 checked: CheckedRoute {
                     profile,
                     legs,
