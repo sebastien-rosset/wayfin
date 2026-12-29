@@ -11,7 +11,7 @@ use engine_api::NoRoute;
 use geodesy::{Position, rhumb_line};
 
 use super::water::Water;
-use super::{Problem, length};
+use super::{Problem, length, levels};
 
 /// The nearest to the end of a mesh edge that a place is put, in metres. Each next place is twice
 /// as far, so that one lies just outside a margin of any width.
@@ -31,11 +31,32 @@ const MOST_PLACES: usize = 4_000_000;
 /// How finely a place is moved, in halvings.
 const HALVINGS: usize = 8;
 
+/// What a metre below what is wanted counts for, and one below the minimum: each so much that the
+/// way is long rather than lowered.
+const BELOW_WANTED: f64 = 1_000.0;
+const BELOW_MINIMUM: f64 = 1_000_000.0;
+
+/// What a metre of a leg of the level counts for.
+fn weight(level: u8) -> f64 {
+    match level {
+        0 => 1.0,
+        1..=levels::MINIMUM => BELOW_WANTED,
+        _ => BELOW_MINIMUM,
+    }
+}
+
+/// The highest margins that a leg keeps, if any that are searched.
+type Level<'a> = &'a dyn Fn(Position, Position, f64) -> Option<u8>;
+
 /// A way to a place, to be looked at.
 struct Open {
-    /// The distance sailed and what is left as the crow flies.
+    /// The cost and what is left as the crow flies.
     total: f64,
+    /// The distance sailed, each metre weighed by the margins kept there.
+    cost: f64,
     sailed: f64,
+    /// Whether the last leg has been looked at, and so `cost` is what it is.
+    weighed: bool,
     node: usize,
     parent: usize,
 }
@@ -98,7 +119,14 @@ fn holds(triangle: &Triangle, at: Position) -> bool {
 
 impl Graph {
     /// None when the water has more than `most` places.
-    fn new(water: &Water, problem: &Problem, ends: [Position; 2], most: usize) -> Option<Self> {
+    fn new(
+        water: &Water,
+        problem: &Problem,
+        ends: [Position; 2],
+        lowest: u8,
+        most: usize,
+    ) -> Option<Self> {
+        let floats = levels::lowered(problem.day, &problem.minimum, lowest);
         let triangles = water.triangles();
         let mut graph = Self {
             places: ends.to_vec(),
@@ -116,7 +144,7 @@ impl Graph {
                     }
                 }
             }
-            if !Water::navigable(triangle, &problem.day) {
+            if !Water::navigable(triangle, &floats) {
                 continue;
             }
             for side in 0..3_u8 {
@@ -127,7 +155,7 @@ impl Graph {
                 let Some(other) = triangles.get(next) else {
                     continue;
                 };
-                if next < number || !Water::navigable(other, &problem.day) {
+                if next < number || !Water::navigable(other, &floats) {
                     continue;
                 }
                 let corner = |i: u8| triangle.corners.get(usize::from(i % 3)).copied();
@@ -166,21 +194,23 @@ impl Graph {
     }
 }
 
-/// The shortest way over the graph from the first place to the second.
-fn shortest(
-    graph: &Graph,
-    clear: &dyn Fn(Position, Position, f64) -> bool,
-) -> Option<Vec<Position>> {
+/// The cheapest way over the graph from the first place to the second.
+fn shortest(graph: &Graph, level: Level<'_>) -> Option<Vec<Position>> {
     let goal = *graph.places.get(1)?;
     let mut parents: Vec<Option<usize>> = vec![None; graph.places.len()];
+    let mut costs = vec![0.0; graph.places.len()];
     let mut open = BinaryHeap::from([Open {
         total: 0.0,
+        cost: 0.0,
         sailed: 0.0,
+        weighed: true,
         node: 0,
         parent: 0,
     }]);
     while let Some(Open {
+        mut cost,
         sailed,
+        weighed,
         node,
         parent,
         ..
@@ -192,10 +222,28 @@ fn shortest(
         let at = *graph.places.get(node)?;
         let from = *graph.places.get(parent)?;
         // A leg is looked at only when it would be the way there.
-        if node != parent && !clear(from, at, sailed - length(from, at)) {
-            continue;
+        if node != parent && !weighed {
+            let metres = length(from, at);
+            let Some(kept) = level(from, at, sailed - metres) else {
+                continue;
+            };
+            if kept > 0 {
+                // Dearer than it was taken to be: another way there may be cheaper.
+                let more = metres * (weight(kept) - 1.0);
+                cost += more;
+                open.push(Open {
+                    total: cost + length(at, goal),
+                    cost,
+                    sailed,
+                    weighed: true,
+                    node,
+                    parent,
+                });
+                continue;
+            }
         }
         *parents.get_mut(node)? = Some(parent);
+        *costs.get_mut(node)? = cost;
         if node == 1 {
             let mut way = vec![at];
             let mut back = node;
@@ -216,10 +264,12 @@ fn shortest(
             let Some(&place) = graph.places.get(next) else {
                 return;
             };
-            let sailed = sailed + length(at, place);
+            let metres = length(at, place);
             open.push(Open {
-                total: sailed + length(place, goal),
-                sailed,
+                total: cost + metres + length(place, goal),
+                cost: cost + metres,
+                sailed: sailed + metres,
+                weighed: false,
                 node: next,
                 parent: node,
             });
@@ -254,9 +304,22 @@ fn sailed(way: &[Position]) -> Vec<f64> {
     out
 }
 
+/// Whether the leg keeps at least the margins of the level.
+fn keeps(level: Level<'_>, from: Position, to: Position, so_far: f64, least: u8) -> bool {
+    level(from, to, so_far).is_some_and(|kept| kept <= least)
+}
+
 /// Leaves out the places that the way does not need.
-fn shortened(way: &[Position], clear: &dyn Fn(Position, Position, f64) -> bool) -> Vec<Position> {
+fn shortened(way: &[Position], level: Level<'_>) -> Vec<Position> {
     let along = sailed(way);
+    let legs: Vec<u8> = way
+        .windows(2)
+        .zip(&along)
+        .map(|(pair, &so_far)| match pair {
+            &[from, to] => level(from, to, so_far).unwrap_or(u8::MAX),
+            _ => u8::MAX,
+        })
+        .collect();
     let mut kept: Vec<Position> = way.first().copied().into_iter().collect();
     let mut at = 0;
     for _ in 1..way.len() {
@@ -266,7 +329,13 @@ fn shortened(way: &[Position], clear: &dyn Fn(Position, Position, f64) -> bool) 
         let (Some(&from), Some(&before)) = (way.get(at), along.get(at)) else {
             break;
         };
-        let reaches = |j: usize| way.get(j).is_some_and(|&to| clear(from, to, before));
+        // A leg that takes the place of others keeps what the best of them kept.
+        let reaches = |j: usize| {
+            let replaced = legs.get(at..j).and_then(|legs| legs.iter().min());
+            let replaced = replaced.copied().unwrap_or(u8::MAX);
+            way.get(j)
+                .is_some_and(|&to| keeps(level, from, to, before, replaced))
+        };
         // Ever farther, then halving: trying every place from the far end takes the square.
         let (mut next, mut step) = (at + 1, 1);
         let mut beyond = way.len();
@@ -291,7 +360,7 @@ fn shortened(way: &[Position], clear: &dyn Fn(Position, Position, f64) -> bool) 
 }
 
 /// Moves each place towards the straight line past it, as far as both its legs stay clear.
-fn pulled(way: &mut [Position], clear: &dyn Fn(Position, Position, f64) -> bool) {
+fn pulled(way: &mut [Position], level: Level<'_>) {
     for _ in 0..PULLS {
         let along = sailed(way);
         for k in 1..way.len().saturating_sub(1) {
@@ -301,6 +370,9 @@ fn pulled(way: &mut [Position], clear: &dyn Fn(Position, Position, f64) -> bool)
                 continue;
             };
             let first = length(before, here);
+            let was = |from, to, so_far| level(from, to, so_far).unwrap_or(u8::MAX);
+            let one = was(before, here, so_far);
+            let other = was(here, after, so_far + first);
             let target = part(
                 before,
                 after,
@@ -310,8 +382,8 @@ fn pulled(way: &mut [Position], clear: &dyn Fn(Position, Position, f64) -> bool)
             for _ in 0..HALVINGS {
                 let t = f64::midpoint(good, bad);
                 let moved = part(here, target, t);
-                if clear(before, moved, so_far)
-                    && clear(moved, after, so_far + length(before, moved))
+                if keeps(level, before, moved, so_far, one)
+                    && keeps(level, moved, after, so_far + length(before, moved), other)
                 {
                     good = t;
                 } else {
@@ -325,8 +397,14 @@ fn pulled(way: &mut [Position], clear: &dyn Fn(Position, Position, f64) -> bool)
     }
 }
 
-/// The way from the start to the goal, if one is found.
-pub(super) fn way(problem: &Problem, water: &Water) -> Result<Option<Vec<Position>>, NoRoute> {
+/// A way, and the margins that each of its legs keeps.
+pub(super) struct Way {
+    pub(super) places: Vec<Position>,
+    pub(super) levels: Vec<u8>,
+}
+
+/// The way from the start to the goal with no leg below the level `lowest`, if one is found.
+pub(super) fn way(problem: &Problem, water: &Water, lowest: u8) -> Result<Option<Way>, NoRoute> {
     // With an arrival the times are counted back from the goal, and so the search goes.
     let back = problem.clock().is_some_and(|(.., arriving)| arriving);
     let ends = if back {
@@ -334,22 +412,45 @@ pub(super) fn way(problem: &Problem, water: &Water) -> Result<Option<Vec<Positio
     } else {
         [problem.start, problem.goal]
     };
-    let clear = |from: Position, to: Position, so_far: f64| {
+    let level = |from: Position, to: Position, so_far: f64| {
         let far = so_far + length(from, to);
-        let one = problem.limits(from, so_far);
-        let other = problem.limits(to, far);
         let (first, second) = if back { (to, from) } else { (from, to) };
-        water.clear(first, second, &one) && (one == other || water.clear(first, second, &other))
+        let clear = |kept: u8| {
+            let one = problem.limits_at(from, so_far, kept);
+            let other = problem.limits_at(to, far, kept);
+            water.clear(first, second, &one) && (one == other || water.clear(first, second, &other))
+        };
+        // Wanted, the minimum, then the lowest that is searched, each once.
+        let minimum = lowest.min(levels::MINIMUM);
+        let tried = [
+            Some(0),
+            (minimum > 0).then_some(minimum),
+            (lowest > minimum).then_some(lowest),
+        ];
+        tried.into_iter().flatten().find(|&kept| clear(kept))
     };
-    let graph = Graph::new(water, problem, ends, MOST_PLACES).ok_or(NoRoute::TooMuch)?;
-    let Some(way) = shortest(&graph, &clear) else {
+    let graph = Graph::new(water, problem, ends, lowest, MOST_PLACES).ok_or(NoRoute::TooMuch)?;
+    let Some(way) = shortest(&graph, &level) else {
         return Ok(None);
     };
-    let mut way = shortened(&way, &clear);
-    pulled(&mut way, &clear);
-    let mut way = shortened(&way, &clear);
+    let mut places = shortened(&way, &level);
+    pulled(&mut places, &level);
+    let mut places = shortened(&places, &level);
+    let along = sailed(&places);
+    let mut kept: Vec<u8> = places
+        .windows(2)
+        .zip(along)
+        .map(|(pair, so_far)| match pair {
+            &[from, to] => level(from, to, so_far).unwrap_or(lowest),
+            _ => lowest,
+        })
+        .collect();
     if back {
-        way.reverse();
+        places.reverse();
+        kept.reverse();
     }
-    Ok(Some(way))
+    Ok(Some(Way {
+        places,
+        levels: kept,
+    }))
 }
