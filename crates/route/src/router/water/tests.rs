@@ -88,6 +88,7 @@ fn westbound_lane() -> Water {
         east: 10.05,
     };
     Water {
+        stopped: std::cell::Cell::default(),
         built: Arc::new(Built {
             index: Index::build(&area, &[], &[]).unwrap(),
             bars: vec![lane],

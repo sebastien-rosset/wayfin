@@ -185,13 +185,10 @@ Unless stated, "solved" means solved with a test profile whose accuracy target i
     course along those legs is sent to the autopilot. **Given** also a longer way that keeps the
     minimum, **then** the route takes it.
 
-Not implemented: #850, criteria 28
 
 ## Design
 
 No UI in this spec. Results are checked as data.
-
-Criterion 28 is met but for naming the breakwater (#850).
 
 ## Budgets
 
