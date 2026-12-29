@@ -54,8 +54,8 @@ impl Source for Store {
 /// A latitude and a longitude.
 type Place = (f64, f64);
 
-/// The route of each pair of places, which must be clear.
-fn run(region: &str, pairs: &[(Place, Place)]) -> Vec<Vec<Position>> {
+/// The charts of every exchange set of a region, compiled.
+fn compiled(region: &str) -> (Dir, Store) {
     let dir =
         Dir(std::env::temp_dir().join(format!("noaa-router-{region}-{}", std::process::id())));
     std::fs::create_dir_all(&dir.0).unwrap();
@@ -68,8 +68,12 @@ fn run(region: &str, pairs: &[(Place, Place)]) -> Vec<Vec<Position>> {
         }
     }
     let store = Store(Charts::open(&dir.0).unwrap());
-    // A boat of 2 m draft with the clearances of the Standard profile.
-    let limits = CheckLimits {
+    (dir, store)
+}
+
+/// A boat of 2 m draft with the clearances of the Standard profile.
+fn standard() -> CheckLimits {
+    CheckLimits {
         draft: 2.0,
         under_keel: 0.5,
         air_draft: 18.0,
@@ -82,21 +86,32 @@ fn run(region: &str, pairs: &[(Place, Place)]) -> Vec<Vec<Position>> {
         structures: 20.0,
         zone_margin: 500.0,
         lane_angle: std::f64::consts::FRAC_PI_6,
+        cable_margin: None,
+    }
+}
+
+fn at((latitude, longitude): Place) -> Position {
+    Position::from_degrees(latitude, longitude).unwrap()
+}
+
+fn solved(store: &Store, (start, goal): (Place, Place), limits: CheckLimits) -> Solved {
+    let problem = Problem {
+        start: at(start),
+        goal: at(goal),
+        day: limits,
+        night: limits,
+        timing: RouteTiming::Any,
     };
-    let at = |latitude, longitude| Position::from_degrees(latitude, longitude).unwrap();
-    // Off Shilshole to off Edmonds, off Elliott Bay to off Kingston, and on to Port Townsend.
+    solve(&problem, store, &Kept::default()).unwrap()
+}
+
+/// The route of each pair of places, which must be clear.
+fn run(region: &str, pairs: &[(Place, Place)]) -> Vec<Vec<Position>> {
+    let (_dir, store) = compiled(region);
     let mut routes = Vec::new();
-    for &(start, goal) in pairs {
-        let (start, goal) = (at(start.0, start.1), at(goal.0, goal.1));
+    for &pair in pairs {
         let began = Instant::now();
-        let problem = Problem {
-            start,
-            goal,
-            day: limits,
-            night: limits,
-            timing: RouteTiming::Any,
-        };
-        let solved = solve(&problem, &store, &Kept::default()).unwrap();
+        let solved = solved(&store, pair, standard());
         let took = began.elapsed();
         match solved {
             Solved::Route {
@@ -113,7 +128,7 @@ fn run(region: &str, pairs: &[(Place, Place)]) -> Vec<Vec<Position>> {
                 assert!(check.clear);
                 routes.push(points.iter().map(|p| p.position).collect());
             }
-            Solved::NoRoute(why) => panic!("{start:?} to {goal:?}: {why:?}, {took:?}"),
+            Solved::NoRoute(why) => panic!("{pair:?}: {why:?}, {took:?}"),
         }
     }
     routes
@@ -130,6 +145,29 @@ fn routes_across_puget_sound_are_found() {
             ((47.690, -122.430), (48.160, -122.740)),
         ],
     );
+}
+
+/// SPEC-0199, criterion 16: the cables over Tacoma Narrows chart 60.9 m and no safe clearance.
+#[test]
+#[ignore = "compiles the NOAA cells of Washington; run in release"]
+fn tacoma_narrows_is_passed_only_when_the_profile_opts_in_for_cables() {
+    let (_dir, store) = compiled("enc-wa");
+    let narrows = ((47.235, -122.565), (47.305, -122.545));
+    // A zone margin of 500 m leaves no room in the sound.
+    let off = CheckLimits {
+        zone_margin: 50.0,
+        ..standard()
+    };
+    let without = solved(&store, narrows, off);
+    assert!(matches!(without, Solved::NoRoute(_)), "a route");
+    let opted = CheckLimits {
+        cable_margin: Some(5.0),
+        ..off
+    };
+    match solved(&store, narrows, opted) {
+        Solved::Route { check, .. } => assert!(check.clear),
+        Solved::NoRoute(why) => panic!("{why:?}"),
+    }
 }
 
 #[test]

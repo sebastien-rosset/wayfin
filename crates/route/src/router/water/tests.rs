@@ -150,6 +150,7 @@ fn a_lane_is_kept_strictly_except_from_an_end_in_it() {
         structures: 20.0,
         zone_margin: 500.0,
         lane_angle: std::f64::consts::FRAC_PI_6,
+        cable_margin: None,
     };
     let at = |x, y| Xy { x, y };
     // Course 045, which is 135° from the lane's direction.
