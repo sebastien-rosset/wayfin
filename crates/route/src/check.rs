@@ -66,7 +66,7 @@ const WIDEST: f64 = 500.0;
 const LEAST_ZONE_MARGIN: f64 = 50.0;
 
 /// The largest clearance that a limit may ask for.
-const LARGEST_CLEARANCE: f64 = 1_000.0;
+const LARGEST_CLEARANCE: f64 = 3_704.0;
 
 /// How far apart a light and its mark may be charted.
 const SAME_PLACE: f64 = 1.0;

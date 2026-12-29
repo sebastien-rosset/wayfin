@@ -75,11 +75,11 @@ fn every_limit_has_its_own_range() {
         (|l, v| l.beam = v, f64::MIN_POSITIVE, 40.0),
         (|l, v| l.under_keel = v, 0.1, 50.0),
         (|l, v| l.overhead = v, 0.1, 50.0),
-        (|l, v| l.land = v, 1.0, 1000.0),
-        (|l, v| l.dangers = v, 1.0, 1000.0),
-        (|l, v| l.lit_marks = v, 1.0, 1000.0),
-        (|l, v| l.unlit_marks = v, 1.0, 1000.0),
-        (|l, v| l.structures = v, 1.0, 1000.0),
+        (|l, v| l.land = v, 1.0, 3704.0),
+        (|l, v| l.dangers = v, 1.0, 3704.0),
+        (|l, v| l.lit_marks = v, 1.0, 3704.0),
+        (|l, v| l.unlit_marks = v, 1.0, 3704.0),
+        (|l, v| l.structures = v, 1.0, 3704.0),
     ];
     for (set, least, most) in ranges {
         for (value, ok) in [
@@ -237,8 +237,8 @@ fn a_position_takes_what_it_states_else_the_worst_zone_that_near() {
     let pieces_of = piece(&zone);
     let zone = stored(&zone, &pieces_of);
     let far = |distance| margin(&stored(&bare, &pieces), vec![&zone], 0.5, distance);
-    assert_eq!(far(1502.0), 50.0);
-    assert_eq!(far(1502.5), 5.0);
+    assert_eq!(far(4206.0), 50.0);
+    assert_eq!(far(4206.5), 5.0);
 }
 
 fn quality_of(_: &Record) -> Quality {

@@ -31,11 +31,11 @@ All are in SI units. For all but `lane_angle` larger is safer and the least valu
 | --- | --- | --- | --- |
 | `under_keel` | under the keel | 0.1 to 50 | 0.5 |
 | `overhead` | above the mast | 0.1 to 50 | 1 |
-| `land` | from land and coastline | 1 to 1,000 | 50 |
-| `dangers` | from shoals, dangers and unsurveyed water | 1 to 1,000 | 50 |
-| `lit_marks` | from marks with a light | 1 to 1,000 | 20 |
-| `unlit_marks` | from marks without one | 1 to 1,000 | 30 |
-| `structures` | from structures in the water | 1 to 1,000 | 20 |
+| `land` | from land and coastline | 1 to 3,704 | 50 |
+| `dangers` | from shoals, dangers and unsurveyed water | 1 to 3,704 | 50 |
+| `lit_marks` | from marks with a light | 1 to 3,704 | 20 |
+| `unlit_marks` | from marks without one | 1 to 3,704 | 30 |
+| `structures` | from structures in the water | 1 to 3,704 | 20 |
 | `zone_margin` | the margin of position of zones of confidence C, D and U (ADR-0020), in metres | 50 to 500 | 500 |
 | `lane_angle` | how far off a traffic lane's direction, or off square to it, a course is not noted, in radians | 0.0873 (5°) to 0.785 (45°) | 0.524 (30°) |
 

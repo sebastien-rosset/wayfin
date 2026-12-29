@@ -77,6 +77,35 @@ pub struct ProfileSettings {
     pub cable_margin: Option<f64>,
 }
 
+/// The margins of one set other than the wanted passage one (ADR-0020), in metres. What a set
+/// does not have, as the clearance above the mast, is the same in every set.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Margins {
+    /// Under the keel.
+    pub under_keel: f64,
+    /// From land and coastline.
+    pub land: f64,
+    /// From shoals, dangers and unsurveyed water.
+    pub dangers: f64,
+    /// From marks with a light.
+    pub lit_marks: f64,
+    /// From marks without one.
+    pub unlit_marks: f64,
+    /// From structures in the water.
+    pub structures: f64,
+    /// The margin of position of zones of confidence C, D and U.
+    pub zone_margin: f64,
+}
+
+/// What applies when leaving and arriving, day and night.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CloseQuarters {
+    /// Its margins.
+    pub margins: Margins,
+    /// The longest a way under them may be, from one end.
+    pub length: f64,
+}
+
 /// A routing profile.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RoutingProfile {
@@ -84,12 +113,17 @@ pub struct RoutingProfile {
     pub id: String,
     /// What the crew calls it.
     pub name: String,
-    /// Every setting by day.
+    /// Every setting by day; on passage, the wanted values.
     pub settings: ProfileSettings,
     /// Every setting at night: the safer of day and night.
     pub night: ProfileSettings,
+    /// What is never passed on passage, day and night.
+    pub minimum: Margins,
+    /// The set for leaving and arriving.
+    pub close_quarters: CloseQuarters,
     /// The names of the settings that are less safe than those of the shipped Standard profile;
-    /// `night.<name>` for one at night.
+    /// `night.<name>`, `minimum.<name>` or `close_quarters.<name>` for one of a set other than the
+    /// wanted one by day.
     pub less_safe: Vec<String>,
 }
 

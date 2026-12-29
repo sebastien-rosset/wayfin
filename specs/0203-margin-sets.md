@@ -30,6 +30,7 @@ length = 1000.0
 
 | Setting | Wanted (Standard) | Minimum (Standard) | Close quarters (Standard) |
 | --- | --- | --- | --- |
+| 1 | `route::profile::tests` (`standard_has_the_three_sets_of_the_spec` and the three after it) | unit |
 | `land` | 50 | 25 | 0.5 |
 | `dangers` | 50 | 25 | 0.5 |
 | `lit_marks` | 20 | 10 | 0.5 |
@@ -42,12 +43,12 @@ length = 1000.0
 All in metres. Passage clearances go up to 2 NM (3,704 m). A minimum is at most its wanted value,
 and a minimum not stated is the smaller of Standard's and the wanted value. Close-quarters
 clearances and `zone_margin` go down to 0, `under_keel` to 0.1, `length` is 50 to 5,000. `overhead`
-and `cable_margin` are the same in every set. The night table changes wanted values only, and a
-minimum is raised to no more than it was.
+and `cable_margin` are the same in every set. The night table changes wanted values only: the
+minima and the close-quarters values are the same day and night.
 
 ## Acceptance criteria
 
-Not implemented: #815
+Not implemented: #815, criteria 2 to 12
 
 1. **Given** a profile document with the two tables, **then** each set has the values stated and
    Standard's where it states none; a minimum above its wanted value, a value outside its limits or
@@ -107,6 +108,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
+| 1 | `route::profile::tests` (`standard_has_the_three_sets_of_the_spec` and the three after it) | unit |
 
 ## Out of scope
 

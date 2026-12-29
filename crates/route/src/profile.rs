@@ -7,10 +7,17 @@ mod tests;
 use config::Kind;
 use config::Literal;
 use config::document::{Document, DocumentType, Field, Record, TableField};
-use engine_api::{BoatDimensions, CheckLimits, ProfileSettings, RoutingProfile};
+use engine_api::{
+    BoatDimensions, CheckLimits, CloseQuarters, Margins, ProfileSettings, RoutingProfile,
+};
 
 /// The id of the shipped profile.
 pub const STANDARD_ID: &str = "standard";
+
+mod sets;
+
+/// The furthest a passage clearance reaches: 2 NM.
+const FURTHEST: f64 = 3_704.0;
 
 /// Which way a setting is safer (ADR-0017). The limit on the unsafe side is its floor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,7 +83,7 @@ macro_rules! settings {
                 default: Some(Literal::Number($standard)),
                 description: $description,
             }),+],
-            tables: &[TableField {
+            tables: &[sets::MINIMUM, sets::CLOSE_QUARTERS, TableField {
                 name: NIGHT,
                 fields: &[$(Field {
                     name: stringify!($field),
@@ -170,13 +177,13 @@ const USUAL_ANGLE: f64 = std::f64::consts::FRAC_PI_6;
 settings! {
     under_keel: "m", 0.1..=50.0, 0.5, Larger, "The clearance under the keel.";
     overhead: "m", 0.1..=50.0, 1.0, Larger, "The clearance above the mast.";
-    land: "m", 1.0..=1000.0, 50.0, Larger, "The clearance from land and coastline.";
-    dangers: "m", 1.0..=1000.0, 50.0, Larger,
+    land: "m", 1.0..=FURTHEST, 50.0, Larger, "The clearance from land and coastline.";
+    dangers: "m", 1.0..=FURTHEST, 50.0, Larger,
         "The clearance from shoals, dangers and unsurveyed water.";
-    lit_marks: "m", 1.0..=1000.0, 20.0, Larger, "The clearance from marks with a light.";
-    unlit_marks: "m", 1.0..=1000.0, 30.0, Larger, "The clearance from marks without a light.",
+    lit_marks: "m", 1.0..=FURTHEST, 20.0, Larger, "The clearance from marks with a light.";
+    unlit_marks: "m", 1.0..=FURTHEST, 30.0, Larger, "The clearance from marks without a light.",
         night 50.0;
-    structures: "m", 1.0..=1000.0, 20.0, Larger, "The clearance from structures in the water.";
+    structures: "m", 1.0..=FURTHEST, 20.0, Larger, "The clearance from structures in the water.";
     zone_margin: "m", 50.0..=500.0, 500.0, Larger,
         "The margin of position of zones of confidence C, D and U.";
     lane_angle: "rad", LEAST_ANGLE..=MOST_ANGLE, USUAL_ANGLE, Smaller,
@@ -211,14 +218,25 @@ fn less_safe(day: &ProfileSettings, night: &ProfileSettings) -> Vec<String> {
 }
 
 /// A profile of these settings.
-fn profile(id: &str, name: &str, day: ProfileSettings, table: Option<&Record>) -> RoutingProfile {
+fn profile(
+    id: &str,
+    name: &str,
+    day: ProfileSettings,
+    table: Option<&Record>,
+    minimum: Margins,
+    close_quarters: CloseQuarters,
+) -> RoutingProfile {
     let night = at_night(&day, table);
+    let mut less_safe = less_safe(&day, &night);
+    less_safe.extend(sets::less_safe(&minimum, &close_quarters));
     RoutingProfile {
         id: id.to_owned(),
         name: name.to_owned(),
-        less_safe: less_safe(&day, &night),
+        less_safe,
         settings: day,
         night,
+        minimum,
+        close_quarters,
     }
 }
 
@@ -235,7 +253,14 @@ pub fn is_id(text: &str) -> bool {
 /// The shipped profile.
 #[must_use]
 pub fn standard() -> RoutingProfile {
-    profile(STANDARD_ID, "Standard", STANDARD, None)
+    profile(
+        STANDARD_ID,
+        "Standard",
+        STANDARD,
+        None,
+        sets::STANDARD_MINIMUM,
+        sets::STANDARD_CLOSE_QUARTERS,
+    )
 }
 
 /// The profile that the document of this id describes, or everything that is wrong with it.
@@ -254,11 +279,15 @@ pub fn read(id: &str, text: &str) -> Result<RoutingProfile, Vec<String>> {
     }
     let document: Document = DOCUMENT.parse(text)?;
     let fields = &document.fields;
+    let day = stated(fields);
+    let minimum = sets::minimum(&day, document.table(sets::MINIMUM.name).first())?;
     Ok(profile(
         id,
         fields.text(NAME.name).unwrap_or_default(),
-        stated(fields),
+        day,
         document.table(NIGHT).first(),
+        minimum,
+        sets::close_quarters(document.table(sets::CLOSE_QUARTERS.name).first()),
     ))
 }
 
