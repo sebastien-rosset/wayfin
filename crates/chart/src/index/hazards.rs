@@ -9,7 +9,7 @@ use super::mesh::{Triangle, Water};
 use crate::cover::{grown, overlap};
 use crate::model::{Class, Header};
 use crate::pieces::{Point, Shape};
-use crate::plane::{between, edge_to_edge, point_to_edge};
+use crate::plane::{along, between, edge_to_edge, point_to_edge};
 use crate::query::{MARKS, STRUCTURES, Stored, usage_of};
 
 /// The side of a square of the grid, in metres.
@@ -137,11 +137,11 @@ impl Ring {
         if !overlap(self.bounds, grown((at, at), 0.0)) {
             return false;
         }
-        let crossings = self
-            .bands
-            .get(self.band(at.y))
-            .into_iter()
-            .flatten()
+        let Some(band) = self.bands.get(self.band(at.y)) else {
+            return false;
+        };
+        let crossings = band
+            .iter()
             .filter(|(a, b)| {
                 (a.y > at.y) != (b.y > at.y)
                     && at.x < a.x + (at.y - a.y) / (b.y - a.y) * (b.x - a.x)
@@ -164,7 +164,7 @@ pub(crate) struct Detail {
 
 impl Detail {
     pub(crate) fn new(flat: &Flat, features: &[Stored<'_>], cells: &[Header]) -> Self {
-        let coverage = features
+        let mut coverage: Vec<(String, u8, Ring)> = features
             .iter()
             .filter(|f| {
                 f.class == Class::Coverage
@@ -178,6 +178,8 @@ impl Detail {
                 })
             })
             .collect();
+        // The most detailed first, so that the first that holds a place decides its level.
+        coverage.sort_by_key(|&(_, usage, _)| std::cmp::Reverse(usage));
         let usages = cells
             .iter()
             .map(|cell| (cell.name.clone(), usage_of(cells, &cell.name)))
@@ -189,9 +191,8 @@ impl Detail {
     pub(crate) fn level(&self, at: Xy) -> Option<u8> {
         self.coverage
             .iter()
-            .filter(|(_, _, ring)| ring.holds(at))
+            .find(|(_, _, ring)| ring.holds(at))
             .map(|&(_, usage, _)| usage)
-            .max()
     }
 
     /// Whether what the cell says of the place counts, apart from dangers.
@@ -200,6 +201,15 @@ impl Detail {
             None => true,
             Some(usage) => usage >= self.level(at).unwrap_or(0),
         }
+    }
+
+    /// [`Self::decides`] for a place whose level is known.
+    pub(crate) fn decides_at(&self, cell: &str, level: u8) -> bool {
+        self.usages
+            .get(cell)
+            .copied()
+            .flatten()
+            .is_none_or(|usage| usage >= level)
     }
 }
 
@@ -259,6 +269,42 @@ fn kind_of(feature: &Stored<'_>, lit: bool) -> Option<(Kind, bool)> {
         class if MARKS.contains(&class) => (Kind::UnlitMark, false),
         _ => return None,
     })
+}
+
+/// Answers whether a hazard is near, for one choice of kinds and distance.
+pub(crate) struct Nearby<'a> {
+    hazards: &'a Hazards,
+    wanted: &'a [Hazard],
+    within: f64,
+    side: f64,
+    squares: HashMap<(i64, i64), Vec<(Xy, Xy)>>,
+    /// The edge that answered last: places are asked in turn, and it is often near the next.
+    last: Option<(Xy, Xy)>,
+}
+
+impl Nearby<'_> {
+    /// Whether any of the hazards is within the distance of the place.
+    pub(crate) fn near(&mut self, at: Xy) -> bool {
+        let within = self.within;
+        let close = |&(a, b): &(Xy, Xy)| {
+            let nearest = between(a, b, along(at, a, b));
+            let (dx, dy) = (nearest.x - at.x, nearest.y - at.y);
+            dx * dx + dy * dy <= within * within
+        };
+        if self.last.as_ref().is_some_and(close) {
+            return true;
+        }
+        let square = |value: f64| value.div_euclid(self.side) as i64;
+        let found = (square(at.x - within)..=square(at.x + within)).find_map(|x| {
+            (square(at.y - within)..=square(at.y + within))
+                .find_map(|y| self.squares.get(&(x, y))?.iter().find(|edge| close(edge)))
+        });
+        if let Some(&edge) = found {
+            self.last = Some(edge);
+            return true;
+        }
+        self.hazards.inside(at, self.wanted)
+    }
 }
 
 impl Hazards {
@@ -504,20 +550,36 @@ impl Hazards {
         }
     }
 
-    /// Whether any hazard of the kinds is within `within` metres of the place. It stops at the
-    /// first one, which is what makes it cheap enough to ask for every triangle.
+    /// For asking of many places whether a hazard of the kinds is within `within` metres. The
+    /// edges of those kinds are listed once, so that no others are looked at for each place.
+    pub(crate) fn nearby<'a>(&'a self, wanted: &'a [Hazard], within: f64) -> Nearby<'a> {
+        let side = (within / 2.0).max(1.0);
+        let square = |value: f64| value.div_euclid(side) as i64;
+        let mut squares: HashMap<(i64, i64), Vec<(Xy, Xy)>> = HashMap::new();
+        for edge in &self.edges {
+            if !wanted.iter().any(|&wanted| edge.kind.is(wanted)) {
+                continue;
+            }
+            let (a, b) = (edge.a, edge.b);
+            for x in square(a.x.min(b.x))..=square(a.x.max(b.x)) {
+                for y in square(a.y.min(b.y))..=square(a.y.max(b.y)) {
+                    squares.entry((x, y)).or_default().push((a, b));
+                }
+            }
+        }
+        Nearby {
+            hazards: self,
+            wanted,
+            within,
+            side,
+            squares,
+            last: None,
+        }
+    }
+
+    #[cfg(test)]
     pub(crate) fn near(&self, at: Xy, wanted: &[Hazard], within: f64) -> bool {
-        let close = |place: &usize| {
-            self.edges.get(*place).is_some_and(|edge| {
-                wanted.iter().any(|&wanted| edge.kind.is(wanted))
-                    && point_to_edge(at, edge.a, edge.b) <= within
-            })
-        };
-        self.inside(at, wanted)
-            || (square(at.x - within)..=square(at.x + within)).any(|x| {
-                (square(at.y - within)..=square(at.y + within))
-                    .any(|y| self.squares.get(&(x, y)).into_iter().flatten().any(close))
-            })
+        self.nearby(wanted, within).near(at)
     }
 
     pub(crate) fn distance(&self, from: Xy, to: Xy, wanted: Hazard, within: f64) -> Option<f64> {
