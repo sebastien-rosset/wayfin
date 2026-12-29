@@ -12,7 +12,7 @@ use chart::model::Header;
 use chart::query::Stored;
 use chart_compiler::compile::compile;
 use database::chart::Charts;
-use engine_api::{Area, ChartQueryError, CheckLimits, RouteTiming};
+use engine_api::{Area, ChartQueryError, CheckLimits, Margins, RouteTiming};
 use geodesy::Position;
 use route::check::{Revision, Source};
 use route::router::{Kept, Problem, Solved, solve};
@@ -72,6 +72,19 @@ fn compiled(region: &str) -> (Dir, Store) {
 }
 
 /// A boat of 2 m draft with the clearances of the Standard profile.
+/// Standard's minima.
+fn minimum() -> Margins {
+    Margins {
+        under_keel: 0.3,
+        land: 25.0,
+        dangers: 25.0,
+        lit_marks: 10.0,
+        unlit_marks: 15.0,
+        structures: 10.0,
+        zone_margin: 50.0,
+    }
+}
+
 fn standard() -> CheckLimits {
     CheckLimits {
         draft: 2.0,
@@ -100,6 +113,7 @@ fn solved(store: &Store, (start, goal): (Place, Place), limits: CheckLimits) -> 
         goal: at(goal),
         day: limits,
         night: limits,
+        minimum: minimum(),
         timing: RouteTiming::Any,
     };
     solve(&problem, store, &Kept::default()).unwrap()
