@@ -56,6 +56,10 @@ type Level<'a> = &'a dyn Fn(Position, Position, f64) -> Option<u8>;
 /// nothing of the margins, so a leg is weighed by it before it is looked at.
 type Outside<'a> = &'a dyn Fn(Position, Position) -> f64;
 
+/// The depth to spare beyond what the boat needs, in metres, below which the water beside a
+/// dredged channel is marginal (SPEC-0204).
+const TO_SPARE: f64 = 2.0;
+
 /// What a way may count for above another and still take its place: the rounding of lengths.
 const ROUNDING: f64 = 0.01;
 
@@ -592,6 +596,8 @@ pub(super) fn way(problem: &Problem, water: &Water, lowest: u8) -> Result<Option
             second,
             problem.day.beam / 2.0,
             problem.channel_preference,
+            // Where the water beside a channel has less than this, the channel is preferred.
+            problem.day.draft + problem.day.under_keel + TO_SPARE,
         )
     };
     let of = |from: Position, to: Position, so_far: f64, close_by: [bool; 2]| {
