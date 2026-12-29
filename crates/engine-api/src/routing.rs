@@ -257,8 +257,9 @@ pub enum NoRoute {
     StartNotClear(Vec<Finding>),
     /// The margins cannot be kept at the goal; what blocks there.
     GoalNotClear(Vec<Finding>),
-    /// No clear way was found.
-    NoWay,
+    /// No clear way was found: what stands on from the place nearest the other end that was
+    /// reached; empty where that is not known.
+    NoWay(Vec<Finding>),
 }
 
 #[cfg(test)]

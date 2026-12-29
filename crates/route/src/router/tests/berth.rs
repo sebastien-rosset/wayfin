@@ -114,7 +114,7 @@ fn a_rock_is_never_passed_over() {
 #[test]
 fn a_shoal_far_from_both_ends_still_bars_the_way() {
     let chart = with([shoal(900.0, -24_000.0, 1100.0, 24_000.0, 1.0)]);
-    assert_eq!(none(&berth(), &chart), NoRoute::NoWay);
+    assert!(matches!(none(&berth(), &chart), NoRoute::NoWay(_)));
 }
 
 // SPEC-0203, criterion 7: a start nearer to land than even close quarters ask is left, with a

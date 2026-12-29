@@ -64,7 +64,10 @@ fn a_basin_is_entered_under_close_quarters() {
 // SPEC-0203, criterion 7: a basin closed by land has no route.
 #[test]
 fn a_closed_basin_has_no_route() {
-    assert_eq!(none(&close(by_day()), &basin(0.0)), NoRoute::NoWay);
+    assert!(matches!(
+        none(&close(by_day()), &basin(0.0)),
+        NoRoute::NoWay(_)
+    ));
 }
 
 // SPEC-0203, criterion 6: close quarters reach no farther than their length from an end.

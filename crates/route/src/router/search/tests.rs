@@ -54,7 +54,11 @@ fn the_shorter_way_is_taken_and_each_leg_knows_how_far_was_sailed() {
         assert!((sailed - expected).abs() < 1e-6, "{from:?} {to:?} {sailed}");
     }
     // Where no leg into the goal is clear there is no way.
-    assert!(shortest(&graph, &|_, to, _| (to != graph.places[1]).then_some(0)).is_none());
+    let stopped = shortest(&graph, &|_, to, _| (to != graph.places[1]).then_some(0));
+    let (reached, sailed) = stopped.unwrap_err().unwrap();
+    // The nearest to the goal that was reached, and how far it is from the start.
+    assert_eq!(reached, graph.places[2]);
+    assert!((sailed - first).abs() < 1e-6, "{sailed}");
 }
 
 #[test]

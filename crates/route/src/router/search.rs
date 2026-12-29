@@ -209,8 +209,14 @@ impl Graph {
 }
 
 /// The cheapest way over the graph from the first place to the second.
-fn shortest(graph: &Graph, level: Level<'_>) -> Option<Vec<Position>> {
-    let goal = *graph.places.get(1)?;
+///
+/// Where there is none, the error is the place nearest the goal that was reached, with how far
+/// was sailed there.
+fn shortest(graph: &Graph, level: Level<'_>) -> Result<Vec<Position>, Option<(Position, f64)>> {
+    let Some(&goal) = graph.places.get(1) else {
+        return Err(None);
+    };
+    let mut nearest: Option<(f64, Position, f64)> = None;
     let mut parents: Vec<Option<usize>> = vec![None; graph.places.len()];
     let mut costs = vec![0.0; graph.places.len()];
     let mut open = BinaryHeap::from([Open {
@@ -230,11 +236,13 @@ fn shortest(graph: &Graph, level: Level<'_>) -> Option<Vec<Position>> {
         ..
     }) = open.pop()
     {
-        if parents.get(node)?.is_some() {
+        let (Some(None), Some(&at), Some(&from)) = (
+            parents.get(node),
+            graph.places.get(node),
+            graph.places.get(parent),
+        ) else {
             continue;
-        }
-        let at = *graph.places.get(node)?;
-        let from = *graph.places.get(parent)?;
+        };
         // A leg is looked at only when it would be the way there.
         if node != parent && !weighed {
             let metres = length(from, at);
@@ -256,8 +264,13 @@ fn shortest(graph: &Graph, level: Level<'_>) -> Option<Vec<Position>> {
                 continue;
             }
         }
-        *parents.get_mut(node)? = Some(parent);
-        *costs.get_mut(node)? = cost;
+        if let (Some(reached), Some(dearness)) = (parents.get_mut(node), costs.get_mut(node)) {
+            (*reached, *dearness) = (Some(parent), cost);
+        }
+        let left = length(at, goal);
+        if nearest.is_none_or(|(least, ..)| left.total_cmp(&least).is_lt()) {
+            nearest = Some((left, at, sailed));
+        }
         if node == 1 {
             let mut way = vec![at];
             let mut back = node;
@@ -265,11 +278,14 @@ fn shortest(graph: &Graph, level: Level<'_>) -> Option<Vec<Position>> {
                 if back == 0 {
                     break;
                 }
-                back = (*parents.get(back)?)?;
-                way.push(*graph.places.get(back)?);
+                let Some(&Some(before)) = parents.get(back) else {
+                    break;
+                };
+                back = before;
+                way.extend(graph.places.get(back).copied());
             }
             way.reverse();
-            return Some(way);
+            return Ok(way);
         }
         let mut reach = |next: usize| {
             if parents.get(next).is_none_or(Option::is_some) {
@@ -291,8 +307,10 @@ fn shortest(graph: &Graph, level: Level<'_>) -> Option<Vec<Position>> {
         if node == 0 {
             reach(1);
         }
-        for &triangle in graph.borders.get(node)? {
-            let around = graph.around.get(triangle)?;
+        for &triangle in graph.borders.get(node).into_iter().flatten() {
+            let Some(around) = graph.around.get(triangle) else {
+                continue;
+            };
             let here = around.iter().find(|(n, _)| *n == node).map(|&(_, e)| e);
             for &(next, edge) in around {
                 // Along one edge there is nothing to gain.
@@ -302,7 +320,7 @@ fn shortest(graph: &Graph, level: Level<'_>) -> Option<Vec<Position>> {
             }
         }
     }
-    None
+    Err(nearest.map(|(_, at, sailed)| (at, sailed)))
 }
 
 /// Whether no way from the end keeps the passage set: none reaches the other end, or gets
@@ -570,8 +588,14 @@ pub(super) fn way(problem: &Problem, water: &Water, lowest: u8) -> Result<Option
     let close_by = [0, 1]
         .map(|end| lowest >= levels::CLOSE && shut(&graph, end, problem.close.length, &passage));
     let level = |from, to, so_far| of(from, to, so_far, close_by);
-    let Some(way) = shortest(&graph, &level) else {
-        return Ok(None);
+    let way = match shortest(&graph, &level) {
+        Ok(way) => way,
+        Err(reached) => {
+            water
+                .stopped
+                .set(reached.map(|(at, sailed)| ([at, ends[1]], sailed)));
+            return Ok(None);
+        }
     };
     let mut places = shortened(&way, &level);
     pulled(&mut places, &level);

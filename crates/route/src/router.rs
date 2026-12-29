@@ -241,6 +241,8 @@ fn attempt(
     source: &dyn Source,
 ) -> Result<Result<Option<Solved>, NoRoute>, ChartQueryError> {
     water.ruled_at(level);
+    // Only what stops the search at this level is named.
+    water.stopped.set(None);
     for _ in 0..ROUNDS {
         let mut way = match search::way(problem, water, level) {
             Ok(Some(way)) => way,
@@ -467,12 +469,46 @@ pub fn solve(
         (searched, largest) = (true, Some(water));
     }
     // No way keeps what is wanted, however long.
+    let mut closing = Vec::new();
     if let Some(mut water) = largest {
         match lower(&on_water, joins, &mut water, source)? {
             Ok(Some(found)) => return Ok(found),
             Ok(None) => {}
             Err(why) => return Ok(Solved::NoRoute(why)),
         }
+        if let Some((leg, sailed)) = water.stopped.get() {
+            closing = closed_by(&on_water, leg, sailed, source)?;
+        }
     }
-    Ok(Solved::NoRoute(NoRoute::NoWay))
+    Ok(Solved::NoRoute(NoRoute::NoWay(closing)))
+}
+
+/// The first thing that the straight leg comes to which not even a berth lets by, from the place
+/// where a search stopped towards the end it looked for.
+fn closed_by(
+    problem: &Problem,
+    [from, to]: [Position; 2],
+    sailed: f64,
+    source: &dyn Source,
+) -> Result<Vec<Finding>, ChartQueryError> {
+    // With an arrival the search goes back from the goal, and the boat sails the other way.
+    let back = problem.clock().is_some_and(|(.., arriving)| arriving);
+    let line = if back { [to, from] } else { [from, to] };
+    let limits = problem.limits_at(from, sailed, levels::LOWEST);
+    let mut found = check_legs_within(&points_of(&line), &|_| limits, source)?.findings;
+    found.retain(|finding| finding.kind.blocks());
+    let out = |finding: &Finding| {
+        let along = finding.along.metres();
+        if back { -along } else { along }
+    };
+    // What a berth gives up is named only where there is nothing else.
+    Ok(found
+        .into_iter()
+        .min_by(|a, b| {
+            given_up(a)
+                .cmp(&given_up(b))
+                .then_with(|| out(a).total_cmp(&out(b)))
+        })
+        .into_iter()
+        .collect())
 }

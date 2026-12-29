@@ -1,7 +1,7 @@
 //! What the search knows of an area: the routing index, what the check bars that the index does
 //! not know, and what the check blocked in an earlier search.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -152,6 +152,9 @@ pub(super) struct Water {
     level: u8,
     /// The start and the goal.
     pub(super) ends: Vec<Point>,
+    /// The leg that the last search without a way would have had to sail next: from the place
+    /// nearest the far end that it reached, to that end; with how far was sailed there.
+    pub(super) stopped: Cell<Option<([Position; 2], f64)>>,
 }
 
 /// The side of a square of the zone cache in degrees: about 11 m.
@@ -256,7 +259,7 @@ impl Water {
         let built = if let Some(built) = kept.get(area, revision) {
             built
         } else {
-            let mut read = Err(NoRoute::NoWay);
+            let mut read = Err(NoRoute::NoWay(Vec::new()));
             source.near(area, &mut |features, cells| {
                 read = match Index::build(area, features, cells) {
                     Ok(index) => Ok(Built {
@@ -283,6 +286,7 @@ impl Water {
             ruled: Vec::new(),
             level: 0,
             ends: Vec::new(),
+            stopped: Cell::default(),
         }))
     }
 
