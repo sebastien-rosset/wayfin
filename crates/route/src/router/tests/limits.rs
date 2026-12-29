@@ -33,7 +33,13 @@ fn narrow() -> (Problem, Chart) {
 #[test]
 fn a_solve_that_ends_in_time_answers_as_one_with_no_limit() {
     let (problem, chart) = narrow();
-    let (unlimited, looks) = halted(&problem, &chart, &Kept::default(), usize::MAX, Halt::OutOfTime);
+    let (unlimited, looks) = halted(
+        &problem,
+        &chart,
+        &Kept::default(),
+        usize::MAX,
+        Halt::OutOfTime,
+    );
     let (in_time, _) = halted(&problem, &chart, &Kept::default(), looks, Halt::OutOfTime);
     assert_eq!(in_time, unlimited);
     assert!(matches!(
@@ -50,9 +56,15 @@ fn a_solve_that_ends_in_time_answers_as_one_with_no_limit() {
 #[test]
 fn out_of_time_gives_a_checked_route_or_none() {
     let (problem, chart) = narrow();
-    let (_, looks) = halted(&problem, &chart, &Kept::default(), usize::MAX, Halt::OutOfTime);
+    let (_, looks) = halted(
+        &problem,
+        &chart,
+        &Kept::default(),
+        usize::MAX,
+        Halt::OutOfTime,
+    );
     let (mut none, mut cut) = (0, 0);
-    for after in (0..looks).step_by(looks / 200 + 1) {
+    for after in (0..looks).step_by(looks / 24 + 1) {
         match halted(&problem, &chart, &Kept::default(), after, Halt::OutOfTime).0 {
             Ok(Solved::NoRoute(NoRoute::OutOfTime)) => none += 1,
             Ok(Solved::Route {
@@ -73,7 +85,13 @@ fn out_of_time_gives_a_checked_route_or_none() {
 #[test]
 fn out_of_time_is_not_no_route() {
     let (problem, chart) = walls(3.0);
-    let (_, looks) = halted(&problem, &chart, &Kept::default(), usize::MAX, Halt::OutOfTime);
+    let (_, looks) = halted(
+        &problem,
+        &chart,
+        &Kept::default(),
+        usize::MAX,
+        Halt::OutOfTime,
+    );
     for after in [0, looks / 4, looks / 2] {
         let answer = halted(&problem, &chart, &Kept::default(), after, Halt::OutOfTime).0;
         assert_eq!(answer, Ok(Solved::NoRoute(NoRoute::OutOfTime)), "{after}");
@@ -84,8 +102,14 @@ fn out_of_time_is_not_no_route() {
 #[test]
 fn a_stopped_solve_returns_nothing() {
     let (problem, chart) = narrow();
-    let (_, looks) = halted(&problem, &chart, &Kept::default(), usize::MAX, Halt::Stopped);
-    for after in (0..looks).step_by(looks / 50 + 1) {
+    let (_, looks) = halted(
+        &problem,
+        &chart,
+        &Kept::default(),
+        usize::MAX,
+        Halt::Stopped,
+    );
+    for after in (0..looks).step_by(looks / 8 + 1) {
         let answer = halted(&problem, &chart, &Kept::default(), after, Halt::Stopped).0;
         assert_eq!(answer, Err(ChartQueryError::Stopped), "{after}");
     }

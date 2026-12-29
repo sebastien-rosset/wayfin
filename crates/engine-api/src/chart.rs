@@ -7,7 +7,7 @@ use std::path::Path;
 use geodesy::{Angle, Distance, Position};
 
 use crate::{
-    Area, BoatDimensions, CheckPoint, CheckedRoute, RouteAnswer, RouteTiming, RoutingProblem,
+    Area, BoatDimensions, CheckPoint, CheckedRoute, RouteAnswer, RouteTiming, RoutingProblem, Stop,
 };
 
 /// The most features that one query of an area gives.
@@ -63,7 +63,11 @@ pub trait ChartRead {
     ///
     /// The boat or the timing is not allowed, the profile cannot be used, or the store cannot be
     /// read.
-    fn plan_route(&self, problem: &RoutingProblem) -> Result<RouteAnswer, ChartQueryError>;
+    fn plan_route(
+        &self,
+        problem: &RoutingProblem,
+        stop: &Stop,
+    ) -> Result<RouteAnswer, ChartQueryError>;
 
     /// Checks a line of points against the chart for a boat, with the margins of a routing profile
     /// (SPEC-0193, SPEC-0194). No profile means Standard. The timing says which legs keep the
@@ -194,6 +198,8 @@ pub enum ChartQueryError {
     Failed(String),
     /// The routing profile asked for cannot be used; the text says why.
     Profile(String),
+    /// The client stopped the solve.
+    Stopped,
 }
 
 impl fmt::Display for ChartQueryError {
@@ -204,6 +210,7 @@ impl fmt::Display for ChartQueryError {
             Self::Unreadable(why) => write!(f, "the chart store cannot be read: {why}"),
             Self::Failed(why) => write!(f, "reading the chart store failed: {why}"),
             Self::Profile(why) => write!(f, "the routing profile cannot be used: {why}"),
+            Self::Stopped => f.write_str("the solve was stopped"),
         }
     }
 }

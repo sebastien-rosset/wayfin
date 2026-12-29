@@ -11,7 +11,7 @@ use engine_api::NoRoute;
 use geodesy::{Position, rhumb_line};
 
 use super::water::Water;
-use super::{Problem, length, levels};
+use super::{Halted, Problem, length, levels};
 
 /// The nearest to the end of a mesh edge that a place is put, in metres. Each next place is twice
 /// as far, so that one lies just outside a margin of any width.
@@ -146,6 +146,7 @@ impl Graph {
         ends: [Position; 2],
         lowest: u8,
         most: usize,
+        halted: &Halted<'_>,
     ) -> Option<Self> {
         // The water that the loosest margins of the search float in.
         let mut floats = levels::lowered(
@@ -166,6 +167,10 @@ impl Graph {
             borders: Vec::new(),
         };
         for (number, triangle) in triangles.iter().enumerate() {
+            // Asked here too: on a wide area the graph takes seconds.
+            if number % 1024 == 0 && halted().is_some() {
+                return None;
+            }
             let own = u32::try_from(number).ok()?;
             for (node, end) in ends.iter().enumerate() {
                 if holds(triangle, *end) {
@@ -593,7 +598,12 @@ pub(super) struct Way {
 }
 
 /// The way from the start to the goal with no leg below the level `lowest`, if one is found.
-pub(super) fn way(problem: &Problem, water: &Water, lowest: u8) -> Result<Option<Way>, NoRoute> {
+pub(super) fn way(
+    problem: &Problem,
+    water: &Water,
+    lowest: u8,
+    halted: &Halted<'_>,
+) -> Result<Option<Way>, NoRoute> {
     // With an arrival the times are counted back from the goal, and so the search goes.
     let back = problem.clock().is_some_and(|(.., arriving)| arriving);
     let ends = if back {
@@ -601,8 +611,13 @@ pub(super) fn way(problem: &Problem, water: &Water, lowest: u8) -> Result<Option
     } else {
         [problem.start, problem.goal]
     };
-    let graph = Graph::new(water, problem, ends, lowest, MOST_PLACES).ok_or(NoRoute::TooMuch)?;
+    let graph =
+        Graph::new(water, problem, ends, lowest, MOST_PLACES, halted).ok_or(NoRoute::TooMuch)?;
     let of = |from: Position, to: Position, so_far: f64, close_by: [bool; 2]| {
+        // With no leg taken the search soon ends; the caller then asks why.
+        if halted().is_some() {
+            return None;
+        }
         let far = so_far + length(from, to);
         let (first, second) = if back { (to, from) } else { (from, to) };
         let clear = |kept: u8| {

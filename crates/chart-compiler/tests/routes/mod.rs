@@ -130,5 +130,5 @@ pub fn solved(store: &Store, (start, goal): (Place, Place), limits: CheckLimits)
         close: close(),
         timing: RouteTiming::Any,
     };
-    solve(&problem, store, &Kept::default()).unwrap()
+    solve(&problem, store, &Kept::default(), &|| None).unwrap()
 }
