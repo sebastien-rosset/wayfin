@@ -46,7 +46,7 @@ pub fn average(speeds: impl IntoIterator<Item = (Monotonic, f64)>, now: Monotoni
         .filter(|(at, speed)| now.since(*at) <= AVERAGED && speed.is_finite())
         .map(|(_, speed)| speed)
         .fold((0.0, 0.0), |(sum, count), speed| (sum + speed, count + 1.0));
-    (count > 0.0).then(|| sum / count)
+    (count > 0.0).then_some(sum / count)
 }
 
 /// The arrivals at `points`, in order. `first` is the distance to the first of them; `start` is the
