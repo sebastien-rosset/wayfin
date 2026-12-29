@@ -589,14 +589,14 @@ thread_local! {
     pub(super) static BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// The graph of the last search, for one made again in the same water. What the check blocked is
-/// no part of a graph, so it serves as long as the ends and the depth needed are the same.
+/// The graph of the first search of an attempt, for those made again. They have the same ends and
+/// margins, and what the check blocked is no part of a graph.
 #[derive(Default)]
-pub(super) struct Drawn(Option<([u64; 5], Graph)>);
+pub(super) struct Drawn(Option<Graph>);
 
 impl Drawn {
-    /// The graph for the ends in the water that these margins float in; none when it has more
-    /// places than are searched.
+    /// The graph for the ends in the water, built the first time it is asked for; none when it has
+    /// more places than are searched, or the solve is to end.
     fn graph(
         &mut self,
         water: &Water,
@@ -605,19 +605,17 @@ impl Drawn {
         lowest: u8,
         halted: &Halted<'_>,
     ) -> Option<&Graph> {
-        let (floats, floor) = floating(problem, lowest);
-        let needed = floor.unwrap_or(floats.draft + floats.under_keel);
-        let [one, two] = ends.map(|at| [at.latitude_degrees(), at.longitude_degrees()]);
-        let key = [one[0], one[1], two[0], two[1], needed].map(f64::to_bits);
-        if self.0.as_ref().is_none_or(|(kept, _)| *kept != key) {
-            // The other one is let go first: two would take twice the memory.
-            self.0 = None;
-            self.0 = Some((
-                key,
-                Graph::new(water, problem, ends, lowest, MOST_PLACES, halted)?,
-            ));
+        if self.0.is_none() {
+            self.0 = Some(Graph::new(
+                water,
+                problem,
+                ends,
+                lowest,
+                MOST_PLACES,
+                halted,
+            )?);
         }
-        self.0.as_ref().map(|(_, graph)| graph)
+        self.0.as_ref()
     }
 }
 

@@ -116,8 +116,8 @@ The same problem on the same store gives the same answer.
 20. **Given** a way that keeps the wanted margins and no departure or arrival, **then** the search
     may give one up to 10 % longer than the shortest over the index, to look at less. **Given** that
     margins are given up, or a departure or an arrival, **then** it does not.
-21. **Given** a search that is made again in the same water with the same depth needed, **then** the
-    graph of the water is not built again, and the answer is the same.
+21. **Given** a search that is made again because the check blocked the way, **then** the graph of the
+    water is not built again.
 
 ## Design
 
