@@ -3,7 +3,7 @@
 use geodesy::{Distance, Position};
 
 use super::*;
-use crate::FindingKind;
+use crate::{ActiveCourse, CoursePoint, FindingKind};
 
 fn profile() -> RoutingProfile {
     let settings = ProfileSettings {
@@ -105,4 +105,33 @@ fn each_point_has_the_set_and_the_warnings_of_the_leg_that_ends_there() {
             Some((sets[1], vec![7.0, 9.0])),
         ]
     );
+}
+
+// Criterion 10.
+#[test]
+fn only_a_leg_with_no_set_or_on_passage_may_be_steered() {
+    let course = |set: Option<LegSet>| ActiveCourse {
+        destination: CoursePoint {
+            position: Position::from_degrees(1.0, 2.0).unwrap(),
+            name: String::new(),
+        },
+        leg_start: Position::from_degrees(1.0, 1.0).unwrap(),
+        method: LegMethod::Rhumb,
+        margins: set.map(|set| LegMargins {
+            set,
+            warnings: Vec::new(),
+        }),
+        route: None,
+        arrived: false,
+        restored: false,
+        values: None,
+    };
+    for (set, may) in [
+        (None, true),
+        (Some(LegSet::Passage), true),
+        (Some(LegSet::CloseQuarters), false),
+        (Some(LegSet::BelowMinimum), false),
+    ] {
+        assert_eq!(course(set).may_steer(), may, "{set:?}");
+    }
 }

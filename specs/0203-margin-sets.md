@@ -38,6 +38,7 @@ length = 1000.0
 | 8 | `route::router::tests::berth` | unit |
 | 9 | `route::router::tests::sets` | unit |
 | 14 | `route::margins::tests`, `route::router::tests::sets`, `database/tests/library.rs`, `navcore` `active_course::tests` | unit |
+| 10 | `engine` `course_output::tests`, `signalk/tests/server.rs`, `engine-api` `routing::tests` | unit |
 | 11 | `chart-compiler/tests/router.rs::a_route_from_a_marina_berth_is_found` | NOAA, nightly |
 | `land` | 50 | 25 | 0.5 |
 | `dangers` | 50 | 25 | 0.5 |
@@ -56,7 +57,7 @@ minima and the close-quarters values are the same day and night.
 
 ## Acceptance criteria
 
-Not implemented: #815, criteria 10 and 12
+Not implemented: #815, criteria 12
 
 1. **Given** a profile document with the two tables, **then** each set has the values stated and
    Standard's where it states none; a minimum above its wanted value, a value outside its limits or
@@ -139,6 +140,9 @@ Ordered by cost of changing later. Merging accepts them as written.
 7. **A leg with no set is judged by the wanted values**, so a route drawn by hand is checked as
    before. Alternative: judge every leg as on passage; then a hand-drawn leg 30 m off land reads
    clear, with a warning.
+8. **A course that is not steered is also not served by the Signal K server**, since a client of
+   it may steer the boat. Alternative: serve it, and leave the check to each client. Cost if
+   wrong: an app over Signal K shows no next point while leaving a berth.
 
 ## Tests
 
