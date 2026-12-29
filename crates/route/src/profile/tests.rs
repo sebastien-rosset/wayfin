@@ -344,7 +344,7 @@ fn standard_has_the_three_sets_of_the_spec() {
     assert_eq!(found.minimum, minimum);
     let close = margins([0.2, 0.5, 0.5, 0.5, 0.5, 0.5, 0.0]);
     assert_eq!(found.close_quarters.margins, close);
-    assert_eq!(found.close_quarters.length, 1_000.0);
+    assert_eq!(found.close_quarters.length, 2_000.0);
 }
 
 // SPEC-0203, criterion 1: each table gives what it states and Standard's where it does not, and a
@@ -393,7 +393,7 @@ fn a_set_outside_its_limits_is_refused() {
 fn a_less_safe_value_is_named_with_its_set() {
     let found = cruise(
         "[minimum]\nland = 20\ndangers = 30\n\
-         [close_quarters]\nunder_keel = 0.1\nland = 0\nlength = 2000",
+         [close_quarters]\nunder_keel = 0.1\nland = 0\nlength = 3000",
     )
     .unwrap();
     assert_eq!(
