@@ -118,6 +118,10 @@ The same problem on the same store gives the same answer.
     margins are given up, or a departure or an arrival, **then** it does not.
 21. **Given** a search that is made again because the check blocked the way, **then** the graph of the
     water is not built again.
+22. **Given** a way that must first lead away from the goal, **then** the search takes what is left
+    from a place as the distance to the goal over the water, with no leg tested, and looks at no
+    place that is near the goal only in a straight line. It is never taken as more than a way that
+    keeps the margins sails, so criteria 2 and 20 hold as before.
 
 ## Design
 
@@ -180,6 +184,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 | 19 | `route::router::water::bars::tests` | unit |
 | 20 | `route::router::search::tests` | unit |
 | 21 | `route::router::tests` | unit |
+| 22 | `route::router::search::tests` | unit |
 | 10 | `crates/engine/tests/charts/router.rs` | integration, on a compiled store |
 | 12, 16 | `crates/chart-compiler/tests/router.rs` | integration, on the NOAA cells; nightly, in release |
 | 18 | `crates/chart-compiler/tests/router_memory.rs` | the same, alone in its process |

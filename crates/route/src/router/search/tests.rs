@@ -6,6 +6,7 @@ use chart::index::Water as At;
 use proptest::prelude::*;
 
 use super::*;
+use crate::router::Halt;
 
 fn at(east: f64, north: f64) -> Position {
     Position::from_degrees(north / 1000.0, east / 1000.0).unwrap()
@@ -31,7 +32,7 @@ fn a_triangle_holds_what_is_inside_it_also_across_180_degrees() {
 
 /// The shortest way, with what is left to the goal taken at its true length.
 fn shortest_of(graph: &Graph, level: Level<'_>) -> Result<Vec<Position>, Option<(Position, f64)>> {
-    shortest(graph, level, 1.0, &Estimate::new(graph))
+    shortest(graph, level, 1.0, &Estimate::new(graph, &|| None))
 }
 
 /// Two ways round: over place 2, which is shorter, and over place 3.
@@ -268,9 +269,15 @@ fn a_way_a_little_longer_is_taken_to_look_at_less() {
         let legs = [(start, early), (early, goal), (start, late), (late, goal)];
         legs.contains(&(from, to)).then_some(0)
     };
-    let exact = shortest(&graph, &level, 1.0, &Estimate::new(&graph)).unwrap();
+    let exact = shortest(&graph, &level, 1.0, &Estimate::new(&graph, &|| None)).unwrap();
     assert_eq!(exact, [start, early, goal]);
-    let eager = shortest(&graph, &level, eagerness(0, false), &Estimate::new(&graph)).unwrap();
+    let eager = shortest(
+        &graph,
+        &level,
+        eagerness(0, false),
+        &Estimate::new(&graph, &|| None),
+    )
+    .unwrap();
     assert_eq!(eager, [start, late, goal]);
     assert!(long(&eager) < long(&exact) * 1.1);
     // Where margins are given up, the way that gives up the fewest is wanted.
@@ -306,7 +313,7 @@ proptest! {
             }
         }
         let level = |from, to, _| clear(number(from), number(to)).then_some(0);
-        match shortest(&graph, &level, eagerness(0, false), &Estimate::new(&graph)) {
+        match shortest(&graph, &level, eagerness(0, false), &Estimate::new(&graph, &|| None)) {
             Ok(way) => prop_assert!(long(&way) <= least[1] * 1.1 + 0.001, "{} {}", long(&way), least[1]),
             Err(_) => prop_assert!(least[1].is_infinite(), "{}", least[1]),
         }
@@ -358,7 +365,7 @@ fn a_place_near_the_goal_only_in_a_straight_line_is_not_looked_at() {
 #[test]
 fn what_is_left_lies_between_the_straight_line_and_the_way_through_the_water() {
     let graph = round_about();
-    let estimate = Estimate::new(&graph);
+    let estimate = Estimate::new(&graph, &|| None);
     let place = |number: usize| graph.places[number];
     let straight = |number: usize| length(place(number), place(1));
     let over = |way: &[usize]| {
@@ -374,4 +381,13 @@ fn what_is_left_lies_between_the_straight_line_and_the_way_through_the_water() {
     let left = estimate.left(4, straight(4));
     assert!(left > straight(4) * 10.0, "{left}");
     assert!(left <= over(&[4, 2, 3, 1]), "{left}");
+}
+
+// SPEC-0206, criteria 7 and 11: told to end, the graph is not gone through.
+#[test]
+fn an_estimate_that_is_halted_keeps_to_the_straight_line() {
+    let graph = round_about();
+    let estimate = Estimate::new(&graph, &|| Some(Halt::Stopped));
+    let straight = length(graph.places[2], graph.places[1]);
+    assert_eq!(estimate.left(2, straight), straight);
 }
