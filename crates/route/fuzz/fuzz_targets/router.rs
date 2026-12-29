@@ -9,8 +9,8 @@ use chart::record;
 use engine_api::{Area, ChartQueryError, CheckLimits, RouteTiming};
 use geodesy::Position;
 use libfuzzer_sys::fuzz_target;
-use route::check::Source;
-use route::router::{Problem, Solved, solve};
+use route::check::{Revision, Source};
+use route::router::{Kept, Problem, Solved, solve};
 
 struct Things {
     record: record::Record,
@@ -19,6 +19,10 @@ struct Things {
 }
 
 impl Source for Things {
+    fn revision(&self) -> Result<Revision, ChartQueryError> {
+        Ok((0, 0))
+    }
+
     fn near(
         &self,
         _area: &Area,
@@ -107,7 +111,7 @@ fuzz_target!(|input: (u8, (i16, i16), u8, &[u8], Vec<(u8, Vec<u8>)>)| {
         night: limits,
         timing,
     };
-    if let Ok(Solved::Route { check, .. }) = solve(&problem, &things) {
+    if let Ok(Solved::Route { check, .. }) = solve(&problem, &things, &Kept::default()) {
         assert!(check.clear);
     }
 });

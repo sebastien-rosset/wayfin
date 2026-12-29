@@ -14,8 +14,8 @@ use chart_compiler::compile::compile;
 use database::chart::Charts;
 use engine_api::{Area, ChartQueryError, CheckLimits, RouteTiming};
 use geodesy::Position;
-use route::check::Source;
-use route::router::{Problem, Solved, solve};
+use route::check::{Revision, Source};
+use route::router::{Kept, Problem, Solved, solve};
 
 struct Dir(PathBuf);
 
@@ -26,6 +26,10 @@ impl Drop for Dir {
 struct Store(Charts);
 
 impl Source for Store {
+    fn revision(&self) -> Result<Revision, ChartQueryError> {
+        Ok((0, 0))
+    }
+
     fn near(
         &self,
         area: &Area,
@@ -92,7 +96,7 @@ fn run(region: &str, pairs: &[(Place, Place)]) -> Vec<Vec<Position>> {
             night: limits,
             timing: RouteTiming::Any,
         };
-        let solved = solve(&problem, &store).unwrap();
+        let solved = solve(&problem, &store, &Kept::default()).unwrap();
         let took = began.elapsed();
         match solved {
             Solved::Route {

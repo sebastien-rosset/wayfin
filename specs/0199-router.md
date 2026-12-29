@@ -90,6 +90,9 @@ The same problem on the same store gives the same answer.
     goal, out through the Golden Gate and round the peninsula.
 13. **Given** a bridge, a cable, a lane or a closed area of a less detailed chart where a more
     detailed one covers, **then** it does not bar the way, as in the route check (SPEC-0193).
+14. **Given** an area solved before and no chart changed since, **then** its routing index is not
+    built again and the answer is the same as without it; **given** a chart added, changed or
+    removed, **then** it is built again. What is kept has a limit, the longest unused going first.
 
 ## Design
 
@@ -119,14 +122,21 @@ Ordered by cost of changing later. Merging accepts them as written.
    prefer it, so it is a suggestion that the skipper must apply the rules of the road to.
 4. **A berth inside the margins gets no route** (#763, not decided). The crew starts the route outside
    the marina.
-5. **Numbers chosen here:** the area's margins (3 NM, a quarter) and 20 rounds. Wider areas cost
+5. **What is built of an area is kept for the next solve of exactly that area** (ADR-0020),
+   up to about 150 MB: one or two passage areas of up to 25 NM on San Francisco Bay. On the NOAA cells a
+   route planned a second time took 1.09 s instead of 1.64 s (5 NM), 0.50 s instead of 0.87 s and
+   0.58 s instead of 1.00 s (2 NM) and 1.88 s instead of 2.38 s (21 NM). Other ends give another
+   area, which is built anew. Alternative: round areas out to a grid so that near ends share one;
+   a wider index made searches up to two and a half times slower. Cost if wrong: memory on a small
+   board (a lower limit keeps one area), or a saving that few routes get.
+6. **Numbers chosen here:** the area's margins (3 NM, a quarter) and 20 rounds. Wider areas cost
    memory and time (SPEC-0195); a way that needs a longer detour is not found.
 
 ## Tests
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
-| 1 to 11, 13 | `route::router::tests` | unit, on features built in the test |
+| 1 to 11, 13, 14 | `route::router::tests` | unit, on features built in the test |
 | 10 | `crates/engine/tests/charts/router.rs` | integration, on a compiled store |
 | 12 | `crates/chart-compiler/tests/router.rs` | integration, on the NOAA cells; nightly, in release |
 
