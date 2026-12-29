@@ -108,6 +108,11 @@ The router reads chart features, never the rendered chart.
   water-level prediction, or one that is stale or past its horizon, the predicted level is taken
   as zero above chart datum, or the lowest predicted level for the period if that is lower; no
   tide credit is ever assumed.
+- **Dredged areas with no charted depth.** A dredged area that charts no depth is taken to be as
+  deep as the shallowest depth area or dredged area that shares an edge with it in its cell: it was
+  dredged to be at least as deep as the water it was cut through. The result says which depth was
+  taken and that the chart does not state it. Where no area of known depth adjoins it, its depth
+  is unknown.
 - **Vertical clearance.** A structure can be passed under when `charted clearance − rise of water
   above the clearance datum ≥ air draft + overhead clearance`. Bridges use their closed clearance
   unless an opening is scheduled; opening schedules come from the user or a local-knowledge source,
@@ -130,7 +135,10 @@ The router reads chart features, never the rendered chart.
   - **Channels are not mandatory.** Dredged channels, fairways and recommended tracks are
     navigable water like any other; the router uses them when depth, clearances or the profile's
     preferences make them the best way, and goes outside them wherever the water is deep enough
-    for this boat. A deep-draft boat is held to a channel by depth, not by a rule.
+    for this boat. A deep-draft boat is held to a channel by depth, not by a rule. Where
+    two ways are alike, the channel is the better one: the profile states how much longer a way may
+    be to stay in a dredged channel, and Standard states a quarter. It is a preference only, and
+    never gives up a margin or a depth.
   - **In a narrow channel or fairway (Rule 9)**, a leg along it keeps to the starboard side of the
     channel. Crossing it is allowed; the profile sets how strongly to avoid lingering in or
     crossing ship channels (Rule 9 requires sailing boats and boats under 20 m not to impede
