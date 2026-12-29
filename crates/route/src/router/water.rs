@@ -30,6 +30,10 @@ const ZONES_EVERY: f64 = 500.0;
 /// The most of them.
 const MOST_ZONES: f64 = 64.0;
 
+/// What a leg keeps beyond each clearance, in metres: the index and the check measure the same
+/// distance to a few millimetres of each other, and a way is pulled to the very edge of it.
+const SLACK: f64 = 0.05;
+
 /// What is never passed under or through by some boats.
 #[derive(Debug)]
 enum Bar {
@@ -351,7 +355,7 @@ impl Water {
         ]
         .into_iter()
         .all(|(hazard, clearance)| {
-            let within = hull + clearance + position;
+            let within = hull + clearance + position + SLACK;
             self.built
                 .index
                 .distance(from, to, hazard, within)
