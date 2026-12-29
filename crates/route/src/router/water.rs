@@ -14,7 +14,7 @@ use chart::query::{Stored, marks};
 use engine_api::{Area, ChartQueryError, CheckLimits, Finding, NoRoute};
 use geodesy::{Position, rhumb_line};
 
-use super::{Kept, Problem, length};
+use super::{Halted, Kept, Problem, length};
 
 mod bars;
 #[cfg(test)]
@@ -304,6 +304,7 @@ impl Water {
         area: &Area,
         source: &dyn Source,
         kept: &Kept,
+        halted: &Halted<'_>,
     ) -> Result<Result<Self, NoRoute>, ChartQueryError> {
         // Taken before the features, so that a change between the two is seen the next time.
         let revision = source.revision()?;
@@ -312,7 +313,8 @@ impl Water {
         } else {
             let mut read = Err(NoRoute::NoWay(Vec::new()));
             source.near(area, &mut |features, cells| {
-                read = match Index::build(area, features, cells) {
+                let halted = || halted().is_some();
+                read = match Index::build_within(area, features, cells, &halted) {
                     Ok(index) => Ok(Built {
                         bytes: PER_TRIANGLE * index.triangles().len()
                             + PER_POSITION * features.iter().map(positions).sum::<usize>(),
@@ -321,6 +323,8 @@ impl Water {
                         coverage: coverage(features),
                     }),
                     Err(Refused::Area) => Err(NoRoute::TooFar),
+                    // The caller asks why it was halted.
+                    Err(Refused::Halted) => Err(NoRoute::OutOfTime),
                     Err(Refused::TooMuch) => Err(NoRoute::TooMuch),
                 };
             })?;

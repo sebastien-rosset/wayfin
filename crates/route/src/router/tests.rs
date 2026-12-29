@@ -18,6 +18,7 @@ use crate::check::Revision;
 mod berth;
 mod channel;
 mod close;
+mod limits;
 mod margins;
 mod sets;
 mod traffic;
@@ -252,14 +253,16 @@ fn by_day() -> Problem {
 
 /// The route's places and length; it must be clear.
 fn route(problem: &Problem, chart: &Chart) -> (Vec<Position>, f64) {
-    match solve(problem, chart, &Kept::default()).unwrap() {
+    match solve(problem, chart, &Kept::default(), &|| None).unwrap() {
         Solved::Route {
             points,
             length,
             legs,
             check,
             warnings,
+            cut_short,
         } => {
+            assert!(!cut_short);
             assert!(check.clear, "{check:?}");
             assert_eq!(warnings, []);
             assert_eq!(legs.len() + 1, points.len());
@@ -273,7 +276,7 @@ fn route(problem: &Problem, chart: &Chart) -> (Vec<Position>, f64) {
 }
 
 fn none(problem: &Problem, chart: &Chart) -> NoRoute {
-    match solve(problem, chart, &Kept::default()).unwrap() {
+    match solve(problem, chart, &Kept::default(), &|| None).unwrap() {
         Solved::NoRoute(why) => why,
         Solved::Route { points, .. } => panic!("a route: {points:?}"),
     }
@@ -281,7 +284,7 @@ fn none(problem: &Problem, chart: &Chart) -> NoRoute {
 
 /// The route's places and what it warns of; it must be clear of what it was searched under.
 fn warned(problem: &Problem, chart: &Chart) -> (Vec<Position>, Vec<Finding>) {
-    match solve(problem, chart, &Kept::default()).unwrap() {
+    match solve(problem, chart, &Kept::default(), &|| None).unwrap() {
         Solved::Route {
             points,
             check,
@@ -504,7 +507,7 @@ fn a_speed_that_is_not_allowed_is_refused() {
         speed: 0.0,
     };
     assert!(matches!(
-        solve(&problem(timing), &with([]), &Kept::default()),
+        solve(&problem(timing), &with([]), &Kept::default(), &|| None),
         Err(ChartQueryError::BadRequest)
     ));
 }
@@ -737,7 +740,7 @@ impl Counted {
     /// The answer, and how often the chart was read for it.
     fn solved(&self, problem: &Problem, kept: &Kept) -> (Solved, usize) {
         let before = self.reads.get();
-        let solved = solve(problem, self, kept).unwrap();
+        let solved = solve(problem, self, kept, &|| None).unwrap();
         (solved, self.reads.get() - before)
     }
 }

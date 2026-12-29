@@ -1,5 +1,7 @@
 //! Routing profiles as a client reads them, and a route checked with one (SPEC-0194). SI units.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use geodesy::{Distance, Position};
 
 use crate::{
@@ -125,6 +127,8 @@ pub struct RoutingProfile {
     pub minimum: Margins,
     /// The set for leaving and arriving.
     pub close_quarters: CloseQuarters,
+    /// The longest a solve may take, in seconds (SPEC-0206).
+    pub solve_time_limit: f64,
     /// The names of the settings that are less safe than those of the shipped Standard profile;
     /// `night.<name>`, `minimum.<name>` or `close_quarters.<name>` for one of a set other than the
     /// wanted one by day.
@@ -199,6 +203,9 @@ pub struct PlannedRoute {
     pub length: Distance,
     /// What `check_route` answers for these points with the same boat, profile and timing.
     pub checked: CheckedRoute,
+    /// Whether the profile's time limit ended the search: a route that keeps more of the wanted
+    /// margins may be there.
+    pub cut_short: bool,
 }
 
 impl PlannedRoute {
@@ -260,6 +267,26 @@ pub enum NoRoute {
     /// No clear way was found: what stands on from the place nearest the other end that was
     /// reached; empty where that is not known.
     NoWay(Vec<Finding>),
+    /// The profile's time limit was reached before a checked route was found. There may be one.
+    OutOfTime,
+}
+
+/// A client's word to a solve that it is no longer wanted (SPEC-0206): given to the solve, and
+/// told from any thread.
+#[derive(Debug, Default)]
+pub struct Stop(AtomicBool);
+
+impl Stop {
+    /// Ends the solve that was given this.
+    pub fn stop(&self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+
+    /// Whether [`Stop::stop`] was called.
+    #[must_use]
+    pub fn stopped(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
 }
 
 #[cfg(test)]
