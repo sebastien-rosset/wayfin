@@ -43,7 +43,7 @@ fn depths(warnings: &[Finding]) -> Vec<f64> {
 
 /// The places and warnings of a route that the check does not find clear.
 fn unclear(problem: &Problem, chart: &Chart) -> (Vec<Position>, Vec<Finding>) {
-    match solve(problem, chart, &Kept::default()).unwrap() {
+    match solve(problem, chart, &Kept::default(), &|| None).unwrap() {
         Solved::Route {
             points,
             check,

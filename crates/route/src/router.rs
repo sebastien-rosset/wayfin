@@ -78,9 +78,32 @@ pub enum Solved {
         check: RouteCheck,
         /// Where a wanted margin is not kept.
         warnings: Vec<Finding>,
+        /// Whether the time limit ended the search for a route that keeps more of them.
+        cut_short: bool,
     },
     /// None.
     NoRoute(NoRoute),
+}
+
+/// Why a solve is to end before it has its answer (SPEC-0206).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Halt {
+    /// Its time limit is reached.
+    OutOfTime,
+    /// Its client wants it no more.
+    Stopped,
+}
+
+/// Asked as a solve goes, and often: whether it is to end. Once it says so it goes on saying so.
+pub type Halted<'a> = dyn Fn() -> Option<Halt> + 'a;
+
+/// Ends a stopped solve with no answer, and one that is out of time with that.
+fn go_on(halted: &Halted<'_>) -> Result<Result<(), NoRoute>, ChartQueryError> {
+    match halted() {
+        None => Ok(Ok(())),
+        Some(Halt::OutOfTime) => Ok(Err(NoRoute::OutOfTime)),
+        Some(Halt::Stopped) => Err(ChartQueryError::Stopped),
+    }
 }
 
 /// The length of a rhumb line in metres.
@@ -239,12 +262,18 @@ fn attempt(
     water: &mut Water,
     level: u8,
     source: &dyn Source,
+    halted: &Halted<'_>,
 ) -> Result<Result<Option<Solved>, NoRoute>, ChartQueryError> {
     water.ruled_at(level);
     // Only what stops the search at this level is named.
     water.stopped.set(None);
     for _ in 0..ROUNDS {
-        let mut way = match search::way(problem, water, level) {
+        let searched = search::way(problem, water, level, halted);
+        // A search that was halted says nothing of what is there.
+        if let Err(why) = go_on(halted)? {
+            return Ok(Err(why));
+        }
+        let mut way = match searched {
             Ok(Some(way)) => way,
             Ok(None) => break,
             Err(why) => return Ok(Err(why)),
@@ -275,6 +304,9 @@ fn attempt(
             })
             .cloned()
             .collect();
+        if let Err(why) = go_on(halted)? {
+            return Ok(Err(why));
+        }
         if barred.is_empty() && !found.check.truncated {
             let total = way
                 .places
@@ -296,6 +328,7 @@ fn attempt(
                 legs: judged.legs,
                 check: judged.check,
                 warnings: judged.warnings,
+                cut_short: false,
             })));
         }
         if !water.rule_out(&barred, problem) {
@@ -312,17 +345,25 @@ fn lower(
     joins: Joins,
     water: &mut Water,
     source: &dyn Source,
+    halted: &Halted<'_>,
 ) -> Result<Result<Option<Solved>, NoRoute>, ChartQueryError> {
     let (mut without, mut with) = (0, levels::LOWEST);
-    let mut found = match attempt(problem, joins, water, with, source)? {
+    let mut found = match attempt(problem, joins, water, with, source, halted)? {
         Ok(Some(found)) => found,
         other => return Ok(other),
     };
     while with - without > 1 {
         let level = u8::midpoint(without, with);
-        match attempt(problem, joins, water, level, source)? {
+        match attempt(problem, joins, water, level, source, halted)? {
             Ok(Some(route)) => (found, with) = (route, level),
             Ok(None) => without = level,
+            // What was found is checked, and is the best there was time for.
+            Err(NoRoute::OutOfTime) => {
+                if let Solved::Route { cut_short, .. } = &mut found {
+                    *cut_short = true;
+                }
+                break;
+            }
             Err(why) => return Ok(Err(why)),
         }
     }
@@ -399,6 +440,7 @@ pub fn solve(
     problem: &Problem,
     source: &dyn Source,
     kept: &Kept,
+    halted: &Halted<'_>,
 ) -> Result<Solved, ChartQueryError> {
     let Problem { start, goal, .. } = *problem;
     let direct = length(start, goal);
@@ -414,6 +456,9 @@ pub fn solve(
         Some((_, _, true)) => (direct, 0.0),
         _ => (0.0, direct),
     };
+    if let Err(why) = go_on(halted)? {
+        return Ok(Solved::NoRoute(why));
+    }
     // An end that only land or a structure bars is joined to the water near it.
     let found = [
         at_end(problem, start, goal, from_start, source)?,
@@ -451,7 +496,11 @@ pub fn solve(
         let Some(area) = area(start, goal, times) else {
             break;
         };
-        let mut water = match Water::read(&area, source, kept)? {
+        let read = Water::read(&area, source, kept, halted)?;
+        if let Err(why) = go_on(halted)? {
+            return Ok(Solved::NoRoute(why));
+        }
+        let mut water = match read {
             Ok(water) => water,
             // The smaller area was searched and held no way.
             Err(_) if searched => break,
@@ -460,9 +509,10 @@ pub fn solve(
         water.ends = [on_water.start, on_water.goal]
             .map(chart::pieces::Point::new)
             .to_vec();
-        match attempt(&on_water, joins, &mut water, 0, source)? {
+        match attempt(&on_water, joins, &mut water, 0, source, halted)? {
             Ok(Some(found)) => return Ok(found),
             Ok(None) => {}
+            Err(why @ NoRoute::OutOfTime) => return Ok(Solved::NoRoute(why)),
             Err(_) if searched => break,
             Err(why) => return Ok(Solved::NoRoute(why)),
         }
@@ -471,7 +521,7 @@ pub fn solve(
     // No way keeps what is wanted, however long.
     let mut closing = Vec::new();
     if let Some(mut water) = largest {
-        match lower(&on_water, joins, &mut water, source)? {
+        match lower(&on_water, joins, &mut water, source, halted)? {
             Ok(Some(found)) => return Ok(found),
             Ok(None) => {}
             Err(why) => return Ok(Solved::NoRoute(why)),

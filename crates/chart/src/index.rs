@@ -38,6 +38,8 @@ pub enum Refused {
     Area,
     /// There are more than [`MAX_POSITIONS`] positions of boundary.
     TooMuch,
+    /// The caller gave up on it.
+    Halted,
 }
 
 /// Two lateral marks of opposite sides that face each other.
@@ -85,6 +87,27 @@ impl Index {
     ///
     /// The area is too wide or not one, or has too much boundary.
     pub fn build(area: &Area, features: &[Stored<'_>], cells: &[Header]) -> Result<Self, Refused> {
+        Self::build_within(area, features, cells, &|| false)
+    }
+
+    /// [`Index::build`], given up when `halted` says so: it is asked between the parts of the work.
+    ///
+    /// # Errors
+    ///
+    /// As [`Index::build`], and [`Refused::Halted`].
+    pub fn build_within(
+        area: &Area,
+        features: &[Stored<'_>],
+        cells: &[Header],
+        halted: &dyn Fn() -> bool,
+    ) -> Result<Self, Refused> {
+        let go_on = || {
+            if halted() {
+                Err(Refused::Halted)
+            } else {
+                Ok(())
+            }
+        };
         let flat = Flat::over(area).ok_or(Refused::Area)?;
         let positions: usize = features
             .iter()
@@ -99,10 +122,16 @@ impl Index {
         if positions > MAX_POSITIONS {
             return Err(Refused::TooMuch);
         }
+        go_on()?;
         let detail = hazards::Detail::new(&flat, features, cells);
+        go_on()?;
         let mut hazards = hazards::Hazards::build(&flat, features, &detail);
-        let triangles = mesh::build(&flat, area, features, &detail).ok_or(Refused::TooMuch)?;
+        go_on()?;
+        let triangles = mesh::build(&flat, area, features, &detail, halted);
+        go_on()?;
+        let triangles = triangles.ok_or(Refused::TooMuch)?;
         hazards.unknown_water(&flat, &triangles);
+        go_on()?;
         let gates = gates(&flat, features, &detail);
         let portals = portals(&flat, &hazards, &triangles);
         let zones = features
