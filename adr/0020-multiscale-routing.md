@@ -142,7 +142,8 @@ The router reads chart features, never the rendered chart.
     into a marina across mud. A channel with deeper water beside it, such as a ship channel across
     a bay, does not draw the route; Rule 9 says how it is kept clear of. Where the preference
     applies, the profile states how much longer a way may be to stay in the channel, and Standard
-    states a quarter. It is a preference only, and never gives up a margin or a depth.
+    states as long again. What counts against a way is leaving the channel over that shallow water,
+    not open water past it. It is a preference only, and never gives up a margin or a depth.
   - **In a narrow channel or fairway (Rule 9)**, a leg along it keeps to the starboard side of the
     channel. Crossing it is allowed; the profile sets how strongly to avoid lingering in or
     crossing ship channels (Rule 9 requires sailing boats and boats under 20 m not to impede
