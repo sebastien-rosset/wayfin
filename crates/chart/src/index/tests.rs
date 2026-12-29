@@ -554,3 +554,32 @@ fn the_worst_zone_around_a_corner_of_four_cells_is_the_places() {
         assert_eq!(build(&things).zone(at(50.0, 50.0)), 3, "{poor}");
     }
 }
+
+// SPEC-0203, criterion 15: a place to go round a thing needs a place of the mesh near it.
+#[test]
+fn rocks_and_structures_give_the_mesh_places() {
+    let rock = thing("B", Class::UnderwaterRock, Shape::Point(p(50.0, 50.0)));
+    let pontoon = thing("B", Class::Pontoon, square(20.0, 20.0, 21.0, 20.2));
+    let pier = thing(
+        "B",
+        Class::ShorelineConstruction,
+        Shape::Line(vec![p(70.0, 70.0), p(70.0, 71.0)]),
+    );
+    let index = build(&[covered("B"), sea("B", 10.0), rock, pontoon, pier]);
+    let corner = |east, north| {
+        let place = index.flat.xy(at(east, north));
+        index.triangles().iter().any(|triangle| {
+            triangle.corners.iter().any(|&corner| {
+                let corner = index.flat.xy(corner);
+                (corner.x - place.x).hypot(corner.y - place.y) < 0.1
+            })
+        })
+    };
+    for (east, north) in [(50.0, 50.0), (20.0, 20.0), (21.0, 20.2), (70.0, 71.0)] {
+        assert!(corner(east, north), "{east} {north}");
+    }
+    // What is at a triangle is still what the areas say.
+    for triangle in index.triangles() {
+        assert!(matches!(triangle.water, Water::Depth(_) | Water::Uncovered));
+    }
+}

@@ -40,6 +40,7 @@ length = 1000.0
 | 14 | `route::margins::tests`, `route::router::tests::sets`, `database/tests/library.rs`, `navcore` `active_course::tests` | unit |
 | 10 | `engine` `course_output::tests`, `signalk/tests/server.rs`, `engine-api` `routing::tests` | unit |
 | 12 | `crates/route/tests/reference.rs` | unit |
+| 15 | `chart` `index::tests`, `crates/route/tests/reference.rs` | unit |
 | 11 | `chart-compiler/tests/router.rs::a_route_from_a_marina_berth_is_found` | NOAA, nightly |
 | `land` | 50 | 25 | 0.5 |
 | `dangers` | 50 | 25 | 0.5 |
@@ -91,6 +92,8 @@ minima and the close-quarters values are the same day and night.
     below the draft.
 14. **Given** a route that is saved, activated or exported, **then** each leg keeps its set and its
     warnings.
+15. **Given** a rock, wreck, obstruction, mark or structure in water that the charts outline as one
+    area, with a way round it, **then** the router finds that way.
 
 ## Design
 

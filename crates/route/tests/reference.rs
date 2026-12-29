@@ -158,11 +158,16 @@ impl Source for Chart {
 /// The chart of a case: a harbour chart of zone B over everything within 25 km, with water of
 /// the depth, and the things.
 fn chart(depth: f64, things: impl IntoIterator<Item = Thing>) -> Chart {
+    surveyed(3, depth, things)
+}
+
+/// [`chart`] with another zone of confidence, as a `CATZOC` code.
+fn surveyed(zone: u8, depth: f64, things: impl IntoIterator<Item = Thing>) -> Chart {
     let all = || square(-25_000.0, -25_000.0, 27_000.0, 25_000.0);
     let mut chart = vec![
         thing("B", Class::Coverage, all()).values(|v| v.coverage_category = Value::Given(1)),
         thing("B", Class::DepthArea, all()).depth(depth),
-        thing("B", Class::DataQuality, all()).values(|v| v.zone_of_confidence = Value::Given(3)),
+        thing("B", Class::DataQuality, all()).values(|v| v.zone_of_confidence = Value::Given(zone)),
     ];
     chart.extend(things);
     Chart(chart)
@@ -339,15 +344,12 @@ fn a_route_to_a_slip_arrives_under_close_quarters() {
     crosses_no_pontoon(&found);
 }
 
-// SPEC-0003, criterion 28: a rock on the straight way out is gone round.
+// SPEC-0003, criterion 28: a rock on the straight way out is gone round (SPEC-0203, criterion 15).
 #[test]
 fn a_rock_on_the_way_out_of_a_berth_is_gone_round() {
     let rock = thing("B", Class::UnderwaterRock, point(45.0, 0.0))
         .values(|v| v.sounding_depth = Value::Given(0.5));
-    // The chart outlines the water at the slip's mouth, as harbour charts do; where one does
-    // not, the router may find no way round the rock (see the pull request).
-    let mouth = thing("B", Class::DepthArea, square(-20.0, -8.0, 20.0, 8.0)).depth(1.8);
-    let chart = chart(20.0, pontoons().into_iter().chain([basin(), mouth, rock]));
+    let chart = chart(20.0, pontoons().into_iter().chain([basin(), rock]));
     let found = solved(&problem(origin(), outside()), &chart).expect("a route");
     for (_, at) in found.samples() {
         assert!((at.x - 45.0).hypot(at.y) >= 2.0, "{at:?}");
@@ -456,7 +458,9 @@ fn pass(other: Option<f64>) -> Chart {
                 .values(|v| v.sounding_depth = Value::Given(0.5)),
         );
     }
-    chart(20.0, things)
+    // Zone A1: in a zone B or worse the margin of position outweighs every part of the minimum,
+    // and nothing then holds the way to the middle (#852).
+    surveyed(1, 20.0, things)
 }
 
 // SPEC-0003, criterion 30.
