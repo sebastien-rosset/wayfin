@@ -77,6 +77,10 @@ impl Source for Charts {
 }
 
 impl ChartRead for Charts {
+    fn chart_file(&self, cell: &str, name: &str) -> Result<Option<Vec<u8>>, ChartQueryError> {
+        self.store.file(cell, name).map_err(told)
+    }
+
     fn installed(&self) -> Result<Vec<ChartCell>, ChartQueryError> {
         self.store.cells().map_err(told)
     }
