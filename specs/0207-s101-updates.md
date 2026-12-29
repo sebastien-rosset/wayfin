@@ -25,8 +25,9 @@ file, so the tests build their own.
 
 ## Applying
 
-- A record is inserted, deleted or modified by its update instruction. A deletion or modification
-  names a record that is there, with a record version one higher than the one held.
+- A record is inserted, deleted or modified by its update instruction. An inserted record is of
+  version 1. A deletion or modification names a record that is there, with a record version one
+  higher than the one held; a deletion carries nothing else.
 - An update file has its own tables of codes: classes, attributes and roles are matched by name.
 - Attributes are addressed by their code and index under their parent. A complex attribute whose
   last part is deleted goes with it.
@@ -39,7 +40,8 @@ file, so the tests build their own.
 As SPEC-0186: a missing update, one out of sequence, a wrong checksum, another cell or edition, the
 notice of a new edition, or a damaged update stops at the last update that leaves a sound cell, which
 is marked behind. A change the standard does not describe damages the update (a changed class or
-identifier, a list changed without its control field, a different coordinate factor or origin). A
+identifier, a list changed without its control field, a different coordinate factor, origin or
+sounding datum). A
 cancellation (edition 0, no records) refuses the cell.
 
 ## Acceptance criteria

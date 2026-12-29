@@ -67,6 +67,8 @@ pub(super) struct Node {
     pub name: String,
     pub text: String,
     pub parts: Vec<Node>,
+    /// An update took its last part; it is dropped when the field has been applied.
+    pub emptied: bool,
 }
 
 /// An attribute with its path, and the same without the indexes of repeats.
@@ -295,6 +297,7 @@ fn attributes(mut data: Subfields<'_>, codes: &Codes, into: &mut Vec<Node>) -> R
             name: own.clone(),
             text: value,
             parts: Vec::new(),
+            emptied: false,
         };
         list.push((node, parent, depth));
     }
