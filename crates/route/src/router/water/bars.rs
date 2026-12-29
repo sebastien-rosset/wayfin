@@ -19,6 +19,10 @@ const MOST_SQUARES: i64 = 100;
 /// Longitude 180° in units of a stored position.
 const HALF_TURN: i32 = 1_800_000_000;
 
+/// What is looked at beyond the reach, in metres: more than the rounding of a corner to a stored
+/// position.
+const SPARE: f64 = 0.05;
+
 /// A thing in a square.
 #[derive(Debug, Clone, Copy)]
 struct Entry {
@@ -79,11 +83,11 @@ impl Bars {
     ) -> bool {
         let Span(low, high) = leg;
         let corner = |x, y| plane.point(Xy { x, y });
+        let reach = reach + SPARE;
         let low: Point = corner(low.x - reach, low.y - reach);
         let high: Point = corner(high.x + reach, high.y + reach);
-        // A unit to spare for the rounding of the corners.
-        let (south, north) = (square(low.latitude - 1), square(high.latitude + 1));
-        let (west, east) = (low.longitude - 1, high.longitude + 1);
+        let (south, north) = (square(low.latitude), square(high.latitude));
+        let (west, east) = (low.longitude, high.longitude);
         // Across the 180th meridian the box is in two parts.
         let spans = if west <= east {
             [Some((west, east)), None]
