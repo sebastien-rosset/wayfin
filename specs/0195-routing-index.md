@@ -43,7 +43,8 @@ sliver thinner than the rounding to the centimetre says what the triangles it jo
 whose middle is not: where constrained water opens.
 
 An area of more than 3° of latitude or longitude, or with more than 6,000,000 positions of boundary, or
-with more than 5,000 boundaries in one square of 200 m, is refused.
+with more than 5,000 boundaries in one square of 200 m, is refused. A boundary given more than once,
+as the edge that two areas share is, is one boundary.
 
 ## Acceptance criteria
 
@@ -65,6 +66,8 @@ with more than 5,000 boundaries in one square of 200 m, is refused.
    **then** it is refused.
 10. **Given** boundaries that rounding to the centimetre makes cross, **then** edges of the mesh still
     follow every piece of them.
+11. **Given** a boundary given more than once, in either direction, **then** the mesh is as with it
+    given once, and it counts once towards the limit of criterion 9.
 
 ## Design
 
@@ -93,7 +96,7 @@ and size of an index of a 20 NM passage area.
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
-| 1 to 9 | `chart::index::tests` | unit and property, on features built in the test |
+| 1 to 11 | `chart::index::tests` | unit and property, on features built in the test |
 
 ## Out of scope
 
