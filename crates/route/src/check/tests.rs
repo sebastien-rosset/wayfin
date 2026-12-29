@@ -970,4 +970,11 @@ fn with_the_rules_off_nothing_is_said_of_a_scheme() {
     // What may not be entered may not, whatever else the area is.
     let closed = thing("B", Class::TrafficLane, over()).attribute(131, "7");
     assert_eq!(said(with([closed])), [FindingKind::EntryProhibited]);
+    // A restriction is noted, and the lane or zone that it is on stays unsaid.
+    for class in [Class::TrafficLane, Class::TrafficSeparationZone] {
+        let noted = thing("B", class, over())
+            .attribute(117, "270")
+            .attribute(131, "8");
+        assert_eq!(said(with([noted])), [FindingKind::Restricted], "{class:?}");
+    }
 }
