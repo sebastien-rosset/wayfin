@@ -14,7 +14,8 @@ updates as I add S-57 ones.
 
 The compiler takes an S-100 exchange set, found by its `CATALOG.XML` in the folder or in its
 `S100_ROOT`, wherever it takes an S-57 one. `add_set` of SPEC-0198 therefore does too, and its
-outcomes, its behind marks and the store are the same. A folder with a `CATALOG.031` is an S-57 set.
+outcomes, its behind marks and the store are the same. A combined set, with `ENC_ROOT` and
+`S100_ROOT`, has both compiled.
 
 ## Sources
 
@@ -34,7 +35,9 @@ not plainly false is true. A document type declaration refuses the catalogue.
   with the reason.
 - An encrypted or compressed update counts as missing, so the cell is behind.
 - A cancellation listed in the catalogue, with or without a file, removes the cell issued up to that
-  day, as an S-57 cancellation does.
+  day, as an S-57 cancellation does, whatever else the set says of the cell. A cancellation update
+  file removes only the cell it names.
+- A protected or compressed support file is not kept.
 - Support files that features name are kept with the cell.
 
 ## Acceptance criteria
@@ -57,11 +60,13 @@ None in `goals/budgets.toml`.
 ## Decisions
 
 1. **One operation for both kinds of set.** Alternative: a separate `add` for S-100. A client would
-   have to know which it has.
+   have to know which it has. Recommended; if wrong, an operation is added to `engine-api`.
 2. **Signatures are not checked** (#883). Alternative: refuse all sets until they are. S-57 has a
-   checksum and S-101 none, so a changed file that still reads is taken.
+   checksum and S-101 none, so a changed file that still reads is taken. Recommended while the
+   project is pre-alpha; if wrong, a damaged or forged file is shown as a chart.
 3. **Other products are reported as refused**, not passed over, so that nothing is left out silently.
-   A set that mixes products is reported as partly failed.
+   A set that mixes products is reported as partly failed. Recommended; if wrong, the other
+   products get their own outcome.
 
 ## Tests
 

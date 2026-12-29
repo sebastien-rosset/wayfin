@@ -61,10 +61,17 @@ fn stated(general: &General) -> (u32, u32) {
 }
 
 /// What an update file says it is for: its edition, 0 for a cancellation, and day of issue.
-/// Nothing of a file that cannot be read.
-pub(crate) fn identity(bytes: &[u8], checksum: Option<u32>) -> Option<Identity> {
+/// Nothing of a file that cannot be read, is of another cell than `name`, or cancels and changes
+/// records at once.
+pub(crate) fn identity(bytes: &[u8], checksum: Option<u32>, name: &str) -> Option<Identity> {
     check_file(bytes, checksum).ok()?;
-    let general = file(bytes).ok()?.general;
+    let File {
+        general, changes, ..
+    } = file(bytes).ok()?;
+    let cancels = general.edition.is_some_and(|(edition, _)| edition == 0);
+    if general.name != name || (cancels && !changes.is_empty()) {
+        return None;
+    }
     Some(Identity {
         // S-101 gives a dataset no agency number.
         agency: 0,
