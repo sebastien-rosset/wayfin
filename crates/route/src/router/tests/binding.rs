@@ -112,3 +112,79 @@ fn what_is_not_a_limit_is_named_as_none() {
     };
     assert!(closing.iter().all(|b| b.limit.is_none()), "{closing:?}");
 }
+
+/// Criterion 3: a pier, a mark and a separation zone are each named for what they are.
+#[test]
+fn each_kind_of_thing_that_closes_names_its_own_limit() {
+    let clear = |from| {
+        Some(Limit::Clearance {
+            from,
+            metres: 0.0,
+            beam: 4.0,
+        })
+    };
+    let pier = named(thing("B", Class::ShorelineConstruction, across()));
+    assert_eq!(pier.limit, clear(Clearance::Structures));
+    // Buoys too close together for the boat to pass between, from shore to shore.
+    let buoys = (-600..=600)
+        .step_by(3)
+        .map(|y| thing("B", Class::SpecialBuoy, point(1000.0, f64::from(y))));
+    let shore =
+        |south: f64, north: f64| thing("B", Class::Land, square(-25_000.0, south, 27_000.0, north));
+    let chart = with(buoys.chain([shore(600.0, 25_000.0), shore(-25_000.0, -600.0)]));
+    let NoRoute::NoWay(closing) = none(&by_day(), &chart) else {
+        panic!("a route");
+    };
+    let limits: Vec<_> = closing.iter().map(|b| b.limit).collect();
+    assert_eq!(limits, [clear(Clearance::Marks)]);
+    // A zone beside a lane, along the whole of the strait.
+    let chart = with([
+        shore(100.0, 25_000.0),
+        shore(-25_000.0, -100.0),
+        thing(
+            "B",
+            Class::TrafficSeparationZone,
+            square(500.0, -100.0, 1500.0, 100.0),
+        ),
+        thing(
+            "B",
+            Class::TrafficLane,
+            square(1500.0, -100.0, 1600.0, 100.0),
+        )
+        .attribute(117, "90"),
+    ]);
+    let NoRoute::NoWay(closing) = none(&by_day(), &chart) else {
+        panic!("a route");
+    };
+    let limits: Vec<_> = closing.iter().map(|b| b.limit).collect();
+    assert_eq!(limits, [Some(Limit::Separation)]);
+}
+
+/// Criteria 1 and 3: an end is judged by its own limits, the start by the start's.
+#[test]
+fn an_end_that_is_not_clear_names_its_limit() {
+    let block = |x: f64| {
+        thing(
+            "B",
+            Class::Land,
+            square(x - 100.0, -100.0, x + 100.0, 100.0),
+        )
+    };
+    let night_at_goal = |x: f64| {
+        let mut problem = by_day();
+        problem.night.beam = 6.0;
+        match none(&problem, &with([block(x)])) {
+            NoRoute::StartNotClear(found) | NoRoute::GoalNotClear(found) => {
+                found.first().and_then(|b| b.limit)
+            }
+            why => panic!("{why:?}"),
+        }
+    };
+    for x in [0.0, 2000.0] {
+        let beam = match night_at_goal(x) {
+            Some(Limit::Clearance { beam, .. }) => beam,
+            other => panic!("{other:?}"),
+        };
+        assert!((beam - 4.0).abs() < f64::EPSILON, "{beam}");
+    }
+}
