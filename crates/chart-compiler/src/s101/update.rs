@@ -12,7 +12,7 @@ use super::records::{
 use super::{Bad, build, check_file, refusal, short};
 use crate::s57::iso8211::{self, Field};
 use crate::s57::subfields::Subfields;
-use crate::s57::{Damage, Read, Refusal, Update, Warning};
+use crate::s57::{Damage, Identity, Read, Refusal, Update, Warning};
 
 const DELETE: u8 = 2;
 const MODIFY: u8 = 3;
@@ -58,6 +58,26 @@ impl From<Refusal> for Stop {
 /// The edition and update number that a file states.
 fn stated(general: &General) -> (u32, u32) {
     general.edition.unwrap_or_default()
+}
+
+/// What an update file says it is for: its edition, 0 for a cancellation, and day of issue.
+/// Nothing of a file that cannot be read, is of another cell than `name`, or cancels and changes
+/// records at once.
+pub(crate) fn identity(bytes: &[u8], checksum: Option<u32>, name: &str) -> Option<Identity> {
+    check_file(bytes, checksum).ok()?;
+    let File {
+        general, changes, ..
+    } = file(bytes).ok()?;
+    let cancels = general.edition.is_some_and(|(edition, _)| edition == 0);
+    if general.name != name || (cancels && !changes.is_empty()) {
+        return None;
+    }
+    Some(Identity {
+        // S-101 gives a dataset no agency number.
+        agency: 0,
+        edition: general.edition?.0,
+        issued: general.issued,
+    })
 }
 
 /// Applies `updates` to the records of a base cell, which read as `read`.

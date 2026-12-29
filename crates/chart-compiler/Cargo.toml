@@ -16,6 +16,7 @@ engine-api.workspace = true
 chart.workspace = true
 database.workspace = true
 geodesy.workspace = true
+quick-xml.workspace = true
 
 [dev-dependencies]
 criterion.workspace = true
