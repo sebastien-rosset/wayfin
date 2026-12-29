@@ -335,7 +335,26 @@ impl Cell {
     /// (SPEC-0204): the shallowest of the depth areas and dredged areas of charted depth that
     /// share an edge with it.
     #[must_use]
-    pub fn depths_beside(&self) -> Vec<Option<f64>> {
+    pub fn depths_taken(&self) -> Vec<Option<f64>> {
+        self.shallowest_beside(&[Class::DepthArea, Class::DredgedArea], |values| {
+            !matches!(values.depth_from, Value::Given(_))
+        })
+    }
+
+    /// For each feature, the shallowest of the depth areas that share an edge with it, if it is
+    /// a dredged area (SPEC-0204).
+    #[must_use]
+    pub fn water_beside(&self) -> Vec<Option<f64>> {
+        self.shallowest_beside(&[Class::DepthArea], |_| true)
+    }
+
+    /// For each dredged area that is `wanted`, the least charted depth of the areas of the
+    /// classes that share an edge with it.
+    fn shallowest_beside(
+        &self,
+        classes: &[Class],
+        wanted: impl Fn(&Values) -> bool,
+    ) -> Vec<Option<f64>> {
         let edges = |geometry: &Geometry| -> Vec<usize> {
             match geometry {
                 Geometry::Area { outer, holes } => std::iter::once(outer)
@@ -351,7 +370,7 @@ impl Cell {
             let Value::Given(depth) = feature.values.depth_from else {
                 continue;
             };
-            if !matches!(feature.class, Class::DepthArea | Class::DredgedArea) {
+            if !classes.contains(&feature.class) {
                 continue;
             }
             for edge in edges(&feature.geometry) {
@@ -364,9 +383,7 @@ impl Cell {
         self.features
             .iter()
             .map(|feature| {
-                if feature.class != Class::DredgedArea
-                    || matches!(feature.values.depth_from, Value::Given(_))
-                {
+                if feature.class != Class::DredgedArea || !wanted(&feature.values) {
                     return None;
                 }
                 edges(&feature.geometry)

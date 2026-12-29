@@ -2,6 +2,8 @@
 
 use super::*;
 
+mod beside;
+
 fn at(latitude: f64, longitude: f64) -> Position {
     Position::from_degrees(latitude, longitude).unwrap()
 }

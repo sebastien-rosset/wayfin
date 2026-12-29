@@ -8,6 +8,7 @@
     "schema": {"const": 1, "description": "The version of the layout."},
     "name": {"type": "string", "pattern": "^.{1,64}$", "description": "What the crew calls the profile."},
     "cable_margin": {"type": "number", "minimum": 0.1, "maximum": 50, "x-unit": "m", "description": "Pass under a cable that charts no safe clearance, keeping this far below its charted one. Not stated: such a cable is in the way."},
+    "channel_preference": {"type": "number", "minimum": 0, "maximum": 1, "x-unit": "", "default": 1, "description": "How much longer a way may be to stay in a dredged channel, as a part of its length: 0 for no preference."},
     "solve_time_limit": {"type": "number", "minimum": 1, "maximum": 600, "x-unit": "s", "default": 600, "description": "The longest a route may be searched for."},
     "under_keel": {"type": "number", "minimum": 0.1, "maximum": 50, "x-unit": "m", "default": 0.5, "description": "The clearance under the keel."},
     "overhead": {"type": "number", "minimum": 0.1, "maximum": 50, "x-unit": "m", "default": 1, "description": "The clearance above the mast."},

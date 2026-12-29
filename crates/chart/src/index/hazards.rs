@@ -9,7 +9,7 @@ use super::mesh::{Triangle, Water};
 use crate::cover::{grown, overlap};
 use crate::model::{Class, Header};
 use crate::pieces::{Point, Shape};
-use crate::plane::{along, between, edge_to_edge, point_to_edge};
+use crate::plane::{along, between, crossing, edge_to_edge, point_to_edge};
 use crate::query::{MARKS, STRUCTURES, Stored, usage_of};
 
 /// The side of a square of the grid, in metres.
@@ -141,6 +141,22 @@ impl Ring {
         let last = self.bands.len().saturating_sub(1);
         // A ring with no height has one band.
         (((y - south) / (north - south) * self.bands.len() as f64) as usize).min(last)
+    }
+
+    /// Adds the parts of the way from `a` to `b` at which it crosses a ring.
+    pub(crate) fn crossings(&self, a: Xy, b: Xy, out: &mut Vec<f64>) {
+        if !overlap(self.bounds, grown((a, b), 0.0)) {
+            return;
+        }
+        let (low, high) = (self.band(a.y.min(b.y)), self.band(a.y.max(b.y)));
+        for band in self.bands.iter().take(high + 1).skip(low) {
+            out.extend(band.iter().filter_map(|&(c, d)| crossing(a, b, c, d)));
+        }
+    }
+
+    /// Whether the box of the ring meets that of the way from `a` to `b`, grown by `by`.
+    pub(crate) fn meets(&self, a: Xy, b: Xy, by: f64) -> bool {
+        overlap(self.bounds, grown((a, b), by))
     }
 
     /// Whether the place is inside an odd number of the rings.

@@ -423,6 +423,9 @@ pub struct ChartValues {
     /// The depth taken for a dredged area that charts none, from the areas beside it (SPEC-0204);
     /// absent for every other feature.
     pub depth_taken: ChartValue<f64>,
+    /// The shallowest depth area beside a dredged area (SPEC-0204); absent where none is, and
+    /// for every other feature.
+    pub depth_beside: ChartValue<f64>,
 }
 
 impl ChartValues {

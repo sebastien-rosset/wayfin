@@ -59,6 +59,8 @@ pub struct Problem {
     pub minimum: Margins,
     /// What applies near an end that no way leaves or reaches while keeping `minimum`.
     pub close: CloseQuarters,
+    /// How much longer a way may be to stay in a dredged channel, as a part of its length.
+    pub channel_preference: f64,
     /// When it is sailed.
     pub timing: RouteTiming,
 }

@@ -121,6 +121,7 @@ impl ChartRead for Charts {
         let profile = routing_profiles::resolve(&self.data, problem.profile.as_deref())
             .map_err(ChartQueryError::Profile)?;
         let wanted = route::router::Problem {
+            channel_preference: profile.settings.channel_preference,
             start: problem.start,
             goal: problem.goal,
             day: route::profile::limits(&problem.boat, &profile.settings),

@@ -106,6 +106,7 @@ fuzz_target!(|input: (u8, (i16, i16), u8, &[u8], Vec<(u8, Vec<u8>)>)| {
         _ => RouteTiming::Arriving { at: 0, speed: 3.0 },
     };
     let problem = Problem {
+        channel_preference: 0.25,
         start,
         goal,
         day: limits,

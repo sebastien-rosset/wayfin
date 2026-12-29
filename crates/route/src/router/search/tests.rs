@@ -8,6 +8,9 @@ use proptest::prelude::*;
 use super::*;
 use crate::router::Halt;
 
+/// No leg counts for more than its length.
+const NONE: fn(Position, Position) -> f64 = |_, _| 0.0;
+
 fn at(east: f64, north: f64) -> Position {
     Position::from_degrees(north / 1000.0, east / 1000.0).unwrap()
 }
@@ -32,7 +35,7 @@ fn a_triangle_holds_what_is_inside_it_also_across_180_degrees() {
 
 /// The shortest way, with what is left to the goal taken at its true length.
 fn shortest_of(graph: &Graph, level: Level<'_>) -> Result<Vec<Position>, Option<(Position, f64)>> {
-    shortest(graph, level, 1.0, &Estimate::new(graph, &|| None))
+    shortest(graph, level, &NONE, 1.0, &Estimate::new(graph, &|| None))
 }
 
 /// Two ways round: over place 2, which is shorter, and over place 3.
@@ -81,28 +84,37 @@ fn the_distance_along_a_way_adds_up() {
 #[test]
 fn places_that_are_not_needed_are_left_out() {
     let way: Vec<Position> = (0..20).map(|n| at(f64::from(n), 0.0)).collect();
-    assert_eq!(shortened(&way, &|_, _, _| Some(0)), [way[0], way[19]]);
-    assert_eq!(shortened(&way, &|_, _, _| None), way);
+    assert_eq!(
+        shortened(&way, &|_, _, _| Some(0), &NONE),
+        [way[0], way[19]]
+    );
+    assert_eq!(shortened(&way, &|_, _, _| None, &NONE), way);
     // Legs of at most 7 steps are clear: each goes as far as it can, and knows how far in it is.
     let reach = length(way[0], way[7]) + 0.01;
-    let kept = shortened(&way, &|from, to, before| {
-        assert!((before - length(way[0], from)).abs() < 1e-6, "{before}");
-        (length(from, to) < reach).then_some(0)
-    });
+    let kept = shortened(
+        &way,
+        &|from, to, before| {
+            assert!((before - length(way[0], from)).abs() < 1e-6, "{before}");
+            (length(from, to) < reach).then_some(0)
+        },
+        &NONE,
+    );
     assert_eq!(kept, [way[0], way[7], way[14], way[19]]);
 }
 
 #[test]
 fn a_corner_is_pulled_towards_the_straight_line() {
     let mut way = vec![at(0.0, 0.0), at(10.0, 8.0), at(20.0, 0.0)];
-    pulled(&mut way, &|_, _, _| Some(0));
+    pulled(&mut way, &|_, _, _| Some(0), &NONE);
     assert!(way[1].latitude_degrees() < 1e-4, "{way:?}");
     // Not past what is in the way: here nothing south of 4 m north.
     let mut way = vec![at(0.0, 0.0), at(10.0, 8.0), at(20.0, 0.0)];
     let low = at(0.0, 4.0).latitude_degrees();
-    pulled(&mut way, &|from, to, _| {
-        (from.latitude_degrees().max(to.latitude_degrees()) >= low).then_some(0)
-    });
+    pulled(
+        &mut way,
+        &|from, to, _| (from.latitude_degrees().max(to.latitude_degrees()) >= low).then_some(0),
+        &NONE,
+    );
     assert!((way[1].latitude_degrees() - low).abs() < 1e-4, "{way:?}");
 }
 
@@ -136,10 +148,14 @@ fn a_way_that_keeps_more_is_taken_though_it_is_longer() {
 fn a_pulled_leg_knows_how_far_was_sailed_to_it() {
     let mut way = vec![at(0.0, 0.0), at(10.0, 8.0), at(20.0, 0.0)];
     let start = way[0];
-    pulled(&mut way, &|from, _, so_far| {
-        assert!((so_far - length(start, from)).abs() < 1e-6, "{so_far}");
-        Some(0)
-    });
+    pulled(
+        &mut way,
+        &|from, _, so_far| {
+            assert!((so_far - length(start, from)).abs() < 1e-6, "{so_far}");
+            Some(0)
+        },
+        &NONE,
+    );
     assert!(way[1].latitude_degrees() < 1e-4, "{way:?}");
 }
 
@@ -234,6 +250,103 @@ fn a_leg_in_close_quarters_is_parted_where_the_passage_margins_hold_again() {
     assert_eq!(found(&leg, [true, false], &tight(7.0, 10.1)), [0.0, 10.0]);
 }
 
+// SPEC-0204, criterion 4: metres outside a channel count when a way is chosen.
+#[test]
+fn metres_outside_a_channel_count_for_a_way() {
+    let graph = graph();
+    let (short, long) = (graph.places[2], graph.places[3]);
+    let way = |share: f64| {
+        let outside = |from: Position, to: Position| {
+            if from == short || to == short {
+                share * length(from, to)
+            } else {
+                0.0
+            }
+        };
+        // The straight line is blocked.
+        let level = |from, to, _| (from != graph.places[0] || to != graph.places[1]).then_some(0);
+        shortest(
+            &graph,
+            &level,
+            &outside,
+            1.0,
+            &Estimate::new(&graph, &|| None),
+        )
+        .unwrap()[1]
+    };
+    // The long way is a little over a quarter longer.
+    assert_eq!(way(0.2), short);
+    assert_eq!(way(0.4), long);
+}
+
+// SPEC-0204, criterion 4: a leg that keeps less counts its metres outside at the same weight.
+#[test]
+fn metres_outside_a_channel_are_weighed_with_the_leg() {
+    let graph = graph();
+    let (short, long) = (graph.places[2], graph.places[3]);
+    let over = |place| length(graph.places[0], place) + length(place, graph.places[1]);
+    let level = |from: Position, to: Position, _| {
+        if from == short || to == short {
+            Some(0)
+        } else {
+            (from == long || to == long).then_some(1)
+        }
+    };
+    // The short way, which keeps what is wanted, counts for this many times the long one, which
+    // does not and so counts for 1,000 times its length.
+    let way = |times: f64| {
+        let more = times * over(long) - over(short);
+        let outside = |from: Position, to: Position| {
+            if from == short || to == short {
+                more / 2.0
+            } else {
+                0.0
+            }
+        };
+        shortest(
+            &graph,
+            &level,
+            &outside,
+            1.0,
+            &Estimate::new(&graph, &|| None),
+        )
+        .unwrap()[1]
+    };
+    assert_eq!(way(999.5), short);
+    assert_eq!(way(1_000.5), long);
+}
+
+// SPEC-0204, criterion 4: places are left out of a way that is partly outside channels, where the
+// leg that takes their place is no more outside than they were.
+#[test]
+fn places_are_left_out_of_a_way_outside_channels() {
+    let way: Vec<Position> = (0..20).map(|n| at(f64::from(n), 0.0)).collect();
+    let half = |from, to| 0.5 * length(from, to);
+    assert_eq!(
+        shortened(&way, &|_, _, _| Some(0), &half),
+        [way[0], way[19]]
+    );
+}
+
+// SPEC-0204, criterion 4: a corner is not pulled to where the legs count for more.
+#[test]
+fn a_corner_is_not_pulled_farther_out_of_a_channel() {
+    let low = at(0.0, 4.0).latitude_degrees();
+    // Outside channels for half of each leg that reaches 4 m north, and for all of the others.
+    let outside = |from: Position, to: Position| {
+        let north = from.latitude_degrees().max(to.latitude_degrees());
+        length(from, to) * if north >= low { 0.5 } else { 1.0 }
+    };
+    let mut way = vec![at(0.0, 0.0), at(10.0, 8.0), at(20.0, 0.0)];
+    pulled(&mut way, &|_, _, _| Some(0), &outside);
+    assert!((way[1].latitude_degrees() - low).abs() < 1e-4, "{way:?}");
+    // A corner that saves less than a centimetre is still pulled.
+    let mut way = vec![at(0.0, 0.0), at(10.0, 0.018), at(20.0, 0.0)];
+    let half = |from, to| 0.5 * length(from, to);
+    pulled(&mut way, &|_, _, _| Some(0), &half);
+    assert!(way[1].latitude_degrees() < 1e-6, "{way:?}");
+}
+
 /// A graph in which each place is joined to every other: all on the edges of one triangle, each
 /// on an edge of its own. The first two are the ends.
 fn joined(places: Vec<Position>) -> Graph {
@@ -269,11 +382,12 @@ fn a_way_a_little_longer_is_taken_to_look_at_less() {
         let legs = [(start, early), (early, goal), (start, late), (late, goal)];
         legs.contains(&(from, to)).then_some(0)
     };
-    let exact = shortest(&graph, &level, 1.0, &Estimate::new(&graph, &|| None)).unwrap();
+    let exact = shortest(&graph, &level, &NONE, 1.0, &Estimate::new(&graph, &|| None)).unwrap();
     assert_eq!(exact, [start, early, goal]);
     let eager = shortest(
         &graph,
         &level,
+        &NONE,
         eagerness(0, false),
         &Estimate::new(&graph, &|| None),
     )
@@ -313,7 +427,7 @@ proptest! {
             }
         }
         let level = |from, to, _| clear(number(from), number(to)).then_some(0);
-        match shortest(&graph, &level, eagerness(0, false), &Estimate::new(&graph, &|| None)) {
+        match shortest(&graph, &level, &NONE, eagerness(0, false), &Estimate::new(&graph, &|| None)) {
             Ok(way) => prop_assert!(long(&way) <= least[1] * 1.1 + 0.001, "{} {}", long(&way), least[1]),
             Err(_) => prop_assert!(least[1].is_infinite(), "{}", least[1]),
         }

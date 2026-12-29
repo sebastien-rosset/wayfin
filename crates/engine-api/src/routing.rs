@@ -81,6 +81,9 @@ pub struct ProfileSettings {
     /// The margin below the charted clearance of a cable with no safe one; `None`, as in
     /// Standard, for such a cable to be in the way.
     pub cable_margin: Option<f64>,
+    /// How much longer a way may be to stay in a dredged channel, as a part of its length
+    /// (SPEC-0204): 0 to 1.
+    pub channel_preference: f64,
 }
 
 /// The margins of one set other than the wanted passage one (ADR-0020), in metres. What a set
