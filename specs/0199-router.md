@@ -115,7 +115,10 @@ No UI. No new dependency. A fuzz target solves problems over arbitrary features.
 base. Measured on 2026-12-28 on the NOAA cells, release build, one core of a 4-core cloud x86-64
 machine: 7 NM in 1 s, 12 NM in 3 s, 31 NM in 45 s, and the 79 NM from Brisbane Marina to Santa Cruz
 in under 3 minutes. The time goes into testing legs, and into searching again after the check blocks a
-route (six searches for the longest). Making it faster: #809.
+route (six searches for the longest). A search made again because
+the check blocked the way keeps the answers of the legs already tested (criterion 17): on
+2026-12-29, same kind of machine, the 79 NM went from 130 s to 67 s and the 31 NM from 52 s to
+34 s, with the same routes. Making it faster: #809.
 
 ## Decisions
 
