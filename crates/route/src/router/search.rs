@@ -61,8 +61,9 @@ struct Open {
     sailed: f64,
     /// Whether the last leg has been looked at, and so `cost` is what it is.
     weighed: bool,
-    node: usize,
-    parent: usize,
+    /// Numbers of places, small because there are millions of them.
+    node: u32,
+    parent: u32,
 }
 
 impl PartialEq for Open {
@@ -244,7 +245,7 @@ fn shortest(graph: &Graph, level: Level<'_>) -> Result<Vec<Position>, Option<(Po
         return Err(None);
     };
     let mut nearest: Option<(f64, Position, f64)> = None;
-    let mut parents: Vec<Option<usize>> = vec![None; graph.places.len()];
+    let mut parents: Vec<Option<u32>> = vec![None; graph.places.len()];
     let mut costs = vec![0.0; graph.places.len()];
     let mut open = BinaryHeap::from([Open {
         total: 0.0,
@@ -263,6 +264,7 @@ fn shortest(graph: &Graph, level: Level<'_>) -> Result<Vec<Position>, Option<(Po
         ..
     }) = open.pop()
     {
+        let (node, parent) = (node as usize, parent as usize);
         let (Some(None), Some(&at), Some(&from)) = (
             parents.get(node),
             graph.places.get(node),
@@ -285,14 +287,14 @@ fn shortest(graph: &Graph, level: Level<'_>) -> Result<Vec<Position>, Option<(Po
                     cost,
                     sailed,
                     weighed: true,
-                    node,
-                    parent,
+                    node: node as u32,
+                    parent: parent as u32,
                 });
                 continue;
             }
         }
         if let (Some(reached), Some(dearness)) = (parents.get_mut(node), costs.get_mut(node)) {
-            (*reached, *dearness) = (Some(parent), cost);
+            (*reached, *dearness) = (Some(parent as u32), cost);
         }
         let left = length(at, goal);
         if nearest.is_none_or(|(least, ..)| left.total_cmp(&least).is_lt()) {
@@ -308,7 +310,7 @@ fn shortest(graph: &Graph, level: Level<'_>) -> Result<Vec<Position>, Option<(Po
                 let Some(&Some(before)) = parents.get(back) else {
                     break;
                 };
-                back = before;
+                back = before as usize;
                 way.extend(graph.places.get(back).copied());
             }
             way.reverse();
@@ -327,8 +329,8 @@ fn shortest(graph: &Graph, level: Level<'_>) -> Result<Vec<Position>, Option<(Po
                 cost: cost + metres,
                 sailed: sailed + metres,
                 weighed: false,
-                node: next,
-                parent: node,
+                node: next as u32,
+                parent: node as u32,
             });
         };
         if node == 0 {

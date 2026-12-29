@@ -913,7 +913,7 @@ dependencies = [
 [[package]]
 name = "spade"
 version = "2.15.1"
-source = "git+https://github.com/sebastien-rosset/spade?rev=fd2e123752b7c36930e15bd56bab4377fc630926#fd2e123752b7c36930e15bd56bab4377fc630926"
+source = "git+https://github.com/sebastien-rosset/spade?rev=0a81f8ea6c9b3465a1a40a6b2eacf7a181b1f68e#0a81f8ea6c9b3465a1a40a6b2eacf7a181b1f68e"
 dependencies = [
  "hashbrown 0.16.1",
  "num-traits",

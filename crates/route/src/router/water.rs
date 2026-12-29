@@ -155,6 +155,48 @@ pub(super) struct Water {
     /// The leg that the last search without a way would have had to sail next: from the place
     /// nearest the far end that it reached, to that end; with how far was sailed there.
     pub(super) stopped: Cell<Option<([Position; 2], f64)>>,
+    /// Kept from one search to the next, so that a search made again tests only new legs.
+    answers: RefCell<Answers>,
+    /// How many legs were tested.
+    #[cfg(test)]
+    tested: Cell<usize>,
+}
+
+/// The most legs whose answer is kept from one search to the next, in under 50 MB: twice what
+/// 80 NM of coast asks about. Legs beyond it are tested again.
+const MOST_ANSWERS: usize = 1_800_000;
+
+/// The answers of the legs that were tested: each margins and floor asked with, and by those and
+/// the two ends whether the leg keeps them.
+#[derive(Default)]
+struct Answers {
+    asked: Vec<(CheckLimits, Option<f64>)>,
+    legs: HashMap<Leg, bool>,
+}
+
+/// A leg and what it was asked with: its ends as the charts write places, to about a centimetre,
+/// which is closer than [`SLACK`], and the number of the margins and floor. Exact places would
+/// take twice the memory.
+type Leg = ([i32; 4], u32);
+
+impl Answers {
+    fn key(
+        &mut self,
+        from: Position,
+        to: Position,
+        limits: &CheckLimits,
+        floor: Option<f64>,
+    ) -> Leg {
+        let asked = (*limits, floor);
+        let which = self.asked.iter().position(|one| *one == asked);
+        let which = which.unwrap_or_else(|| {
+            self.asked.push(asked);
+            self.asked.len() - 1
+        });
+        let [one, two] = [from, to].map(point);
+        let ends = [one.latitude, one.longitude, two.latitude, two.longitude];
+        (ends, u32::try_from(which).unwrap_or(u32::MAX))
+    }
 }
 
 /// The side of a square of the zone cache in degrees: about 11 m.
@@ -287,6 +329,9 @@ impl Water {
             level: 0,
             ends: Vec::new(),
             stopped: Cell::default(),
+            answers: RefCell::default(),
+            #[cfg(test)]
+            tested: Cell::default(),
         }))
     }
 
@@ -329,6 +374,38 @@ impl Water {
         limits: &CheckLimits,
         floor: Option<f64>,
     ) -> bool {
+        let key = self.answers.borrow_mut().key(from, to, limits, floor);
+        let known = self.answers.borrow().legs.get(&key).copied();
+        let kept = known.unwrap_or_else(|| {
+            let kept = self.keeps(from, to, limits, floor);
+            let legs = &mut self.answers.borrow_mut().legs;
+            if legs.len() < MOST_ANSWERS {
+                legs.insert(key, kept);
+            }
+            kept
+        });
+        // What is ruled out grows from search to search, so it is asked every time.
+        kept && !self.is_ruled_out(from, to)
+    }
+
+    fn is_ruled_out(&self, from: Position, to: Position) -> bool {
+        let plane = Plane::at(from);
+        let (a, b) = (Xy { x: 0.0, y: 0.0 }, plane.xy(point(to)));
+        self.ruled
+            .iter()
+            .any(|ruled| nearest(&plane, &Shape::Point(ruled.at), a, b).0 < ruled.radius)
+    }
+
+    /// Whether the leg keeps everything that the charts hold, apart from what is ruled out.
+    fn keeps(
+        &self,
+        from: Position,
+        to: Position,
+        limits: &CheckLimits,
+        floor: Option<f64>,
+    ) -> bool {
+        #[cfg(test)]
+        self.tested.set(self.tested.get() + 1);
         let metres = length(from, to);
         let inverse = rhumb_line::inverse(from, to);
         let samples = (metres / ZONES_EVERY).ceil().clamp(1.0, MOST_ZONES);
@@ -384,10 +461,6 @@ impl Water {
                 .distance(from, to, hazard, within)
                 .is_none()
         }) && !self.barred(&plane, a, b, inverse.course.degrees(), position, limits)
-            && !self
-                .ruled
-                .iter()
-                .any(|ruled| nearest(&plane, &Shape::Point(ruled.at), a, b).0 < ruled.radius)
             && self.covered(&plane, a, b, hull + widest)
     }
 

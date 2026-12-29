@@ -16,6 +16,7 @@ use super::*;
 use crate::check::Revision;
 
 mod berth;
+mod channel;
 mod close;
 mod margins;
 mod sets;

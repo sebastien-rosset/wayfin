@@ -243,7 +243,8 @@ struct Filled {
 pub(crate) struct Hazards {
     edges: Vec<Edge>,
     areas: Vec<Filled>,
-    squares: HashMap<(i64, i64), Vec<usize>>,
+    /// The edges in each square, by number: there are millions, and each number is kept small.
+    squares: HashMap<(i64, i64), Vec<u32>>,
     /// The box that edges are kept in: west, east, south, north.
     kept: [f64; 4],
     /// The areas whose box meets each coarse square.
@@ -266,7 +267,10 @@ fn given(value: &ChartValue<f64>) -> f64 {
 fn kind_of(feature: &Stored<'_>, lit: bool) -> Option<(Kind, bool)> {
     let values = &feature.record.values;
     Some(match feature.class {
-        Class::DepthArea | Class::DredgedArea => (Kind::Depth(given(&values.depth_from)), false),
+        Class::DepthArea | Class::DredgedArea => {
+            let depth = values.area_depth().unwrap_or(f64::NEG_INFINITY);
+            (Kind::Depth(depth), false)
+        }
         // Each sounding has its own depth.
         Class::Soundings => (Kind::Depth(f64::NEG_INFINITY), false),
         Class::DepthContour => (Kind::Depth(given(&values.contour_depth)), false),
@@ -552,7 +556,10 @@ impl Hazards {
         let Some((a, b)) = clip(a, b, self.kept) else {
             return;
         };
-        let place = self.edges.len();
+        // The index takes no more positions than this counts.
+        let Ok(place) = u32::try_from(self.edges.len()) else {
+            return;
+        };
         self.edges.push(Edge { a, b, kind });
         for x in square(a.x.min(b.x))..=square(a.x.max(b.x)) {
             for y in square(a.y.min(b.y))..=square(a.y.max(b.y)) {
@@ -633,7 +640,7 @@ impl Hazards {
                         .get(&(x, y))
                         .into_iter()
                         .flatten()
-                        .for_each(|&place| take(place));
+                        .for_each(|&place| take(place as usize));
                 }
             }
         }

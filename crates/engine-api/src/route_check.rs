@@ -82,6 +82,12 @@ pub enum FindingKind {
     },
     /// Something of no known depth is within the clearance, or covered water states none.
     UnknownDepth,
+    /// A dredged area that charts no depth is under the hull: the check reads the depth taken for
+    /// it from the areas beside it (SPEC-0204).
+    DredgedDepthTaken {
+        /// The depth taken; negative dries.
+        depth: f64,
+    },
     /// Unsurveyed water is within the clearance.
     Unsurveyed,
     /// A structure is within the clearance.

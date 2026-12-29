@@ -1,8 +1,8 @@
 //! The mesh: a triangulation along the boundaries of land and depth areas (ADR-0041).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use engine_api::{Area, ChartValue};
+use engine_api::Area;
 use geodesy::Position;
 use spade::{ConstrainedDelaunayTriangulation, Point2, Triangulation};
 
@@ -81,10 +81,7 @@ impl<'a> Says<'a> {
             size: (size(corner.x), size(corner.y)),
         };
         for feature in features {
-            let depth = match feature.record.values.depth_from {
-                ChartValue::Given(depth) => Some(depth),
-                ChartValue::Absent | ChartValue::Unknown => None,
-            };
+            let depth = feature.record.values.area_depth();
             if !matches!(
                 feature.class,
                 Class::Land | Class::UnsurveyedArea | Class::DepthArea | Class::DredgedArea
@@ -189,9 +186,10 @@ fn allowed(boundaries: usize) -> u64 {
 /// rounding cannot hide a crossing at the side of one.
 const SLACK: f64 = 0.01;
 
-/// The square of the grid that a coordinate is in.
+/// The square of the grid that a coordinate is in. Not `div_euclid`, which takes a remainder of the
+/// numbers as well and is slow.
 fn square(value: f64) -> i64 {
-    value.div_euclid(SQUARE) as i64
+    (value / SQUARE).floor() as i64
 }
 
 /// Each segment in the squares it passes through, column by column: not in all those of the box
@@ -229,6 +227,24 @@ fn gridded(segments: &[(Xy, Xy)]) -> Option<HashMap<(i64, i64), Vec<usize>>> {
         }
     }
     Some(squares)
+}
+
+/// Each boundary once, by its ends to the centimetre in either direction: areas that touch each
+/// give the boundary between them, and so do the cells that cover the same water.
+fn distinct(segments: &[(Xy, Xy)]) -> Vec<(Xy, Xy)> {
+    let end = |at: Xy| {
+        let at = snapped(at);
+        ((at.x * 100.0).round() as i64, (at.y * 100.0).round() as i64)
+    };
+    let mut seen = HashSet::with_capacity(segments.len());
+    segments
+        .iter()
+        .copied()
+        .filter(|&(a, b)| {
+            let (a, b) = (end(a), end(b));
+            seen.insert((a.min(b), a.max(b)))
+        })
+        .collect()
 }
 
 /// The segments cut where they cross each other, so that `spade` is left only the crossings that
@@ -312,7 +328,7 @@ pub(super) fn uncrossed(segments: &[(Xy, Xy)]) -> Option<Vec<(Xy, Xy)>> {
     Some(parts)
 }
 
-/// The triangulation that has the segments as edges. All positions go in first and the edges
+/// The triangulation that has the segments as edges, each once. All positions go in first and the edges
 /// after. A part that rounding still makes cross an edge is split where they cross. None when
 /// boundaries are too crowded to compare.
 pub(super) fn triangulate(segments: &[(Xy, Xy)], corners: [Xy; 4]) -> Option<Cdt> {
@@ -322,26 +338,40 @@ pub(super) fn triangulate(segments: &[(Xy, Xy)], corners: [Xy; 4]) -> Option<Cdt
         // A place that is not finite is refused, and there is none.
         let _ = cdt.insert(snapped(corner));
     }
-    let parts = uncrossed(segments)?;
+    let parts = uncrossed(&distinct(segments))?;
     // Each position once, in strips from south to north that are gone along in turn, so that
-    // each is near the one before and `spade` finds its place at once.
-    let key = |at: Xy| {
-        let at = snapped(at);
+    // each is near the one before and `spade` finds its place at once. Sorted with the ends of
+    // the parts that are there, so that each end gets its vertex without being looked for.
+    let key = |at: Point2<f64>| {
         let strip = (at.x / SQUARE).floor() as i64;
         let along = (at.y * 100.0).round() as i64;
         let along = if strip % 2 == 0 { along } else { -along };
         (strip, along, (at.x * 100.0).round() as i64)
     };
-    let mut positions: Vec<Xy> = parts.iter().flat_map(|&(a, b)| [a, b]).collect();
-    positions.sort_by_cached_key(|&at| key(at));
-    positions.dedup_by_key(|at| key(*at));
-    let handles: HashMap<_, _> = positions
+    let mut ends: Vec<_> = parts
         .iter()
-        .filter_map(|&at| Some((key(at), cdt.insert(snapped(at)).ok()?)))
+        .flat_map(|&(a, b)| [a, b])
+        .enumerate()
+        .map(|(end, at)| (key(snapped(at)), end, snapped(at)))
         .collect();
-    let edges: Vec<_> = parts
+    ends.sort_unstable_by_key(|&(key, end, _)| (key, end));
+    let mut handles = vec![None; ends.len()];
+    for here in ends.chunk_by(|one, other| one.0 == other.0) {
+        let vertex = here.first().and_then(|&(_, _, at)| cdt.insert(at).ok());
+        for &(_, end, _) in here {
+            if let Some(handle) = handles.get_mut(end) {
+                *handle = vertex;
+            }
+        }
+    }
+    let edges: Vec<_> = handles
+        .as_chunks::<2>()
+        .0
         .iter()
-        .filter_map(|&(a, b)| Some((*handles.get(&key(a))?, *handles.get(&key(b))?)))
+        .filter_map(|pair| match *pair {
+            [Some(from), Some(to)] => Some((from, to)),
+            _ => None,
+        })
         .collect();
     for (from, to) in edges {
         if from != to {
