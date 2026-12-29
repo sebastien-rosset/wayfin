@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::mem::discriminant;
 
 use chart::cover::{Rings, holds_all};
-use chart::model::{Class, Header, Value};
+use chart::model::{Class, Header, Value, Values};
 use chart::pieces::{Point, Shape};
 use chart::plane::{Plane, Xy, along, between, crossing, point_to_edge};
 use chart::query::{MARKS, STRUCTURES, Stored, deciding_usage, marks, search_box, usage_of};
@@ -18,8 +18,19 @@ use engine_api::{
 };
 use geodesy::{Distance, Position, geodesic, rhumb_line};
 
+/// A state of the features of a [`Source`]; only whether two are equal means anything.
+pub type Revision = (i64, i64);
+
 /// Where the features of the chart come from.
 pub trait Source {
+    /// What says whether the features are those of an earlier call: it is another once any of
+    /// them has changed.
+    ///
+    /// # Errors
+    ///
+    /// The store cannot be read.
+    fn revision(&self) -> Result<Revision, ChartQueryError>;
+
     /// Calls `then` with every feature that has a piece whose box meets the area, and the headers
     /// of their cells.
     ///
@@ -68,7 +79,7 @@ const RESTRICTION: u16 = 131;
 
 /// What the zone of confidence adds: metres of position, and of depth as a fixed part and a part
 /// of the depth (S-57, CATZOC).
-fn margins(zone: u8) -> (f64, f64, f64) {
+pub(crate) fn margins(zone: u8) -> (f64, f64, f64) {
     match zone {
         1 => (5.0, 0.5, 0.01),
         2 => (20.0, 1.0, 0.02),
@@ -188,7 +199,7 @@ struct Piece {
 
 /// The nearest a shape comes to the segment from `a` to `b`: the distance, and the part of the
 /// segment where it is.
-fn nearest(plane: &Plane, shape: &Shape, a: Xy, b: Xy) -> (f64, f64) {
+pub(crate) fn nearest(plane: &Plane, shape: &Shape, a: Xy, b: Xy) -> (f64, f64) {
     let none = (f64::INFINITY, 0.0);
     let least = |one: (f64, f64), other: (f64, f64)| {
         // The first along the segment of those as near.
@@ -464,6 +475,40 @@ fn hazard(around: &Around<'_, '_>, feature: &Stored<'_>, lit: &[Position]) -> Op
     })
 }
 
+/// The charted clearance that says whether the boat passes under the feature, if it is a thing
+/// passed under.
+pub(crate) fn clearance_under(class: Class, values: &Values) -> Option<&Value<f64>> {
+    match class {
+        // An opening bridge is taken as closed.
+        Class::Bridge => Some(match &values.closed_clearance {
+            Value::Absent => &values.vertical_clearance,
+            closed => closed,
+        }),
+        Class::OverheadCable | Class::OverheadPipe => Some(&values.safe_clearance),
+        Class::Conveyor => Some(&values.vertical_clearance),
+        _ => None,
+    }
+}
+
+/// The restrictions of a feature: whether entry is prohibited, and whether there is something to
+/// note.
+pub(crate) fn restrictions(feature: &Stored<'_>) -> (bool, bool) {
+    let restrictions = feature
+        .record
+        .attributes
+        .iter()
+        .find(|a| a.code == chart::model::Code::Number(RESTRICTION))
+        .map(|a| codes(&a.text));
+    match &restrictions {
+        Some(Some(codes)) => (
+            codes.contains(&7),
+            codes.contains(&8) || codes.contains(&14),
+        ),
+        Some(None) => (false, true),
+        None => (false, false),
+    }
+}
+
 /// The kind and whether it is found, of a thing that is passed under or through: within half the
 /// beam of the track, and the margin of its position.
 fn under(around: &Around<'_, '_>, feature: &Stored<'_>, course: f64) -> Option<FindingKind> {
@@ -488,36 +533,10 @@ fn under(around: &Around<'_, '_>, feature: &Stored<'_>, course: f64) -> Option<F
             clearance => FindingKind::OverheadTooLow { clearance },
         }
     };
-    match feature.class {
-        Class::Bridge => {
-            // An opening bridge is taken as closed.
-            let closed = &values.closed_clearance;
-            let clearance = match closed {
-                Value::Absent => &values.vertical_clearance,
-                closed => closed,
-            };
-            return Some(overhead(clearance));
-        }
-        Class::OverheadCable | Class::OverheadPipe => {
-            return Some(overhead(&values.safe_clearance));
-        }
-        Class::Conveyor => return Some(overhead(&values.vertical_clearance)),
-        _ => {}
+    if let Some(clearance) = clearance_under(feature.class, values) {
+        return Some(overhead(clearance));
     }
-    let restrictions = feature
-        .record
-        .attributes
-        .iter()
-        .find(|a| a.code == chart::model::Code::Number(RESTRICTION))
-        .map(|a| codes(&a.text));
-    let (prohibited, noted) = match &restrictions {
-        Some(Some(codes)) => (
-            codes.contains(&7),
-            codes.contains(&8) || codes.contains(&14),
-        ),
-        Some(None) => (false, true),
-        None => (false, false),
-    };
+    let (prohibited, noted) = restrictions(feature);
     if prohibited {
         return Some(FindingKind::EntryProhibited);
     }
@@ -537,7 +556,7 @@ fn under(around: &Around<'_, '_>, feature: &Stored<'_>, course: f64) -> Option<F
 }
 
 /// What taking a traffic lane on the course is.
-fn lane(feature: &Stored<'_>, course: f64, angle: f64) -> Option<FindingKind> {
+pub(crate) fn lane(feature: &Stored<'_>, course: f64, angle: f64) -> Option<FindingKind> {
     // A hair more, so that a course exactly at the angle is within it after the conversion.
     let angle = angle.to_degrees() + 1e-9;
     let Some(orientation) = given(&marks(&feature.record.attributes).orientation) else {
