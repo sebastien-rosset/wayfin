@@ -19,6 +19,7 @@ fn channel(around: f64, taken: f64, south: f64, north: f64) -> Chart {
         thing("B", Class::DredgedArea, dredged).values(|v| {
             v.depth_from = Value::Unknown;
             v.depth_taken = Value::Given(taken);
+            v.depth_beside = Value::Given(around);
         }),
         thing("B", Class::DataQuality, all()).values(|v| v.zone_of_confidence = Value::Given(1)),
     ])
@@ -45,13 +46,22 @@ fn a_route_stays_in_a_channel_whose_depth_is_taken_and_says_so() {
     assert!(noted, "{:?}", check.findings);
 }
 
-/// The route in water of 20 m past a channel of charted depth between `south` and `north`.
-fn past(preference: f64, taken: f64, south: f64, north: f64) -> (Vec<Position>, f64) {
+/// Water that a boat of 2 m draft can cross with 1.5 m to spare beyond the 2.5 m it needs.
+const MARGINAL: f64 = 4.0;
+
+/// The route in water of `around` metres past a channel of charted depth between `south` and
+/// `north`.
+fn past_in(around: f64, preference: f64, taken: f64, south: f64, north: f64) -> (Vec<Position>, f64) {
     let problem = Problem {
         channel_preference: preference,
         ..by_day()
     };
-    route(&problem, &channel(20.0, taken, south, north))
+    route(&problem, &channel(around, taken, south, north))
+}
+
+/// [`past_in`] water that is marginal.
+fn past(preference: f64, taken: f64, south: f64, north: f64) -> (Vec<Position>, f64) {
+    past_in(MARGINAL, preference, taken, south, north)
 }
 
 /// Whether the route goes as far north as the channel.
@@ -89,4 +99,15 @@ fn a_channel_too_shallow_is_kept_out_of() {
     // Where criterion 4 takes a channel, one of 1 m is not looked at.
     let (points, _) = past(1.0, 1.0, 150.0, 350.0);
     assert_eq!(points.len(), 2, "{points:?}");
+}
+
+/// SPEC-0204, criterion 9: a ship channel across deep water does not draw the route.
+#[test]
+fn a_channel_with_water_to_spare_beside_it_is_not_preferred() {
+    for around in [4.5, 20.0] {
+        let (points, _) = past_in(around, 1.0, 20.0, 150.0, 350.0);
+        assert_eq!(points.len(), 2, "{around}: {points:?}");
+    }
+    let (points, _) = past_in(4.4, 1.0, 20.0, 150.0, 350.0);
+    assert!(goes_north_to(&points, 150.0), "{points:?}");
 }

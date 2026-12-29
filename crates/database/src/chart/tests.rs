@@ -849,6 +849,11 @@ fn a_dredged_area_with_no_depth_takes_the_shallowest_beside_it() {
     let values = |place| charts.feature("C", place).unwrap().unwrap().record.values;
     assert_eq!(values(1).depth_taken, Value::Given(3.0));
     assert_eq!(values(1).depth_from, Value::Absent);
+    // SPEC-0204, criterion 10: the shallowest depth area beside each dredged area.
+    assert_eq!(values(1).depth_beside, Value::Given(3.0));
+    assert_eq!(values(5).depth_beside, Value::Given(3.0));
+    assert_eq!(values(3).depth_beside, Value::Absent);
+    assert_eq!(values(0).depth_beside, Value::Absent);
     assert_eq!(values(3).depth_taken, Value::Absent);
     assert_eq!(values(5).depth_taken, Value::Absent);
     assert_eq!(values(0).depth_taken, Value::Absent);

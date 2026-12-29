@@ -25,6 +25,12 @@ that the depth is unknown.
 
 ## The preference
 
+The preference applies to a dredged area only where the water beside it leaves little to spare:
+where the shallowest depth area that shares an edge with it in its cell charts less than **2 m** more
+than the boat needs by day (draft and clearance under the keel). The chart store records that depth
+for each dredged area when the cell is added. A dredged area with no such neighbour of known depth,
+or with 2 m or more to spare, is water like any other.
+
 One more setting of a routing profile (SPEC-0194):
 
 | Name | What it says | Limits | Standard |
@@ -34,7 +40,7 @@ One more setting of a routing profile (SPEC-0194):
 It has no unit. It is a preference and not a margin: it has no floor (0 is none), a smaller value is
 not named as less safe, and the night keeps the day's. The router counts each metre of a leg outside a dredged area as
 `1 + channel_preference` metres, and a metre inside as one, where the area of the route holds a
-dredged area. A leg is inside where the hull is: the place and the places half the beam to each side
+dredged area that is preferred. A leg is inside where the hull is: the place and the places half the beam to each side
 of it. The preference chooses between ways; it never gives up a margin or a depth, and the length of
 a route and its times are the true ones.
 
@@ -47,7 +53,7 @@ a route and its times are the true ones.
    stays in it, and the check of the route names it as dredged depth not charted, with the depth.
 3. **Given** such an area taken as too shallow for the boat, **then** the check finds it shallow;
    **given** one of unknown depth, **then** of unknown depth, as before.
-4. **Given** a dredged channel in water deep enough for the boat, and a way outside it that is
+4. **Given** a dredged channel in water deep enough for the boat but with less than 2 m to spare, and a way outside it that is
    shorter by less than the preference, **then** the route takes the channel.
 5. **Given** the same with a way outside that is shorter by more than the preference, or a profile
    with a preference of 0, **then** the route takes the way outside.
@@ -57,6 +63,10 @@ a route and its times are the true ones.
    line, not of the weighted one.
 8. **Given** a profile document with `channel_preference`, **then** it has that value; without it,
    0.25; below 0 or above 1 refuses the document.
+9. **Given** the channel of criterion 4 with 2 m or more to spare in the water beside it, **then**
+   the route takes the way outside, whatever the preference.
+10. **Given** a cell with a dredged area beside depth areas, **then** the store records the
+    shallowest of them for it; **given** none beside it, **then** none.
 
 ## Design
 
@@ -88,6 +98,8 @@ Ordered by cost of changing later. Merging accepts them as written.
 | 2, 4 to 7 | `route::router::tests::channel` | unit |
 | 3 | `route::check::tests` | unit |
 | 8 | `route::profile::tests` | unit |
+| 9 | `route::router::tests::channel` | unit |
+| 10 | `database` `chart::tests` | unit |
 
 ## Out of scope
 
