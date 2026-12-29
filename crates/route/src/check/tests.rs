@@ -127,6 +127,10 @@ fn with(things: impl IntoIterator<Item = Thing>) -> Vec<Thing> {
 struct Chart(Vec<Thing>);
 
 impl Source for Chart {
+    fn revision(&self) -> Result<Revision, ChartQueryError> {
+        Ok((0, 0))
+    }
+
     fn near(
         &self,
         area: &Area,
