@@ -68,8 +68,8 @@ pub struct Index {
     portals: Vec<Portal>,
     /// Where the charts state the quality of their data, with the cell and the zone.
     zones: Vec<(String, u8, hazards::Ring)>,
-    /// The dredged areas, with the cell of each.
-    dredged: Vec<(String, hazards::Ring)>,
+    /// The dredged areas, with the cell of each and the shallowest water beside it.
+    dredged: Vec<(String, Option<f64>, hazards::Ring)>,
     detail: hazards::Detail,
 }
 
@@ -128,7 +128,11 @@ impl Index {
             .flat_map(|f| {
                 f.pieces.iter().filter_map(|piece| match &piece.shape {
                     Shape::Area(rings) => {
-                        Some((f.cell.to_owned(), hazards::Ring::new(&flat, rings)))
+                        let beside = match f.record.values.depth_beside {
+                            ChartValue::Given(depth) => Some(depth),
+                            ChartValue::Absent | ChartValue::Unknown => None,
+                        };
+                        Some((f.cell.to_owned(), beside, hazards::Ring::new(&flat, rings)))
                     }
                     _ => None,
                 })
@@ -198,17 +202,19 @@ impl Index {
         .unwrap_or(UNASSESSED)
     }
 
-    /// Whether the area holds a dredged area.
+    /// Whether the area holds a dredged area with water beside it shallower than `below`.
     #[must_use]
-    pub fn has_dredged(&self) -> bool {
-        !self.dredged.is_empty()
+    pub fn has_dredged(&self, below: f64) -> bool {
+        self.dredged
+            .iter()
+            .any(|(_, beside, _)| beside.is_some_and(|depth| depth < below))
     }
 
-    /// How many metres of the straight leg are not inside a dredged area (SPEC-0204). A place is
-    /// inside where it and the places `beside` metres to each side of the leg are in dredged
-    /// areas of cells that decide there.
+    /// How many metres of the straight leg are not inside a dredged area whose water beside it
+    /// is shallower than `below` (SPEC-0204). A place is inside where it and the places `beside`
+    /// metres to each side of the leg are in such areas of cells that decide there.
     #[must_use]
-    pub fn outside_dredged(&self, from: Position, to: Position, beside: f64) -> f64 {
+    pub fn outside_dredged(&self, from: Position, to: Position, beside: f64, below: f64) -> f64 {
         let (a, b) = (self.flat.xy(from), self.flat.xy(to));
         let (east, north) = (b.x - a.x, b.y - a.y);
         let length = east.hypot(north);
@@ -218,7 +224,9 @@ impl Index {
         let near: Vec<_> = self
             .dredged
             .iter()
-            .filter(|(_, ring)| ring.meets(a, b, beside))
+            .filter(|(_, water, ring)| {
+                water.is_some_and(|depth| depth < below) && ring.meets(a, b, beside)
+            })
             .collect();
         if near.is_empty() {
             return length;
@@ -233,7 +241,7 @@ impl Index {
             (moved(a), moved(b))
         });
         let mut cuts = vec![0.0, 1.0];
-        for (_, ring) in &near {
+        for (_, _, ring) in &near {
             for (start, end) in lines {
                 ring.crossings(start, end, &mut cuts);
             }
@@ -241,7 +249,7 @@ impl Index {
         cuts.sort_by(f64::total_cmp);
         let held = |at: Xy| {
             near.iter()
-                .any(|(cell, ring)| ring.holds(at) && self.detail.decides(cell, at))
+                .any(|(cell, _, ring)| ring.holds(at) && self.detail.decides(cell, at))
         };
         cuts.windows(2)
             .filter_map(|pair| match pair {

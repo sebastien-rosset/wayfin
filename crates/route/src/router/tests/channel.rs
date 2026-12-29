@@ -51,7 +51,13 @@ const MARGINAL: f64 = 4.0;
 
 /// The route in water of `around` metres past a channel of charted depth between `south` and
 /// `north`.
-fn past_in(around: f64, preference: f64, taken: f64, south: f64, north: f64) -> (Vec<Position>, f64) {
+fn past_in(
+    around: f64,
+    preference: f64,
+    taken: f64,
+    south: f64,
+    north: f64,
+) -> (Vec<Position>, f64) {
     let problem = Problem {
         channel_preference: preference,
         ..by_day()

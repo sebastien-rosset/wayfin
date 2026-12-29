@@ -588,11 +588,12 @@ impl Water {
         to: Position,
         beside: f64,
         preference: f64,
+        below: f64,
     ) -> f64 {
-        if preference <= 0.0 || !self.built.index.has_dredged() {
+        if preference <= 0.0 || !self.built.index.has_dredged(below) {
             return 0.0;
         }
-        preference * self.built.index.outside_dredged(from, to, beside)
+        preference * self.built.index.outside_dredged(from, to, beside, below)
     }
 }
 
