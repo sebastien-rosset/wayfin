@@ -6,6 +6,9 @@ use chart::index::Water as At;
 
 use super::*;
 
+/// No leg counts for more than its length.
+const NONE: fn(Position, Position) -> f64 = |_, _| 0.0;
+
 fn at(east: f64, north: f64) -> Position {
     Position::from_degrees(north / 1000.0, east / 1000.0).unwrap()
 }
@@ -41,11 +44,15 @@ fn graph() -> Graph {
 fn the_shorter_way_is_taken_and_each_leg_knows_how_far_was_sailed() {
     let graph = graph();
     let seen = RefCell::new(Vec::new());
-    let way = shortest(&graph, &|from, to, sailed| {
-        seen.borrow_mut().push((from, to, sailed));
-        // The straight line is blocked.
-        (!(from == graph.places[0] && to == graph.places[1])).then_some(0)
-    })
+    let way = shortest(
+        &graph,
+        &|from, to, sailed| {
+            seen.borrow_mut().push((from, to, sailed));
+            // The straight line is blocked.
+            (!(from == graph.places[0] && to == graph.places[1])).then_some(0)
+        },
+        &NONE,
+    )
     .unwrap();
     assert_eq!(way, [graph.places[0], graph.places[2], graph.places[1]]);
     let first = length(graph.places[0], graph.places[2]);
@@ -54,7 +61,11 @@ fn the_shorter_way_is_taken_and_each_leg_knows_how_far_was_sailed() {
         assert!((sailed - expected).abs() < 1e-6, "{from:?} {to:?} {sailed}");
     }
     // Where no leg into the goal is clear there is no way.
-    let stopped = shortest(&graph, &|_, to, _| (to != graph.places[1]).then_some(0));
+    let stopped = shortest(
+        &graph,
+        &|_, to, _| (to != graph.places[1]).then_some(0),
+        &NONE,
+    );
     let (reached, sailed) = stopped.unwrap_err().unwrap();
     // The nearest to the goal that was reached, and how far it is from the start.
     assert_eq!(reached, graph.places[2]);
@@ -73,28 +84,37 @@ fn the_distance_along_a_way_adds_up() {
 #[test]
 fn places_that_are_not_needed_are_left_out() {
     let way: Vec<Position> = (0..20).map(|n| at(f64::from(n), 0.0)).collect();
-    assert_eq!(shortened(&way, &|_, _, _| Some(0)), [way[0], way[19]]);
-    assert_eq!(shortened(&way, &|_, _, _| None), way);
+    assert_eq!(
+        shortened(&way, &|_, _, _| Some(0), &NONE),
+        [way[0], way[19]]
+    );
+    assert_eq!(shortened(&way, &|_, _, _| None, &NONE), way);
     // Legs of at most 7 steps are clear: each goes as far as it can, and knows how far in it is.
     let reach = length(way[0], way[7]) + 0.01;
-    let kept = shortened(&way, &|from, to, before| {
-        assert!((before - length(way[0], from)).abs() < 1e-6, "{before}");
-        (length(from, to) < reach).then_some(0)
-    });
+    let kept = shortened(
+        &way,
+        &|from, to, before| {
+            assert!((before - length(way[0], from)).abs() < 1e-6, "{before}");
+            (length(from, to) < reach).then_some(0)
+        },
+        &NONE,
+    );
     assert_eq!(kept, [way[0], way[7], way[14], way[19]]);
 }
 
 #[test]
 fn a_corner_is_pulled_towards_the_straight_line() {
     let mut way = vec![at(0.0, 0.0), at(10.0, 8.0), at(20.0, 0.0)];
-    pulled(&mut way, &|_, _, _| Some(0));
+    pulled(&mut way, &|_, _, _| Some(0), &NONE);
     assert!(way[1].latitude_degrees() < 1e-4, "{way:?}");
     // Not past what is in the way: here nothing south of 4 m north.
     let mut way = vec![at(0.0, 0.0), at(10.0, 8.0), at(20.0, 0.0)];
     let low = at(0.0, 4.0).latitude_degrees();
-    pulled(&mut way, &|from, to, _| {
-        (from.latitude_degrees().max(to.latitude_degrees()) >= low).then_some(0)
-    });
+    pulled(
+        &mut way,
+        &|from, to, _| (from.latitude_degrees().max(to.latitude_degrees()) >= low).then_some(0),
+        &NONE,
+    );
     assert!((way[1].latitude_degrees() - low).abs() < 1e-4, "{way:?}");
 }
 
@@ -104,15 +124,19 @@ fn a_way_that_keeps_more_is_taken_though_it_is_longer() {
     let graph = graph();
     let (short, long) = (graph.places[2], graph.places[3]);
     let way = |over_short: u8, over_long: u8| {
-        shortest(&graph, &|from, to, _| {
-            if from == short || to == short {
-                Some(over_short)
-            } else if from == long || to == long {
-                Some(over_long)
-            } else {
-                None
-            }
-        })
+        shortest(
+            &graph,
+            &|from, to, _| {
+                if from == short || to == short {
+                    Some(over_short)
+                } else if from == long || to == long {
+                    Some(over_long)
+                } else {
+                    None
+                }
+            },
+            &NONE,
+        )
         .unwrap()[1]
     };
     assert_eq!(way(0, 0), short);
@@ -128,10 +152,14 @@ fn a_way_that_keeps_more_is_taken_though_it_is_longer() {
 fn a_pulled_leg_knows_how_far_was_sailed_to_it() {
     let mut way = vec![at(0.0, 0.0), at(10.0, 8.0), at(20.0, 0.0)];
     let start = way[0];
-    pulled(&mut way, &|from, _, so_far| {
-        assert!((so_far - length(start, from)).abs() < 1e-6, "{so_far}");
-        Some(0)
-    });
+    pulled(
+        &mut way,
+        &|from, _, so_far| {
+            assert!((so_far - length(start, from)).abs() < 1e-6, "{so_far}");
+            Some(0)
+        },
+        &NONE,
+    );
     assert!(way[1].latitude_degrees() < 1e-4, "{way:?}");
 }
 

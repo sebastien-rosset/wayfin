@@ -86,6 +86,7 @@ fn a_channel_too_far_off_or_with_no_preference_is_left() {
 /// SPEC-0204, criterion 6.
 #[test]
 fn a_channel_too_shallow_is_kept_out_of() {
-    let (points, length) = past(1.0, 1.0, -100.0, 100.0);
-    assert!(points.len() > 2 && length > 2000.0, "{points:?}");
+    // Where criterion 4 takes a channel, one of 1 m is not looked at.
+    let (points, _) = past(1.0, 1.0, 150.0, 350.0);
+    assert_eq!(points.len(), 2, "{points:?}");
 }

@@ -580,6 +580,20 @@ impl Water {
         }
         self.ruled.len() > before
     }
+
+    /// The metres that the leg counts for beyond its length, being outside dredged channels.
+    pub(super) fn outside(
+        &self,
+        from: Position,
+        to: Position,
+        beside: f64,
+        preference: f64,
+    ) -> f64 {
+        if preference <= 0.0 || !self.built.index.has_dredged() {
+            return 0.0;
+        }
+        preference * self.built.index.outside_dredged(from, to, beside)
+    }
 }
 
 /// What the check bars of the feature.
