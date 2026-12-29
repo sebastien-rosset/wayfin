@@ -10,8 +10,10 @@ mod records;
 mod spatial;
 mod update;
 
+pub(crate) use update::identity;
+
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use chart::model::{Behind, Cell, Fault, Header, Value};
 
