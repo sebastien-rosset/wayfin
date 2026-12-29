@@ -19,6 +19,7 @@ use geodesy::Position;
 use super::codes;
 use super::convert;
 use super::crc::crc32;
+use super::derived;
 use super::iso8211::{self, Field};
 use super::subfields::Subfields;
 use super::{Damage, MAX_BYTES, Refusal, Unsupported};
@@ -398,7 +399,7 @@ impl Records {
             vertical_datum,
             sounding_datum,
         };
-        let cell = Cell::new(
+        let mut cell = Cell::new(
             header,
             spatial.nodes,
             spatial.edges,
@@ -416,6 +417,13 @@ impl Records {
                 Fault::Repeated => Damage::Repeated,
             },
         })?;
+        let (depths, left) = derived::depths(&cell);
+        for (feature, attributes) in depths {
+            cell.add_attributes(feature, attributes);
+        }
+        if left > 0 {
+            warnings.push(Warning::NotDerived { features: left });
+        }
         Ok(Read { cell, warnings })
     }
 }
