@@ -34,3 +34,5 @@ allow-wildcard-paths = true
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
+# ADR-0041.
+allow-git = ["https://github.com/sebastien-rosset/spade"]
