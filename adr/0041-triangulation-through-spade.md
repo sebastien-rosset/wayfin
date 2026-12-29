@@ -23,8 +23,16 @@ with degenerate input.
 ## Decision
 
 Option 2. Only the `chart` crate depends on `spade`, and its types do not appear in that crate's
-public interface. Input that could make it panic (positions that are not finite, constraints that
-cross) is handled before it is given.
+public interface. Positions that are not finite are handled before they are given to it, and so are
+crossing constraints, which also bounds how many there can be. The crossings that rounding makes
+after that are left to `spade` to split.
+
+`spade` 2.15.1 panics, loops or moves constraints when it splits them
+([#152](https://github.com/Stoeoef/spade/issues/152),
+[#161](https://github.com/Stoeoef/spade/issues/161),
+[#162](https://github.com/Stoeoef/spade/issues/162),
+[#164](https://github.com/Stoeoef/spade/issues/164)). Until a release has the fixes, the project
+builds a fork that has them, pinned to one commit, and `deny.toml` allows that one git source.
 
 ## Consequences
 
@@ -33,4 +41,5 @@ cross) is handled before it is given.
 
 ## Revisit when
 
-It panics on real chart geometry and cannot be fixed upstream, or it stops being maintained.
+A `spade` release has the fixes: go back to crates.io. Or it panics on real chart geometry and cannot
+be fixed, or it stops being maintained.
