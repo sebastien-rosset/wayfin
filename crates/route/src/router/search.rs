@@ -72,8 +72,9 @@ struct Open {
     sailed: f64,
     /// Whether the last leg has been looked at, and so `cost` is what it is.
     weighed: bool,
-    node: usize,
-    parent: usize,
+    /// Numbers of places, small because there are millions of them.
+    node: u32,
+    parent: u32,
 }
 
 impl PartialEq for Open {
@@ -105,9 +106,12 @@ impl Ord for Open {
 struct Graph {
     places: Vec<Position>,
     /// The places that each triangle has on its edges, with the edge they are on.
-    around: Vec<Vec<(usize, u8)>>,
-    /// The triangles that each place borders.
-    borders: Vec<Vec<usize>>,
+    around: Vec<Vec<(u32, u8)>>,
+    /// The triangles that hold each end.
+    ends: [Vec<u32>; 2],
+    /// The two triangles that each place after the ends borders. There are millions of places, and
+    /// a list for each would take most of the memory of the search.
+    borders: Vec<[u32; 2]>,
 }
 
 /// The place a part `t` of the way from one to the other.
@@ -156,16 +160,18 @@ impl Graph {
         let mut graph = Self {
             places: ends.to_vec(),
             around: vec![Vec::new(); triangles.len()],
-            borders: vec![Vec::new(); 2],
+            ends: Default::default(),
+            borders: Vec::new(),
         };
         for (number, triangle) in triangles.iter().enumerate() {
+            let own = u32::try_from(number).ok()?;
             for (node, end) in ends.iter().enumerate() {
                 if holds(triangle, *end) {
                     if let Some(around) = graph.around.get_mut(number) {
-                        around.push((node, 3));
+                        around.push((u32::try_from(node).ok()?, 3));
                     }
-                    if let Some(borders) = graph.borders.get_mut(node) {
-                        borders.push(number);
+                    if let Some(held) = graph.ends.get_mut(node) {
+                        held.push(own);
                     }
                 }
             }
@@ -176,6 +182,7 @@ impl Graph {
                 let Some(&Some(next)) = triangle.neighbours.get(usize::from(side)) else {
                     continue;
                 };
+                let next = next as usize;
                 // Each edge once.
                 let Some(other) = triangles.get(next) else {
                     continue;
@@ -190,7 +197,7 @@ impl Graph {
                 let their = other
                     .neighbours
                     .iter()
-                    .position(|&n| n == Some(number))
+                    .position(|&n| n == Some(own))
                     .unwrap_or(0) as u8;
                 let metres = length(from, to);
                 let mut parts = vec![0.5];
@@ -206,16 +213,37 @@ impl Graph {
                 for t in parts {
                     let node = graph.places.len();
                     graph.places.push(part(from, to, t));
-                    graph.borders.push(vec![number, next]);
+                    graph.borders.push([own, u32::try_from(next).ok()?]);
                     for (triangle, edge) in [(number, side), (next, their)] {
                         if let Some(around) = graph.around.get_mut(triangle) {
-                            around.push((node, edge));
+                            around.push((u32::try_from(node).ok()?, edge));
                         }
                     }
                 }
             }
         }
         Some(graph)
+    }
+
+    /// The triangles that the place borders.
+    fn borders(&self, node: usize) -> &[u32] {
+        match self.ends.get(node) {
+            Some(held) => held,
+            None => self
+                .borders
+                .get(node - self.ends.len())
+                .map_or(&[], |pair| pair.as_slice()),
+        }
+    }
+
+    /// The places on the edges of the triangle, each with its edge.
+    fn around(&self, triangle: u32) -> impl Iterator<Item = (usize, u8)> + '_ {
+        let list = usize::try_from(triangle)
+            .ok()
+            .and_then(|triangle| self.around.get(triangle));
+        list.into_iter()
+            .flatten()
+            .map(|&(node, edge)| (node as usize, edge))
     }
 }
 
@@ -232,7 +260,7 @@ fn shortest(
         return Err(None);
     };
     let mut nearest: Option<(f64, Position, f64)> = None;
-    let mut parents: Vec<Option<usize>> = vec![None; graph.places.len()];
+    let mut parents: Vec<Option<u32>> = vec![None; graph.places.len()];
     let mut costs = vec![0.0; graph.places.len()];
     let mut open = BinaryHeap::from([Open {
         total: 0.0,
@@ -251,6 +279,7 @@ fn shortest(
         ..
     }) = open.pop()
     {
+        let (node, parent) = (node as usize, parent as usize);
         let (Some(None), Some(&at), Some(&from)) = (
             parents.get(node),
             graph.places.get(node),
@@ -274,14 +303,14 @@ fn shortest(
                     cost,
                     sailed,
                     weighed: true,
-                    node,
-                    parent,
+                    node: node as u32,
+                    parent: parent as u32,
                 });
                 continue;
             }
         }
         if let (Some(reached), Some(dearness)) = (parents.get_mut(node), costs.get_mut(node)) {
-            (*reached, *dearness) = (Some(parent), cost);
+            (*reached, *dearness) = (Some(parent as u32), cost);
         }
         let left = length(at, goal);
         if nearest.is_none_or(|(least, ..)| left.total_cmp(&least).is_lt()) {
@@ -297,7 +326,7 @@ fn shortest(
                 let Some(&Some(before)) = parents.get(back) else {
                     break;
                 };
-                back = before;
+                back = before as usize;
                 way.extend(graph.places.get(back).copied());
             }
             way.reverse();
@@ -316,19 +345,19 @@ fn shortest(
                 cost: cost + metres,
                 sailed: sailed + metres,
                 weighed: false,
-                node: next,
-                parent: node,
+                node: next as u32,
+                parent: node as u32,
             });
         };
         if node == 0 {
             reach(1);
         }
-        for &triangle in graph.borders.get(node).into_iter().flatten() {
-            let Some(around) = graph.around.get(triangle) else {
-                continue;
-            };
-            let here = around.iter().find(|(n, _)| *n == node).map(|&(_, e)| e);
-            for &(next, edge) in around {
+        for &triangle in graph.borders(node) {
+            let here = graph
+                .around(triangle)
+                .find(|&(n, _)| n == node)
+                .map(|(_, e)| e);
+            for (next, edge) in graph.around(triangle) {
                 // Along one edge there is nothing to gain.
                 if Some(edge) != here {
                     reach(next);
@@ -356,11 +385,11 @@ fn shut(graph: &Graph, end: usize, reach: f64, level: Level<'_>) -> bool {
         let Some(&at) = graph.places.get(node) else {
             continue;
         };
-        let around = graph.borders.get(node).into_iter().flatten();
-        let next = around
-            .filter_map(|&triangle| graph.around.get(triangle))
-            .flatten()
-            .map(|&(next, _)| next)
+        let next = graph
+            .borders(node)
+            .iter()
+            .flat_map(|&triangle| graph.around(triangle))
+            .map(|(next, _)| next)
             .chain((node == end).then_some(other));
         for next in next {
             let (Some(&false), Some(&place)) = (seen.get(next), graph.places.get(next)) else {

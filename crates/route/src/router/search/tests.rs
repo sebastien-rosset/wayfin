@@ -36,7 +36,8 @@ fn graph() -> Graph {
     Graph {
         places: vec![at(0.0, 0.0), at(20.0, 0.0), at(10.0, 1.0), at(10.0, 8.0)],
         around: vec![vec![(0, 3), (2, 0), (3, 1)], vec![(2, 0), (3, 1), (1, 3)]],
-        borders: vec![vec![0], vec![1], vec![0, 1], vec![0, 1]],
+        ends: [vec![0], vec![1]],
+        borders: vec![[0, 1], [0, 1]],
     }
 }
 
@@ -172,7 +173,8 @@ fn beside_the_start(longitude: f64) -> Graph {
     Graph {
         places: vec![east(0.0), east(0.1), east(longitude)],
         around: vec![vec![(0, 3), (2, 0)]],
-        borders: vec![vec![0], Vec::new(), vec![0]],
+        ends: [vec![0], Vec::new()],
+        borders: vec![[0, 0]],
     }
 }
 
