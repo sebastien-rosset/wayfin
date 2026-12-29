@@ -463,11 +463,16 @@ pub(crate) fn build(
                 | Class::DredgedArea
                 | Class::Coverage
         );
+        // What a way goes round, or along the edge of: the router needs places beside each.
         let thing = STRUCTURES.contains(&feature.class)
             || MARKS.contains(&feature.class)
             || matches!(
                 feature.class,
-                Class::UnderwaterRock | Class::Wreck | Class::Obstruction
+                Class::UnderwaterRock
+                    | Class::Wreck
+                    | Class::Obstruction
+                    | Class::TrafficSeparationZone
+                    | Class::TrafficSeparationLine
             );
         if !says && !thing {
             continue;

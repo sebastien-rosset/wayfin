@@ -496,7 +496,9 @@ fn closed_by(
     let line = if back { [to, from] } else { [from, to] };
     let limits = problem.limits_at(from, sailed, levels::LOWEST);
     let mut found = check_legs_within(&points_of(&line), &|_| limits, source)?.findings;
-    found.retain(|finding| finding.kind.blocks());
+    // The search keeps off separation zones and lines, which the check only notes.
+    let zone = |finding: &Finding| finding.kind == FindingKind::TrafficZone;
+    found.retain(|finding| finding.kind.blocks() || zone(finding));
     let out = |finding: &Finding| {
         let along = finding.along.metres();
         if back { -along } else { along }
@@ -505,8 +507,9 @@ fn closed_by(
     Ok(found
         .into_iter()
         .min_by(|a, b| {
-            given_up(a)
-                .cmp(&given_up(b))
+            zone(a)
+                .cmp(&zone(b))
+                .then_with(|| given_up(a).cmp(&given_up(b)))
                 .then_with(|| out(a).total_cmp(&out(b)))
         })
         .into_iter()
