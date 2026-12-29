@@ -26,8 +26,11 @@ fn record(identifier: u8, fields: &[(&str, Vec<u8>)]) -> Vec<u8> {
     entries.push(FIELD_END);
     let base = 24 + entries.len();
     let length = base + area.len();
-    let mut record = format!("{length:05}3{} 1 09{base:05}   5504", char::from(identifier))
-        .into_bytes();
+    let mut record = format!(
+        "{length:05}3{} 1 09{base:05}   5504",
+        char::from(identifier)
+    )
+    .into_bytes();
     record.extend(entries);
     record.extend(area);
     record
