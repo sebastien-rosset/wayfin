@@ -28,10 +28,14 @@ Traffic schemes (COLREGs Rule 10). SPEC-0003 criteria 13 and 18, cases S13 and S
 
 Narrow channels and fairways (Rule 9). SPEC-0003 criterion 23, case S20.
 
-7. **Given** a fairway or dredged channel that a leg runs along, wide enough for the margins on both
-   sides of its middle line, **then** the leg lies on the starboard side of that line, going each way.
-8. **Given** a channel too narrow for that, **then** the leg keeps as near its middle as the margins
-   ask and says Rule 9.
+A small boat need not stay inside a buoyed navigation channel as a large ship must: it may leave it
+wherever there is water enough (maintainer, 2026-12-29).
+
+7. **Given** water deep enough for the boat and its margins outside a fairway or a buoyed channel,
+   **then** nothing makes the route enter it or stay in it.
+8. **Given** a leg that runs along inside a fairway wide enough for the margins on both sides of its
+   middle line, **then** the leg lies on the starboard side of that line, going each way; in one too
+   narrow for that it keeps as near the middle as the margins ask and says Rule 9.
 9. **Given** a profile that avoids ship channels and water deep enough outside one, **then** the
    route leaves the channel and crosses it rather than following it.
 10. **Given** any leg in or across a fairway, **then** it carries a note to keep out of the way of
@@ -39,12 +43,15 @@ Narrow channels and fairways (Rule 9). SPEC-0003 criterion 23, case S20.
 
 Buoyage. SPEC-0003 criterion 4, case S3.
 
-11. **Given** pairs of lateral marks facing each other across a channel, **when** the route goes
-    along it, **then** it passes between each pair in order.
-12. **Given** a single lateral mark at the side of a fairway whose direction of buoyage is known,
-    **then** the route leaves it on the side that its category and that direction give.
-13. **Given** a direction of buoyage that cannot be told, **then** no side rule is applied to the
-    mark, which is still kept off by its margin.
+11. **Given** pairs of lateral marks across a channel with too little water outside them, **when**
+    the route goes along it, **then** it passes between each pair in order; **given** water deep
+    enough outside them, **then** the route need not.
+12. **Given** a lateral mark with water on its wrong side that is charted deep enough and keeps the
+    margins, **then** the route may pass there, and the leg says that it passes outside the buoyed
+    channel; where the two ways are as long, it leaves the mark on the side that its category and
+    the direction of buoyage give.
+13. **Given** a direction of buoyage that cannot be told, **then** no side is preferred, and the
+    mark is still kept off by its margin.
 
 Every rule.
 
@@ -66,6 +73,8 @@ Backend only; the client reads the rules on each leg from the route answer.
   taken. What is preferred (starboard side, avoiding) makes other water dearer and never makes a
   route impossible.
 - The route check reports the same, so a drawn route and a planned one are judged alike.
+- A buoyed navigation channel does not hold a small boat: depth and margins do. Traffic schemes
+  are another matter, and criteria 1 to 6 apply to every boat.
 - Dredged channel depth and the preference for dredged channels are SPEC-0204's.
 
 Delivery, one pull request each: criteria 1 to 6 and 15; then 11 to 13; then 7 to 10; criterion 14
