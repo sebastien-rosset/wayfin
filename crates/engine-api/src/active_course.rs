@@ -1,5 +1,6 @@
 //! The course the engine is navigating, as a client reads it and changes it (SPEC-0143).
 
+use crate::LegMargins;
 use geodesy::{Angle, Position};
 
 use crate::{Id, LegMethod, RoutePoint, SteerTo};
@@ -76,6 +77,8 @@ pub struct ActiveCourse {
     pub leg_start: Position,
     /// The path of the leg.
     pub method: LegMethod,
+    /// The set and warnings of the leg, as the route keeps them.
+    pub margins: Option<LegMargins>,
     /// The route, unless it is a go to.
     pub route: Option<FollowedRoute>,
     /// Whether the boat has arrived at the destination.
