@@ -102,6 +102,9 @@ The same problem on the same store gives the same answer.
 16. **Given** a cable that charts only a vertical clearance across the way, **then** there is no route,
     and with a profile that states a cable margin there is one (SPEC-0193, criterion 14). On the NOAA
     cells this is the difference between no route and a route through Tacoma Narrows.
+17. **Given** a thing that its chart places less well than the water under the leg is surveyed (a
+    poorer zone of confidence where it is, or a stated accuracy), **then** the search keeps off it by
+    that margin, as the route check does, so that the first way it finds is not blocked for it.
 
 ## Design
 
@@ -145,7 +148,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
-| 1 to 11, 13 to 16 | `route::router::tests` | unit, on features built in the test |
+| 1 to 11, 13 to 17 | `route::router::tests` | unit, on features built in the test |
 | 10 | `crates/engine/tests/charts/router.rs` | integration, on a compiled store |
 | 12, 16 | `crates/chart-compiler/tests/router.rs` | integration, on the NOAA cells; nightly, in release |
 
