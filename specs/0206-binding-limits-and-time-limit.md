@@ -43,7 +43,7 @@ Backend only; a client reads the names and the flag from the route answer.
 
 - A limit is named from what the check finds where the search stopped (SPEC-0003 criterion 28):
   the kind of finding says which limit, and the feature says what is charted.
-- The profile gains a solve-time limit in seconds: Standard 60, from 1 to 600.
+- The profile gains a solve-time limit in seconds: Standard 600, from 1 to 600.
 - The search looks at the clock as it goes. An index half built when the limit is reached is
   dropped. The clock is given to the router, so that tests set it.
 
