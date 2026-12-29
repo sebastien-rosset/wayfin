@@ -34,6 +34,8 @@ distance is never more than the true one holds for it only as far as the mesh do
 Each triangle says what is at its middle, from the cells that decide there (SPEC-0191): land, water of
 a depth, water of unknown depth, unsurveyed, or no chart. It knows its neighbours. It depends on no
 boat.
+Triangles that no boundary parts are alike, so one middle answers for them: that of the largest. A
+sliver thinner than the rounding to the centimetre says what the triangles it joins say.
 
 **Gates.** Two lateral marks of opposite sides that are each other's nearest such mark, within 300 m.
 

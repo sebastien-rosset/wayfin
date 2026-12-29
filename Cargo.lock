@@ -141,6 +141,7 @@ dependencies = [
 name = "chart"
 version = "0.0.0"
 dependencies = [
+ "criterion",
  "engine-api",
  "geodesy",
  "navcore",
@@ -1282,7 +1283,7 @@ dependencies = [
 [[package]]
 name = "spade"
 version = "2.15.1"
-source = "git+https://github.com/sebastien-rosset/spade?rev=0421964a7d51123d7a4a854887245878d4755632#0421964a7d51123d7a4a854887245878d4755632"
+source = "git+https://github.com/sebastien-rosset/spade?rev=fd2e123752b7c36930e15bd56bab4377fc630926#fd2e123752b7c36930e15bd56bab4377fc630926"
 dependencies = [
  "hashbrown 0.16.1",
  "num-traits",
