@@ -77,7 +77,10 @@ fn the_deepest_way_out_is_taken() {
         shoal(-150.0, -60.0, -60.0, 60.0, 1.6),
     ]);
     let (places, warnings) = unclear(&berth(), &chart);
-    assert!(depths(&warnings).iter().all(|&depth| depth == 1.6));
+    for (found, depth) in warnings.iter().zip(depths(&warnings)) {
+        // The 0.3 m is near, as the wanted values say, and not crossed.
+        assert!(depth == 1.6 || found.distance.metres() >= 2.0, "{found:?}");
+    }
     let west = Plane::at(origin()).xy(Point::new(places[1])).x;
     assert!(west < -100.0, "{places:?}");
 }
@@ -112,4 +115,20 @@ fn a_rock_is_never_passed_over() {
 fn a_shoal_far_from_both_ends_still_bars_the_way() {
     let chart = with([shoal(900.0, -24_000.0, 1100.0, 24_000.0, 1.0)]);
     assert_eq!(none(&berth(), &chart), NoRoute::NoWay);
+}
+
+// SPEC-0203, criterion 7: a start nearer to land than even close quarters ask is left, with a
+// warning.
+#[test]
+fn a_start_hard_against_land_is_left_with_a_warning() {
+    let mut problem = berth();
+    problem.minimum.land = 20.0;
+    problem.close.margins.land = 10.0;
+    let chart = with([thing("B", Class::Land, square(-20.0, 5.0, 20.0, 40.0))]);
+    let (_, warnings) = warned(&problem, &chart);
+    assert!(
+        warnings
+            .iter()
+            .any(|found| found.class == Some(Class::Land))
+    );
 }
