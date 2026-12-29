@@ -93,3 +93,27 @@ fn a_corner_is_pulled_towards_the_straight_line() {
     });
     assert!((way[1].latitude_degrees() - low).abs() < 1e-4, "{way:?}");
 }
+
+// SPEC-0203, criteria 3 and 4: a longer way is taken over one that keeps less.
+#[test]
+fn a_way_that_keeps_more_is_taken_though_it_is_longer() {
+    let graph = graph();
+    let (short, long) = (graph.places[2], graph.places[3]);
+    let way = |over_short: u8, over_long: u8| {
+        shortest(&graph, &|from, to, _| {
+            if from == short || to == short {
+                Some(over_short)
+            } else if from == long || to == long {
+                Some(over_long)
+            } else {
+                None
+            }
+        })
+        .unwrap()[1]
+    };
+    assert_eq!(way(0, 0), short);
+    assert_eq!(way(1, 0), long);
+    assert_eq!(way(0, 1), short);
+    assert_eq!(way(7, 4), long);
+    assert_eq!(way(4, 7), short);
+}
