@@ -99,6 +99,9 @@ The same problem on the same store gives the same answer.
     removed, **then** it is built again. What is kept has a limit, the longest unused going first.
 15. **Given** a lane from shore to shore against the way, **then** there is no route: none is made
     through it in zigzags.
+16. **Given** a cable that charts only a vertical clearance across the way, **then** there is no route,
+    and with a profile that states a cable margin there is one (SPEC-0193, criterion 14). On the NOAA
+    cells this is the difference between no route and a route through Tacoma Narrows.
 
 ## Design
 
@@ -142,9 +145,9 @@ Ordered by cost of changing later. Merging accepts them as written.
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
-| 1 to 11, 13 to 15 | `route::router::tests` | unit, on features built in the test |
+| 1 to 11, 13 to 16 | `route::router::tests` | unit, on features built in the test |
 | 10 | `crates/engine/tests/charts/router.rs` | integration, on a compiled store |
-| 12 | `crates/chart-compiler/tests/router.rs` | integration, on the NOAA cells; nightly, in release |
+| 12, 16 | `crates/chart-compiler/tests/router.rs` | integration, on the NOAA cells; nightly, in release |
 
 It covers SPEC-0003 cases S2 and S4; the others need what is out of scope below.
 

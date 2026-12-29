@@ -72,6 +72,9 @@ pub struct ProfileSettings {
     pub zone_margin: f64,
     /// How far off a lane's direction, or off square to it, a course is not noted, in radians.
     pub lane_angle: f64,
+    /// The margin below the charted clearance of a cable with no safe one; `None`, as in
+    /// Standard, for such a cable to be in the way.
+    pub cable_margin: Option<f64>,
 }
 
 /// A routing profile.
