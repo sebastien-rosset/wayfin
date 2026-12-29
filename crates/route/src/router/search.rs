@@ -7,7 +7,7 @@ use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 
 use chart::index::Triangle;
-use engine_api::NoRoute;
+use engine_api::{CheckLimits, NoRoute};
 use geodesy::{Position, rhumb_line};
 
 use super::water::Water;
@@ -148,17 +148,9 @@ impl Graph {
         most: usize,
         halted: &Halted<'_>,
     ) -> Option<Self> {
-        // The water that the loosest margins of the search float in.
-        let mut floats = levels::lowered(
-            problem.day,
-            &problem.minimum,
-            &problem.close.margins,
-            lowest,
-        );
-        if lowest >= levels::CLOSE {
-            floats.under_keel = floats.under_keel.min(problem.close.margins.under_keel);
-        }
-        let floor = levels::floor(floats.draft, lowest);
+        #[cfg(test)]
+        BUILT.set(BUILT.get() + 1);
+        let (floats, floor) = floating(problem, lowest);
         let triangles = water.triangles();
         let mut graph = Self {
             places: ends.to_vec(),
@@ -591,6 +583,58 @@ fn parted(way: &[Position], shut: [bool; 2], level: Level<'_>) -> Vec<Position> 
     out
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many graphs this thread has built.
+    pub(super) static BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The graph of the first search of an attempt, for those made again. They have the same ends and
+/// margins, and what the check blocked is no part of a graph.
+#[derive(Default)]
+pub(super) struct Drawn(Option<Graph>);
+
+impl Drawn {
+    /// The graph for the ends in the water, built the first time it is asked for; none when it has
+    /// more places than are searched, or the solve is to end.
+    fn graph(
+        &mut self,
+        water: &Water,
+        problem: &Problem,
+        ends: [Position; 2],
+        lowest: u8,
+        halted: &Halted<'_>,
+    ) -> Option<&Graph> {
+        if self.0.is_none() {
+            self.0 = Some(Graph::new(
+                water,
+                problem,
+                ends,
+                lowest,
+                MOST_PLACES,
+                halted,
+            )?);
+        }
+        self.0.as_ref()
+    }
+}
+
+/// The margins and the floor of the water that the loosest margins of a search with no leg below
+/// the level `lowest` float in.
+fn floating(problem: &Problem, lowest: u8) -> (CheckLimits, Option<f64>) {
+    let mut floats = levels::lowered(
+        problem.day,
+        &problem.minimum,
+        &problem.close.margins,
+        lowest,
+    );
+    if lowest >= levels::CLOSE {
+        floats.under_keel = floats.under_keel.min(problem.close.margins.under_keel);
+    }
+    let floor = levels::floor(floats.draft, lowest);
+    (floats, floor)
+}
+
 /// A way, and the margins that each of its legs keeps.
 pub(super) struct Way {
     pub(super) places: Vec<Position>,
@@ -603,6 +647,7 @@ pub(super) fn way(
     water: &Water,
     lowest: u8,
     halted: &Halted<'_>,
+    drawn: &mut Drawn,
 ) -> Result<Option<Way>, NoRoute> {
     // With an arrival the times are counted back from the goal, and so the search goes.
     let back = problem.clock().is_some_and(|(.., arriving)| arriving);
@@ -611,8 +656,9 @@ pub(super) fn way(
     } else {
         [problem.start, problem.goal]
     };
-    let graph =
-        Graph::new(water, problem, ends, lowest, MOST_PLACES, halted).ok_or(NoRoute::TooMuch)?;
+    let graph = drawn
+        .graph(water, problem, ends, lowest, halted)
+        .ok_or(NoRoute::TooMuch)?;
     let of = |from: Position, to: Position, so_far: f64, close_by: [bool; 2]| {
         // With no leg taken the search soon ends; the caller then asks why.
         if halted().is_some() {
@@ -649,9 +695,9 @@ pub(super) fn way(
     // Looked for only where the search may use close quarters at all.
     let passage = |from, to, so_far| of(from, to, so_far, [false; 2]);
     let close_by = [0, 1]
-        .map(|end| lowest >= levels::CLOSE && shut(&graph, end, problem.close.length, &passage));
+        .map(|end| lowest >= levels::CLOSE && shut(graph, end, problem.close.length, &passage));
     let level = |from, to, so_far| of(from, to, so_far, close_by);
-    let way = match shortest(&graph, &level, eagerness(lowest, problem.clock().is_some())) {
+    let way = match shortest(graph, &level, eagerness(lowest, problem.clock().is_some())) {
         Ok(way) => way,
         Err(reached) => {
             water
