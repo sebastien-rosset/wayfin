@@ -451,3 +451,15 @@ fn a_boundary_given_very_often_counts_once_towards_the_crowding() {
     let corners = [xy(0.0, 0.0), xy(30.0, 0.0), xy(30.0, 30.0), xy(0.0, 30.0)];
     assert!(triangulate(&segments, corners).is_some());
 }
+
+#[test]
+fn boundaries_close_together_are_not_one() {
+    // SPEC-0195, criterion 11: only the same boundary, to the centimetre, is one.
+    let corners = [xy(0.0, 0.0), xy(30.0, 0.0), xy(30.0, 30.0), xy(0.0, 30.0)];
+    let vertices = |segments: &[(Xy, Xy)]| triangulate(segments, corners).unwrap().num_vertices();
+    let across = |y| (xy(10.0, y), xy(20.0, y));
+    let up = |x| (xy(x, 10.0), xy(x, 20.0));
+    // Each boundary has two ends of its own, beside the four corners.
+    assert_eq!(vertices(&[across(10.1), across(10.3)]), 8);
+    assert_eq!(vertices(&[up(10.1), up(10.3)]), 8);
+}
