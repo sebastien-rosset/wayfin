@@ -13,6 +13,7 @@ fn point(latitude: f64, longitude: f64) -> RoutePoint {
         name: String::new(),
         waypoint: None,
         leg: Leg::default(),
+        margins: None,
     }
 }
 

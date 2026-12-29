@@ -4,8 +4,13 @@
 
 use libfuzzer_sys::fuzz_target;
 use route::gpx::{MAX_BYTES, read, write};
+use route::margins::{decode, encode};
 
 fuzz_target!(|data: &[u8]| {
+    // The margins of a leg as a store keeps them.
+    if let Some(kept) = std::str::from_utf8(data).ok().and_then(decode) {
+        assert_eq!(decode(&encode(&kept)), Some(kept));
+    }
     let Ok(first) = read(data) else {
         return;
     };

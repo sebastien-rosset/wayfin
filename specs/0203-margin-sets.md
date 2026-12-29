@@ -37,6 +37,7 @@ length = 1000.0
 | 7 | `route::router::tests::berth` | unit |
 | 8 | `route::router::tests::berth` | unit |
 | 9 | `route::router::tests::sets` | unit |
+| 14 | `route::margins::tests`, `route::router::tests::sets`, `database/tests/library.rs`, `navcore` `active_course::tests` | unit |
 | 11 | `chart-compiler/tests/router.rs::a_route_from_a_marina_berth_is_found` | NOAA, nightly |
 | `land` | 50 | 25 | 0.5 |
 | `dangers` | 50 | 25 | 0.5 |
@@ -55,7 +56,7 @@ minima and the close-quarters values are the same day and night.
 
 ## Acceptance criteria
 
-Not implemented: #815, criteria 10, 12 and 14
+Not implemented: #815, criteria 10 and 12
 
 1. **Given** a profile document with the two tables, **then** each set has the values stated and
    Standard's where it states none; a minimum above its wanted value, a value outside its limits or

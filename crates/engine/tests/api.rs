@@ -732,6 +732,7 @@ fn a_course_is_set_kept_over_a_restart_and_stopped() {
         name: name.to_owned(),
         waypoint: None,
         leg: Leg::default(),
+        margins: None,
     };
     let plan = Route {
         name: "North".to_owned(),

@@ -2,7 +2,9 @@
 
 use geodesy::{Distance, Position};
 
-use crate::{CheckPoint, Finding, LegSet, RouteCheck};
+use crate::{
+    CheckPoint, Finding, Leg, LegMargins, LegMethod, LegSet, LegWarning, RouteCheck, RoutePoint,
+};
 
 /// When a route is sailed: an input of each calculation, never part of a profile (SPEC-0197).
 ///
@@ -197,6 +199,51 @@ pub struct PlannedRoute {
     pub length: Distance,
     /// What `check_route` answers for these points with the same boat, profile and timing.
     pub checked: CheckedRoute,
+}
+
+impl PlannedRoute {
+    /// The points as a saved route keeps them, each leg with its set and warnings.
+    #[must_use]
+    pub fn route_points(&self) -> Vec<RoutePoint> {
+        let warnings = |leg: usize| {
+            self.checked
+                .warnings
+                .iter()
+                .filter(move |found| found.leg == leg)
+                .map(|found| LegWarning {
+                    kind: found.kind.clone(),
+                    position: found.position,
+                    distance: found.distance,
+                })
+        };
+        self.points
+            .iter()
+            .enumerate()
+            .map(|(index, point)| {
+                let leg = index.checked_sub(1);
+                RoutePoint {
+                    position: point.position,
+                    name: String::new(),
+                    waypoint: None,
+                    leg: Leg {
+                        method: if index == 0 {
+                            LegMethod::default()
+                        } else {
+                            point.method
+                        },
+                        ..Leg::default()
+                    },
+                    margins: leg.and_then(|leg| {
+                        let set = self.checked.legs.get(leg)?.set?;
+                        Some(LegMargins {
+                            set,
+                            warnings: warnings(leg).collect(),
+                        })
+                    }),
+                }
+            })
+            .collect()
+    }
 }
 
 /// Why there is no route.
