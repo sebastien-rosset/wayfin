@@ -122,6 +122,8 @@ The same problem on the same store gives the same answer.
     from a place as the distance to the goal over the water, with no leg tested, and looks at no
     place that is near the goal only in a straight line. It is never taken as more than a way that
     keeps the margins sails, so criteria 2 and 20 hold as before.
+23. **Given** a search that is made again because the check blocked the way, **then** the estimate of
+    criterion 22 is not worked out again.
 
 ## Design
 
@@ -146,7 +148,8 @@ On 2026-12-29, with the binding limits and traffic schemes in (same kind of mach
 routes; the estimate over the water (criterion 22) to 28 s and 11 s, with routes a little shorter
 (79.46 NM and 32.18 NM, from 79.55 and 32.56).
 Working out a margin of position only where it decides (SPEC-0193, criterion 15) then took the 79 NM
-from 25 s to 20 s with the same route, and left the 32 NM at 10 s.
+from 25 s to 20 s with the same route, and left the 32 NM at 10 s. Keeping the estimate with the graph (criterion 23)
+took them to 18 s and 9 s.
 
 ## Decisions
 
@@ -192,6 +195,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 | 20 | `route::router::search::tests` | unit |
 | 21 | `route::router::tests` | unit |
 | 22 | `route::router::search::tests` | unit |
+| 23 | `route::router::tests` | unit |
 | 10 | `crates/engine/tests/charts/router.rs` | integration, on a compiled store |
 | 12, 16 | `crates/chart-compiler/tests/router.rs` | integration, on the NOAA cells; nightly, in release |
 | 18 | `crates/chart-compiler/tests/router_memory.rs` | the same, alone in its process |
