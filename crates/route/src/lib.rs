@@ -9,6 +9,7 @@ pub mod gpx;
 pub mod library;
 pub mod profile;
 pub mod router;
+pub mod sets;
 pub mod simplify;
 pub mod timing;
 pub mod vtk;

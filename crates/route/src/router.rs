@@ -2,7 +2,7 @@
 //! boat's profile, checked as any route is. Pure.
 
 mod kept;
-mod levels;
+pub(crate) mod levels;
 mod search;
 #[cfg(test)]
 mod tests;
@@ -15,8 +15,8 @@ use engine_api::{
 };
 use geodesy::{Distance, Position, rhumb_line, sun};
 
-use crate::check::{Source, check_legs, check_legs_within};
-use crate::timing;
+use crate::check::{Source, check_legs_within};
+use crate::{sets, timing};
 pub use kept::Kept;
 use water::Water;
 
@@ -84,7 +84,7 @@ pub enum Solved {
 }
 
 /// The length of a rhumb line in metres.
-fn length(from: Position, to: Position) -> f64 {
+pub(crate) fn length(from: Position, to: Position) -> f64 {
     rhumb_line::inverse(from, to).distance.metres()
 }
 
@@ -101,7 +101,18 @@ impl Problem {
     /// The limits at a place that is `sailed` metres from the end whose time is stated, at a
     /// level of [`levels`].
     fn limits_at(&self, place: Position, sailed: f64, level: u8) -> CheckLimits {
-        levels::lowered(self.limits(place, sailed), self, level)
+        let wanted = self.limits(place, sailed);
+        levels::lowered(wanted, &self.minimum, &self.close.margins, level)
+    }
+
+    /// The margins that the legs are judged by.
+    const fn margins(&self) -> sets::Margined {
+        sets::Margined {
+            day: self.day,
+            night: self.night,
+            minimum: self.minimum,
+            close: self.close,
+        }
     }
 
     /// The wanted limits there.
@@ -129,6 +140,7 @@ fn points_of(places: &[Position]) -> Vec<CheckPoint> {
         .map(|&position| CheckPoint {
             position,
             method: LegMethod::Rhumb,
+            set: None,
         })
         .collect()
 }
@@ -151,9 +163,7 @@ fn given_up(finding: &Finding) -> bool {
 /// A line with its legs' times and what the check says of it.
 struct Checked {
     points: Vec<CheckPoint>,
-    legs: Vec<CheckedLeg>,
     check: RouteCheck,
-    warnings: Vec<Finding>,
 }
 
 /// The check of the line, each leg with the margins of its level.
@@ -174,24 +184,10 @@ fn checked(
     };
     let used = |leg: usize| {
         let level = levels.get(leg).copied().unwrap_or(0);
-        levels::lowered(wanted(leg), problem, level)
+        levels::lowered(wanted(leg), &problem.minimum, &problem.close.margins, level)
     };
     let check = check_legs_within(&points, &used, source)?;
-    let warnings = if levels.iter().all(|&level| level == 0) {
-        Vec::new()
-    } else {
-        let mut found = check_legs(&points, &wanted, source)?.findings;
-        found.retain(|finding| {
-            finding.kind.blocks() && levels.get(finding.leg).is_some_and(|&level| level > 0)
-        });
-        found
-    };
-    Ok(Checked {
-        points,
-        legs,
-        check,
-        warnings,
-    })
+    Ok(Checked { points, check })
 }
 
 /// The ends that chart as land or on a structure and are joined to water by a straight piece
@@ -286,12 +282,18 @@ fn attempt(
                     _ => None,
                 })
                 .sum();
+            // What a client is told is what a check of the same points tells it.
+            let mut points = found.points;
+            for (point, &level) in points.iter_mut().skip(1).zip(&way.levels) {
+                point.set = Some(levels::set(level));
+            }
+            let judged = sets::judge(&points, &problem.margins(), &problem.timing, source)?;
             return Ok(Ok(Some(Solved::Route {
-                points: found.points,
+                points,
                 length: Distance::from_metres(total),
-                legs: found.legs,
-                check: found.check,
-                warnings: found.warnings,
+                legs: judged.legs,
+                check: judged.check,
+                warnings: judged.warnings,
             })));
         }
         if !water.rule_out(&barred, problem) {

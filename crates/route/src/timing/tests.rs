@@ -12,6 +12,7 @@ fn point(latitude: f64, longitude: f64) -> CheckPoint {
     CheckPoint {
         position: Position::from_degrees(latitude, longitude).unwrap(),
         method: LegMethod::Rhumb,
+        set: None,
     }
 }
 
@@ -95,6 +96,7 @@ fn with_no_timing_every_leg_is_a_night_leg_without_times() {
         departs: None,
         arrives: None,
         night: true,
+        set: None,
     };
     assert_eq!(found, [none; 3]);
 }

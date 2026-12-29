@@ -515,10 +515,12 @@ fn a_route_is_checked_against_a_compiled_store() {
             CheckPoint {
                 position: at(10.001, latitude),
                 method: LegMethod::Rhumb,
+                set: None,
             },
             CheckPoint {
                 position: at(10.02, latitude),
                 method: LegMethod::Rhumb,
+                set: None,
             },
         ]
     };
