@@ -83,9 +83,11 @@ pub(super) fn build(
             id: identifier(object),
             class,
             source: Code::Name(name.as_str().into()),
+            name: name.as_str().into(),
             geometry: geometry(object, spatial).map_err(at)?,
             values,
             attributes,
+            written: Vec::new(),
             links,
         });
     }

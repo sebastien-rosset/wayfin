@@ -926,3 +926,50 @@ fn either_name_of_the_world_datum_is_enough() {
     bytes[at..at + 5].copy_from_slice(b"other");
     assert!(read_cell(&bytes, None).is_ok());
 }
+
+/// SPEC-0202, criterion 7: the same mark charted in S-57 and in S-101 reads with the same names.
+#[test]
+fn a_mark_reads_the_same_from_either_kind_of_cell() {
+    use crate::s57::tests::build::{CellFile, Feature as Built57};
+
+    let mut s57 = CellFile::default();
+    s57.feature(Built57 {
+        primitive: 255,
+        class: 17,
+        attributes: vec![(36, "1"), (75, "3,1"), (116, "Reef")],
+        ..Built57::default()
+    });
+    let s57 = crate::s57::read_cell(&s57.bytes(), None, &[]).unwrap();
+
+    let mut s101 = Built::new();
+    s101.feature(
+        1,
+        "LateralBuoy",
+        &[
+            ("categoryOfLateralMark", 1, 0, "1"),
+            ("colour", 1, 0, "3"),
+            ("colour", 2, 0, "1"),
+            ("featureName", 1, 0, ""),
+            ("name", 1, 4, "Reef"),
+        ],
+        &[],
+    );
+    let s101 = s101.read().unwrap();
+
+    let told = |features: &[chart::model::Feature]| {
+        let feature = &features[0];
+        let mut attributes: Vec<_> = feature
+            .attributes
+            .iter()
+            // A nesting attribute has no value of its own.
+            .filter(|a| !a.text.is_empty())
+            .map(|a| match &a.code {
+                Code::Name(name) => (name.clone(), a.text.clone()),
+                Code::Number(number) => panic!("{number} is not converted"),
+            })
+            .collect();
+        attributes.sort();
+        (feature.name.clone(), feature.class, attributes)
+    };
+    assert_eq!(told(s57.cell.features()), told(s101.cell.features()));
+}

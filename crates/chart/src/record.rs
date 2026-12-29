@@ -13,10 +13,14 @@ pub struct Record {
     pub id: FeatureId,
     /// Its class as the source wrote it.
     pub source: Code,
+    /// Its S-101 feature type.
+    pub name: Box<str>,
     /// Its typed values.
     pub values: Values,
-    /// Every other attribute, as written.
+    /// Every other attribute, under its S-101 name.
     pub attributes: Vec<Attribute>,
+    /// Every attribute as an S-57 cell wrote it.
+    pub written: Vec<Attribute>,
     /// Its links to other features.
     pub links: Vec<Link>,
     /// Each distinct quality of the positions that make it.
@@ -186,19 +190,39 @@ fn read_list<T>(
     (0..length).map(|_| one(from)).collect()
 }
 
+fn write_attributes(to: &mut Writer, attributes: &[Attribute]) {
+    to.length(attributes.len());
+    for attribute in attributes {
+        code(to, &attribute.code);
+        text(to, &attribute.text);
+        to.bytes.push(u8::from(attribute.national));
+    }
+}
+
+fn read_attributes(from: &mut Reader<'_>) -> Option<Vec<Attribute>> {
+    read_list(from, 4, |from| {
+        Some(Attribute {
+            code: read_code(from)?,
+            text: read_text(from)?,
+            national: match from.byte()? {
+                0 => false,
+                1 => true,
+                _ => return None,
+            },
+        })
+    })
+}
+
 /// The record as bytes.
 #[must_use]
 pub fn encode(record: &Record) -> Vec<u8> {
     let mut to = Writer::new();
     id(&mut to, record.id);
     code(&mut to, &record.source);
+    text(&mut to, &record.name);
     values(&mut to, &record.values);
-    to.length(record.attributes.len());
-    for attribute in &record.attributes {
-        code(&mut to, &attribute.code);
-        text(&mut to, &attribute.text);
-        to.bytes.push(u8::from(attribute.national));
-    }
+    write_attributes(&mut to, &record.attributes);
+    write_attributes(&mut to, &record.written);
     to.length(record.links.len());
     for link in &record.links {
         id(&mut to, link.target);
@@ -222,18 +246,10 @@ pub fn decode(bytes: &[u8]) -> Option<Record> {
     let record = Record {
         id: read_id(&mut from)?,
         source: read_code(&mut from)?,
+        name: read_text(&mut from)?.into(),
         values: read_values(&mut from)?,
-        attributes: read_list(&mut from, 4, |from| {
-            Some(Attribute {
-                code: read_code(from)?,
-                text: read_text(from)?,
-                national: match from.byte()? {
-                    0 => false,
-                    1 => true,
-                    _ => return None,
-                },
-            })
-        })?,
+        attributes: read_attributes(&mut from)?,
+        written: read_attributes(&mut from)?,
         links: read_list(&mut from, 4, |from| {
             Some(Link {
                 target: read_id(from)?,

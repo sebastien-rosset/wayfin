@@ -1,3 +1,5 @@
+//! SPEC-0202, criterion 8.
+//!
 //! Any bytes as a base cell: the reader returns, never panics, and gives the same answer twice.
 
 #![no_main]

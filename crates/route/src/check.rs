@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::mem::discriminant;
 
 use chart::cover::{Rings, holds_all};
-use chart::model::{Class, Header, Value, Values};
+use chart::model::{Class, Code, Header, Value, Values};
 use chart::pieces::{Point, Shape};
 use chart::plane::{Plane, Xy, along, between, crossing, point_to_edge};
 use chart::query::{MARKS, STRUCTURES, Stored, deciding_usage, marks, search_box, usage_of};
@@ -528,20 +528,28 @@ pub(crate) fn passes_charted(charted: f64, margin: f64, limits: &CheckLimits) ->
 /// The restrictions of a feature: whether entry is prohibited, and whether there is something to
 /// note.
 pub(crate) fn restrictions(feature: &Stored<'_>) -> (bool, bool) {
-    let restrictions = feature
-        .record
-        .attributes
+    let record = feature.record;
+    // What an S-57 cell wrote is read too, so that no restriction is lost by converting: S-101
+    // does not allow every code on every feature type.
+    let converted = record.attributes.iter().filter(|a| {
+        matches!(&a.code, Code::Name(name) if name.strip_prefix("restriction")
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('[')))
+    });
+    let written = record
+        .written
         .iter()
-        .find(|a| a.code == chart::model::Code::Number(RESTRICTION))
-        .map(|a| codes(&a.text));
-    match &restrictions {
-        Some(Some(codes)) => (
-            codes.contains(&7),
-            codes.contains(&8) || codes.contains(&14),
-        ),
-        Some(None) => (false, true),
-        None => (false, false),
+        .filter(|a| a.code == Code::Number(RESTRICTION));
+    let (mut prohibited, mut noted) = (false, false);
+    for attribute in converted.chain(written) {
+        match codes(&attribute.text) {
+            Some(codes) => {
+                prohibited |= codes.contains(&7);
+                noted |= codes.contains(&8) || codes.contains(&14);
+            }
+            None => noted = true,
+        }
     }
+    (prohibited, noted)
 }
 
 /// The kind and whether it is found, of a thing that is passed under or through: within half the

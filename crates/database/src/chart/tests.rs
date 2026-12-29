@@ -77,6 +77,7 @@ fn feature(number: u32, class: Class, geometry: Geometry) -> Feature {
         },
         class,
         source: Code::Number(42),
+        name: "".into(),
         geometry,
         values,
         attributes: vec![Attribute {
@@ -84,6 +85,7 @@ fn feature(number: u32, class: Class, geometry: Geometry) -> Feature {
             text: "name".into(),
             national: false,
         }],
+        written: Vec::new(),
         links: Vec::new(),
     }
 }
@@ -184,8 +186,10 @@ fn a_cell_comes_back_as_it_was_added() {
             Record {
                 id: feature.id,
                 source: feature.source.clone(),
+                name: "".into(),
                 values: feature.values.clone(),
                 attributes: feature.attributes.clone(),
+                written: Vec::new(),
                 links: feature.links.clone(),
                 qualities: qualities(&added, feature),
             }

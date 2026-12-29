@@ -7,13 +7,14 @@
 // Helpers of a test file are not inside a test function, where `unwrap` is allowed.
 #![allow(clippy::unwrap_used)]
 
+use chart::model::Code;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use chart::model::{Cell, Class, Geometry};
 use chart::pieces::{Point, Shape, covers};
 use chart_compiler::compile::compile;
-use chart_compiler::s57::{MAX_BYTES, Update, read_catalogue, read_cell};
+use chart_compiler::s57::{MAX_BYTES, Update, Warning, read_catalogue, read_cell};
 use database::chart::Charts;
 use engine_api::Area;
 
@@ -46,6 +47,9 @@ fn every_noaa_base_cell_is_read() {
                     Ok(read) => {
                         cells += 1;
                         features += read.cell.features().len();
+                        // SPEC-0202, criterion 6: converting adds names and drops no feature.
+                        assert!(read.cell.features().iter().all(|f| !f.name.is_empty()
+                            && f.attributes.iter().all(|a| matches!(a.code, Code::Name(_)))));
                         soundings += read
                             .cell
                             .sounding_groups()
@@ -61,6 +65,8 @@ fn every_noaa_base_cell_is_read() {
     }
     assert_eq!(refused, []);
     assert_eq!((cells, features, soundings), (186, 148_121, 94_747));
+    // S-101 does not allow every value that the cells hold (SPEC-0202, criterion 5).
+    warnings.retain(|(_, warning)| !matches!(warning, Warning::Disallowed { .. }));
     assert_eq!(warnings, []);
 }
 
@@ -115,6 +121,8 @@ fn every_noaa_cell_takes_its_updates() {
             }
         }
     }
+    // S-101 does not allow every value that the cells hold (SPEC-0202, criterion 5).
+    warnings.retain(|(_, warning)| !matches!(warning, Warning::Disallowed { .. }));
     assert_eq!(warnings, []);
     assert_eq!(
         (cells, applied, features, soundings),
