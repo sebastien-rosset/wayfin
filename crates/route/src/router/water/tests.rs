@@ -89,6 +89,8 @@ fn westbound_lane() -> Water {
     };
     Water {
         stopped: std::cell::Cell::default(),
+        answers: RefCell::default(),
+        tested: std::cell::Cell::default(),
         built: Arc::new(Built {
             index: Index::build(&area, &[], &[]).unwrap(),
             bars: vec![lane],
@@ -267,4 +269,99 @@ fn what_is_ruled_out_holds_for_its_level_of_margins_only() {
     assert_eq!(water.ruled.len(), 1);
     water.ruled_at(3);
     assert!(water.ruled.is_empty());
+}
+
+/// SPEC-0199, criterion 17: the answer for a leg is kept for the next search, but what is ruled
+/// out since is kept off all the same.
+#[test]
+fn a_leg_is_tested_once_for_the_same_margins() {
+    let water = westbound_lane();
+    let at = |x, y| {
+        let origin = Position::from_degrees(50.0, 10.0).unwrap();
+        let (longitude, latitude) = Plane::at(origin).point(Xy { x, y }).degrees();
+        Position::from_degrees(latitude, longitude).unwrap()
+    };
+    // Water that no chart covers bars every leg, so the answer is no.
+    let (from, to) = (at(0.0, 0.0), at(0.0, 100.0));
+    let limits = CheckLimits {
+        draft: 2.0,
+        under_keel: 0.5,
+        air_draft: 15.0,
+        overhead: 1.0,
+        beam: 4.0,
+        land: 50.0,
+        dangers: 40.0,
+        lit_marks: 30.0,
+        unlit_marks: 30.0,
+        structures: 20.0,
+        zone_margin: 500.0,
+        lane_angle: 0.5,
+        cable_margin: None,
+    };
+    let first = water.clear(from, to, &limits, None);
+    assert_eq!(water.clear(from, to, &limits, None), first);
+    assert_eq!(water.tested.get(), 1);
+    // Other margins, another floor and the other way are other questions.
+    let wider = CheckLimits {
+        land: 60.0,
+        ..limits
+    };
+    water.clear(from, to, &wider, None);
+    water.clear(from, to, &limits, Some(1.0));
+    water.clear(to, from, &limits, None);
+    assert_eq!(water.tested.get(), 4);
+}
+
+/// SPEC-0199, criterion 17.
+#[test]
+fn what_is_ruled_out_after_a_leg_was_tested_still_bars_it() {
+    let origin = Position::from_degrees(50.0, 10.0).unwrap();
+    let mut water = westbound_lane();
+    water.built = covered();
+    let (from, to) = (origin, Position::from_degrees(50.001, 10.0).unwrap());
+    let limits = CheckLimits {
+        draft: 2.0,
+        under_keel: 0.5,
+        air_draft: 15.0,
+        overhead: 1.0,
+        beam: 4.0,
+        land: 50.0,
+        dangers: 40.0,
+        lit_marks: 30.0,
+        unlit_marks: 30.0,
+        structures: 20.0,
+        zone_margin: 500.0,
+        lane_angle: 0.5,
+        cable_margin: None,
+    };
+    assert!(water.clear(from, to, &limits, None));
+    water.ruled.push(Ruled {
+        at: Point::new(from),
+        radius: 10.0,
+    });
+    assert!(!water.clear(from, to, &limits, None));
+}
+
+/// Charts that cover 50 km around 50° N 10° E with nothing in them.
+fn covered() -> Arc<Built> {
+    let area = Area {
+        south: 49.95,
+        west: 9.95,
+        north: 50.05,
+        east: 10.05,
+    };
+    let plane = Plane::at(Position::from_degrees(50.0, 10.0).unwrap());
+    let at = |x, y| plane.point(Xy { x, y });
+    let rings = vec![vec![
+        at(-25_000.0, -25_000.0),
+        at(25_000.0, -25_000.0),
+        at(25_000.0, 25_000.0),
+        at(-25_000.0, 25_000.0),
+    ]];
+    Arc::new(Built {
+        index: Index::build(&area, &[], &[]).unwrap(),
+        bars: Vec::new(),
+        coverage: vec![Covered::new(rings)],
+        bytes: 0,
+    })
 }

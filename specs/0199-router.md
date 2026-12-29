@@ -102,6 +102,8 @@ The same problem on the same store gives the same answer.
 16. **Given** a cable that charts only a vertical clearance across the way, **then** there is no route,
     and with a profile that states a cable margin there is one (SPEC-0193, criterion 14). On the NOAA
     cells this is the difference between no route and a route through Tacoma Narrows.
+17. **Given** a search that is made again because the check blocked the way, **then** a leg that was
+    tested under the same margins is not tested again, and the answer is the same.
 
 ## Design
 
@@ -113,7 +115,10 @@ No UI. No new dependency. A fuzz target solves problems over arbitrary features.
 base. Measured on 2026-12-28 on the NOAA cells, release build, one core of a 4-core cloud x86-64
 machine: 7 NM in 1 s, 12 NM in 3 s, 31 NM in 45 s, and the 79 NM from Brisbane Marina to Santa Cruz
 in under 3 minutes. The time goes into testing legs, and into searching again after the check blocks a
-route (six searches for the longest). Making it faster: #809.
+route (six searches for the longest). A search made again because
+the check blocked the way keeps the answers of the legs already tested (criterion 17): on
+2026-12-29, same kind of machine, the 79 NM went from 130 s to 67 s and the 31 NM from 52 s to
+34 s, with the same routes. Making it faster: #809.
 
 ## Decisions
 
@@ -145,7 +150,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
-| 1 to 11, 13 to 16 | `route::router::tests` | unit, on features built in the test |
+| 1 to 11, 13 to 17 | `route::router::tests` | unit, on features built in the test |
 | 10 | `crates/engine/tests/charts/router.rs` | integration, on a compiled store |
 | 12, 16 | `crates/chart-compiler/tests/router.rs` | integration, on the NOAA cells; nightly, in release |
 
