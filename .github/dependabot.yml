@@ -14,20 +14,12 @@
 version: 2
 
 updates:
-  - package-ecosystem: "cargo"
-    directory: "/"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-    cooldown:
-      default-days: 7
-    labels: ["dependencies"]
-    groups:
-      rust-minor-and-patch:
-        update-types: ["minor", "patch"]
-
+  # One entry for the workspace and every fuzz package, so that a bump reaches all their lockfiles in
+  # one pull request. A version is set in the root Cargo.toml, so a bump that updates only some of the
+  # lockfiles leaves the others stale and `cargo check --locked` fails (fuzz-packages-build).
   - package-ecosystem: "cargo"
     directories:
+      - "/"
       - "/crates/*/fuzz"       # every fuzz package, present and future
     schedule:
       interval: "weekly"
@@ -36,8 +28,12 @@ updates:
       default-days: 7
     labels: ["dependencies"]
     groups:
-      fuzz-minor-and-patch:
+      # Minor and patch bumps together, in one pull request.
+      rust-minor-and-patch:
         update-types: ["minor", "patch"]
+      # Anything else: one pull request per dependency, across every directory.
+      rust-per-dependency:
+        group-by: "dependency-name"
 
   - package-ecosystem: "github-actions"
     directory: "/"
