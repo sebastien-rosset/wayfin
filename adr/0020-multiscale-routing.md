@@ -132,6 +132,7 @@ The router reads chart features, never the rendered chart.
 - **Traffic rules (COLREGs Rules 9 and 10)** are engine constraints that depend on the boat and
   on what it is doing on each leg, never on the chart alone. The boat's length, and whether it is
   sailing or motoring on the leg (a sailing boat under engine counts as power-driven), are inputs.
+  They apply unless the profile switches them off (ADR-0042).
   - **Channels are not mandatory.** Dredged channels, fairways and recommended tracks are
     navigable water like any other; the router uses them when depth, clearances or the profile's
     preferences make them the best way, and goes outside them wherever the water is deep enough
