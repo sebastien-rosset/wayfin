@@ -131,7 +131,12 @@ impl Graph {
         most: usize,
     ) -> Option<Self> {
         // The water that the loosest margins of the search float in.
-        let mut floats = levels::lowered(problem.day, problem, lowest);
+        let mut floats = levels::lowered(
+            problem.day,
+            &problem.minimum,
+            &problem.close.margins,
+            lowest,
+        );
         if lowest >= levels::CLOSE {
             floats.under_keel = floats.under_keel.min(problem.close.margins.under_keel);
         }

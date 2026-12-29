@@ -2,7 +2,7 @@
 
 use geodesy::{Distance, Position};
 
-use crate::{CheckPoint, Finding, RouteCheck};
+use crate::{CheckPoint, Finding, LegSet, RouteCheck};
 
 /// When a route is sailed: an input of each calculation, never part of a profile (SPEC-0197).
 ///
@@ -36,6 +36,8 @@ pub struct CheckedLeg {
     pub arrives: Option<i64>,
     /// Whether it kept the night margins: there is, or with no timing may be, darkness on it.
     pub night: bool,
+    /// The set it was judged by; `None` for the wanted values.
+    pub set: Option<LegSet>,
 }
 
 /// The dimensions of the boat that a route is for, in metres (ADR-0018).
@@ -155,6 +157,9 @@ pub struct CheckedRoute {
     pub legs: Vec<CheckedLeg>,
     /// What the chart says of the route at those margins (SPEC-0193).
     pub check: RouteCheck,
+    /// Where a leg that names a set does not keep a wanted margin: what is there and how near it
+    /// comes.
+    pub warnings: Vec<Finding>,
 }
 
 /// What a route is wanted for (ADR-0018, SPEC-0199).
@@ -176,7 +181,8 @@ pub struct RoutingProblem {
 #[derive(Debug, Clone, PartialEq)]
 pub enum RouteAnswer {
     /// A route. The check finds it clear, but for a way out of a berth or into one that rests on
-    /// a charted depth less than the draft, unknown or unsurveyed, which `warnings` names.
+    /// a charted depth less than the draft, unknown or unsurveyed, or nearer than close quarters
+    /// keep, which the warnings name.
     Route(Box<PlannedRoute>),
     /// No route.
     NoRoute(NoRoute),
@@ -185,15 +191,12 @@ pub enum RouteAnswer {
 /// A route that the router found.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlannedRoute {
-    /// From the start to the goal, with rhumb legs.
+    /// From the start to the goal, with rhumb legs, each naming its set.
     pub points: Vec<CheckPoint>,
     /// How long it is.
     pub length: Distance,
-    /// The route checked, each leg with the margins it was searched under. Where `warnings` is
-    /// empty, that is what `check_route` answers for the same boat, profile and timing.
+    /// What `check_route` answers for these points with the same boat, profile and timing.
     pub checked: CheckedRoute,
-    /// Where a leg does not keep a wanted margin: what is there and how near it comes.
-    pub warnings: Vec<Finding>,
 }
 
 /// Why there is no route.

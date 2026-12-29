@@ -36,6 +36,7 @@ length = 1000.0
 | 13 | `route::router::tests::margins::the_depth_under_the_keel_is_given_up_in_steps` | unit |
 | 7 | `route::router::tests::berth` | unit |
 | 8 | `route::router::tests::berth` | unit |
+| 9 | `route::router::tests::sets` | unit |
 | 11 | `chart-compiler/tests/router.rs::a_route_from_a_marina_berth_is_found` | NOAA, nightly |
 | `land` | 50 | 25 | 0.5 |
 | `dangers` | 50 | 25 | 0.5 |
@@ -54,7 +55,7 @@ minima and the close-quarters values are the same day and night.
 
 ## Acceptance criteria
 
-Not implemented: #815, criteria 9, 10 and 12
+Not implemented: #815, criteria 10, 12 and 14
 
 1. **Given** a profile document with the two tables, **then** each set has the values stated and
    Standard's where it states none; a minimum above its wanted value, a value outside its limits or
@@ -76,8 +77,10 @@ Not implemented: #815, criteria 9, 10 and 12
    place; **given** a way closed by something never given, **then** no route names it.
 8. **Given** a start that charts as land or on a structure, **then** it is joined to the nearest
    charted water by a straight piece of at most 50 m, marked as such.
-9. **Given** any route, **then** each leg names its set and its warnings, the check of it judges each
-   leg by that set, and both are kept when the route is saved, activated or exported.
+9. **Given** a route the router found, **then** each leg names its set, and a check of its points
+   judges each leg by that set and answers the warnings the router gave; a leg that names none, as
+   one drawn by hand, is judged by the wanted values, and one that names close quarters farther
+   than `length` from both ends is judged as on passage.
 10. **Given** an activated route, **then** no course along a close-quarters leg, or a leg below a
     minimum, is sent to an instrument.
 11. **Given** the NOAA cells, **then** a route from a berth in a marina to open water is returned.
@@ -85,6 +88,8 @@ Not implemented: #815, criteria 9, 10 and 12
 13. **Given** no way that keeps every minimum, **then** the margin of depth and of position that a
     zone of confidence asks for is given up too where the way needs it, never the charted depth
     below the draft.
+14. **Given** a route that is saved, activated or exported, **then** each leg keeps its set and its
+    warnings.
 
 ## Design
 
@@ -99,9 +104,9 @@ at least three quarters, half, a quarter of the draft, then any, unsurveyed incl
 that gives a way is taken. The check does not find such a route clear. A zone
 margin of nothing asks no margin of any zone of confidence, of position or of depth.
 
-No UI. No new dependency. The work is in four pull requests, in this order: the profile (criterion
-1); wanted, minimum and the least bad way (2 to 4); close quarters and berths (5 to 8, 11); what a
-route keeps and what is not steered (9, 10).
+No UI. No new dependency. The work is in pull requests, in this order: the profile (criterion
+1); wanted, minimum and the least bad way (2 to 4); close quarters and berths (5 to 8, 11); each leg's set
+and the check by it (9); what a route keeps and what is not steered (14, 10).
 
 ## Budgets
 
@@ -130,6 +135,9 @@ Ordered by cost of changing later. Merging accepts them as written.
    apply farther out.
 6. **A joining piece is at most 50 m**, the error of a position fix and of a chart: it may cross
    charted land or a structure, so it must not be long enough to cross a breakwater.
+7. **A leg with no set is judged by the wanted values**, so a route drawn by hand is checked as
+   before. Alternative: judge every leg as on passage; then a hand-drawn leg 30 m off land reads
+   clear, with a warning.
 
 ## Tests
 
