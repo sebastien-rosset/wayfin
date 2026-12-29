@@ -143,7 +143,8 @@ fn each_margin_is_lowered_level_by_level() {
         zone_margin: 0.0,
     };
     let at = |level| {
-        let l = super::super::levels::lowered(wanted, &problem, level);
+        let l =
+            super::super::levels::lowered(wanted, &problem.minimum, &problem.close.margins, level);
         [
             l.under_keel,
             l.land,
