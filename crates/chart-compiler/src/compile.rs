@@ -12,7 +12,8 @@ use chart::model::{Behind, Staleness};
 use database::chart::{Added, ChartError, Charts};
 
 use crate::s57::{
-    CatalogueEntry, MAX_BYTES, Read, Refusal, Update, Warning, identity, read_catalogue, read_cell,
+    CatalogueEntry, Identity, MAX_BYTES, Read, Refusal, Update, Warning, identity, read_catalogue,
+    read_cell,
 };
 
 /// Why a cell of the set was not taken.
@@ -42,6 +43,8 @@ pub enum Outcome {
     Removed,
     /// It is cancelled, and there was nothing to remove: no cell, or one of a later edition.
     Cancelled,
+    /// The store holds a later cancellation of it, so it is not added.
+    Withdrawn,
     /// It was refused.
     Refused {
         /// Why.
@@ -209,25 +212,40 @@ fn updates_only(
     name: String,
     files: &Files,
 ) -> Result<Entry, ChartError> {
-    let Some(stored) = charts.header(&name)? else {
+    let identities: Vec<(u32, Option<Identity>)> = files
+        .updates
+        .iter()
+        .map(|(&number, listed)| {
+            let identity = read(root, &listed.file).and_then(|b| identity(&b, listed.checksum));
+            (number, identity)
+        })
+        .collect();
+    let stored = charts.header(&name)?;
+    // Another producer's cell of the same name cannot be cancelled by this one.
+    let cancelled = identities
+        .iter()
+        .filter_map(|(_, identity)| identity.as_ref())
+        .find(|identity| {
+            identity.edition == 0 && stored.as_ref().is_none_or(|s| s.agency == identity.agency)
+        });
+    if let Some(cancelled) = cancelled
+        && charts.cancel(&name, cancelled.agency, cancelled.issued)?
+    {
+        return Ok(entry(name, Outcome::Removed));
+    }
+    let Some(stored) = stored else {
         return Ok(entry(name, Outcome::UpdatesOnly { marked: false }));
     };
-    let (mut cancelled, mut new_edition, mut newest) = (false, false, None);
-    for (&number, listed) in &files.updates {
-        let identity = read(root, &listed.file).and_then(|b| identity(&b, listed.checksum));
+    let (mut new_edition, mut newest) = (false, None);
+    for (number, identity) in &identities {
         match identity {
-            // Another producer's cell of the same name.
-            Some((_, agency, _)) if agency != stored.agency => {}
-            Some((_, _, 0)) => cancelled = true,
-            Some((_, _, edition)) if edition > stored.edition => new_edition = true,
-            Some((_, _, edition)) if edition < stored.edition => {}
+            Some(identity) if identity.agency != stored.agency || identity.edition == 0 => {}
+            Some(identity) if identity.edition > stored.edition => new_edition = true,
+            Some(identity) if identity.edition < stored.edition => {}
             // Of this edition, or not to be read, which may be of this edition.
-            _ if number > stored.update => newest = Some(number),
+            _ if *number > stored.update => newest = Some(*number),
             _ => {}
         }
-    }
-    if cancelled && charts.remove(&name)? {
-        return Ok(entry(name, Outcome::Removed));
     }
     let marked = if new_edition {
         mark(charts, &name, Staleness::NewEdition, None)?
@@ -284,6 +302,7 @@ fn compile_cell(
                 Ok(Added::New) => Outcome::Added,
                 Ok(Added::Replaced) => Outcome::Replaced,
                 Ok(Added::Older { marked }) => Outcome::Older { marked },
+                Ok(Added::Cancelled) => Outcome::Withdrawn,
                 // Another agency's cell is not marked for what this one says.
                 Err(ChartError::OtherAgency) => Outcome::Refused {
                     why: Why::OtherAgency,
@@ -304,9 +323,11 @@ fn compile_cell(
         }
         Err(Refusal::Cancelled) => {
             // The base beside the cancellation says whose edition is withdrawn.
-            let withdrawn = read_cell(&bytes, base.checksum, &[])
+            let header = read_cell(&bytes, base.checksum, &[])
                 .ok()
-                .map(|read| (read.cell.header().agency, read.cell.header().edition));
+                .map(|read| read.cell.header().clone());
+            let issued = header.as_ref().map(|h| (h.agency, h.issued));
+            let withdrawn = header.map(|h| (h.agency, h.edition));
             let stored = charts
                 .header(&name)?
                 .map(|header| (header.agency, header.edition));
@@ -319,7 +340,18 @@ fn compile_cell(
                     return Ok(entry(name, Outcome::Cancelled));
                 }
             }
-            let outcome = if charts.remove(&name)? {
+            // The day of the cancelling file, else of the base that it withdraws.
+            let cancelled = files.updates.values().find_map(|listed| {
+                read(root, &listed.file)
+                    .and_then(|b| identity(&b, listed.checksum))
+                    .filter(|identity| identity.edition == 0)
+            });
+            let on = cancelled.map(|c| (c.agency, c.issued)).or(issued);
+            let removed = match on {
+                Some((agency, on)) => charts.cancel(&name, agency, on)?,
+                None => charts.remove(&name)?,
+            };
+            let outcome = if removed {
                 Outcome::Removed
             } else {
                 Outcome::Cancelled

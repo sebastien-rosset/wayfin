@@ -75,16 +75,24 @@ impl From<Refusal> for Stop {
     }
 }
 
+/// What a file says it is, which is read also when it cannot be applied.
+pub(crate) struct Identity {
+    pub(crate) agency: u16,
+    /// 0 cancels the cell.
+    pub(crate) edition: u32,
+    pub(crate) issued: (u16, u8, u8),
+}
+
 /// What an update file says it is for: the cell's name, its agency and the edition, 0 for a
 /// cancellation. Nothing of a file that cannot be read.
-pub(crate) fn identity(bytes: &[u8], checksum: Option<u32>) -> Option<(String, u16, u32)> {
+pub(crate) fn identity(bytes: &[u8], checksum: Option<u32>) -> Option<Identity> {
     check_file(bytes, checksum).ok()?;
     let identification = file(bytes).ok()?.identification;
-    Some((
-        identification.name,
-        identification.agency,
-        identification.edition,
-    ))
+    Some(Identity {
+        agency: identification.agency,
+        edition: identification.edition,
+        issued: identification.issued,
+    })
 }
 
 /// Applies `updates` to the records of a base cell, which read as `read`.

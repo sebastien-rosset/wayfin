@@ -559,3 +559,41 @@ fn a_read_gives_the_cells_and_counts_what_was_asked_for() {
         Err(ChartError::TooMany)
     ));
 }
+
+/// SPEC-0187, criterion 11: a cancellation is remembered.
+#[test]
+fn a_cancelled_cell_is_not_added_again_from_older_data() {
+    let dir = Dir::new();
+    let mut charts = dir.open();
+    let issued = |day: u8| {
+        let mut header = header("B", 1, 0);
+        header.issued = (2026, 3, day);
+        cell_at(header, 10.0)
+    };
+    charts.add(&issued(1)).unwrap();
+    // Another agency's cancellation removes nothing.
+    assert!(!charts.cancel("B", 540, (2026, 3, 5)).unwrap());
+    assert!(charts.cancel("B", 550, (2026, 3, 5)).unwrap());
+    assert!(charts.cells().unwrap().is_empty());
+    for day in [1, 5] {
+        assert_eq!(charts.add(&issued(day)).unwrap(), Added::Cancelled, "{day}");
+    }
+    assert!(charts.cells().unwrap().is_empty());
+    // An earlier cancellation does not take the place of a later one.
+    assert!(!charts.cancel("B", 550, (2026, 3, 2)).unwrap());
+    assert_eq!(charts.add(&issued(5)).unwrap(), Added::Cancelled);
+    // Data issued since is the producer's newer word, and ends the cancellation.
+    assert_eq!(charts.add(&issued(6)).unwrap(), Added::New);
+    assert!(charts.remove("B").unwrap());
+    assert_eq!(charts.add(&issued(1)).unwrap(), Added::New);
+}
+
+#[test]
+fn removing_a_cell_forgets_its_cancellation() {
+    let dir = Dir::new();
+    let mut charts = dir.open();
+    assert!(!charts.cancel("B", 550, (2030, 1, 1)).unwrap());
+    assert_eq!(charts.add(&cell("B", 1, 0)).unwrap(), Added::Cancelled);
+    charts.remove("B").unwrap();
+    assert_eq!(charts.add(&cell("B", 1, 0)).unwrap(), Added::New);
+}
