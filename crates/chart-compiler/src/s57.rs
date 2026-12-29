@@ -3,7 +3,7 @@
 mod catalogue;
 mod cell;
 mod codes;
-mod crc;
+pub(crate) mod crc;
 mod iso8211;
 mod subfields;
 

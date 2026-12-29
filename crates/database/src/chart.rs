@@ -4,12 +4,12 @@
 #[cfg(test)]
 mod tests;
 
-use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read as _, Write as _};
 use std::path::Path;
 
-use chart::model::{Behind, Cell, Class, Header, Staleness, Value};
+use chart::model::{Behind, Cell, Class, Code, Header, Staleness, Value};
 use chart::pieces::{Piece, decode, encode, pieces, qualities};
 use chart::record::{self, Record};
 use engine_api::Area;
@@ -31,7 +31,8 @@ const STORE: Store = Store {
     // 2: piles, marine farms, oil barriers and log ponds have classes of their own.
     // 3: cancellations are kept.
     // 4: the files of each cell are kept.
-    version: 4,
+    // 5: so are the text and picture files that its features name.
+    version: 5,
     shrinks: true,
     schema: "
         CREATE TABLE meta(changes INTEGER NOT NULL);
@@ -68,6 +69,13 @@ const STORE: Store = Store {
             number INTEGER NOT NULL,
             bytes BLOB NOT NULL,
             PRIMARY KEY (cell, number)) WITHOUT ROWID;
+        -- The text and picture files that the cell's features name (SPEC-0200), compressed. Kept
+        -- by the cell's name, so that replacing the cell keeps them.
+        CREATE TABLE file(
+            cell TEXT NOT NULL,
+            name TEXT NOT NULL COLLATE NOCASE,
+            bytes BLOB NOT NULL,
+            PRIMARY KEY (cell, name)) WITHOUT ROWID;
         CREATE TABLE feature(
             cell INTEGER NOT NULL REFERENCES cell(id),
             place INTEGER NOT NULL,
@@ -89,6 +97,15 @@ pub type Sources = BTreeMap<u32, Vec<u8>>;
 
 /// The most one kept file may unpack to, so that a damaged store cannot take all the memory.
 const MAX_SOURCE: u64 = 1 << 28;
+
+/// The most bytes of a text or picture file that is kept (SPEC-0200).
+pub const MAX_FILE: usize = 1 << 22;
+
+/// The attributes whose value names a file: PICREP, TXTDSC and NTXTDS.
+const NAMES_A_FILE: [u16; 3] = [120, 158, 304];
+
+/// The text and picture files of a cell, by name.
+pub type Files = BTreeMap<String, Vec<u8>>;
 
 fn pack(bytes: &[u8]) -> Result<Vec<u8>, ChartError> {
     let mut packer = GzEncoder::new(Vec::new(), Compression::default());
@@ -290,6 +307,11 @@ fn known_to(header: &Header) -> u32 {
         Some(behind) if behind.why != Staleness::NewEdition => header.update.max(behind.next),
         _ => header.update,
     }
+}
+
+fn delete_files(connection: &Connection, cell: &str) -> Result<(), ChartError> {
+    connection.execute("DELETE FROM file WHERE cell = ?1", [cell])?;
+    Ok(())
 }
 
 fn delete(connection: &Connection, name: &str) -> Result<bool, ChartError> {
@@ -625,7 +647,10 @@ impl Charts {
             )?;
             let old = header_in(change, name)?;
             match old {
-                Some(old) if old.agency == agency && old.issued <= on => delete(change, name),
+                Some(old) if old.agency == agency && old.issued <= on => {
+                    delete_files(change, name)?;
+                    delete(change, name)
+                }
                 _ => Ok(false),
             }
         })?;
@@ -642,6 +667,7 @@ impl Charts {
     pub fn remove(&mut self, name: &str) -> Result<bool, ChartError> {
         let removed = store::change(&mut self.connection, |change| {
             change.execute("DELETE FROM cancelled WHERE name = ?1", [name])?;
+            delete_files(change, name)?;
             delete(change, name)
         })?;
         self.shrink();
@@ -684,6 +710,87 @@ impl Charts {
             sources.insert(number, unpack(&packed, MAX_SOURCE)?);
         }
         Ok(sources)
+    }
+
+    /// The names of the files that the features of the stored cell refer to.
+    ///
+    /// # Errors
+    ///
+    /// The database failed.
+    pub fn referred(&self, cell: &str) -> Result<BTreeSet<String>, ChartError> {
+        let mut statement = self.connection.prepare(
+            "SELECT record FROM feature JOIN cell ON cell.id = feature.cell WHERE name = ?1",
+        )?;
+        let mut rows = statement.query([cell])?;
+        let mut names = BTreeSet::new();
+        while let Some(row) = rows.next()? {
+            let packed: Vec<u8> = row.get(0)?;
+            let record = record::decode(&packed).ok_or_else(|| damaged("feature"))?;
+            names.extend(
+                record
+                    .attributes
+                    .into_iter()
+                    .filter(|a| matches!(a.code, Code::Number(n) if NAMES_A_FILE.contains(&n)))
+                    .map(|a| a.text)
+                    .filter(|text| !text.is_empty()),
+            );
+        }
+        Ok(names)
+    }
+
+    /// The kept file of the cell and name, without regard to the case of the name.
+    ///
+    /// # Errors
+    ///
+    /// The kept file is damaged, or the database failed.
+    pub fn file(&self, cell: &str, name: &str) -> Result<Option<Vec<u8>>, ChartError> {
+        let packed: Option<Vec<u8>> = self
+            .connection
+            .query_row(
+                "SELECT bytes FROM file WHERE cell = ?1 AND name = ?2",
+                [cell, name],
+                |row| row.get(0),
+            )
+            .optional()?;
+        packed
+            .map(|packed| unpack(&packed, MAX_FILE as u64))
+            .transpose()
+    }
+
+    /// Makes the files of the cell be those of `names`: the one in `new`, else the one kept
+    /// before. All others of the cell are dropped.
+    ///
+    /// # Errors
+    ///
+    /// The database failed. Nothing is changed.
+    pub fn keep_files(
+        &mut self,
+        cell: &str,
+        names: &BTreeSet<String>,
+        new: &Files,
+    ) -> Result<(), ChartError> {
+        store::change(&mut self.connection, |change| {
+            let mut kept: Vec<String> = change
+                .prepare("SELECT name FROM file WHERE cell = ?1")?
+                .query_map([cell], |row| row.get(0))?
+                .collect::<Result<_, _>>()?;
+            kept.retain(|name| !names.iter().any(|n| n.eq_ignore_ascii_case(name)));
+            for name in kept {
+                change.execute(
+                    "DELETE FROM file WHERE cell = ?1 AND name = ?2",
+                    [cell, &name],
+                )?;
+            }
+            for (name, bytes) in new.iter().filter(|(_, bytes)| bytes.len() <= MAX_FILE) {
+                change.execute(
+                    "INSERT OR REPLACE INTO file(cell, name, bytes) VALUES (?1, ?2, ?3)",
+                    params![cell, name, pack(bytes)?],
+                )?;
+            }
+            Ok::<_, ChartError>(())
+        })?;
+        self.shrink();
+        Ok(())
     }
 
     /// What the stored cell of the name says of itself.
