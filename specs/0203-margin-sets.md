@@ -31,6 +31,7 @@ length = 1000.0
 | Setting | Wanted (Standard) | Minimum (Standard) | Close quarters (Standard) |
 | --- | --- | --- | --- |
 | 1 | `route::profile::tests` (`standard_has_the_three_sets_of_the_spec` and the three after it) | unit |
+| 2 to 4 | `route::router::tests` (`a_way_that_keeps_what_is_wanted_is_taken_without_a_warning`, `a_gap_narrower_than_wanted_is_taken_with_a_warning`, `a_gap_narrower_than_the_minimum_is_the_least_bad_way`, `the_depth_under_the_keel_is_given_up_in_steps`) | unit |
 | `land` | 50 | 25 | 0.5 |
 | `dangers` | 50 | 25 | 0.5 |
 | `lit_marks` | 20 | 10 | 0.5 |
@@ -48,7 +49,7 @@ minima and the close-quarters values are the same day and night.
 
 ## Acceptance criteria
 
-Not implemented: #815, criteria 2 to 12
+Not implemented: #815, criteria 5 to 13
 
 1. **Given** a profile document with the two tables, **then** each set has the values stated and
    Standard's where it states none; a minimum above its wanted value, a value outside its limits or
@@ -75,8 +76,17 @@ Not implemented: #815, criteria 2 to 12
     minimum, is sent to an instrument.
 11. **Given** the NOAA cells, **then** a route from a berth in a marina to open water is returned.
 12. **Given** SPEC-0003 cases S22 to S25, **then** its criteria 27 to 30 pass.
+13. **Given** no way that keeps every minimum, **then** the margin of depth and of position that a
+    zone of confidence asks for is given up too where the way needs it, never the charted depth
+    below the draft.
 
 ## Design
+
+The router tries the wanted values first, over both areas it looks at. Only if neither holds a way
+does it lower the margins in the larger one: three steps between wanted and minimum (of which the
+last is the minimum), then half the minimum, a quarter and nothing, found by halving. In the way
+found, a metre below wanted counts as 1,000 and a metre below the minimum as 1,000,000, so that a
+leg keeps the wanted values wherever it can.
 
 No UI. No new dependency. The work is in four pull requests, in this order: the profile (criterion
 1); wanted, minimum and the least bad way (2 to 4); close quarters and berths (5 to 8, 11); what a

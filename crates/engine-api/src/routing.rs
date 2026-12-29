@@ -188,8 +188,11 @@ pub struct PlannedRoute {
     pub points: Vec<CheckPoint>,
     /// How long it is.
     pub length: Distance,
-    /// The route checked, as `check_route` answers for the same boat, profile and timing.
+    /// The route checked, each leg with the margins it was searched under. Where `warnings` is
+    /// empty, that is what `check_route` answers for the same boat, profile and timing.
     pub checked: CheckedRoute,
+    /// Where a leg does not keep a wanted margin: what is there and how near it comes.
+    pub warnings: Vec<Finding>,
 }
 
 /// Why there is no route.

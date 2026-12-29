@@ -44,7 +44,7 @@ fn the_shorter_way_is_taken_and_each_leg_knows_how_far_was_sailed() {
     let way = shortest(&graph, &|from, to, sailed| {
         seen.borrow_mut().push((from, to, sailed));
         // The straight line is blocked.
-        !(from == graph.places[0] && to == graph.places[1])
+        (!(from == graph.places[0] && to == graph.places[1])).then_some(0)
     })
     .unwrap();
     assert_eq!(way, [graph.places[0], graph.places[2], graph.places[1]]);
@@ -54,7 +54,7 @@ fn the_shorter_way_is_taken_and_each_leg_knows_how_far_was_sailed() {
         assert!((sailed - expected).abs() < 1e-6, "{from:?} {to:?} {sailed}");
     }
     // Where no leg into the goal is clear there is no way.
-    assert!(shortest(&graph, &|_, to, _| to != graph.places[1]).is_none());
+    assert!(shortest(&graph, &|_, to, _| (to != graph.places[1]).then_some(0)).is_none());
 }
 
 #[test]
@@ -69,13 +69,13 @@ fn the_distance_along_a_way_adds_up() {
 #[test]
 fn places_that_are_not_needed_are_left_out() {
     let way: Vec<Position> = (0..20).map(|n| at(f64::from(n), 0.0)).collect();
-    assert_eq!(shortened(&way, &|_, _, _| true), [way[0], way[19]]);
-    assert_eq!(shortened(&way, &|_, _, _| false), way);
+    assert_eq!(shortened(&way, &|_, _, _| Some(0)), [way[0], way[19]]);
+    assert_eq!(shortened(&way, &|_, _, _| None), way);
     // Legs of at most 7 steps are clear: each goes as far as it can, and knows how far in it is.
     let reach = length(way[0], way[7]) + 0.01;
     let kept = shortened(&way, &|from, to, before| {
         assert!((before - length(way[0], from)).abs() < 1e-6, "{before}");
-        length(from, to) < reach
+        (length(from, to) < reach).then_some(0)
     });
     assert_eq!(kept, [way[0], way[7], way[14], way[19]]);
 }
@@ -83,13 +83,13 @@ fn places_that_are_not_needed_are_left_out() {
 #[test]
 fn a_corner_is_pulled_towards_the_straight_line() {
     let mut way = vec![at(0.0, 0.0), at(10.0, 8.0), at(20.0, 0.0)];
-    pulled(&mut way, &|_, _, _| true);
+    pulled(&mut way, &|_, _, _| Some(0));
     assert!(way[1].latitude_degrees() < 1e-4, "{way:?}");
     // Not past what is in the way: here nothing south of 4 m north.
     let mut way = vec![at(0.0, 0.0), at(10.0, 8.0), at(20.0, 0.0)];
     let low = at(0.0, 4.0).latitude_degrees();
     pulled(&mut way, &|from, to, _| {
-        from.latitude_degrees().max(to.latitude_degrees()) >= low
+        (from.latitude_degrees().max(to.latitude_degrees()) >= low).then_some(0)
     });
     assert!((way[1].latitude_degrees() - low).abs() < 1e-4, "{way:?}");
 }

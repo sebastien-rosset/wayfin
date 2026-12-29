@@ -144,6 +144,8 @@ pub(super) struct Water {
     /// The zone of confidence by square, as each was first asked for.
     zones: RefCell<HashMap<(i64, i64), u8>>,
     ruled: Vec<Ruled>,
+    /// The level of the margins that `ruled` was found under.
+    level: u8,
     /// The start and the goal.
     pub(super) ends: Vec<Point>,
 }
@@ -275,6 +277,7 @@ impl Water {
             built,
             zones: RefCell::default(),
             ruled: Vec::new(),
+            level: 0,
             ends: Vec::new(),
         }))
     }
@@ -452,6 +455,14 @@ impl Water {
                 .map(|c| c.rings.as_slice())
                 .collect();
             holds_all(plane, &rings, a, b, reach)
+        }
+    }
+
+    /// Forgets what was blocked under other margins, since other ones block elsewhere.
+    pub(super) fn ruled_at(&mut self, level: u8) {
+        if level != self.level {
+            self.ruled.clear();
+            self.level = level;
         }
     }
 

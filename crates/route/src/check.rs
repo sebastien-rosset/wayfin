@@ -838,6 +838,16 @@ pub fn check_legs(
     {
         return Err(ChartQueryError::BadRequest);
     }
+    check_legs_within(points, limits_of, source)
+}
+
+/// [`check_legs`] with limits that the router has lowered below what a client may state, as to
+/// nothing under the keel (SPEC-0203). The number of points is the caller's to keep.
+pub(crate) fn check_legs_within(
+    points: &[CheckPoint],
+    limits_of: &dyn Fn(usize) -> CheckLimits,
+    source: &dyn Source,
+) -> Result<RouteCheck, ChartQueryError> {
     let legs: Vec<_> = points
         .windows(2)
         .filter_map(|pair| match pair {

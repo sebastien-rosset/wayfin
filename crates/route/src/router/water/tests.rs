@@ -96,6 +96,7 @@ fn westbound_lane() -> Water {
         }),
         zones: RefCell::default(),
         ruled: Vec::new(),
+        level: 0,
         ends: Vec::new(),
     }
 }
