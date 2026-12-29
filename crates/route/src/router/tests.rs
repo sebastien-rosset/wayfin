@@ -679,8 +679,11 @@ fn what_the_check_blocks_is_searched_round() {
     let rock = thing("B", Class::UnderwaterRock, point(1000.0, 0.0))
         .depth(1.0)
         .values(|v| v.position_accuracy = Value::Given(300.0));
+    let before = super::search::BUILT.get();
     let (places, _) = route(&by_day(), &with([rock]));
     assert!(passes(&places, 1000.0, 0.0) >= 300.0, "{places:?}");
+    // SPEC-0199, criterion 21: searched again, in the graph that was built for the first search.
+    assert_eq!(super::search::BUILT.get() - before, 1);
 }
 
 #[test]
