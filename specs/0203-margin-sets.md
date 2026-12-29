@@ -1,0 +1,114 @@
+# SPEC-0203: Passage and close-quarters margins, and routes from a berth
+
+- **Charter job:** Plan
+- **Owner:** product owner
+- **Decision records:** ADR-0017, ADR-0018, ADR-0020, ADR-0021
+- **Issues:** #815. Builds on SPEC-0193, SPEC-0194 and SPEC-0199. Reference cases: SPEC-0003,
+  criteria 27 to 30.
+
+## User story
+
+As a skipper, I want one set of margins for the open water and a tighter one for leaving and
+arriving, so that a route starts where my boat is and still keeps well off everything at sea.
+
+## What this is
+
+Today a profile has one value per margin, and the router gives a route that keeps them all or none.
+From a berth that is none. This spec adds what ADR-0020 and ADR-0021 decided.
+
+## The profile
+
+The settings a document states today are the **wanted** passage values. Two tables are added:
+
+```toml
+[minimum]              # on passage, never passed
+land = 25.0
+[close_quarters]       # leaving and arriving
+land = 0.5
+length = 1000.0
+```
+
+| Setting | Wanted (Standard) | Minimum (Standard) | Close quarters (Standard) |
+| --- | --- | --- | --- |
+| `land` | 50 | 25 | 0.5 |
+| `dangers` | 50 | 25 | 0.5 |
+| `lit_marks` | 20 | 10 | 0.5 |
+| `unlit_marks` | 30 | 15 | 0.5 |
+| `structures` | 20 | 10 | 0.5 |
+| `zone_margin` | 500 | 50 | 0 |
+| `under_keel` | 0.5 | 0.3 | 0.2 |
+| `length` | | | 1,000 |
+
+All in metres. Passage clearances go up to 2 NM (3,704 m). A minimum is at most its wanted value,
+and a minimum not stated is the smaller of Standard's and the wanted value. Close-quarters
+clearances and `zone_margin` go down to 0, `under_keel` to 0.1, `length` is 50 to 5,000. `overhead`
+and `cable_margin` are the same in every set. The night table changes wanted values only, and a
+minimum is raised to no more than it was.
+
+## Acceptance criteria
+
+Not implemented: #815
+
+1. **Given** a profile document with the two tables, **then** each set has the values stated and
+   Standard's where it states none; a minimum above its wanted value, a value outside its limits or
+   an unknown field refuses the document; a value less safe than Standard's is named with its set.
+2. **Given** a way that keeps every wanted value, **then** it is the route, with no warning.
+3. **Given** no such way and one that keeps every minimum, **then** that is the route; each leg
+   nearer than wanted warns with the place, the thing and the distance kept, and in a passage it
+   keeps as far from both sides as the water allows.
+4. **Given** no way that keeps every minimum, away from both ends, **then** the route whose worst
+   place is farthest from things is given, then the least length below the minimum, with warnings;
+   it crosses no charted depth below the draft and nothing ADR-0020 lists as never given.
+5. **Given** a start from which no way keeps the minimum, **then** the legs from it to the first
+   water from which the passage set holds are under the close-quarters set, and the same towards a
+   goal. From and to open water, no leg is.
+6. **Given** close quarters longer than `length`, **then** there is no route and the answer says so.
+7. **Given** a basin that even the close-quarters set does not keep (shallow, unsurveyed, unknown
+   depth or too coarse a chart), **then** the deepest charted way is given with a warning at each
+   place; **given** a way closed by something never given, **then** no route names it.
+8. **Given** a start that charts as land or on a structure, **then** it is joined to the nearest
+   charted water by a straight piece of at most `length`, marked as such.
+9. **Given** any route, **then** each leg names its set and its warnings, the check of it judges each
+   leg by that set, and both are kept when the route is saved, activated or exported.
+10. **Given** an activated route, **then** no course along a close-quarters leg, or a leg below a
+    minimum, is sent to an instrument.
+11. **Given** the NOAA cells, **then** a route from a berth in a marina to open water is returned.
+12. **Given** SPEC-0003 cases S22 to S25, **then** its criteria 27 to 30 pass.
+
+## Design
+
+No UI. No new dependency. The work is in four pull requests, in this order: the profile (criterion
+1); wanted, minimum and the least bad way (2 to 4); close quarters and berths (5 to 8, 11); what a
+route keeps and what is not steered (9, 10).
+
+## Budgets
+
+`coastal_route_s_max_pi5` of `goals/budgets.toml` is not met today (SPEC-0199). Trying wanted
+values first may search twice; each pull request records the times on the NOAA cells.
+
+## Decisions
+
+Ordered by cost of changing later. Merging accepts them as written.
+
+1. **The document keeps today's names for wanted values** and adds two tables. Alternative: a table
+   per set, renaming today's. Cost if wrong: a change of layout, free before beta.
+2. **Standard's minima are half the wanted values.** Alternative: equal to them, so that nothing
+   changes until a skipper lowers one; then a strait narrower than 100 m gets only the least bad
+   way. Cost if wrong: a route passes nearer than a skipper expects, with a warning.
+3. **Standard's zone minimum is 50 m**, that of zone B, for 500 m wanted. On the NOAA cells 500 m
+   refuses legs in South Sound and Colvos Passage that 50 m finds. Cost if wrong: a poorly surveyed
+   danger lies nearer than charted; the warning names the zone.
+4. **Close quarters in Standard: 0.5 m from things, 0.2 m under the keel, no data margin, 1,000 m
+   long.** A slip is often 1 m wider than the boat (S22), and most berths on the NOAA cells chart as
+   shallow or on land. Alternative: wider values and more berths with no route. Cost if wrong: the
+   skipper relies on a chart that is less accurate than these numbers, which the warnings say.
+
+## Tests
+
+| Criterion | Test (path::name) | Kind |
+| --- | --- | --- |
+
+## Out of scope
+
+Margins around tacks and gybes: #2. Waiting for a water level: #757. Alarm settings per profile
+(ADR-0021): #815 does not need them.
