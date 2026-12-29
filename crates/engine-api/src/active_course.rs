@@ -1,5 +1,6 @@
 //! The course the engine is navigating, as a client reads it and changes it (SPEC-0143).
 
+use crate::{LegMargins, LegSet};
 use geodesy::{Angle, Position};
 
 use crate::{Id, LegMethod, RoutePoint, SteerTo};
@@ -76,6 +77,8 @@ pub struct ActiveCourse {
     pub leg_start: Position,
     /// The path of the leg.
     pub method: LegMethod,
+    /// The set and warnings of the leg, as the route keeps them.
+    pub margins: Option<LegMargins>,
     /// The route, unless it is a go to.
     pub route: Option<FollowedRoute>,
     /// Whether the boat has arrived at the destination.
@@ -84,6 +87,17 @@ pub struct ActiveCourse {
     pub restored: bool,
     /// Absent with no fresh position.
     pub values: Option<LegValues>,
+}
+
+impl ActiveCourse {
+    /// Whether the course may be given to what steers the boat: not along a leg in close
+    /// quarters or below a passage minimum (ADR-0020, SPEC-0203 criterion 10).
+    #[must_use]
+    pub fn may_steer(&self) -> bool {
+        self.margins
+            .as_ref()
+            .is_none_or(|margins| margins.set == LegSet::Passage)
+    }
 }
 
 /// The route that a saved course follows.

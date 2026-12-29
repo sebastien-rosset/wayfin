@@ -662,6 +662,7 @@ fn the_course_is_printed_with_its_leg() {
         },
         leg_start: here,
         method: engine_api::LegMethod::Rhumb,
+        margins: None,
         route: None,
         arrived: false,
         restored: true,
@@ -711,6 +712,7 @@ fn the_course_line_says_when_the_route_was_activated() {
             },
             leg_start: here,
             method: engine_api::LegMethod::Rhumb,
+            margins: None,
             route: Some(engine_api::FollowedRoute {
                 id: engine_api::Id::parse(&"a".repeat(32)).expect("an id"),
                 name: "Round".to_owned(),
