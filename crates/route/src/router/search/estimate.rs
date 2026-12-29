@@ -7,7 +7,7 @@ use std::collections::BinaryHeap;
 
 use geodesy::Position;
 
-use super::Graph;
+use super::{Graph, Halted};
 
 /// Metres in a degree of latitude, and of longitude at the equator, both a little short.
 const NORTH: f64 = 110_500.0;
@@ -43,7 +43,7 @@ impl Estimate {
     ///
     /// The straight leg from start to goal is left out: the search takes it from the start before
     /// anything else, and no other way passes the start again.
-    pub(super) fn new(graph: &Graph) -> Self {
+    pub(super) fn new(graph: &Graph, halted: &Halted<'_>) -> Self {
         let mut over = vec![f32::INFINITY; graph.places.len()];
         let mut done = vec![false; graph.places.len()];
         let mut open = BinaryHeap::new();
@@ -51,7 +51,13 @@ impl Estimate {
             *goal = 0.0;
             open.push((Reverse(0_u32), 1_usize));
         }
+        let mut taken = 0_usize;
         while let Some((Reverse(bits), node)) = open.pop() {
+            // Asked here too: on a wide area this takes a second.
+            if taken.is_multiple_of(1024) && halted().is_some() {
+                break;
+            }
+            taken += 1;
             let Some(seen) = done.get_mut(node) else {
                 continue;
             };
@@ -89,7 +95,7 @@ impl Estimate {
             }
         }
         // The start is not reached: there is no way, and the search looks everywhere, nearest the
-        // goal in a straight line first.
+        // goal in a straight line first. Or the solve is to end.
         Self {
             over: Vec::new(),
             beyond: 0.0,

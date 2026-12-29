@@ -705,7 +705,7 @@ pub(super) fn way(
         graph,
         &level,
         eagerness(lowest, problem.clock().is_some()),
-        &Estimate::new(graph),
+        &Estimate::new(graph, halted),
     ) {
         Ok(way) => way,
         Err(reached) => {
