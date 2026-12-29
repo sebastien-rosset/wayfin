@@ -1,4 +1,4 @@
-//! The router (SPEC-0199): the shortest way over the routing index that keeps the margins of the
+//! The router (SPEC-0199): a short way over the routing index that keeps the margins of the
 //! boat's profile, checked as any route is. Pure.
 
 mod kept;
@@ -498,7 +498,9 @@ fn closed_by(
     let line = if back { [to, from] } else { [from, to] };
     let limits = problem.limits_at(from, sailed, levels::LOWEST);
     let mut found = check_legs_within(&points_of(&line), &|_| limits, source)?.findings;
-    found.retain(|finding| finding.kind.blocks());
+    // The search keeps off separation zones and lines, which the check only notes.
+    let zone = |finding: &Finding| finding.kind == FindingKind::TrafficZone;
+    found.retain(|finding| finding.kind.blocks() || zone(finding));
     let out = |finding: &Finding| {
         let along = finding.along.metres();
         if back { -along } else { along }
@@ -507,8 +509,9 @@ fn closed_by(
     Ok(found
         .into_iter()
         .min_by(|a, b| {
-            given_up(a)
-                .cmp(&given_up(b))
+            zone(a)
+                .cmp(&zone(b))
+                .then_with(|| given_up(a).cmp(&given_up(b)))
                 .then_with(|| out(a).total_cmp(&out(b)))
         })
         .into_iter()

@@ -16,8 +16,11 @@ use geodesy::{Position, rhumb_line};
 
 use super::{Kept, Problem, length};
 
+mod bars;
 #[cfg(test)]
 mod tests;
+
+use bars::Bars;
 
 use crate::check::{
     Source, against, charted_cable, clearance_under, lane, nearest, passes_charted, restrictions,
@@ -34,6 +37,9 @@ const MOST_ZONES: f64 = 64.0;
 /// distance to a few millimetres of each other, and a way is pulled to the very edge of it.
 const SLACK: f64 = 0.05;
 
+/// How far from an end that lies in a separation zone a leg is left as it is, in metres.
+const BESIDE_AN_END: f64 = 500.0;
+
 /// What is never passed under or through by some boats.
 #[derive(Debug)]
 enum Bar {
@@ -44,6 +50,9 @@ enum Bar {
     Prohibited,
     /// A traffic lane, which is not taken against its direction.
     Lane(Box<chart::record::Record>),
+    /// A separation zone or line, which is only crossed, near a right angle to this direction of
+    /// the traffic beside it, in degrees.
+    Separation(f64),
 }
 
 /// An area where a chart has data.
@@ -115,7 +124,7 @@ struct Ruled {
 #[derive(Debug)]
 pub(super) struct Built {
     index: Index,
-    bars: Vec<Barrier>,
+    bars: Bars,
     coverage: Vec<Covered>,
     /// About the memory that all of this takes.
     bytes: usize,
@@ -308,7 +317,7 @@ impl Water {
                         bytes: PER_TRIANGLE * index.triangles().len()
                             + PER_POSITION * features.iter().map(positions).sum::<usize>(),
                         index,
-                        bars: features.iter().flat_map(bars).collect(),
+                        bars: Bars::new(all_barriers(features)),
                         coverage: coverage(features),
                     }),
                     Err(Refused::Area) => Err(NoRoute::TooFar),
@@ -475,7 +484,7 @@ impl Water {
     ) -> bool {
         let hull = limits.beam / 2.0;
         let leg = Span::of([a, b].into_iter());
-        self.built.bars.iter().any(|barrier| {
+        self.built.bars.any(plane, leg, hull + margin, |barrier| {
             let Barrier {
                 cell,
                 bar,
@@ -523,6 +532,24 @@ impl Water {
                         })
                     };
                     if !strict || (!kind.is_some_and(|kind| kind.blocks()) && at_end()) {
+                        return false;
+                    }
+                    hull
+                }
+                Bar::Separation(traffic) => {
+                    let off = (course - traffic).rem_euclid(180.0);
+                    let square = (off - 90.0).abs() <= limits.lane_angle.to_degrees() + 1e-9;
+                    // The way out of or into an end that lies in the zone is left as it is.
+                    let beside_an_end = || {
+                        self.ends.iter().any(|&end| {
+                            let end = plane.xy(end);
+                            let near = [a, b]
+                                .iter()
+                                .all(|p| (p.x - end.x).hypot(p.y - end.y) <= BESIDE_AN_END);
+                            near && nearest(plane, shape, end, end).0 <= hull
+                        })
+                    };
+                    if square || beside_an_end() {
                         return false;
                     }
                     hull
@@ -602,8 +629,84 @@ impl Water {
     }
 }
 
+/// What bars some boats among the features.
+fn all_barriers(features: &[Stored<'_>]) -> Vec<Barrier> {
+    // The lanes that say which way their traffic goes, in degrees.
+    let lanes: Vec<(&Shape, f64)> = features
+        .iter()
+        .filter(|feature| feature.class == Class::TrafficLane)
+        .filter_map(
+            |feature| match marks(&feature.record.attributes).orientation {
+                Value::Given(orientation) => Some((feature, orientation.degrees())),
+                Value::Absent | Value::Unknown => None,
+            },
+        )
+        .flat_map(|(feature, degrees)| {
+            let pieces = feature.pieces.iter();
+            pieces.map(move |piece| (&piece.shape, degrees))
+        })
+        .collect();
+    let separations = features
+        .iter()
+        .flat_map(|feature| separations(feature, &lanes));
+    features
+        .iter()
+        .flat_map(barriers)
+        .chain(separations)
+        .collect()
+}
+
+/// The separation zones and lines, each with the way of the traffic beside it. The check only
+/// notes them, and one with no lane to tell that way is left to the note.
+fn separations(feature: &Stored<'_>, lanes: &[(&Shape, f64)]) -> Vec<Barrier> {
+    if !matches!(
+        feature.class,
+        Class::TrafficSeparationZone | Class::TrafficSeparationLine
+    ) {
+        return Vec::new();
+    }
+    feature
+        .pieces
+        .iter()
+        .filter_map(|piece| {
+            Some(Barrier {
+                cell: feature.cell.to_owned(),
+                bar: Bar::Separation(traffic_beside(&piece.shape, lanes)?),
+                shape: piece.shape.clone(),
+                bounds: Bounds::of(&piece.shape),
+            })
+        })
+        .collect()
+}
+
+/// Which way the traffic goes in the lane nearest to the shape, in degrees: that of the scheme
+/// that a separation zone or line is part of.
+fn traffic_beside(shape: &Shape, lanes: &[(&Shape, f64)]) -> Option<f64> {
+    let corners: &[Point] = match shape {
+        Shape::Line(line) => line,
+        Shape::Area(rings) => rings.first()?,
+        Shape::Point(_) | Shape::Soundings(_) => return None,
+    };
+    let (longitude, latitude) = corners.first()?.degrees();
+    let plane = Plane::at(Position::from_degrees(latitude, longitude).ok()?);
+    let apart = |lane: &Shape| {
+        corners
+            .iter()
+            .map(|&corner| {
+                let at = plane.xy(corner);
+                nearest(&plane, lane, at, at).0
+            })
+            .fold(f64::INFINITY, f64::min)
+    };
+    lanes
+        .iter()
+        .map(|&(lane, degrees)| (apart(lane), degrees))
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, degrees)| degrees)
+}
+
 /// What the check bars of the feature.
-fn bars(feature: &Stored<'_>) -> Vec<Barrier> {
+fn barriers(feature: &Stored<'_>) -> Vec<Barrier> {
     let overhead = clearance_under(feature.class, &feature.record.values).map(|clearance| {
         let counted = match clearance {
             Value::Given(clearance) => Some(*clearance),
