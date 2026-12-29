@@ -259,7 +259,8 @@ struct Filled {
 pub(crate) struct Hazards {
     edges: Vec<Edge>,
     areas: Vec<Filled>,
-    squares: HashMap<(i64, i64), Vec<usize>>,
+    /// The edges in each square, by number: there are millions, and each number is kept small.
+    squares: HashMap<(i64, i64), Vec<u32>>,
     /// The box that edges are kept in: west, east, south, north.
     kept: [f64; 4],
     /// The areas whose box meets each coarse square.
@@ -518,7 +519,7 @@ impl Hazards {
             let corners = triangle.corners.map(|at| flat.xy(at));
             let next = corners.iter().cycle().skip(1);
             for ((&a, &b), neighbour) in corners.iter().zip(next).zip(triangle.neighbours) {
-                if !unknown(neighbour) {
+                if !unknown(neighbour.map(|n| n as usize)) {
                     self.push(a, b, kind);
                 }
             }
@@ -571,7 +572,10 @@ impl Hazards {
         let Some((a, b)) = clip(a, b, self.kept) else {
             return;
         };
-        let place = self.edges.len();
+        // The index takes no more positions than this counts.
+        let Ok(place) = u32::try_from(self.edges.len()) else {
+            return;
+        };
         self.edges.push(Edge { a, b, kind });
         for x in square(a.x.min(b.x))..=square(a.x.max(b.x)) {
             for y in square(a.y.min(b.y))..=square(a.y.max(b.y)) {
@@ -652,7 +656,7 @@ impl Hazards {
                         .get(&(x, y))
                         .into_iter()
                         .flatten()
-                        .for_each(|&place| take(place));
+                        .for_each(|&place| take(place as usize));
                 }
             }
         }

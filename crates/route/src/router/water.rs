@@ -162,7 +162,7 @@ pub(super) struct Water {
     tested: Cell<usize>,
 }
 
-/// The most legs whose answer is kept from one search to the next, in under 100 MB: twice what
+/// The most legs whose answer is kept from one search to the next, in under 50 MB: twice what
 /// 80 NM of coast asks about. Legs beyond it are tested again.
 const MOST_ANSWERS: usize = 1_800_000;
 
@@ -171,8 +171,13 @@ const MOST_ANSWERS: usize = 1_800_000;
 #[derive(Default)]
 struct Answers {
     asked: Vec<(CheckLimits, Option<f64>)>,
-    legs: HashMap<([u64; 4], usize), bool>,
+    legs: HashMap<Leg, bool>,
 }
+
+/// A leg and what it was asked with: its ends as the charts write places, to about a centimetre,
+/// which is closer than [`SLACK`], and the number of the margins and floor. Exact places would
+/// take twice the memory.
+type Leg = ([i32; 4], u32);
 
 impl Answers {
     fn key(
@@ -181,16 +186,16 @@ impl Answers {
         to: Position,
         limits: &CheckLimits,
         floor: Option<f64>,
-    ) -> ([u64; 4], usize) {
+    ) -> Leg {
         let asked = (*limits, floor);
         let which = self.asked.iter().position(|one| *one == asked);
         let which = which.unwrap_or_else(|| {
             self.asked.push(asked);
             self.asked.len() - 1
         });
-        let ends = [from, to].map(|at| [at.latitude_degrees(), at.longitude_degrees()]);
-        let [[one, two], [three, four]] = ends;
-        ([one, two, three, four].map(f64::to_bits), which)
+        let [one, two] = [from, to].map(point);
+        let ends = [one.latitude, one.longitude, two.latitude, two.longitude];
+        (ends, u32::try_from(which).unwrap_or(u32::MAX))
     }
 }
 

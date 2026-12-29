@@ -65,6 +65,6 @@ fuzz_target!(|input: (u8, &[u8], Vec<(u8, Vec<u8>)>)| {
     let _ = index.distance(here, here, Hazard::Land, 1_000.0);
     let _ = index.gates();
     for triangle in index.triangles() {
-        assert!(triangle.neighbours.iter().flatten().all(|&n| n < index.triangles().len()));
+        assert!(triangle.neighbours.iter().flatten().all(|&n| (n as usize) < index.triangles().len()));
     }
 });

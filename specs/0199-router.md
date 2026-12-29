@@ -104,6 +104,9 @@ The same problem on the same store gives the same answer.
     cells this is the difference between no route and a route through Tacoma Narrows.
 17. **Given** a search that is made again because the check blocked the way, **then** a leg that was
     tested under the same margins is not tested again, and the answer is the same.
+18. **Given** the NOAA cells of Washington, **when** a route of 30 NM is solved across Puget Sound,
+    **then** the peak resident memory of the process stays under `memory.resident_mb_max` of
+    `goals/budgets.toml`.
 
 ## Design
 
@@ -153,6 +156,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 | 1 to 11, 13 to 17 | `route::router::tests` | unit, on features built in the test |
 | 10 | `crates/engine/tests/charts/router.rs` | integration, on a compiled store |
 | 12, 16 | `crates/chart-compiler/tests/router.rs` | integration, on the NOAA cells; nightly, in release |
+| 18 | `crates/chart-compiler/tests/router_memory.rs` | the same, alone in its process |
 
 It covers SPEC-0003 cases S2 and S4; the others need what is out of scope below.
 

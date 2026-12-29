@@ -50,3 +50,5 @@ jobs:
       # Planning on all the cells of a region is too slow for a pull request.
       - name: Routes on the NOAA charts
         run: cargo test --release -p chart-compiler --test router -- --ignored --nocapture
+      - name: Memory of a long route
+        run: cargo test --release -p chart-compiler --test router_memory -- --ignored --nocapture
