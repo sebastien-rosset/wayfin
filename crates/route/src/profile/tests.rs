@@ -409,3 +409,16 @@ fn a_less_safe_value_is_named_with_its_set() {
     let found = cruise("land = 10").unwrap();
     assert_eq!(found.less_safe, ["land", "minimum.land"]);
 }
+
+// SPEC-0206, criterion 7: the profile says how long a solve may take.
+#[test]
+fn the_solve_time_limit_is_600_seconds_unless_the_profile_says_less() {
+    assert!((standard().solve_time_limit - 600.0).abs() < f64::EPSILON);
+    let mine = cruise("solve_time_limit = 30").unwrap();
+    assert!((mine.solve_time_limit - 30.0).abs() < f64::EPSILON);
+    assert!(mine.less_safe.is_empty());
+    for wrong in ["0.9", "601", "0", "-5", "nan"] {
+        let problems = cruise(&format!("solve_time_limit = {wrong}")).unwrap_err();
+        assert!(problems[0].starts_with("solve_time_limit"), "{problems:?}");
+    }
+}

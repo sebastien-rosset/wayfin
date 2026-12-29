@@ -237,7 +237,7 @@ impl Found {
 }
 
 fn solved(problem: &Problem, chart: &Chart) -> Result<Found, NoRoute> {
-    match solve(problem, chart, &Kept::default()).expect("solved") {
+    match solve(problem, chart, &Kept::default(), &|| None).expect("solved") {
         Solved::Route {
             points,
             warnings,
