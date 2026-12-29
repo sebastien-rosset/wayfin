@@ -403,10 +403,10 @@ fn a_gap_is_taken_when_it_is_wide_enough() {
     assert_eq!(none(&problem, &chart), NoRoute::NoWay);
 }
 
-/// Criterion 7.
+/// Criterion 7. An end that only stands near land is left under warnings (SPEC-0203).
 #[test]
-fn an_end_inside_the_margins_is_named() {
-    let near = |x: f64| with([thing("B", Class::Land, square(x, 20.0, x + 40.0, 60.0))]);
+fn an_end_on_land_is_named() {
+    let near = |x: f64| with([thing("B", Class::Land, square(x, -20.0, x + 40.0, 20.0))]);
     let why = none(&by_day(), &near(-20.0));
     assert!(
         matches!(&why, NoRoute::StartNotClear(found) if found[0].class == Some(Class::Land)),

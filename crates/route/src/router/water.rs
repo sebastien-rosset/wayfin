@@ -305,12 +305,26 @@ impl Water {
     }
 
     /// Whether the triangle is water that this boat might use.
-    pub(super) fn navigable(triangle: &Triangle, limits: &CheckLimits) -> bool {
-        matches!(triangle.water, At::Depth(depth) if depth >= limits.draft + limits.under_keel)
+    pub(super) fn navigable(triangle: &Triangle, limits: &CheckLimits, floor: Option<f64>) -> bool {
+        let needed = floor.unwrap_or(limits.draft + limits.under_keel);
+        match triangle.water {
+            At::Depth(depth) => depth >= needed,
+            At::Unknown | At::Unsurveyed => needed == f64::NEG_INFINITY,
+            At::Land | At::Uncovered => false,
+        }
     }
 
     /// Whether the straight leg keeps everything it must, sailed from `from` to `to`.
-    pub(super) fn clear(&self, from: Position, to: Position, limits: &CheckLimits) -> bool {
+    ///
+    /// With a `floor`, the charted depth of an area need only be that; a rock, wreck or
+    /// obstruction is still kept off where it is shallower than the draft.
+    pub(super) fn clear(
+        &self,
+        from: Position,
+        to: Position,
+        limits: &CheckLimits,
+        floor: Option<f64>,
+    ) -> bool {
         let metres = length(from, to);
         let inverse = rhumb_line::inverse(from, to);
         let samples = (metres / ZONES_EVERY).ceil().clamp(1.0, MOST_ZONES);
@@ -342,13 +356,23 @@ impl Water {
         let (a, b) = (Xy { x: 0.0, y: 0.0 }, plane.xy(point(to)));
         [
             (Hazard::Land, limits.land),
-            (Hazard::Shallow { required }, limits.dangers),
+            (
+                Hazard::Shallow {
+                    required: floor.unwrap_or(required),
+                },
+                limits.dangers,
+            ),
+            // A rock is no part of the depth of the area around it.
+            (Hazard::Danger { required }, limits.dangers),
             (Hazard::Unsurveyed, limits.dangers),
             (Hazard::Structure, limits.structures),
             (Hazard::LitMark, limits.lit_marks),
             (Hazard::UnlitMark, marks),
         ]
         .into_iter()
+        .filter(|(hazard, _)| {
+            !matches!(hazard, Hazard::Unsurveyed) || floor != Some(f64::NEG_INFINITY)
+        })
         .all(|(hazard, clearance)| {
             let within = hull + clearance + position + SLACK;
             self.built

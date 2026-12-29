@@ -175,7 +175,8 @@ pub struct RoutingProblem {
 /// What the router answers.
 #[derive(Debug, Clone, PartialEq)]
 pub enum RouteAnswer {
-    /// A route, which the check found clear.
+    /// A route. The check finds it clear, but for a way out of a berth or into one that rests on
+    /// a charted depth less than the draft, unknown or unsurveyed, which `warnings` names.
     Route(Box<PlannedRoute>),
     /// No route.
     NoRoute(NoRoute),

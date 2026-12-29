@@ -213,6 +213,13 @@ fn only_shoals_shallower_than_needed_count() {
     assert_eq!(at_shoal(41.0, 2.5), None);
     assert_eq!(at_shoal(41.0, 3.5), Some(0.0));
     assert_eq!(at_shoal(71.0, 0.5), Some(0.0));
+    // SPEC-0203, criterion 7: the rock is a danger of its own; a shoal area is none.
+    let at_danger = |east: f64, required: f64| {
+        let here = at(east, 41.0);
+        index.distance(here, here, Hazard::Danger { required }, 100.0)
+    };
+    assert_eq!(at_danger(71.0, 0.5), Some(0.0));
+    assert_eq!(at_danger(21.0, 2.5), None);
 }
 
 #[test]
