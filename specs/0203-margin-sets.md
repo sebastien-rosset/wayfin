@@ -35,6 +35,8 @@ length = 1000.0
 | 5, 6 | `route::router::tests::close` | unit |
 | 13 | `route::router::tests::margins::the_depth_under_the_keel_is_given_up_in_steps` | unit |
 | 7 | `route::router::tests::berth` | unit |
+| 8 | `route::router::tests::berth` | unit |
+| 11 | `chart-compiler/tests/router.rs::a_route_from_a_marina_berth_is_found` | NOAA, nightly |
 | `land` | 50 | 25 | 0.5 |
 | `dangers` | 50 | 25 | 0.5 |
 | `lit_marks` | 20 | 10 | 0.5 |
@@ -42,7 +44,7 @@ length = 1000.0
 | `structures` | 20 | 10 | 0.5 |
 | `zone_margin` | 500 | 50 | 0 |
 | `under_keel` | 0.5 | 0.3 | 0.2 |
-| `length` | | | 1,000 |
+| `length` | | | 2,000 |
 
 All in metres. Passage clearances go up to 2 NM (3,704 m). A minimum is at most its wanted value,
 and a minimum not stated is the smaller of Standard's and the wanted value. Close-quarters
@@ -52,7 +54,7 @@ minima and the close-quarters values are the same day and night.
 
 ## Acceptance criteria
 
-Not implemented: #815, criteria 8 to 12
+Not implemented: #815, criteria 9, 10 and 12
 
 1. **Given** a profile document with the two tables, **then** each set has the values stated and
    Standard's where it states none; a minimum above its wanted value, a value outside its limits or
@@ -73,7 +75,7 @@ Not implemented: #815, criteria 8 to 12
    depth or too coarse a chart), **then** the deepest charted way is given with a warning at each
    place; **given** a way closed by something never given, **then** no route names it.
 8. **Given** a start that charts as land or on a structure, **then** it is joined to the nearest
-   charted water by a straight piece of at most `length`, marked as such.
+   charted water by a straight piece of at most 50 m, marked as such.
 9. **Given** any route, **then** each leg names its set and its warnings, the check of it judges each
    leg by that set, and both are kept when the route is saved, activated or exported.
 10. **Given** an activated route, **then** no course along a close-quarters leg, or a leg below a
@@ -118,10 +120,16 @@ Ordered by cost of changing later. Merging accepts them as written.
 3. **Standard's zone minimum is 50 m**, that of zone B, for 500 m wanted. On the NOAA cells 500 m
    refuses legs in South Sound and Colvos Passage that 50 m finds. Cost if wrong: a poorly surveyed
    danger lies nearer than charted; the warning names the zone.
-4. **Close quarters in Standard: 0.5 m from things, 0.2 m under the keel, no data margin, 1,000 m
+4. **Close quarters in Standard: 0.5 m from things, 0.2 m under the keel, no data margin, 2,000 m
    long.** A slip is often 1 m wider than the boat (S22), and most berths on the NOAA cells chart as
    shallow or on land. Alternative: wider values and more berths with no route. Cost if wrong: the
    skipper relies on a chart that is less accurate than these numbers, which the warnings say.
+
+5. **Close quarters reach 2,000 m, not the 1,000 first written**: the way from a Brisbane Marina
+   berth to water that a 2 m boat floats in is about 1.5 km. A longer length lets the tight margins
+   apply farther out.
+6. **A joining piece is at most 50 m**, the error of a position fix and of a chart: it may cross
+   charted land or a structure, so it must not be long enough to cross a breakwater.
 
 ## Tests
 
