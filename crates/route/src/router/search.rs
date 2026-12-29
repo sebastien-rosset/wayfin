@@ -55,10 +55,11 @@ fn weight(level: u8) -> f64 {
 /// How eagerly the search makes for the goal with no leg below the level `lowest`.
 ///
 /// What is left to the goal is weighed by this. At 1.1 a way is at most a tenth longer than the
-/// shortest (SPEC-0199, criterion 2), and far fewer places are looked at. Where margins are given
-/// up the cost is not a length, and the least is wanted.
-fn eagerness(lowest: u8) -> f64 {
-    if lowest == 0 { EAGER } else { 1.0 }
+/// shortest over the graph (SPEC-0199, criterion 20), and far fewer places are looked at. Where
+/// margins are given up the cost is not a length, and the least is wanted. With a departure or an
+/// arrival a longer way comes later to each place, maybe into the dark, so the shortest is wanted.
+fn eagerness(lowest: u8, timed: bool) -> f64 {
+    if lowest == 0 && !timed { EAGER } else { 1.0 }
 }
 
 /// The highest margins that a leg keeps, if any that are searched.
@@ -635,7 +636,7 @@ pub(super) fn way(problem: &Problem, water: &Water, lowest: u8) -> Result<Option
     let close_by = [0, 1]
         .map(|end| lowest >= levels::CLOSE && shut(&graph, end, problem.close.length, &passage));
     let level = |from, to, so_far| of(from, to, so_far, close_by);
-    let way = match shortest(&graph, &level, eagerness(lowest)) {
+    let way = match shortest(&graph, &level, eagerness(lowest, problem.clock().is_some())) {
         Ok(way) => way,
         Err(reached) => {
             water

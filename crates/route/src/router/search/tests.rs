@@ -270,13 +270,15 @@ fn a_way_a_little_longer_is_taken_to_look_at_less() {
     };
     let exact = shortest(&graph, &level, 1.0).unwrap();
     assert_eq!(exact, [start, early, goal]);
-    let eager = shortest(&graph, &level, eagerness(0)).unwrap();
+    let eager = shortest(&graph, &level, eagerness(0, false)).unwrap();
     assert_eq!(eager, [start, late, goal]);
     assert!(long(&eager) < long(&exact) * 1.1);
     // Where margins are given up, the way that gives up the fewest is wanted.
     for lowest in [1, levels::MINIMUM, levels::LOWEST] {
-        assert_eq!(eagerness(lowest), 1.0, "{lowest}");
+        assert_eq!(eagerness(lowest, false), 1.0, "{lowest}");
     }
+    // With a clock a longer way may come to a place after dark.
+    assert_eq!(eagerness(0, true), 1.0);
 }
 
 proptest! {
@@ -304,7 +306,7 @@ proptest! {
             }
         }
         let level = |from, to, _| clear(number(from), number(to)).then_some(0);
-        match shortest(&graph, &level, eagerness(0)) {
+        match shortest(&graph, &level, eagerness(0, false)) {
             Ok(way) => prop_assert!(long(&way) <= least[1] * 1.1 + 0.001, "{} {}", long(&way), least[1]),
             Err(_) => prop_assert!(least[1].is_infinite(), "{}", least[1]),
         }

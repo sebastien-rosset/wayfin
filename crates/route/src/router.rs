@@ -1,4 +1,4 @@
-//! The router (SPEC-0199): the shortest way over the routing index that keeps the margins of the
+//! The router (SPEC-0199): a short way over the routing index that keeps the margins of the
 //! boat's profile, checked as any route is. Pure.
 
 mod kept;
