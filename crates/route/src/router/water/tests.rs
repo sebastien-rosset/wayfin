@@ -196,3 +196,61 @@ fn more_than_square_to_a_lane_is_against_it() {
         assert_eq!(against(&feature, course), expected, "{course}");
     }
 }
+
+/// SPEC-0199, criteria 8 and 16: what is overhead bars the way by its safe clearance, or for a
+/// cable without one by its charted clearance when the profile opts in.
+#[test]
+fn a_cable_bars_the_way_by_the_clearance_that_counts() {
+    let origin = Position::from_degrees(50.0, 10.0).unwrap();
+    let plane = Plane::at(origin);
+    let mut water = westbound_lane();
+    // 18 m of air draft and 1 m above: 19 m are needed.
+    let limits = |cable_margin| CheckLimits {
+        draft: 2.0,
+        under_keel: 0.5,
+        air_draft: 18.0,
+        overhead: 1.0,
+        beam: 4.0,
+        land: 50.0,
+        dangers: 50.0,
+        lit_marks: 20.0,
+        unlit_marks: 30.0,
+        structures: 20.0,
+        zone_margin: 500.0,
+        lane_angle: std::f64::consts::FRAC_PI_6,
+        cable_margin,
+    };
+    let (a, b) = (Xy { x: 900.0, y: 0.0 }, Xy { x: 1100.0, y: 0.0 });
+    for (safe, charted, margin, expected) in [
+        (Some(19.0), None, None, false),
+        (Some(18.9), None, None, true),
+        (Some(18.9), Some(40.0), Some(1.0), true),
+        (None, Some(24.0), Some(5.0), false),
+        (None, Some(23.9), Some(5.0), true),
+        (None, Some(40.0), None, true),
+        (None, None, Some(5.0), true),
+    ] {
+        let value = |given: Option<f64>| given.map_or(Value::Absent, Value::Given);
+        let mut cable = record("0");
+        cable.values.safe_clearance = value(safe);
+        cable.values.vertical_clearance = value(charted);
+        let pieces = [Piece {
+            shape: lane_area(origin),
+            quality: Default::default(),
+        }];
+        let feature = Stored {
+            cell: "A",
+            place: 0,
+            class: Class::OverheadCable,
+            record: &cable,
+            pieces: &pieces,
+        };
+        let built = Arc::get_mut(&mut water.built).unwrap();
+        built.bars = bars(&feature);
+        assert_eq!(
+            water.barred(&plane, a, b, 90.0, 5.0, &limits(margin)),
+            expected,
+            "{safe:?} {charted:?} {margin:?}"
+        );
+    }
+}

@@ -19,7 +19,10 @@ use super::{Kept, Problem, length};
 #[cfg(test)]
 mod tests;
 
-use crate::check::{Source, against, clearance_under, lane, margins, nearest, restrictions};
+use crate::check::{
+    Source, against, charted_cable, clearance_under, lane, margins, nearest, passes_charted,
+    restrictions,
+};
 
 /// How far apart the places are that the zone of confidence is asked for along a leg, in metres.
 const ZONES_EVERY: f64 = 500.0;
@@ -30,8 +33,9 @@ const MOST_ZONES: f64 = 64.0;
 /// What is never passed under or through by some boats.
 #[derive(Debug)]
 enum Bar {
-    /// Something overhead with this clearance, if it is known.
-    Overhead(Option<f64>),
+    /// Something overhead: its clearance that counts, if known, and what a cable charts without
+    /// one.
+    Overhead(Option<f64>, Option<f64>),
     /// Entry is prohibited.
     Prohibited,
     /// A traffic lane, which is not taken against its direction.
@@ -380,9 +384,14 @@ impl Water {
                 return false;
             }
             let within = match bar {
-                Bar::Overhead(clearance) => {
+                Bar::Overhead(clearance, charted) => {
                     let needed = limits.air_draft + limits.overhead;
-                    if clearance.is_some_and(|clearance| clearance >= needed) {
+                    let opted = charted.zip(limits.cable_margin);
+                    if clearance.is_some_and(|clearance| clearance >= needed)
+                        || opted.is_some_and(|(charted, margin)| {
+                            passes_charted(charted, margin, limits)
+                        })
+                    {
                         return false;
                     }
                     hull + margin
@@ -470,10 +479,14 @@ impl Water {
 /// What the check bars of the feature.
 fn bars(feature: &Stored<'_>) -> Vec<Barrier> {
     let overhead = clearance_under(feature.class, &feature.record.values).map(|clearance| {
-        Bar::Overhead(match clearance {
+        let counted = match clearance {
             Value::Given(clearance) => Some(*clearance),
             Value::Absent | Value::Unknown => None,
-        })
+        };
+        Bar::Overhead(
+            counted,
+            charted_cable(feature.class, &feature.record.values),
+        )
     });
     let kind = || {
         if overhead.is_some() {
@@ -492,7 +505,7 @@ fn bars(feature: &Stored<'_>) -> Vec<Barrier> {
         .iter()
         .filter_map(|piece| {
             let bar = match (&overhead, kind) {
-                (Some(Bar::Overhead(clearance)), _) => Bar::Overhead(*clearance),
+                (Some(Bar::Overhead(clearance, charted)), _) => Bar::Overhead(*clearance, *charted),
                 (_, Some(true)) => Bar::Prohibited,
                 (_, Some(false)) => Bar::Lane(Box::new(feature.record.clone())),
                 _ => return None,

@@ -103,6 +103,9 @@ fn valid(limits: &CheckLimits) -> bool {
         && above(limits.beam, 40.0)
         && from(limits.under_keel, 0.1, 50.0)
         && from(limits.overhead, 0.1, 50.0)
+        && limits
+            .cable_margin
+            .is_none_or(|margin| from(margin, 0.1, 50.0))
         && [
             limits.land,
             limits.dangers,
@@ -490,6 +493,19 @@ pub(crate) fn clearance_under(class: Class, values: &Values) -> Option<&Value<f6
     }
 }
 
+/// The clearance that a cable charts where it charts no safe one.
+pub(crate) fn charted_cable(class: Class, values: &Values) -> Option<f64> {
+    let unsafe_only = class == Class::OverheadCable && given(&values.safe_clearance).is_none();
+    unsafe_only
+        .then(|| given(&values.vertical_clearance))
+        .flatten()
+}
+
+/// Whether a boat that opts in passes under a cable of the charted clearance.
+pub(crate) fn passes_charted(charted: f64, margin: f64, limits: &CheckLimits) -> bool {
+    charted - margin >= limits.air_draft + limits.overhead
+}
+
 /// The restrictions of a feature: whether entry is prohibited, and whether there is something to
 /// note.
 pub(crate) fn restrictions(feature: &Stored<'_>) -> (bool, bool) {
@@ -514,27 +530,38 @@ pub(crate) fn restrictions(feature: &Stored<'_>) -> (bool, bool) {
 fn under(around: &Around<'_, '_>, feature: &Stored<'_>, course: f64) -> Option<FindingKind> {
     let limits = around.limits;
     let values = &feature.record.values;
+    // The datum of the clearances: the feature's own, or else that of its cell.
+    let datum = || match &values.vertical_datum {
+        Value::Absent => around
+            .cells
+            .iter()
+            .find(|cell| cell.name == feature.cell)
+            .map_or(ChartValue::Absent, |cell| cell.vertical_datum.clone()),
+        own => own.clone(),
+    };
     let overhead = |clearance: &Value<f64>| {
         let needed = limits.air_draft + limits.overhead;
         match given(clearance) {
-            Some(clearance) if clearance >= needed => {
-                let own = &values.vertical_datum;
-                let cell = around
-                    .cells
-                    .iter()
-                    .find(|cell| cell.name == feature.cell)
-                    .map(|cell| cell.vertical_datum.clone());
-                let datum = match own {
-                    Value::Absent => cell.unwrap_or(ChartValue::Absent),
-                    own => own.clone(),
-                };
-                FindingKind::PassUnder { clearance, datum }
-            }
+            Some(clearance) if clearance >= needed => FindingKind::PassUnder {
+                clearance,
+                datum: datum(),
+            },
             clearance => FindingKind::OverheadTooLow { clearance },
         }
     };
     if let Some(clearance) = clearance_under(feature.class, values) {
-        return Some(overhead(clearance));
+        let charted = charted_cable(feature.class, values).zip(limits.cable_margin);
+        return Some(match (overhead(clearance), charted) {
+            (FindingKind::OverheadTooLow { clearance: None }, Some((charted, margin)))
+                if passes_charted(charted, margin, limits) =>
+            {
+                FindingKind::PassUnderCharted {
+                    clearance: charted,
+                    datum: datum(),
+                }
+            }
+            (kind, _) => kind,
+        });
     }
     let (prohibited, noted) = restrictions(feature);
     if prohibited {
