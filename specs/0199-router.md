@@ -124,7 +124,8 @@ in under 3 minutes. The time goes into testing legs, and into searching again af
 route (six searches for the longest). A search made again because
 the check blocked the way keeps the answers of the legs already tested (criterion 17): on
 2026-12-29, same kind of machine, the 79 NM went from 130 s to 67 s and the 31 NM from 52 s to
-34 s, with the same routes. Making it faster: #809.
+34 s, with the same routes. Taking what bars a leg by location (criterion 18) took them from 63 s to
+58 s and from 32 s to 30 s, with the same routes (2026-12-29). Making it faster: #809.
 
 ## Decisions
 
