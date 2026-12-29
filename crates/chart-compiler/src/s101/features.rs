@@ -10,7 +10,7 @@ use chart::model::{
 use crate::s57::{Damage, Refusal, Warning};
 
 use super::records::{
-    COMPOSITE, CURVE, General, MULTI_POINT, Object, POINT, Records, SURFACE, Use, Written,
+    COMPOSITE, CURVE, MULTI_POINT, Object, POINT, Records, SURFACE, Use, Written, flatten,
 };
 use super::spatial::{Run, Spatial};
 use super::{Bad, codes, refusal, short};
@@ -32,7 +32,6 @@ fn identifier(object: &Object) -> FeatureId {
 
 pub(super) fn build(
     records: &Records,
-    general: &General,
     spatial: &mut Spatial,
     warnings: &mut Vec<Warning>,
 ) -> Result<Built, Refusal> {
@@ -46,16 +45,13 @@ pub(super) fn build(
     let mut scale: Option<u32> = None;
     for object in &records.features {
         let at = |bad| refusal(Some(object.record), bad);
-        let name = general
-            .classes
-            .get(&object.class)
-            .ok_or_else(|| at(Damage::Field.into()))?;
+        let name = &object.class;
         let class = codes::class(name);
-        let (mut values, attributes) = values(object, warnings);
+        let written = flatten(&object.attributes);
+        let (mut values, attributes) = values(object, &written, warnings);
         if class == Class::Coverage {
             values.coverage_category = Value::Given(1);
-            let asked = object
-                .attributes
+            let asked = written
                 .iter()
                 .find(|a| a.plain == "optimumDisplayScale")
                 .and_then(|a| a.text.parse().ok())
@@ -64,15 +60,15 @@ pub(super) fn build(
         }
         let mut links = Vec::new();
         for link in &object.links {
-            let association = general.feature_associations.get(&link.association);
-            let (Some(_), Some(&target)) = (association, identifiers.get(&link.target)) else {
+            let (Some(_), Some(&target)) = (&link.association, identifiers.get(&link.target))
+            else {
                 warnings.push(Warning::LinkToNothing {
-                    update: 0,
+                    update: object.update,
                     record: object.record,
                 });
                 continue;
             };
-            let relation = match general.roles.get(&link.role).map(String::as_str) {
+            let relation = match link.role.as_deref() {
                 Some("theEquipment") => Relation::Slave,
                 Some("supports") => Relation::Master,
                 _ => Relation::Peer,
@@ -95,11 +91,15 @@ pub(super) fn build(
 }
 
 /// The typed values of a feature, and every other attribute as written.
-fn values(object: &Object, warnings: &mut Vec<Warning>) -> (Values, Vec<Attribute>) {
+fn values(
+    object: &Object,
+    written: &[Written],
+    warnings: &mut Vec<Warning>,
+) -> (Values, Vec<Attribute>) {
     let mut values = Values::default();
     let mut attributes = Vec::new();
     let mut typed: Vec<(Typed, &Written)> = Vec::new();
-    for written in &object.attributes {
+    for written in written {
         match codes::typed(&written.plain) {
             Some(which) => typed.push((which, written)),
             None => attributes.push(kept(written)),
@@ -119,7 +119,7 @@ fn values(object: &Object, warnings: &mut Vec<Warning>) -> (Values, Vec<Attribut
         if values.set(which, &combined(which, &all)).is_err() {
             for written in all {
                 warnings.push(Warning::Unreadable {
-                    update: 0,
+                    update: object.update,
                     record: object.record,
                     attribute: written.code,
                 });

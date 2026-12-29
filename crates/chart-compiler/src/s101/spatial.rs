@@ -58,8 +58,7 @@ fn position(general: &General, latitude: i32, longitude: i32) -> Result<Position
 /// The quality of position that the information records about a spatial record state.
 fn quality(
     records: &Records,
-    general: &General,
-    record: usize,
+    record: (u32, usize),
     about: &[u32],
     warnings: &mut Vec<Warning>,
 ) -> Result<Quality, Bad> {
@@ -67,16 +66,28 @@ fn quality(
     let mut stated = false;
     for id in about {
         let information = records.informations.get(id).ok_or(Damage::Pointer)?;
-        let class = general.informations.get(&information.class);
-        if class.is_none_or(|class| class != SPATIAL_QUALITY) {
+        if information.class != SPATIAL_QUALITY {
             continue;
         }
         // Two statements about one position: neither can be trusted.
         if std::mem::replace(&mut stated, true) {
             return Err(Damage::Field.into());
         }
-        for attribute in &information.attributes {
-            let readable = match attribute.plain.as_str() {
+        // Read where they are: many records may share one information record.
+        let simple = information
+            .attributes
+            .iter()
+            .filter(|a| a.parts.is_empty())
+            .map(|a| (a.name.as_str(), a));
+        let parts = information
+            .attributes
+            .iter()
+            .filter(|a| a.name == "horizontalPositionUncertainty")
+            .flat_map(|a| &a.parts)
+            .filter(|p| p.parts.is_empty() && p.name == "uncertaintyFixed")
+            .map(|p| ("horizontalPositionUncertainty.uncertaintyFixed", p));
+        for (name, attribute) in simple.chain(parts) {
+            let readable = match name {
                 "qualityOfHorizontalMeasurement" => {
                     quality.position = match attribute.text.parse() {
                         Ok(code @ 1..=11) => Value::Given(code),
@@ -94,8 +105,8 @@ fn quality(
             };
             if !readable {
                 warnings.push(Warning::Unreadable {
-                    update: 0,
-                    record,
+                    update: record.0,
+                    record: record.1,
                     attribute: attribute.code,
                 });
             }
@@ -150,7 +161,12 @@ impl Spatial {
         point: &super::records::Point,
         warnings: &mut Vec<Warning>,
     ) -> Result<(), Bad> {
-        let quality = quality(records, general, point.record, &point.about, warnings)?;
+        let quality = quality(
+            records,
+            (point.update, point.record),
+            &point.about,
+            warnings,
+        )?;
         self.nodes.push(Node {
             position: position(general, point.at.0, point.at.1)?,
             quality,
@@ -165,7 +181,12 @@ impl Spatial {
         multi: &super::records::Multi,
         warnings: &mut Vec<Warning>,
     ) -> Result<(), Bad> {
-        let quality = quality(records, general, multi.record, &multi.about, warnings)?;
+        let quality = quality(
+            records,
+            (multi.update, multi.record),
+            &multi.about,
+            warnings,
+        )?;
         let soundings = multi
             .at
             .iter()
@@ -196,7 +217,13 @@ impl Spatial {
         let [start, end] = curve.ends;
         let node = |id| self.points.get(&id).copied().ok_or(Damage::Pointer);
         let (from, to) = (node(start)?, node(end)?);
-        let [first, between @ .., last] = curve.at.as_slice() else {
+        // A segment may repeat the position the one before ended at.
+        let mut along: Vec<(i32, i32)> = Vec::new();
+        for segment in &curve.segments {
+            let repeated = usize::from(along.last().is_some_and(|l| segment.first() == Some(l)));
+            along.extend(segment.iter().skip(repeated));
+        }
+        let [first, between @ .., last] = along.as_slice() else {
             return Err(Damage::Field.into());
         };
         if written.get(&start) != Some(first) || written.get(&end) != Some(last) {
@@ -206,7 +233,12 @@ impl Spatial {
             .iter()
             .map(|&(y, x)| position(general, y, x))
             .collect::<Result<Vec<_>, _>>()?;
-        let quality = quality(records, general, curve.record, &curve.about, warnings)?;
+        let quality = quality(
+            records,
+            (curve.update, curve.record),
+            &curve.about,
+            warnings,
+        )?;
         self.edges.push(Edge {
             start: from,
             end: to,
