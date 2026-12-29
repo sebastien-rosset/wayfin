@@ -112,7 +112,8 @@ fn hhmm(seconds: f64) -> f64 {
 const ENGINE: &str = "engine";
 
 fn course(view: &View, options: &Options, items: &mut Vec<Item>) {
-    let Some(course) = view.course() else {
+    // A client may steer by what it is told, so a course that is not to be steered is not told.
+    let Some(course) = view.course().filter(|course| course.may_steer()) else {
         return;
     };
     let context = options.self_context();

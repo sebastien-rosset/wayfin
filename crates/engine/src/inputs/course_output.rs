@@ -312,6 +312,11 @@ impl CourseOutput {
             }
             // A course that the skipper has not touched in this run waits for them (ADR-0032).
             Some(course) if course.restored => self.rest(),
+            // Nor is a course that no instrument may steer by.
+            Some(course) if !course.may_steer() => {
+                self.replayed = false;
+                self.rest();
+            }
             Some(course) => {
                 self.replayed = false;
                 self.send(course, age, now);
