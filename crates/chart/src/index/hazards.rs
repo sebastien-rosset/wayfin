@@ -252,7 +252,7 @@ pub(crate) struct Hazards {
 }
 
 fn square(value: f64) -> i64 {
-    value.div_euclid(SQUARE) as i64
+    (value / SQUARE).floor() as i64
 }
 
 fn given(value: &ChartValue<f64>) -> f64 {
@@ -305,7 +305,7 @@ impl Nearby<'_> {
         if self.last.as_ref().is_some_and(close) {
             return true;
         }
-        let square = |value: f64| value.div_euclid(self.side) as i64;
+        let square = |value: f64| (value / self.side).floor() as i64;
         let found = (square(at.x - within)..=square(at.x + within)).find_map(|x| {
             (square(at.y - within)..=square(at.y + within))
                 .find_map(|y| self.squares.get(&(x, y))?.iter().find(|edge| close(edge)))
@@ -425,7 +425,7 @@ impl Hazards {
     fn fill(&mut self, ring: Ring, kind: Kind, cell: Option<&str>) {
         let [west, east, south, north] = ring.bounds();
         let [kept_west, kept_east, kept_south, kept_north] = self.kept;
-        let coarse = |value: f64| value.div_euclid(AREA_SQUARE) as i64;
+        let coarse = |value: f64| (value / AREA_SQUARE).floor() as i64;
         for x in coarse(west.max(kept_west))..=coarse(east.min(kept_east)) {
             for y in coarse(south.max(kept_south))..=coarse(north.min(kept_north)) {
                 self.holding
@@ -509,7 +509,7 @@ impl Hazards {
 
     /// Whether an area of one of the kinds, of a cell that decides there, holds the place.
     fn inside(&self, at: Xy, wanted: &[Hazard]) -> bool {
-        let coarse = |value: f64| value.div_euclid(AREA_SQUARE) as i64;
+        let coarse = |value: f64| (value / AREA_SQUARE).floor() as i64;
         self.holding
             .get(&(coarse(at.x), coarse(at.y)))
             .into_iter()
@@ -565,7 +565,7 @@ impl Hazards {
     /// edges of those kinds are listed once, so that no others are looked at for each place.
     pub(crate) fn nearby<'a>(&'a self, wanted: &'a [Hazard], within: f64) -> Nearby<'a> {
         let side = (within / 2.0).max(1.0);
-        let square = |value: f64| value.div_euclid(side) as i64;
+        let square = |value: f64| (value / side).floor() as i64;
         let mut squares: HashMap<(i64, i64), Vec<(Xy, Xy)>> = HashMap::new();
         for edge in &self.edges {
             if !wanted.iter().any(|&wanted| edge.kind.is(wanted)) {
