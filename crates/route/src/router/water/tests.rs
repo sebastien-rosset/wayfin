@@ -255,3 +255,15 @@ fn a_cable_bars_the_way_by_the_clearance_that_counts() {
         );
     }
 }
+
+/// SPEC-0203, criteria 3 and 4: what was blocked under other margins is forgotten.
+#[test]
+fn what_is_ruled_out_holds_for_its_level_of_margins_only() {
+    let mut water = westbound_lane();
+    let at = Point::new(Position::from_degrees(50.0, 10.0).unwrap());
+    water.ruled.push(Ruled { at, radius: 1.0 });
+    water.ruled_at(0);
+    assert_eq!(water.ruled.len(), 1);
+    water.ruled_at(3);
+    assert!(water.ruled.is_empty());
+}
