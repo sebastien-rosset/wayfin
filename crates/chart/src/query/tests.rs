@@ -29,8 +29,10 @@ fn thing(cell: &'static str, class: Class, shape: Shape) -> Thing {
                 subdivision: 0,
             },
             source: Code::Number(1),
+            name: "".into(),
             values: Values::default(),
             attributes: Vec::new(),
+            written: Vec::new(),
             links: Vec::new(),
             qualities: Vec::new(),
         },
@@ -409,7 +411,7 @@ fn the_search_box_holds_the_radius() {
 
 fn attribute(code: u16, text: &str) -> Attribute {
     Attribute {
-        code: Code::Number(code),
+        code: s101(code),
         text: text.to_owned(),
         national: false,
     }
@@ -683,4 +685,51 @@ fn an_s101_mark_is_read_by_its_names() {
     assert_eq!(marks.range, Value::Given(Distance::from_metres(1_852.0)));
     assert_eq!(marks.height, Value::Given(7.0));
     assert_eq!(marks.cardinal, Value::Absent);
+}
+
+/// The S-101 name of what the S-57 number of the attribute means.
+fn s101(number: u16) -> Code {
+    let limit = "sectorCharacteristics.lightSector.sectorLimit";
+    Code::Name(
+        match number {
+            116 => "featureName.name",
+            75 => "colour",
+            76 => "colourPattern",
+            4 => "buoyShape",
+            2 => "beaconShape",
+            36 => "categoryOfLateralMark",
+            13 => "categoryOfCardinalMark",
+            37 => "categoryOfLight",
+            107 => "rhythmOfLight.lightCharacteristic",
+            141 => "rhythmOfLight.signalGroup",
+            142 => "rhythmOfLight.signalPeriod",
+            108 => "lightVisibility",
+            95 => "height",
+            178 => "valueOfNominalRange",
+            136 => return Code::Name(format!("{limit}.sectorLimitOne.sectorBearing").into()),
+            137 => return Code::Name(format!("{limit}.sectorLimitTwo.sectorBearing").into()),
+            117 => "orientationValue",
+            _ => panic!("{number}"),
+        }
+        .into(),
+    )
+}
+
+/// SPEC-0202: marks are read from what an S-57 cell wrote, under its numbers.
+#[test]
+fn marks_of_an_s57_feature_are_read_by_number() {
+    let by_number = |number, text: &str| Attribute {
+        code: Code::Number(number),
+        text: text.to_owned(),
+        national: false,
+    };
+    let written = [
+        by_number(108, "3"),
+        by_number(136, "100"),
+        by_number(75, "3,1"),
+    ];
+    let marks = marks(&written);
+    assert_eq!(marks.visibility, Value::Given(vec![3]));
+    assert_eq!(marks.sector_from, Value::Given(Angle::from_degrees(100.0)));
+    assert_eq!(marks.colours, Value::Given(vec![3, 1]));
 }

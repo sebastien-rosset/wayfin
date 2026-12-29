@@ -40,9 +40,11 @@ fn feature(number: u32, geometry: Geometry) -> Feature {
         },
         class: Class::DepthArea,
         source: Code::Number(42),
+        name: "".into(),
         geometry,
         values: Values::default(),
         attributes: Vec::new(),
+        written: Vec::new(),
         links: Vec::new(),
     }
 }

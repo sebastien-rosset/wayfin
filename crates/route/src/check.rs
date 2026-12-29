@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::mem::discriminant;
 
 use chart::cover::{Rings, holds_all};
-use chart::model::{Class, Header, Value, Values};
+use chart::model::{Class, Code, Header, Value, Values};
 use chart::pieces::{Point, Shape};
 use chart::plane::{Plane, Xy, along, between, crossing, point_to_edge};
 use chart::query::{MARKS, STRUCTURES, Stored, deciding_usage, marks, search_box, usage_of};
@@ -528,20 +528,28 @@ pub(crate) fn passes_charted(charted: f64, margin: f64, limits: &CheckLimits) ->
 /// The restrictions of a feature: whether entry is prohibited, and whether there is something to
 /// note.
 pub(crate) fn restrictions(feature: &Stored<'_>) -> (bool, bool) {
-    let restrictions = feature
-        .record
-        .attributes
+    let record = feature.record;
+    // What an S-57 cell wrote is read too, so that no restriction is lost by converting: S-101
+    // does not allow every code on every feature type.
+    let converted = record.attributes.iter().filter(|a| {
+        matches!(&a.code, Code::Name(name) if name.strip_prefix("restriction")
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('[')))
+    });
+    let written = record
+        .written
         .iter()
-        .find(|a| a.code == chart::model::Code::Number(RESTRICTION))
-        .map(|a| codes(&a.text));
-    match &restrictions {
-        Some(Some(codes)) => (
-            codes.contains(&7),
-            codes.contains(&8) || codes.contains(&14),
-        ),
-        Some(None) => (false, true),
-        None => (false, false),
+        .filter(|a| a.code == Code::Number(RESTRICTION));
+    let (mut prohibited, mut noted) = (false, false);
+    for attribute in converted.chain(written) {
+        match codes(&attribute.text) {
+            Some(codes) => {
+                prohibited |= codes.contains(&7);
+                noted |= codes.contains(&8) || codes.contains(&14);
+            }
+            None => noted = true,
+        }
     }
+    (prohibited, noted)
 }
 
 /// The kind and whether it is found, of a thing that is passed under or through: within half the
@@ -609,7 +617,7 @@ fn turn_from(direction: f64, course: f64) -> f64 {
 
 /// Whether the course makes any way against the direction of the lane: more than square to it.
 pub(crate) fn against(feature: &Stored<'_>, course: f64) -> bool {
-    let orientation = given(&marks(&feature.record.attributes).orientation);
+    let orientation = given(&marks(feature.record.told()).orientation);
     // A hair more, for a crossing that is exactly square after the conversion.
     orientation.is_some_and(|to| turn_from(to.degrees(), course) > 90.0 + 1e-6)
 }
@@ -618,7 +626,7 @@ pub(crate) fn against(feature: &Stored<'_>, course: f64) -> bool {
 pub(crate) fn lane(feature: &Stored<'_>, course: f64, angle: f64) -> Option<FindingKind> {
     // A hair more, so that a course exactly at the angle is within it after the conversion.
     let angle = angle.to_degrees() + 1e-9;
-    let Some(orientation) = given(&marks(&feature.record.attributes).orientation) else {
+    let Some(orientation) = given(&marks(feature.record.told()).orientation) else {
         return Some(FindingKind::LaneAngle);
     };
     let turn = turn_from(orientation.degrees(), course);
