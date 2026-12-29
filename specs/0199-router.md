@@ -55,8 +55,10 @@ No route says why:
   from every hazard of the index, the clearance of the profile, half the beam, and the margin of the
   data's quality where it runs (SPEC-0193); depths need draft, the clearance under the keel and that
   quality's margin of depth.
-- The shortest way is wanted, which at one speed is the soonest. Points are then left out where the
-  straight leg is as safe.
+- A short way is wanted, which at one speed is soon. The search makes for the goal: it weighs what
+  is left to it as 1.1 times its length, and so looks at far less and may take a way up to 10 %
+  longer than the shortest. Where margins are given up it weighs it as it is. Points are then left
+  out where the straight leg is as safe.
 - With a departure, a leg has the margins of the night if it would be sailed in the dark at that
   time; with an arrival, the times are counted back from the goal; with any, every leg has them.
 - The route is then checked (SPEC-0193). What the check blocks that the index does not know (things
@@ -110,6 +112,9 @@ The same problem on the same store gives the same answer.
 19. **Given** things that bar a leg (overhead, closed areas, lanes) far from it, **then** the leg is
     tested only against those near it. **Then** every one that is near is tested, also one many miles
     across and one on the other side of the 180th meridian, so the answer is as before.
+20. **Given** a way that keeps the wanted margins, **then** the search may give one up to 10 % longer
+    than the shortest over the index, to look at less. **Given** that margins are given up, **then**
+    the way that gives up the fewest is taken.
 
 ## Design
 
@@ -159,6 +164,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 | --- | --- | --- |
 | 1 to 11, 13 to 17 | `route::router::tests` | unit, on features built in the test |
 | 19 | `route::router::water::bars::tests` | unit |
+| 20 | `route::router::search::tests` | unit |
 | 10 | `crates/engine/tests/charts/router.rs` | integration, on a compiled store |
 | 12, 16 | `crates/chart-compiler/tests/router.rs` | integration, on the NOAA cells; nightly, in release |
 | 18 | `crates/chart-compiler/tests/router_memory.rs` | the same, alone in its process |
