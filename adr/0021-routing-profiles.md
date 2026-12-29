@@ -48,7 +48,7 @@ A routing profile is a named, user-owned set of routing settings, each with a de
   daylight landfall; preference for or against ship channels, fairways and recommended tracks
   where the boat can safely go outside them; whether to avoid traffic separation schemes when a
   route around them exists, the margin to keep from schemes not used, and the tolerance for
-  crossing lanes at right angles (COLREGs Rules 9 and 10 themselves always apply; ADR-0020);
+  crossing lanes at right angles (COLREGs Rules 9 and 10 apply unless the profile switches them off; ADR-0020, ADR-0042);
   the wave-height to depth fraction treated as breaking seas on shoals.
 - **Boat use:** allowed sail configurations, reefing policy, multipliers on sail-change and
   manoeuvre costs (higher when short-handed), motoring rules (when to motor, engine speed, fuel
