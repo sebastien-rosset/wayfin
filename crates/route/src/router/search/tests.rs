@@ -391,3 +391,23 @@ fn an_estimate_that_is_halted_keeps_to_the_straight_line() {
     let straight = length(graph.places[2], graph.places[1]);
     assert_eq!(estimate.left(2, straight), straight);
 }
+
+/// SPEC-0199, criterion 22: the flat measure between two places is never longer than the leg.
+#[test]
+fn the_flat_measure_is_never_longer_than_the_leg_and_hardly_shorter() {
+    let place =
+        |latitude: f64, longitude: f64| Position::from_degrees(latitude, longitude).unwrap();
+    for (from, to) in [
+        ((0.0, 10.0), (0.01, 10.0)),
+        ((0.0, 10.0), (0.0, 10.01)),
+        ((37.0, -122.0), (37.01, -122.01)),
+        ((-60.0, 5.0), (-59.99, 5.02)),
+        ((80.0, -30.0), (80.01, -30.04)),
+        ((-17.0, 179.995), (-17.01, -179.995)),
+    ] {
+        let (from, to) = (place(from.0, from.1), place(to.0, to.1));
+        let (flat, leg) = (super::estimate::apart(from, to), length(from, to));
+        assert!(flat <= leg, "{flat} of {leg}");
+        assert!(flat > 0.975 * leg, "{flat} of {leg}");
+    }
+}
