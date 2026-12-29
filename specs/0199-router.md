@@ -57,7 +57,8 @@ No route says why:
   quality's margin of depth.
 - A short way is wanted, which at one speed is soon. The search makes for the goal: it weighs what
   is left to it as 1.1 times its length, and so looks at far less and may take a way up to 10 %
-  longer than the shortest. Where margins are given up it weighs it as it is. Points are then left
+  longer than the shortest over the index. Where margins are given up, or with a departure or an
+  arrival (a longer way comes later to each place, maybe into the dark), it weighs it as it is. Points are then left
   out where the straight leg is as safe.
 - With a departure, a leg has the margins of the night if it would be sailed in the dark at that
   time; with an arrival, the times are counted back from the goal; with any, every leg has them.
@@ -112,9 +113,9 @@ The same problem on the same store gives the same answer.
 19. **Given** things that bar a leg (overhead, closed areas, lanes) far from it, **then** the leg is
     tested only against those near it. **Then** every one that is near is tested, also one many miles
     across and one on the other side of the 180th meridian, so the answer is as before.
-20. **Given** a way that keeps the wanted margins, **then** the search may give one up to 10 % longer
-    than the shortest over the index, to look at less. **Given** that margins are given up, **then**
-    the way that gives up the fewest is taken.
+20. **Given** a way that keeps the wanted margins and no departure or arrival, **then** the search
+    may give one up to 10 % longer than the shortest over the index, to look at less. **Given** that
+    margins are given up, or a departure or an arrival, **then** it does not.
 
 ## Design
 
@@ -144,7 +145,7 @@ Ordered by cost of changing later. Merging accepts them as written.
    after 20 rounds, or because what one round blocks closes a narrow way; a wrong route is not
    given. The course at the start and the goal is the route's to choose, so a lane there does not
    refuse them.
-2. **Shortest at one speed.** There is no performance model or current yet. Alternative: wait for
+2. **Short at one speed.** There is no performance model or current yet. Alternative: wait for
    them. Cost: under sail the route may not be the quickest, and it takes no account of the wind.
 3. **Channels are water like any other** (#804). A route does not keep to starboard in a channel or
    prefer it, so it is a suggestion that the skipper must apply the rules of the road to.
@@ -159,6 +160,15 @@ Ordered by cost of changing later. Merging accepts them as written.
    board (a lower limit keeps one area), or a saving that few routes get.
 6. **Numbers chosen here:** the area's margins (3 NM, a quarter) and 20 rounds. Wider areas cost
    memory and time (SPEC-0195); a way that needs a longer detour is not found.
+7. **The estimate is weighed by 1.1** (criterion 20), the most that keeps the way over the index
+   within the 10 % of criterion 2. The index puts places only here and there on its edges, so its
+   shortest way is already a little longer than the true one, which the straightening of the legs
+   mostly wins back. Alternative: 1.05, which looks at more places. Cost if wrong: a route more
+   than 10 % longer than the shortest there is; none was seen on the NOAA routes (at most 1.6 %
+   longer than before).
+8. **What bars a leg is found in squares of 0.01°,** and a thing over more than 100 of them is given
+   to every leg. Squares of about a kilometre hold few things, and the limit keeps one large closed
+   area from filling thousands. Cost if wrong: speed only.
 
 ## Tests
 
