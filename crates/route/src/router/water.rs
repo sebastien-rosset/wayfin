@@ -19,7 +19,7 @@ use super::{Kept, Problem, length};
 #[cfg(test)]
 mod tests;
 
-use crate::check::{Source, clearance_under, lane, margins, nearest, restrictions};
+use crate::check::{Source, against, clearance_under, lane, margins, nearest, restrictions};
 
 /// How far apart the places are that the zone of confidence is asked for along a leg, in metres.
 const ZONES_EVERY: f64 = 500.0;
@@ -140,6 +140,8 @@ pub(super) struct Water {
     /// The zone of confidence by square, as each was first asked for.
     zones: RefCell<HashMap<(i64, i64), u8>>,
     ruled: Vec<Ruled>,
+    /// The start and the goal.
+    pub(super) ends: Vec<Point>,
 }
 
 /// The side of a square of the zone cache in degrees: about 11 m.
@@ -269,6 +271,7 @@ impl Water {
             built,
             zones: RefCell::default(),
             ruled: Vec::new(),
+            ends: Vec::new(),
         }))
     }
 
@@ -393,8 +396,21 @@ impl Water {
                         record,
                         pieces: &[],
                     };
-                    if !lane(&feature, course, limits.lane_angle).is_some_and(|kind| kind.blocks())
-                    {
+                    // Stricter than the check, which only notes a course just off the reverse
+                    // of the lane: a search would make its way against one in zigzags of those.
+                    // A leg from an end in the lane is left as the check has it.
+                    let kind = lane(&feature, course, limits.lane_angle);
+                    let strict = kind.is_some() || against(&feature, course);
+                    let at_end = || {
+                        self.ends.iter().any(|&end| {
+                            let end = plane.xy(end);
+                            let ends_there = [a, b]
+                                .iter()
+                                .any(|p| (p.x - end.x).hypot(p.y - end.y) < 0.5);
+                            ends_there && nearest(plane, shape, end, end).0 <= 0.0
+                        })
+                    };
+                    if !strict || (!kind.is_some_and(|kind| kind.blocks()) && at_end()) {
                         return false;
                     }
                     hull

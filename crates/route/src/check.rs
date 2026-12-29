@@ -555,6 +555,19 @@ fn under(around: &Around<'_, '_>, feature: &Stored<'_>, course: f64) -> Option<F
     }
 }
 
+/// How far the course turns from the direction, in degrees from 0 to 180.
+fn turn_from(direction: f64, course: f64) -> f64 {
+    let turn = (course - direction).rem_euclid(360.0);
+    turn.min(360.0 - turn)
+}
+
+/// Whether the course makes any way against the direction of the lane: more than square to it.
+pub(crate) fn against(feature: &Stored<'_>, course: f64) -> bool {
+    let orientation = given(&marks(&feature.record.attributes).orientation);
+    // A hair more, for a crossing that is exactly square after the conversion.
+    orientation.is_some_and(|to| turn_from(to.degrees(), course) > 90.0 + 1e-6)
+}
+
 /// What taking a traffic lane on the course is.
 pub(crate) fn lane(feature: &Stored<'_>, course: f64, angle: f64) -> Option<FindingKind> {
     // A hair more, so that a course exactly at the angle is within it after the conversion.
@@ -562,8 +575,7 @@ pub(crate) fn lane(feature: &Stored<'_>, course: f64, angle: f64) -> Option<Find
     let Some(orientation) = given(&marks(&feature.record.attributes).orientation) else {
         return Some(FindingKind::LaneAngle);
     };
-    let turn = (course - orientation.degrees()).rem_euclid(360.0);
-    let turn = turn.min(360.0 - turn);
+    let turn = turn_from(orientation.degrees(), course);
     if turn >= 150.0 {
         Some(FindingKind::AgainstLane)
     } else if turn <= angle || (90.0 - angle..=90.0 + angle).contains(&turn) {

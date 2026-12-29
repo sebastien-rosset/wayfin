@@ -1,5 +1,9 @@
 //! The boxes that spare looking at charted things far from a leg.
 
+use chart::model::Attribute;
+use chart::model::{Code, FeatureId, Values};
+use chart::record::Record;
+
 use super::*;
 
 /// A box from 10° to 10.02° east and 50° to 50.01° north, and the plane at its south-west corner.
@@ -65,5 +69,129 @@ fn a_box_is_near_a_leg_within_the_distance_on_every_side() {
             expected,
             "north"
         );
+    }
+}
+
+/// Deep water with a lane for westbound traffic 1 km wide, its west side 500 m east of the origin.
+fn westbound_lane() -> Water {
+    let origin = Position::from_degrees(50.0, 10.0).unwrap();
+    let lane = Barrier {
+        cell: "A".to_owned(),
+        bar: Bar::Lane(Box::new(record("270"))),
+        shape: lane_area(origin),
+        bounds: Bounds::of(&lane_area(origin)),
+    };
+    let area = Area {
+        south: 49.95,
+        west: 9.95,
+        north: 50.05,
+        east: 10.05,
+    };
+    Water {
+        built: Arc::new(Built {
+            index: Index::build(&area, &[], &[]).unwrap(),
+            bars: vec![lane],
+            coverage: Vec::new(),
+            bytes: 0,
+        }),
+        zones: RefCell::default(),
+        ruled: Vec::new(),
+        ends: Vec::new(),
+    }
+}
+
+fn lane_area(origin: Position) -> Shape {
+    let plane = Plane::at(origin);
+    let at = |x, y| plane.point(Xy { x, y });
+    Shape::Area(vec![vec![
+        at(500.0, -500.0),
+        at(1500.0, -500.0),
+        at(1500.0, 500.0),
+        at(500.0, 500.0),
+    ]])
+}
+
+fn record(direction: &str) -> Record {
+    Record {
+        id: FeatureId {
+            agency: 1,
+            number: 1,
+            subdivision: 0,
+        },
+        source: Code::Number(1),
+        values: Values::default(),
+        attributes: vec![Attribute {
+            code: Code::Number(117),
+            text: direction.to_owned(),
+            national: false,
+        }],
+        links: Vec::new(),
+        qualities: Vec::new(),
+    }
+}
+
+/// SPEC-0199, criteria 8 and 15: a course that only the check would let pass against a lane is
+/// barred, except on a leg from an end that is in the lane.
+#[test]
+fn a_lane_is_kept_strictly_except_from_an_end_in_it() {
+    let mut water = westbound_lane();
+    let origin = Position::from_degrees(50.0, 10.0).unwrap();
+    let plane = Plane::at(origin);
+    let limits = CheckLimits {
+        draft: 2.0,
+        under_keel: 0.5,
+        air_draft: 18.0,
+        overhead: 1.0,
+        beam: 4.0,
+        land: 50.0,
+        dangers: 50.0,
+        lit_marks: 20.0,
+        unlit_marks: 30.0,
+        structures: 20.0,
+        zone_margin: 500.0,
+        lane_angle: std::f64::consts::FRAC_PI_6,
+    };
+    let at = |x, y| Xy { x, y };
+    // Course 045, which is 135° from the lane's direction.
+    let (from, to) = (at(900.0, 0.0), at(1000.0, 100.0));
+    let end = |p: Xy| plane.point(p);
+    let barred = |water: &Water, a, b| water.barred(&plane, a, b, 45.0, 5.0, &limits);
+    assert!(barred(&water, from, to));
+    // An end in the lane, at either end of the leg.
+    for here in [from, to] {
+        water.ends = vec![end(here), end(at(3000.0, 0.0))];
+        assert!(!barred(&water, from, to), "{here:?}");
+    }
+    // An end in the lane that the leg does not touch: beside it on each side.
+    for off in [at(5.0, 0.0), at(-5.0, 0.0), at(0.0, 5.0), at(0.0, -5.0)] {
+        water.ends = vec![end(at(from.x + off.x, from.y + off.y))];
+        assert!(barred(&water, from, to), "{off:?}");
+    }
+    // An end of the leg that is not in the lane.
+    let (from, to) = (at(100.0, -600.0), at(900.0, 200.0));
+    water.ends = vec![end(from)];
+    assert!(barred(&water, from, to));
+}
+
+/// SPEC-0199, criterion 15: exactly square across a lane makes no way against it.
+#[test]
+fn more_than_square_to_a_lane_is_against_it() {
+    let record = record("270");
+    let feature = Stored {
+        cell: "",
+        place: 0,
+        class: Class::TrafficLane,
+        record: &record,
+        pieces: &[],
+    };
+    for (course, expected) in [
+        (270.0, false),
+        (0.0, false),
+        (180.0, false),
+        (0.5, true),
+        (179.5, true),
+        (90.0, true),
+    ] {
+        assert_eq!(against(&feature, course), expected, "{course}");
     }
 }

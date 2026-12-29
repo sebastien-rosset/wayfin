@@ -224,6 +224,7 @@ pub fn solve(
             Err(_) if searched => break,
             Err(why) => return Ok(Solved::NoRoute(why)),
         };
+        water.ends = [start, goal].map(chart::pieces::Point::new).to_vec();
         for _ in 0..ROUNDS {
             let places = match search::way(problem, &water) {
                 Ok(Some(places)) => places,
