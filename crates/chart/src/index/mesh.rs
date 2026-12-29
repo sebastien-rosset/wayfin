@@ -11,7 +11,7 @@ use super::hazards::{Detail, Ring};
 use crate::model::Class;
 use crate::pieces::Shape;
 use crate::plane::{along, between, crossing};
-use crate::query::Stored;
+use crate::query::{MARKS, STRUCTURES, Stored};
 
 /// What is at the middle of a triangle.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -454,30 +454,51 @@ pub(crate) fn build(
     };
     let corner = flat.xy(corner);
     let mut segments = Vec::new();
+    // Places of the mesh that no boundary gives, by which a way goes round a thing.
+    let mut places = Vec::new();
     for feature in features {
-        if !matches!(
+        let says = matches!(
             feature.class,
             Class::Land
                 | Class::UnsurveyedArea
                 | Class::DepthArea
                 | Class::DredgedArea
                 | Class::Coverage
-        ) {
+        );
+        let thing = STRUCTURES.contains(&feature.class)
+            || MARKS.contains(&feature.class)
+            || matches!(
+                feature.class,
+                Class::UnderwaterRock | Class::Wreck | Class::Obstruction
+            );
+        if !says && !thing {
             continue;
         }
         for piece in feature.pieces {
-            if let Shape::Area(rings) = &piece.shape {
-                for ring in rings {
-                    let ring = flat.line(ring);
-                    for (&a, &b) in ring.iter().zip(ring.iter().cycle().skip(1)) {
+            match &piece.shape {
+                Shape::Area(rings) => {
+                    for ring in rings {
+                        let ring = flat.line(ring);
+                        for (&a, &b) in ring.iter().zip(ring.iter().cycle().skip(1)) {
+                            segments.extend(clip(a, b, flat.area()));
+                        }
+                    }
+                }
+                Shape::Line(line) if thing => {
+                    let line = flat.line(line);
+                    for (&a, &b) in line.iter().zip(line.iter().skip(1)) {
                         segments.extend(clip(a, b, flat.area()));
                     }
                 }
+                Shape::Point(at) if thing => {
+                    places.extend(flat.line(std::slice::from_ref(at)));
+                }
+                Shape::Line(_) | Shape::Point(_) | Shape::Soundings(_) => {}
             }
         }
     }
 
-    let cdt = triangulate(
+    let mut cdt = triangulate(
         &segments,
         [
             (0.0, 0.0),
@@ -487,6 +508,18 @@ pub(crate) fn build(
         ]
         .map(|(x, y)| Xy { x, y }),
     )?;
+    // In strips gone along from south to north, so that `spade` finds each place at once.
+    places.retain(|at| (0.0..=corner.x).contains(&at.x) && (0.0..=corner.y).contains(&at.y));
+    places.sort_by(|a, b| {
+        let strip = |at: &Xy| (at.x / SQUARE).floor();
+        strip(a)
+            .total_cmp(&strip(b))
+            .then_with(|| a.y.total_cmp(&b.y))
+    });
+    for at in places {
+        // A place that is not finite is refused, and there is none.
+        let _ = cdt.insert(snapped(at));
+    }
 
     let says = Says::new(flat, corner, features);
     // The number of each triangle, by the index of its face.
