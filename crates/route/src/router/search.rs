@@ -1,6 +1,6 @@
 //! The way through the water: A* over places on the edges of the mesh, then pulled straight.
 
-mod estimate;
+pub(super) mod estimate;
 #[cfg(test)]
 mod tests;
 
