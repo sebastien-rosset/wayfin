@@ -16,8 +16,11 @@ use geodesy::{Position, rhumb_line};
 
 use super::{Kept, Problem, length};
 
+mod bars;
 #[cfg(test)]
 mod tests;
+
+use bars::Bars;
 
 use crate::check::{
     Source, against, charted_cable, clearance_under, lane, nearest, passes_charted, restrictions,
@@ -115,7 +118,7 @@ struct Ruled {
 #[derive(Debug)]
 pub(super) struct Built {
     index: Index,
-    bars: Vec<Barrier>,
+    bars: Bars,
     coverage: Vec<Covered>,
     /// About the memory that all of this takes.
     bytes: usize,
@@ -308,7 +311,7 @@ impl Water {
                         bytes: PER_TRIANGLE * index.triangles().len()
                             + PER_POSITION * features.iter().map(positions).sum::<usize>(),
                         index,
-                        bars: features.iter().flat_map(bars).collect(),
+                        bars: Bars::new(features.iter().flat_map(barriers).collect()),
                         coverage: coverage(features),
                     }),
                     Err(Refused::Area) => Err(NoRoute::TooFar),
@@ -475,7 +478,7 @@ impl Water {
     ) -> bool {
         let hull = limits.beam / 2.0;
         let leg = Span::of([a, b].into_iter());
-        self.built.bars.iter().any(|barrier| {
+        self.built.bars.any(plane, leg, hull + margin, |barrier| {
             let Barrier {
                 cell,
                 bar,
@@ -588,7 +591,7 @@ impl Water {
 }
 
 /// What the check bars of the feature.
-fn bars(feature: &Stored<'_>) -> Vec<Barrier> {
+fn barriers(feature: &Stored<'_>) -> Vec<Barrier> {
     let overhead = clearance_under(feature.class, &feature.record.values).map(|clearance| {
         let counted = match clearance {
             Value::Given(clearance) => Some(*clearance),
