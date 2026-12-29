@@ -1,4 +1,4 @@
-//! Compiling an exchange set into the chart store (SPEC-0187).
+//! Compiling an exchange set into the chart store (SPEC-0187), of S-57 or S-100 (SPEC-0208).
 
 #[cfg(test)]
 mod tests;
@@ -13,10 +13,8 @@ use database::chart::{Added, ChartError, Charts, MAX_FILE, Sources};
 use engine_api::{ChartImported, ChartOutcome};
 
 use crate::s57::crc::crc32;
-use crate::s57::{
-    CatalogueEntry, Identity, MAX_BYTES, Read, Refusal, Update, Warning, identity, read_catalogue,
-    read_cell,
-};
+use crate::s57::{CatalogueEntry, Identity, MAX_BYTES, Read, Refusal, Update, Warning};
+use crate::{s57, s100, s101};
 
 /// Why a cell of the set was not taken.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,6 +25,14 @@ pub enum Why {
     NoFile,
     /// The stored cell of its name is another agency's.
     OtherAgency,
+    /// It is a product other than a chart of S-101.
+    Product,
+    /// It is encrypted.
+    Protected,
+    /// It is compressed.
+    Compressed,
+    /// It is withdrawn without a day, so what is withdrawn cannot be told.
+    Undated,
 }
 
 /// What became of one cell of the set.
@@ -115,12 +121,53 @@ impl From<ChartError> for CompileError {
 }
 
 const CATALOGUE: &str = "CATALOG.031";
+const S100_CATALOGUE: &str = "CATALOG.XML";
 
-/// The folder of the set that has its catalogue: this one, or `ENC_ROOT` in it.
-fn root_of(folder: &Path) -> Option<PathBuf> {
-    [folder.to_owned(), folder.join("ENC_ROOT")]
-        .into_iter()
-        .find(|root| root.join(CATALOGUE).is_file())
+/// The encoding of a set's cells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Product {
+    #[default]
+    S57,
+    S101,
+}
+
+impl Product {
+    fn read_cell(
+        self,
+        bytes: &[u8],
+        checksum: Option<u32>,
+        updates: &[Update<'_>],
+    ) -> Result<Read, Refusal> {
+        match self {
+            Self::S57 => s57::read_cell(bytes, checksum, updates),
+            Self::S101 => s101::read_cell(bytes, checksum, updates),
+        }
+    }
+
+    fn identity(self, bytes: &[u8], checksum: Option<u32>) -> Option<Identity> {
+        match self {
+            Self::S57 => s57::identity(bytes, checksum),
+            Self::S101 => s101::identity(bytes, checksum),
+        }
+    }
+}
+
+/// The folder of the set that has its catalogue: this one, `ENC_ROOT` or `S100_ROOT` in it.
+fn root_of(folder: &Path) -> Option<(PathBuf, Product)> {
+    [
+        (folder.to_owned(), Product::S57),
+        (folder.join("ENC_ROOT"), Product::S57),
+        (folder.to_owned(), Product::S101),
+        (folder.join("S100_ROOT"), Product::S101),
+    ]
+    .into_iter()
+    .find(|(root, product)| {
+        let catalogue = match product {
+            Product::S57 => CATALOGUE,
+            Product::S101 => S100_CATALOGUE,
+        };
+        root.join(catalogue).is_file()
+    })
 }
 
 /// The bytes of a file the catalogue lists, if it is a file inside the set. One byte more than
@@ -155,8 +202,13 @@ struct Listed {
 /// The files of one cell.
 #[derive(Default)]
 struct Files {
+    product: Product,
     base: Option<Listed>,
     updates: BTreeMap<u32, Listed>,
+    /// The day the producer withdrew the cell, as an S-100 catalogue says it without a file.
+    withdrawn: Option<(u16, u8, u8)>,
+    /// Why nothing of the cell can be read.
+    barred: Option<Why>,
 }
 
 /// The cells of a catalogue: files with the same name and a number of three digits.
@@ -169,21 +221,72 @@ fn cells(catalogue: Vec<CatalogueEntry>) -> BTreeMap<String, Files> {
         if leaf.eq_ignore_ascii_case(CATALOGUE) {
             continue;
         }
-        let Some((name, number)) = leaf.rsplit_once('.') else {
+        let Some((name, number)) = numbered(leaf) else {
             continue;
         };
-        if number.len() != 3 || !number.bytes().all(|b| b.is_ascii_digit()) {
-            continue;
-        }
-        let (Ok(number), name) = (number.parse::<u32>(), name.to_owned()) else {
-            continue;
-        };
+        let name = name.to_owned();
         let listed = Listed {
             file,
             checksum: entry.checksum,
         };
         let cell = cells.entry(name).or_default();
         if number == 0 {
+            cell.base = Some(listed);
+        } else {
+            cell.updates.insert(number, listed);
+        }
+    }
+    cells
+}
+
+/// The name and number of a dataset file: its stem and its three digits.
+fn numbered(leaf: &str) -> Option<(&str, u32)> {
+    let (name, number) = leaf.rsplit_once('.')?;
+    if number.len() != 3 || !number.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    Some((name, number.parse().ok()?))
+}
+
+/// The cells of an S-100 catalogue.
+fn datasets(listed: Vec<s100::catalogue::Dataset>) -> BTreeMap<String, Files> {
+    let mut cells: BTreeMap<String, Files> = BTreeMap::new();
+    for dataset in listed {
+        let leaf = dataset.file.rsplit('/').next().unwrap_or_default();
+        let chart = dataset.product == "S-101" || dataset.product.starts_with("INT.IHO.S-101");
+        let (name, number) = match numbered(leaf) {
+            Some((name, number)) if chart => (name.to_owned(), Some(number)),
+            _ => (leaf.to_owned(), None),
+        };
+        let cell = cells.entry(name).or_default();
+        cell.product = Product::S101;
+        let Some(number) = number else {
+            cell.barred = Some(Why::Product);
+            continue;
+        };
+        if dataset.cancellation {
+            match dataset.issued {
+                Some(on) => cell.withdrawn = cell.withdrawn.max(Some(on)),
+                None => cell.barred = Some(Why::Undated),
+            }
+            continue;
+        }
+        let why = if dataset.protected {
+            Some(Why::Protected)
+        } else {
+            dataset.compressed.then_some(Why::Compressed)
+        };
+        // An update that cannot be read is as one that is not there.
+        let file = match why {
+            Some(_) => String::new(),
+            None => dataset.file,
+        };
+        let listed = Listed {
+            file,
+            checksum: None,
+        };
+        if number == 0 {
+            cell.barred = why.or(cell.barred);
             cell.base = Some(listed);
         } else {
             cell.updates.insert(number, listed);
@@ -279,6 +382,7 @@ fn applied(
     charts: &mut Charts,
     root: &Path,
     stored: &Header,
+    product: Product,
     later: &[(u32, &Listed)],
 ) -> Result<Applied, ChartError> {
     let mut sources = match charts.sources(&stored.name) {
@@ -313,7 +417,7 @@ fn applied(
         }))
         .collect();
     // A base that no longer reads cannot take updates.
-    let Ok(Read { cell, warnings }) = read_cell(&base, None, &updates) else {
+    let Ok(Read { cell, warnings }) = product.read_cell(&base, None, &updates) else {
         return Ok(damaged);
     };
     let why = cell.header().behind.map(|behind| behind.why);
@@ -356,7 +460,8 @@ fn updates_only(
         .updates
         .iter()
         .map(|(&number, listed)| {
-            let identity = read(root, &listed.file).and_then(|b| identity(&b, listed.checksum));
+            let identity =
+                read(root, &listed.file).and_then(|b| files.product.identity(&b, listed.checksum));
             (number, identity)
         })
         .collect();
@@ -393,7 +498,7 @@ fn updates_only(
     let done = if later.is_empty() {
         Applied::default()
     } else {
-        applied(charts, root, &stored, &later)?
+        applied(charts, root, &stored, files.product, &later)?
     };
     // What the cell still lacks of this set.
     let reached = charts.header(&name)?.map_or(0, |header| header.update);
@@ -433,7 +538,25 @@ fn compile_cell(
     name: String,
     files: &Files,
 ) -> Result<Entry, ChartError> {
+    if let Some(why) = files.barred {
+        return refused(charts, name, why);
+    }
+    let mut removed = false;
+    if let Some(on) = files.withdrawn {
+        removed = charts.cancel(&name, 0, on)?;
+        if files.base.is_none() && files.updates.is_empty() {
+            let outcome = if removed {
+                Outcome::Removed
+            } else {
+                Outcome::Cancelled
+            };
+            return Ok(entry(name, outcome));
+        }
+    }
     let Some(base) = &files.base else {
+        if removed {
+            return Ok(entry(name, Outcome::Removed));
+        }
         return updates_only(charts, root, name, files);
     };
     let Some(bytes) = read(root, &base.file) else {
@@ -452,7 +575,7 @@ fn compile_cell(
             checksum: *checksum,
         })
         .collect();
-    match read_cell(&bytes, base.checksum, &updates) {
+    match files.product.read_cell(&bytes, base.checksum, &updates) {
         Ok(Read { cell, warnings }) => {
             let header = cell.header();
             let (name, mut behind) = (header.name.clone(), header.behind);
@@ -483,7 +606,9 @@ fn compile_cell(
         }
         Err(Refusal::Cancelled) => {
             // The base beside the cancellation says whose edition is withdrawn.
-            let header = read_cell(&bytes, base.checksum, &[])
+            let header = files
+                .product
+                .read_cell(&bytes, base.checksum, &[])
                 .ok()
                 .map(|read| read.cell.header().clone());
             let issued = header.as_ref().map(|h| (h.agency, h.issued));
@@ -503,7 +628,7 @@ fn compile_cell(
             // The day of the cancelling file, else of the base that it withdraws.
             let cancelled = files.updates.values().find_map(|listed| {
                 read(root, &listed.file)
-                    .and_then(|b| identity(&b, listed.checksum))
+                    .and_then(|b| files.product.identity(&b, listed.checksum))
                     .filter(|identity| identity.edition == 0)
             });
             let on = cancelled.map(|c| (c.agency, c.issued)).or(issued);
@@ -545,16 +670,41 @@ pub fn compile_each(
     data: &Path,
     then: &mut dyn FnMut(Entry),
 ) -> Result<(), CompileError> {
-    let root = root_of(folder).ok_or(CompileError::NoCatalogue)?;
-    let catalogue = read(&root, CATALOGUE).ok_or(CompileError::NoCatalogue)?;
-    let catalogue = read_catalogue(&catalogue).map_err(CompileError::Catalogue)?;
+    let (root, product) = root_of(folder).ok_or(CompileError::NoCatalogue)?;
+    // The files that are not cells are found beside a cell's in S-57, and anywhere in S-100.
+    let (cells, others) = match product {
+        Product::S57 => {
+            let catalogue = read(&root, CATALOGUE).ok_or(CompileError::NoCatalogue)?;
+            let catalogue = s57::read_catalogue(&catalogue).map_err(CompileError::Catalogue)?;
+            let others = others(&catalogue);
+            (cells(catalogue), others)
+        }
+        Product::S101 => {
+            let catalogue = read(&root, S100_CATALOGUE).ok_or(CompileError::NoCatalogue)?;
+            let catalogue =
+                s100::catalogue::read_catalogue(&catalogue).map_err(CompileError::Catalogue)?;
+            let others = catalogue
+                .support
+                .into_iter()
+                .map(|file| {
+                    let (_, name) = split(&file);
+                    let listed = Listed {
+                        file,
+                        checksum: None,
+                    };
+                    ((String::new(), name), listed)
+                })
+                .collect();
+            (datasets(catalogue.datasets), others)
+        }
+    };
     let mut charts = Charts::open(data)?;
-    let others = others(&catalogue);
-    for (name, files) in cells(catalogue) {
+    for (name, files) in cells {
         let folder = files
             .base
             .iter()
             .chain(files.updates.values())
+            .filter(|_| product == Product::S57)
             .map(|listed| split(&listed.file).0)
             .next()
             .unwrap_or_default();
@@ -566,7 +716,6 @@ pub fn compile_each(
     }
     Ok(())
 }
-
 /// The entry as `engine-api` gives it.
 #[must_use]
 pub fn imported(entry: &Entry) -> ChartImported {

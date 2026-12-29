@@ -74,6 +74,7 @@ dependencies = [
  "database",
  "engine-api",
  "geodesy",
+ "quick-xml",
 ]
 
 [[package]]

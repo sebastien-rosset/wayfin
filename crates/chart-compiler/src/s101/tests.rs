@@ -71,9 +71,9 @@ fn data(fields: &Fields) -> Vec<u8> {
 }
 
 /// A dataset under construction. Latitudes and longitudes are in units of 1e-7 degrees.
-struct Built {
+pub(crate) struct Built {
     product: &'static str,
-    edition: &'static str,
+    pub(crate) edition: &'static str,
     datum: &'static str,
     counts: [u32; 7],
     records: Vec<Fields>,
@@ -96,7 +96,7 @@ fn index_of(list: &mut Vec<&'static str>, name: &'static str) -> u16 {
 }
 
 impl Built {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             product: "INT.IHO.S-101.2.0",
             edition: "3.2",
@@ -344,7 +344,7 @@ impl Built {
         ]
     }
 
-    fn bytes(&self) -> Vec<u8> {
+    pub(crate) fn bytes(&self) -> Vec<u8> {
         let mut records = vec![data(&self.general()), data(&self.crs())];
         records.extend(self.records.iter().map(data));
         file(&records)

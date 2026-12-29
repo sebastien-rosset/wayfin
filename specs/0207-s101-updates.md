@@ -84,5 +84,5 @@ None in `goals/budgets.toml`.
 
 ## Out of scope
 
-- Exchange sets and the chart library: the rest of #817.
+- Exchange sets and the chart library: SPEC-0208.
 - Digital signatures (S-100 Part 15).
