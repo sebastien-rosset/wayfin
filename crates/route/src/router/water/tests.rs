@@ -442,6 +442,7 @@ fn a_covered_bridge_bars_no_way() {
     let plane = Plane::at(origin);
     let mut water = westbound_lane();
     let limits = CheckLimits {
+        traffic_rules: true,
         draft: 2.0,
         under_keel: 0.5,
         air_draft: 18.0,

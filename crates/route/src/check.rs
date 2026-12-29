@@ -4,6 +4,10 @@
 #[cfg(test)]
 mod tests;
 
+mod spans;
+
+pub(crate) use spans::{open_beside_spans, spans_of};
+
 use std::collections::HashMap;
 use std::mem::discriminant;
 
@@ -821,7 +825,22 @@ fn look(
             continue;
         }
         let (distance, at) = around.distance(feature);
-        if around.within(feature, at, distance, hull)
+        let reached = around.within(feature, at, distance, hull);
+        let spans = if reached {
+            spans_of(feature, features)
+        } else {
+            Vec::new()
+        };
+        // The margin that the bridge was reached by is the one that its spans are to cover.
+        let covered = !spans.is_empty() && {
+            let wide = hull + around.position_margin(feature, at, distance);
+            !feature
+                .pieces
+                .iter()
+                .any(|piece| open_beside_spans(&plane, &piece.shape, &spans, a, b, wide))
+        };
+        if reached
+            && !covered
             && !(less_detailed && superseded(distance))
             && let Some(kind) = under(&around, feature, bearing)
         {
