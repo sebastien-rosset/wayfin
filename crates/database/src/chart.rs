@@ -33,8 +33,9 @@ const STORE: Store = Store {
     // 4: the files of each cell are kept.
     // 5: so are the text and picture files that its features name.
     // 6: a dredged area with no charted depth has the depth taken for it.
-    // 7: each dredged area has the shallowest depth area beside it.
-    version: 7,
+    // 7: a feature has its S-101 names, and what its S-57 cell wrote.
+    // 8: each dredged area has the shallowest depth area beside it.
+    version: 8,
     shrinks: true,
     schema: "
         CREATE TABLE meta(changes INTEGER NOT NULL);
@@ -103,8 +104,18 @@ const MAX_SOURCE: u64 = 1 << 28;
 /// The most bytes of a text or picture file that is kept (SPEC-0200).
 pub const MAX_FILE: usize = 1 << 22;
 
-/// The attributes whose value names a file: PICREP, TXTDSC and NTXTDS.
-const NAMES_A_FILE: [u16; 3] = [120, 158, 304];
+/// The S-101 attributes whose value names a file, wherever they are nested.
+const NAMES_A_FILE: [&str; 2] = ["fileReference", "pictorialRepresentation"];
+
+/// Whether the value of the attribute of the code names a file.
+fn names_a_file(code: &Code) -> bool {
+    let Code::Name(path) = code else {
+        return false;
+    };
+    let last = path.rsplit('.').next().unwrap_or(path);
+    let plain = last.split('[').next().unwrap_or(last);
+    NAMES_A_FILE.contains(&plain)
+}
 
 /// The text and picture files of a cell, by name.
 pub type Files = BTreeMap<String, Vec<u8>>;
@@ -414,8 +425,10 @@ fn insert(
         let record = Record {
             id: feature.id,
             source: feature.source.clone(),
+            name: feature.name.clone(),
             values,
             attributes: feature.attributes.clone(),
+            written: feature.written.clone(),
             links: feature.links.clone(),
             qualities: qualities(cell, feature),
         };
@@ -741,7 +754,7 @@ impl Charts {
                 record
                     .attributes
                     .into_iter()
-                    .filter(|a| matches!(a.code, Code::Number(n) if NAMES_A_FILE.contains(&n)))
+                    .filter(|a| names_a_file(&a.code))
                     .map(|a| a.text)
                     .filter(|text| !text.is_empty()),
             );

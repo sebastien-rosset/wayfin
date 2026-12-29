@@ -244,20 +244,22 @@ pub struct ChartFeature {
     pub class: ChartClass,
     /// Its class as the source wrote it.
     pub source: String,
+    /// Its S-101 feature type, or the source's own name for it where S-101 has none.
+    pub name: String,
     /// Its pieces that meet the area.
     pub pieces: Vec<ChartPiece>,
     /// Its typed values.
     pub values: ChartValues,
-    /// Every other attribute, as written.
+    /// Every other attribute, under its S-101 name.
     pub attributes: Vec<ChartAttribute>,
     /// What a mark or light shows.
     pub marks: Marks,
 }
 
-/// An attribute as it was written.
+/// An attribute.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChartAttribute {
-    /// Its code in the source.
+    /// Its S-101 name, with the path of its nesting.
     pub code: String,
     /// Its text; empty means written without a value.
     pub text: String,

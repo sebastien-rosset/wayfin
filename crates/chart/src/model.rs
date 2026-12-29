@@ -28,7 +28,7 @@ pub enum Code {
     Name(Box<str>),
 }
 
-/// An attribute as it was written.
+/// An attribute.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Attribute {
     /// Which attribute.
@@ -161,12 +161,17 @@ pub struct Feature {
     pub class: Class,
     /// Its class as the source wrote it.
     pub source: Code,
+    /// Its S-101 feature type, or the source's own name for it where S-101 has none (SPEC-0202).
+    pub name: Box<str>,
     /// Where it is.
     pub geometry: Geometry,
     /// Its typed values.
     pub values: Values,
-    /// Every other attribute, as written.
+    /// Every other attribute, under its S-101 name (SPEC-0202).
     pub attributes: Vec<Attribute>,
+    /// Every attribute as an S-57 cell wrote it, under its number. Empty for an S-101 cell, whose
+    /// attributes are written so.
+    pub written: Vec<Attribute>,
     /// Its links to other features.
     pub links: Vec<Link>,
 }
@@ -317,6 +322,13 @@ impl Cell {
     #[must_use]
     pub fn features(&self) -> &[Feature] {
         &self.features
+    }
+
+    /// Adds attributes to the feature at this index, if there is one. The geometry is as it was.
+    pub fn add_attributes(&mut self, feature: usize, attributes: Vec<Attribute>) {
+        if let Some(feature) = self.features.get_mut(feature) {
+            feature.attributes.extend(attributes);
+        }
     }
 
     /// For each feature, the depth taken for it if it is a dredged area that charts none

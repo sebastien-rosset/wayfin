@@ -81,13 +81,15 @@ fn feature(number: u32, class: Class, geometry: Geometry, values: Values) -> Fea
         },
         class,
         source: Code::Number(42),
+        name: "".into(),
         geometry,
         values,
         attributes: vec![Attribute {
-            code: Code::Number(116),
+            code: Code::Name("featureName.name".into()),
             text: format!("thing {number}"),
             national: false,
         }],
+        written: Vec::new(),
         links: Vec::new(),
     }
 }
@@ -276,7 +278,7 @@ fn features_of_an_area_come_as_compiled() {
     assert_eq!(rock.source, "42");
     assert_eq!(rock.values.sounding_depth, Value::Given(1.0));
     assert_eq!(rock.marks.name, Value::Given("thing 10".to_owned()));
-    assert_eq!(rock.attributes[0].code, "116");
+    assert_eq!(rock.attributes[0].code, "featureName.name");
     assert!(
         matches!(rock.pieces[0].shape, ChartShape::Point(p) if (p.latitude_degrees() - 50.5).abs() < 1e-7)
     );

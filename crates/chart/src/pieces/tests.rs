@@ -216,9 +216,11 @@ fn feature(geometry: Geometry) -> Feature {
         },
         class: Class::Coastline,
         source: Code::Number(30),
+        name: "".into(),
         geometry,
         values: Values::default(),
         attributes: Vec::new(),
+        written: Vec::new(),
         links: Vec::new(),
     }
 }
