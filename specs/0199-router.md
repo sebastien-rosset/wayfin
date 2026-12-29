@@ -141,6 +141,11 @@ the check blocked the way keeps the answers of the legs already tested (criterio
 what is left to the goal by 1.1 (criterion 20) took them to 36 s and 12.5 s: the 79 NM route is 0.04 %
 longer, 79.10 NM, and the 31 NM route 1.6 % longer, 32.33 NM. Making it faster: #809.
 
+On 2026-12-29, with the binding limits and traffic schemes in (same kind of machine), the 79 NM took
+51 s and the 32 NM 23 s. Keeping the graph (criterion 21) took them to 47 s and 16 s with the same
+routes; the estimate over the water (criterion 22) to 28 s and 11 s, with routes a little shorter
+(79.46 NM and 32.18 NM, from 79.55 and 32.56).
+
 ## Decisions
 
 Ordered by cost of changing later. Merging accepts them as written.
