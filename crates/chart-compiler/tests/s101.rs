@@ -31,7 +31,7 @@ fn every_iho_s101_test_cell_is_read() {
     let mut features = 0;
     for path in &found {
         let bytes = std::fs::read(path).unwrap();
-        let read = chart_compiler::s101::read_cell(&bytes, None)
+        let read = chart_compiler::s101::read_cell(&bytes, None, &[])
             .unwrap_or_else(|why| panic!("{}: {why:?}", path.display()));
         features += read.cell.features().len();
     }
