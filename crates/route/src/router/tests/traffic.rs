@@ -115,3 +115,16 @@ fn a_lane_is_followed_in_its_direction_or_kept_clear_of() {
     let [east, _] = east_within(&places, 500.0, -200.0, 1500.0, 200.0);
     assert!(east < 100.0, "{east} {places:?}");
 }
+
+// Criterion 2: an end that lies in a zone is reached, without sailing along the zone to it.
+#[test]
+fn an_end_in_a_zone_is_reached_without_sailing_along_it() {
+    let chart = with([
+        zone(300.0, -100.0, 3_000.0, 100.0),
+        lane(300.0, 100.0, 3_000.0, 400.0, "270"),
+        lane(300.0, -400.0, 3_000.0, -100.0, "90"),
+    ]);
+    let (places, _) = route(&by_day(), &chart);
+    let [along, _] = east_within(&places, 300.0, -100.0, 3_000.0, 100.0);
+    assert!(along <= 500.0, "{along} {places:?}");
+}
