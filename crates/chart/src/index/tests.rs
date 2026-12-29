@@ -446,11 +446,13 @@ fn all_the_way_round_and_crowded_boundaries_are_refused() {
         east: 180.0,
     };
     assert_eq!(try_build(&world, &[]).err(), Some(Refused::Area));
+    // Each time round a little further on, so that no two of the boundaries are the same one.
     let ring = (0..30_000)
         .map(|i| {
+            let further = f64::from(i / 77) * 2e-4;
             p(
-                50.0 + f64::from(i % 7) * 0.1,
-                50.0 + f64::from(i % 11) * 0.1,
+                50.0 + f64::from(i % 7) * 0.1 + further,
+                50.0 + f64::from(i % 11) * 0.1 + further,
             )
         })
         .collect();
