@@ -64,8 +64,9 @@ No UI. No new dependency.
 
 ## Budgets
 
-`coastal_route_s_max_pi5` is not met today (SPEC-0199). The implementation records the times of the
-NOAA routes before and after.
+`coastal_route_s_max_pi5` is not met today (SPEC-0199). NOAA routes, release build, without and with
+the preference, on a cloud x86-64 machine: Brisbane Marina to Santa Cruz 194 and 195 s, across Puget
+Sound 72 and 93 s, Tacoma Narrows 42 and 42 s, the marina berth 17 and 17 s.
 
 ## Decisions
 
@@ -75,8 +76,8 @@ Ordered by cost of changing later. Merging accepts them as written.
    Alternative: work it out at each check from the areas near the leg, which can differ between two
    legs of one channel. Cost if wrong: a cell has to be added again when the rule changes.
 2. **The preference weighs the search only.** Alternative: a bonus on a finished route, which the
-   search would not find. Cost: where an area holds a dredged area, the search looks at more places,
-   since the distance to the goal says less about the cost.
+   search would not find. A leg is weighed when it is put forward, before it is looked at; weighed
+   after, the Santa Cruz route took twice as long.
 3. **A route may run along the edge of a channel.** Keeping to the starboard side is #804.
 
 ## Tests
@@ -84,7 +85,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
 | 1 | `database` `chart::tests` | unit |
-| 2 to 7 | `route::router::tests::channel` | unit |
+| 2, 4 to 7 | `route::router::tests::channel` | unit |
 | 3 | `route::check::tests` | unit |
 | 8 | `route::profile::tests` | unit |
 
