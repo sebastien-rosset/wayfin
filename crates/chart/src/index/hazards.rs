@@ -38,6 +38,12 @@ pub enum Hazard {
         /// The depth that is needed.
         required: f64,
     },
+    /// A rock, wreck or obstruction shallower than this many metres, or of no known depth. Such
+    /// a thing is also [`Hazard::Shallow`].
+    Danger {
+        /// The depth that is needed.
+        required: f64,
+    },
     /// Unsurveyed water.
     Unsurveyed,
     /// A structure in the water.
@@ -53,6 +59,8 @@ pub enum Hazard {
 enum Kind {
     Land,
     Depth(f64),
+    /// A rock, wreck or obstruction, by its depth.
+    Danger(f64),
     Unsurveyed,
     Structure,
     LitMark,
@@ -62,7 +70,10 @@ enum Kind {
 impl Kind {
     fn is(self, wanted: Hazard) -> bool {
         match (self, wanted) {
-            (Self::Depth(depth), Hazard::Shallow { required }) => depth < required,
+            (Self::Depth(depth), Hazard::Shallow { required })
+            | (Self::Danger(depth), Hazard::Shallow { required } | Hazard::Danger { required }) => {
+                depth < required
+            }
             (Self::Land, Hazard::Land)
             | (Self::Unsurveyed, Hazard::Unsurveyed)
             | (Self::Structure, Hazard::Structure)
@@ -260,7 +271,7 @@ fn kind_of(feature: &Stored<'_>, lit: bool) -> Option<(Kind, bool)> {
         Class::Soundings => (Kind::Depth(f64::NEG_INFINITY), false),
         Class::DepthContour => (Kind::Depth(given(&values.contour_depth)), false),
         Class::UnderwaterRock | Class::Wreck | Class::Obstruction => {
-            (Kind::Depth(given(&values.sounding_depth)), true)
+            (Kind::Danger(given(&values.sounding_depth)), true)
         }
         Class::Land | Class::Coastline => (Kind::Land, false),
         Class::UnsurveyedArea => (Kind::Unsurveyed, false),

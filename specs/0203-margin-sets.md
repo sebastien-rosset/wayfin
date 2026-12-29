@@ -34,6 +34,7 @@ length = 1000.0
 | 2 to 4 | `route::router::tests` (`a_way_that_keeps_what_is_wanted_is_taken_without_a_warning`, `a_gap_narrower_than_wanted_is_taken_with_a_warning`, `a_gap_narrower_than_the_minimum_is_the_least_bad_way`, `the_depth_under_the_keel_is_given_up_in_steps`) | unit |
 | 5, 6 | `route::router::tests::close` | unit |
 | 13 | `route::router::tests::margins::the_depth_under_the_keel_is_given_up_in_steps` | unit |
+| 7 | `route::router::tests::berth` | unit |
 | `land` | 50 | 25 | 0.5 |
 | `dangers` | 50 | 25 | 0.5 |
 | `lit_marks` | 20 | 10 | 0.5 |
@@ -51,7 +52,7 @@ minima and the close-quarters values are the same day and night.
 
 ## Acceptance criteria
 
-Not implemented: #815, criteria 7 to 12
+Not implemented: #815, criteria 8 to 12
 
 1. **Given** a profile document with the two tables, **then** each set has the values stated and
    Standard's where it states none; a minimum above its wanted value, a value outside its limits or
@@ -90,7 +91,10 @@ does it lower the margins in the larger one: three steps between wanted and mini
 last is the minimum), then half the minimum, a quarter and nothing, found by halving. In the way
 found, a metre below wanted counts as 1,000, and a metre below the minimum or in close quarters as
 1,000,000, so that a leg keeps the wanted values wherever it can. Close quarters come between the
-minimum and half of it, and only for a leg within `length` of an end, as the crow flies. A zone
+minimum and half of it, and only for a leg within `length` of an end, as the crow flies. A berth
+(criterion 7) comes last, also only near an end: no clearance, and a charted depth of an area of
+at least three quarters, half, a quarter of the draft, then any, unsurveyed included. The highest
+that gives a way is taken. The check does not find such a route clear. A zone
 margin of nothing asks no margin of any zone of confidence, of position or of depth.
 
 No UI. No new dependency. The work is in four pull requests, in this order: the profile (criterion

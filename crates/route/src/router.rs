@@ -8,6 +8,7 @@ mod search;
 mod tests;
 mod water;
 
+use chart::model::Class;
 use engine_api::{
     Area, ChartQueryError, CheckLimits, CheckPoint, CheckedLeg, CloseQuarters, Finding,
     FindingKind, LegMethod, Margins, NoRoute, RouteCheck, RouteTiming,
@@ -56,7 +57,7 @@ pub struct Problem {
 /// The answer.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Solved {
-    /// A route that the check found clear.
+    /// A route. The check finds it clear, but for what `warnings` names in a berth.
     Route {
         /// From the start to the goal.
         points: Vec<CheckPoint>,
@@ -123,6 +124,21 @@ fn points_of(places: &[Position]) -> Vec<CheckPoint> {
         .collect()
 }
 
+/// Whether a finding is what a berth may give up (SPEC-0203, criterion 7): the charted depth of an
+/// area, unknown depth, unsurveyed water and a chart too coarse. A rock, a wreck, land and all
+/// else are never given.
+fn given_up(finding: &Finding) -> bool {
+    let of_an_area = !matches!(
+        finding.class,
+        Some(Class::UnderwaterRock | Class::Wreck | Class::Obstruction)
+    );
+    match finding.kind {
+        FindingKind::Shallow { .. } | FindingKind::UnknownDepth => of_an_area,
+        FindingKind::Unsurveyed | FindingKind::CoarseChart => true,
+        _ => false,
+    }
+}
+
 /// A line with its legs' times and what the check says of it.
 struct Checked {
     points: Vec<CheckPoint>,
@@ -184,7 +200,18 @@ fn attempt(
             Err(why) => return Ok(Err(why)),
         };
         let found = checked(problem, &way.places, &way.levels, source)?;
-        if found.check.clear {
+        // A leg in a berth may rest on what the check does not find clear; it is warned of.
+        let barred: Vec<Finding> = found
+            .check
+            .findings
+            .iter()
+            .filter(|finding| {
+                let level = way.levels.get(finding.leg).copied().unwrap_or(0);
+                finding.kind.blocks() && !(level >= levels::BERTH && given_up(finding))
+            })
+            .cloned()
+            .collect();
+        if barred.is_empty() && !found.check.truncated {
             let total = way
                 .places
                 .windows(2)
@@ -201,7 +228,7 @@ fn attempt(
                 warnings: found.warnings,
             })));
         }
-        if !water.rule_out(&found.check.findings, problem) {
+        if !water.rule_out(&barred, problem) {
             break;
         }
     }
@@ -257,7 +284,13 @@ fn at_end(
     if passage.is_empty() {
         return Ok(passage);
     }
-    found(levels::CLOSE)
+    if found(levels::CLOSE)?.is_empty() {
+        return Ok(Vec::new());
+    }
+    // Or in a berth that even they do not keep.
+    let mut barred = found(levels::LOWEST)?;
+    barred.retain(|finding| !given_up(finding));
+    Ok(barred)
 }
 
 /// The box of the start and the goal, widened; none when they do not fit in [`SPAN`].

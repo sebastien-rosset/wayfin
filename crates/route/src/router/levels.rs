@@ -12,11 +12,32 @@ pub(super) const MINIMUM: u8 = 4;
 /// The level of close quarters.
 pub(super) const CLOSE: u8 = 5;
 
-/// The lowest level: nothing kept but the boat's own width and draft.
-pub(super) const LOWEST: u8 = 8;
+/// The lowest level at sea: nothing kept but the boat's own width and draft.
+pub(super) const LOWEST_AT_SEA: u8 = 8;
+
+/// The first level of a berth: near an end, a charted depth of an area may be less than the draft.
+pub(super) const BERTH: u8 = 9;
+
+/// The lowest level.
+pub(super) const LOWEST: u8 = 12;
+
+/// The part of the draft that the charted depth of an area has at least, at each level of a berth;
+/// at the last any depth, drying, unknown or unsurveyed.
+const FLOORS: [f64; (LOWEST - BERTH) as usize] = [0.75, 0.5, 0.25];
 
 /// The part of the minimum that is left at each level below it.
-const BELOW: [f64; (LOWEST - CLOSE) as usize] = [0.5, 0.25, 0.0];
+const BELOW: [f64; (LOWEST_AT_SEA - CLOSE) as usize] = [0.5, 0.25, 0.0];
+
+/// The least charted depth of an area at a level of a berth, in metres; none above those levels,
+/// where the boat's draft and margins say.
+pub(super) fn floor(draft: f64, level: u8) -> Option<f64> {
+    let at = usize::from(level.checked_sub(BERTH)?);
+    Some(
+        FLOORS
+            .get(at)
+            .map_or(f64::NEG_INFINITY, |part| part * draft),
+    )
+}
 
 /// The wanted limits at a level.
 pub(super) fn lowered(wanted: CheckLimits, problem: &Problem, level: u8) -> CheckLimits {

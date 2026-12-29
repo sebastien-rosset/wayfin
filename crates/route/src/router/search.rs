@@ -36,12 +36,16 @@ const HALVINGS: usize = 8;
 const BELOW_WANTED: f64 = 1_000.0;
 const BELOW_MINIMUM: f64 = 1_000_000.0;
 
+/// And what one in a berth counts for.
+const BERTH: f64 = 1_000_000_000.0;
+
 /// What a metre of a leg of the level counts for.
 fn weight(level: u8) -> f64 {
     match level {
         0 => 1.0,
         1..=levels::MINIMUM => BELOW_WANTED,
-        _ => BELOW_MINIMUM,
+        levels::CLOSE..=levels::LOWEST_AT_SEA => BELOW_MINIMUM,
+        _ => BERTH,
     }
 }
 
@@ -131,6 +135,7 @@ impl Graph {
         if lowest >= levels::CLOSE {
             floats.under_keel = floats.under_keel.min(problem.close.margins.under_keel);
         }
+        let floor = levels::floor(floats.draft, lowest);
         let triangles = water.triangles();
         let mut graph = Self {
             places: ends.to_vec(),
@@ -148,7 +153,7 @@ impl Graph {
                     }
                 }
             }
-            if !Water::navigable(triangle, &floats) {
+            if !Water::navigable(triangle, &floats, floor) {
                 continue;
             }
             for side in 0..3_u8 {
@@ -159,7 +164,7 @@ impl Graph {
                 let Some(other) = triangles.get(next) else {
                     continue;
                 };
-                if next < number || !Water::navigable(other, &floats) {
+                if next < number || !Water::navigable(other, &floats, floor) {
                     continue;
                 }
                 let corner = |i: u8| triangle.corners.get(usize::from(i % 3)).copied();
@@ -422,7 +427,9 @@ pub(super) fn way(problem: &Problem, water: &Water, lowest: u8) -> Result<Option
         let clear = |kept: u8| {
             let one = problem.limits_at(from, so_far, kept);
             let other = problem.limits_at(to, far, kept);
-            water.clear(first, second, &one) && (one == other || water.clear(first, second, &other))
+            let floor = levels::floor(one.draft, kept);
+            water.clear(first, second, &one, floor)
+                && (one == other || water.clear(first, second, &other, floor))
         };
         // Close quarters are only near an end.
         let near = |end: Position| {
@@ -430,14 +437,16 @@ pub(super) fn way(problem: &Problem, water: &Water, lowest: u8) -> Result<Option
                 .into_iter()
                 .all(|place| length(end, place) <= problem.close.length)
         };
-        // Wanted, the minimum, close quarters, then the lowest that is searched, each once.
+        // Wanted, the minimum, close quarters, the lowest at sea, then a berth, each once.
         let minimum = lowest.min(levels::MINIMUM);
-        let close = lowest >= levels::CLOSE && ends.into_iter().any(near);
+        let ending = ends.into_iter().any(near);
+        let at_sea = lowest.min(levels::LOWEST_AT_SEA);
         let tried = [
             Some(0),
             (minimum > 0).then_some(minimum),
-            close.then_some(levels::CLOSE),
-            (lowest > levels::CLOSE).then_some(lowest),
+            (ending && lowest >= levels::CLOSE).then_some(levels::CLOSE),
+            (at_sea > levels::CLOSE).then_some(at_sea),
+            (ending && lowest >= levels::BERTH).then_some(lowest),
         ];
         tried.into_iter().flatten().find(|&kept| clear(kept))
     };
