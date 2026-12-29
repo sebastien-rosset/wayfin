@@ -1,0 +1,108 @@
+//! SPEC-0203, criterion 14: what a client saves of a planned route.
+
+use geodesy::{Distance, Position};
+
+use super::*;
+use crate::FindingKind;
+
+fn profile() -> RoutingProfile {
+    let settings = ProfileSettings {
+        under_keel: 0.5,
+        overhead: 1.0,
+        land: 50.0,
+        dangers: 50.0,
+        lit_marks: 20.0,
+        unlit_marks: 30.0,
+        structures: 20.0,
+        zone_margin: 500.0,
+        lane_angle: 0.5,
+        cable_margin: None,
+    };
+    let margins = Margins {
+        under_keel: 0.3,
+        land: 25.0,
+        dangers: 25.0,
+        lit_marks: 10.0,
+        unlit_marks: 15.0,
+        structures: 10.0,
+        zone_margin: 50.0,
+    };
+    RoutingProfile {
+        id: "standard".to_owned(),
+        name: "Standard".to_owned(),
+        settings,
+        night: settings,
+        minimum: margins,
+        close_quarters: CloseQuarters {
+            margins,
+            length: 2_000.0,
+        },
+        less_safe: Vec::new(),
+    }
+}
+
+#[test]
+fn each_point_has_the_set_and_the_warnings_of_the_leg_that_ends_there() {
+    let place = |longitude| Position::from_degrees(10.0, longitude).unwrap();
+    let sets = [LegSet::CloseQuarters, LegSet::Passage];
+    let warning = |leg, metres| Finding {
+        leg,
+        kind: FindingKind::Land,
+        position: place(1.0),
+        along: Distance::from_metres(1.0),
+        distance: Distance::from_metres(metres),
+        cell: None,
+        place: None,
+        class: None,
+        from_data_quality: false,
+    };
+    let point = |longitude, set| CheckPoint {
+        position: place(longitude),
+        method: LegMethod::Rhumb,
+        set,
+    };
+    let planned = PlannedRoute {
+        points: vec![
+            point(1.0, None),
+            point(2.0, Some(sets[0])),
+            point(3.0, Some(sets[1])),
+        ],
+        length: Distance::from_metres(2.0),
+        checked: CheckedRoute {
+            profile: profile(),
+            legs: sets
+                .into_iter()
+                .map(|set| CheckedLeg {
+                    departs: None,
+                    arrives: None,
+                    night: false,
+                    set: Some(set),
+                })
+                .collect(),
+            check: RouteCheck::default(),
+            warnings: vec![warning(1, 7.0), warning(0, 3.0), warning(1, 9.0)],
+        },
+    };
+    let kept: Vec<_> = planned
+        .route_points()
+        .into_iter()
+        .map(|point| {
+            point.margins.map(|margins| {
+                let distances: Vec<_> = margins
+                    .warnings
+                    .iter()
+                    .map(|found| found.distance.metres())
+                    .collect();
+                (margins.set, distances)
+            })
+        })
+        .collect();
+    assert_eq!(
+        kept,
+        [
+            None,
+            Some((sets[0], vec![3.0])),
+            Some((sets[1], vec![7.0, 9.0])),
+        ]
+    );
+}

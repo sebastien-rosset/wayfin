@@ -217,3 +217,42 @@ fn a_leg_that_simplifying_changes_loses_its_margins() {
         .collect();
     assert_eq!(kept, [None, passage(), None]);
 }
+
+#[test]
+fn only_the_engines_own_margins_of_a_point_are_read() {
+    let of = |route: &str, point: &str| {
+        let file = format!(
+            r#"<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1" xmlns:x="{}" xmlns:o="urn:other"><rte><name>Out</name><extensions>{route}</extensions><rtept lat="1" lon="1"/><rtept lat="2" lon="2"><extensions>{point}</extensions></rtept></rte></gpx>"#,
+            crate::gpx::NAMESPACE
+        );
+        read(file.as_bytes()).unwrap()
+    };
+    let margins = |found: &crate::gpx::Document| found.routes[0].data.points[1].margins.clone();
+    // Another program's elements of the same names, and ours where they mean nothing.
+    for (route, point) in [
+        ("", r#"<o:margins set="passage"/>"#),
+        (r#"<x:margins set="passage"/>"#, ""),
+    ] {
+        let found = of(route, point);
+        assert_eq!(
+            (margins(&found), found.dropped),
+            (None, 1),
+            "{route}{point}"
+        );
+    }
+    let other = r#"<x:margins set="passage"><o:warning kind="reef"/></x:margins>"#;
+    let kept = margins(&of("", other)).unwrap();
+    assert_eq!(kept.warnings, []);
+    // One warning too many is refused as it is read, before the route is made.
+    let many =
+        r#"<x:warning kind="land" lat="1.5" lon="1.5" distance="3"/>"#.repeat(MAX_FINDINGS + 1);
+    let found = of(
+        "",
+        &format!(r#"<x:margins set="passage">{many}</x:margins>"#),
+    );
+    assert!(
+        found.skipped[0].contains("a leg's warnings cannot be read"),
+        "{:?}",
+        found.skipped
+    );
+}
