@@ -117,3 +117,10 @@ fn a_channel_with_water_to_spare_beside_it_is_not_preferred() {
     let (points, _) = past_in(4.4, 1.0, 20.0, 150.0, 350.0);
     assert!(goes_north_to(&points, 150.0), "{points:?}");
 }
+
+/// SPEC-0204, criterion 5: the preference is a share of the metres outside.
+#[test]
+fn a_slight_preference_does_not_take_a_longer_channel() {
+    let (points, _) = past(0.01, 20.0, 150.0, 350.0);
+    assert_eq!(points.len(), 2, "{points:?}");
+}

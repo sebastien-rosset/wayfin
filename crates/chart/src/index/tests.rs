@@ -4,6 +4,7 @@ use engine_api::{Area, ChartValue};
 use geodesy::{Position, geodesic};
 use proptest::prelude::*;
 
+mod dredged;
 mod geometry;
 
 use super::*;

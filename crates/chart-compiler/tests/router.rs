@@ -125,7 +125,7 @@ fn at((latitude, longitude): Place) -> Position {
 
 fn solved(store: &Store, (start, goal): (Place, Place), limits: CheckLimits) -> Solved {
     let problem = Problem {
-        channel_preference: 0.25,
+        channel_preference: 1.0,
         start: at(start),
         goal: at(goal),
         day: limits,
