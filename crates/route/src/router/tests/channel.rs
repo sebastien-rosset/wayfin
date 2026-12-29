@@ -44,3 +44,48 @@ fn a_route_stays_in_a_channel_whose_depth_is_taken_and_says_so() {
         .any(|f| f.kind == FindingKind::DredgedDepthTaken { depth: 20.0 });
     assert!(noted, "{:?}", check.findings);
 }
+
+/// The route in water of 20 m past a channel of charted depth between `south` and `north`.
+fn past(preference: f64, taken: f64, south: f64, north: f64) -> (Vec<Position>, f64) {
+    let problem = Problem {
+        channel_preference: preference,
+        ..by_day()
+    };
+    route(&problem, &channel(20.0, taken, south, north))
+}
+
+/// Whether the route goes as far north as the channel.
+fn goes_north_to(points: &[Position], south: f64) -> bool {
+    points
+        .iter()
+        .any(|&point| point.latitude_degrees() >= at(0.0, south).latitude_degrees())
+}
+
+/// SPEC-0204, criteria 4 and 7.
+#[test]
+fn a_channel_that_is_a_little_longer_is_taken() {
+    let (points, length) = past(0.25, 20.0, 150.0, 350.0);
+    assert!(goes_north_to(&points, 150.0), "{points:?}");
+    let sailed: f64 = points
+        .windows(2)
+        .map(|pair| super::super::length(pair[0], pair[1]))
+        .sum();
+    assert!((length - sailed).abs() < 0.001, "{length} {sailed}");
+    assert!(length < 2500.0, "{length}");
+}
+
+/// SPEC-0204, criterion 5.
+#[test]
+fn a_channel_too_far_off_or_with_no_preference_is_left() {
+    for (preference, south) in [(0.25, 600.0), (0.0, 150.0)] {
+        let (points, _) = past(preference, 20.0, south, south + 200.0);
+        assert_eq!(points.len(), 2, "{preference} {south}: {points:?}");
+    }
+}
+
+/// SPEC-0204, criterion 6.
+#[test]
+fn a_channel_too_shallow_is_kept_out_of() {
+    let (points, length) = past(1.0, 1.0, -100.0, 100.0);
+    assert!(points.len() > 2 && length > 2000.0, "{points:?}");
+}
