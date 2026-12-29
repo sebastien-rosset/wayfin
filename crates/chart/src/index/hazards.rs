@@ -499,7 +499,7 @@ impl Hazards {
             let corners = triangle.corners.map(|at| flat.xy(at));
             let next = corners.iter().cycle().skip(1);
             for ((&a, &b), neighbour) in corners.iter().zip(next).zip(triangle.neighbours) {
-                if !unknown(neighbour) {
+                if !unknown(neighbour.map(|n| n as usize)) {
                     self.push(a, b, kind);
                 }
             }

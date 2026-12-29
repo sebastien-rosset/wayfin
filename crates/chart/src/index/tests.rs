@@ -277,12 +277,12 @@ fn an_island_in_a_sea_and_the_edge_of_the_chart() {
     assert_eq!(water_at(&index, 90.0, 50.0), Water::Uncovered);
     for (number, triangle) in index.triangles().iter().enumerate() {
         for (edge, neighbour) in triangle.neighbours.iter().enumerate() {
-            let Some(other) = neighbour.map(|n| &index.triangles()[n]) else {
+            let Some(other) = neighbour.map(|n| &index.triangles()[n as usize]) else {
                 continue;
             };
             let (a, b) = (triangle.corners[edge], triangle.corners[(edge + 1) % 3]);
             assert!(other.corners.contains(&a) && other.corners.contains(&b));
-            assert!(other.neighbours.contains(&Some(number)));
+            assert!(other.neighbours.contains(&u32::try_from(number).ok()));
         }
     }
 }
