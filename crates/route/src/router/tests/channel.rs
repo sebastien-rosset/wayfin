@@ -34,7 +34,8 @@ fn a_route_stays_in_a_channel_whose_depth_is_taken_and_says_so() {
         goal: at(2000.0, 250.0),
         ..by_day()
     };
-    let Solved::Route { points, check, .. } = solve(&problem, &chart, &Kept::default()).unwrap()
+    let Solved::Route { points, check, .. } =
+        solve(&problem, &chart, &Kept::default(), &|| None).unwrap()
     else {
         panic!("no route")
     };

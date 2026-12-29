@@ -238,7 +238,7 @@ impl Found {
 }
 
 fn solved(problem: &Problem, chart: &Chart) -> Result<Found, NoRoute> {
-    match solve(problem, chart, &Kept::default()).expect("solved") {
+    match solve(problem, chart, &Kept::default(), &|| None).expect("solved") {
         Solved::Route {
             points,
             warnings,
@@ -381,7 +381,10 @@ fn there_is_no_route_out_of_a_closed_basin() {
         };
         // The answer names the breakwater.
         assert_eq!(
-            closing.iter().map(|found| found.class).collect::<Vec<_>>(),
+            closing
+                .iter()
+                .map(|named| named.found.class)
+                .collect::<Vec<_>>(),
             [Some(Class::ShorelineConstruction)]
         );
     }

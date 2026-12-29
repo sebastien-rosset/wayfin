@@ -77,7 +77,7 @@ macro_rules! settings {
         /// What a profile document is made of.
         pub const DOCUMENT: DocumentType = DocumentType {
             title: "routing profile",
-            fields: &[NAME, CABLE_MARGIN, CHANNEL_PREFERENCE, $(Field {
+            fields: &[NAME, CABLE_MARGIN, CHANNEL_PREFERENCE, SOLVE_TIME_LIMIT, $(Field {
                 name: stringify!($field),
                 kind: Kind::Number { unit: $unit, min: $min, max: $max },
                 required: false,
@@ -193,6 +193,24 @@ const CHANNEL_PREFERENCE: Field = Field {
                   length: 0 for no preference.",
 };
 
+/// The longest a solve may take (ADR-0020). Not among the settings of the macro: it says nothing of
+/// the boat's safety, and is the same day and night.
+const SOLVE_TIME_LIMIT: Field = Field {
+    name: "solve_time_limit",
+    kind: Kind::Number {
+        unit: "s",
+        min: 1.0,
+        max: USUAL_SECONDS,
+    },
+    required: false,
+    default: Some(Literal::Number(USUAL_SECONDS)),
+    description: "The longest a route may be searched for.",
+};
+
+/// Standard's time limit, and the longest a profile may state (SPEC-0206): a backstop, long so
+/// that it does not get in the way.
+const USUAL_SECONDS: f64 = 600.0;
+
 /// The least, the greatest and the usual lane angle: 5°, 45° and 30°.
 const LEAST_ANGLE: f64 = 5_f64.to_radians();
 const MOST_ANGLE: f64 = std::f64::consts::FRAC_PI_4;
@@ -249,6 +267,7 @@ fn profile(
     table: Option<&Record>,
     minimum: Margins,
     close_quarters: CloseQuarters,
+    solve_time_limit: f64,
 ) -> RoutingProfile {
     let night = at_night(&day, table);
     let mut less_safe = less_safe(&day, &night);
@@ -261,6 +280,7 @@ fn profile(
         night,
         minimum,
         close_quarters,
+        solve_time_limit,
     }
 }
 
@@ -284,6 +304,7 @@ pub fn standard() -> RoutingProfile {
         None,
         sets::STANDARD_MINIMUM,
         sets::STANDARD_CLOSE_QUARTERS,
+        USUAL_SECONDS,
     )
 }
 
@@ -312,6 +333,9 @@ pub fn read(id: &str, text: &str) -> Result<RoutingProfile, Vec<String>> {
         document.table(NIGHT).first(),
         minimum,
         sets::close_quarters(document.table(sets::CLOSE_QUARTERS.name).first()),
+        fields
+            .number(SOLVE_TIME_LIMIT.name)
+            .unwrap_or(USUAL_SECONDS),
     ))
 }
 

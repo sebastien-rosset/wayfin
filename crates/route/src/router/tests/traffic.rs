@@ -102,7 +102,7 @@ fn a_zone_that_closes_the_way_is_named() {
     let NoRoute::NoWay(closing) = &why else {
         panic!("{why:?}");
     };
-    let classes: Vec<_> = closing.iter().map(|found| found.class).collect();
+    let classes: Vec<_> = closing.iter().map(|named| named.found.class).collect();
     assert_eq!(classes, [Some(Class::TrafficSeparationZone)]);
 }
 

@@ -446,6 +446,7 @@ pub(crate) fn build(
     area: &Area,
     features: &[Stored<'_>],
     detail: &Detail,
+    halted: &dyn Fn() -> bool,
 ) -> Option<Vec<Triangle>> {
     let Ok(corner) = Position::from_degrees(area.north, area.east) else {
         return Some(Vec::new());
@@ -501,6 +502,10 @@ pub(crate) fn build(
         }
     }
 
+    // None where halted: the caller asks that before it reads anything into it.
+    if halted() {
+        return None;
+    }
     let mut cdt = triangulate(
         &segments,
         [
@@ -511,6 +516,9 @@ pub(crate) fn build(
         ]
         .map(|(x, y)| Xy { x, y }),
     )?;
+    if halted() {
+        return None;
+    }
     // Given back before the triangles are made: with them it is the most that is held.
     drop(segments);
     // In strips gone along from south to north, so that `spade` finds each place at once.
