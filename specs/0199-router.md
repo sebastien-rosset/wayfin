@@ -62,6 +62,10 @@ No route says why:
 - The route is then checked (SPEC-0193). What the check blocks that the index does not know (things
   overhead, areas that may not be entered, a lane against its direction, too coarse a chart) is ruled
   out and the search repeated, at most 20 times.
+- In a traffic lane the search is stricter than the check. A leg runs within the lane angle of the
+  lane's direction, or crosses it at no less than the lane angle short of square and no more than
+  square: it never makes way against the lane. A leg from a start or goal that is in the lane is
+  left as the check has it.
 
 The same problem on the same store gives the same answer.
 
@@ -93,6 +97,8 @@ The same problem on the same store gives the same answer.
 14. **Given** an area solved before and no chart changed since, **then** its routing index is not
     built again and the answer is the same as without it; **given** a chart added, changed or
     removed, **then** it is built again. What is kept has a limit, the longest unused going first.
+15. **Given** a lane from shore to shore against the way, **then** there is no route: none is made
+    through it in zigzags.
 
 ## Design
 
@@ -136,7 +142,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
-| 1 to 11, 13, 14 | `route::router::tests` | unit, on features built in the test |
+| 1 to 11, 13 to 15 | `route::router::tests` | unit, on features built in the test |
 | 10 | `crates/engine/tests/charts/router.rs` | integration, on a compiled store |
 | 12 | `crates/chart-compiler/tests/router.rs` | integration, on the NOAA cells; nightly, in release |
 
