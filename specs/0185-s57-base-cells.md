@@ -169,7 +169,7 @@ largest NOAA cell and all of them, on the machine it names.
 Ordered by cost of changing later. Merging accepts them as written.
 
 1. **The model has the engine's own kinds and typed values, and keeps the source's codes and text
-   beside them.** Alternative: the model is S-57 (acronyms and attribute strings), and S-101 is
+   beside them.** (SPEC-0202 changes this: S-101 names become the model.) Alternative: the model is S-57 (acronyms and attribute strings), and S-101 is
    translated into it later. That is less code now, but every consumer then parses strings and decides
    for itself what an empty one means, and S-101's structured attributes do not fit. Cost if wrong: the
    kinds are a layer nobody needed. The list grows as specs need more; it is closed so that a new kind
