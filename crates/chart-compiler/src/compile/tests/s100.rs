@@ -259,3 +259,35 @@ fn a_support_file_named_by_uri_is_kept() {
         .unwrap();
     assert_eq!(kept.as_deref(), Some(&b"note"[..]));
 }
+
+#[test]
+fn a_cancellation_with_records_and_a_withdrawal_of_nothing() {
+    // Criteria 4 and 6: an edition 0 file that also changes records cancels nothing.
+    let dir = Dir::new();
+    compiled(&dir, &[listed(BASE, cell("3.0"))]);
+    let mut built = Built::new();
+    built.edition = "0.1";
+    built.feature(1, "LandArea", &[], &[]);
+    compiled(&dir, &[listed(UPDATE, Some(built.bytes()))]);
+    assert!(stored(&dir).is_some());
+
+    // A withdrawal of a cell that is not held says so; an update beside it is still looked at.
+    let withdrawn = || Listed {
+        extra: "<purpose>cancellation</purpose>",
+        ..listed(BASE, None)
+    };
+    let empty = Dir::new();
+    assert_eq!(only(&compiled(&empty, &[withdrawn()])), Outcome::Cancelled);
+    let report = compiled(&empty, &[withdrawn(), listed(UPDATE, cell("3.1"))]);
+    assert_eq!(only(&report), Outcome::UpdatesOnly { marked: false });
+
+    // A file whose number is not three digits is no dataset of a cell.
+    let report = compiled(&empty, &[listed("S-101/DATASET_FILES/X.abc", None)]);
+    assert_eq!(
+        only(&report),
+        Outcome::Refused {
+            why: Why::Product,
+            marked: false
+        }
+    );
+}
