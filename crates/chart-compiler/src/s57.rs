@@ -5,6 +5,7 @@ mod cell;
 mod codes;
 mod convert;
 pub(crate) mod crc;
+mod derived;
 pub(crate) mod iso8211;
 pub(crate) mod subfields;
 

@@ -3,7 +3,7 @@
 - **Charter job:** Plan, Navigate
 - **Owner:** product owner
 - **Decision records:** ADR-0006, ADR-0011, ADR-0014, ADR-0020, ADR-0030
-- **Issues:** #831 (tracker #715). Changes the model of SPEC-0185.
+- **Issues:** #831, #832 (tracker #715). Changes the model of SPEC-0185.
 
 ## User story
 
@@ -68,11 +68,33 @@ It runs after update files are applied (SPEC-0186), so updates still work on S-5
   a warning; it remains as written.
 - **No counterpart:** a class or attribute that S-101 lacks keeps its S-57 acronym as its name. No
   feature is dropped. The rules list each one with the reason.
-- **Derived attributes** that S-57 has no source for are not filled: #832.
+- **Derived attributes** that S-57 has no source for are derived: see below.
 
 A new edition of the catalogue needs a new download, `--accept`, and mending what is reported. A new
 edition of the guidance needs its list of changes read into the rules. Only a new kind of rule needs
 code.
+
+## Derived depths
+
+The IHO portrayal rules read two attributes that S-57 does not have, on `Obstruction`,
+`UnderwaterAwashRock` and `Wreck`. They are derived from the areas of the same cell that cover the
+hazard, as the S-101 Data Classification and Encoding Guide (edition 2.0.0, clauses 30.1 and 30.4)
+and S-65 Annex B (clauses 6.1.2 and 6.2) say. Nothing but portrayal reads them.
+
+- **Covered by:** the depth areas, dredged areas and unsurveyed areas that the hazard's point, line
+  or area meets.
+- **`surroundingDepth`:** the deepest charted minimum depth of the covering areas; 0 where only
+  unsurveyed areas cover it.
+- **`defaultClearanceDepth`:** only where no depth and no height is charted for the hazard. From the
+  guide's tables 30.1 to 30.3; their "least depth" is the shoalest minimum depth, and applies only
+  where every covering area charts one. Where the tables have no row (a wreck of category 1 that
+  covers and uncovers in unsurveyed water) it is -15, the most cautious value in them. A category
+  that is written and unknown is not the same as none.
+- **A dredged area with no charted depth** counts as unknown: the depth taken for it (SPEC-0204) is
+  our inference and is not written into a chart attribute.
+- **Bounded:** the work for one cell, and what is held for it, are limited. Past the work limit the
+  remaining hazards get neither; where the depth areas are more than may be held, all do, as a part
+  of them could miss the shoalest. Either way there is a warning.
 
 ## Consumers
 
@@ -107,6 +129,15 @@ code.
    by the input.
 9. **Given** the rules and the Feature Catalogue, **then** the generator writes the committed table
    from the rules, and refuses a name, path or value that the catalogue does not have.
+10. **Given** an obstruction, rock or wreck in a depth area, **then** it has `surroundingDepth`, and
+    no other feature does.
+11. **Given** a hazard with no charted depth or height, **then** it has the
+    `defaultClearanceDepth` of the guide's tables; with either, none.
+12. **Given** a hazard that meets two depth areas, **then** the deeper surrounds it and the shoaler
+    bounds its clearance.
+13. **Given** a hazard in unsurveyed water, in an area of unknown depth, or in none, **then** the
+    tables for unknown depth apply, or nothing is derived; and past the work limit of a cell the
+    remaining hazards get neither, with a warning.
 
 ## Budgets
 
@@ -144,10 +175,10 @@ Ordered by cost of changing later. Merging accepts them as written.
 | 7 | `chart-compiler` (both readers) and `route` tests | unit |
 | 8 | `crates/chart-compiler/fuzz` (`s57_cell`) | fuzz |
 | 9 | `tools/tests/test_gen_s101_tables.py` | unit |
+| 10 to 13 | `chart-compiler`, on cells built in the test | unit |
 
 ## Out of scope
 
-- Derived depths: #832.
 - What the guidance takes from standard phrases in `INFORM`, and from `CATZOC` into position and
   depth accuracy: #873.
 - Merging sector lights and reading their sectors: #819.
