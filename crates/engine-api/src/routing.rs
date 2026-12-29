@@ -260,3 +260,6 @@ pub enum NoRoute {
     /// No clear way was found.
     NoWay,
 }
+
+#[cfg(test)]
+mod tests;
