@@ -89,6 +89,8 @@ fn westbound_lane() -> Water {
     };
     Water {
         stopped: std::cell::Cell::default(),
+        answers: RefCell::default(),
+        tested: std::cell::Cell::default(),
         built: Arc::new(Built {
             index: Index::build(&area, &[], &[]).unwrap(),
             bars: vec![lane],
@@ -300,7 +302,10 @@ fn a_leg_is_tested_once_for_the_same_margins() {
     assert_eq!(water.clear(from, to, &limits, None), first);
     assert_eq!(water.tested.get(), 1);
     // Other margins, another floor and the other way are other questions.
-    let wider = CheckLimits { land: 60.0, ..limits };
+    let wider = CheckLimits {
+        land: 60.0,
+        ..limits
+    };
     water.clear(from, to, &wider, None);
     water.clear(from, to, &limits, Some(1.0));
     water.clear(to, from, &limits, None);
