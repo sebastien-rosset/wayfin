@@ -340,6 +340,18 @@ fn covered_water_of_no_charted_depth_is_a_shoal_of_unknown_depth() {
     let (west, east) = (at(25.0, 50.0), at(75.0, 50.0));
     assert_eq!(index.distance(west, west, required, 100.0), None);
     assert_eq!(index.distance(east, east, required, 100.0), Some(0.0));
+    // From outside it, the distance is to where it begins, anywhere along that.
+    let metres = geodesy::rhumb_line::inverse(at(45.0, 37.0), at(50.0, 37.0))
+        .distance
+        .metres();
+    for north in [13.0, 37.0, 50.0, 71.0] {
+        let beside = at(45.0, north);
+        let found = index.distance(beside, beside, required, 1_000.0);
+        assert!(
+            found.is_some_and(|found| found <= metres && found > metres - 5.0),
+            "{north}: {found:?} of {metres}"
+        );
+    }
 }
 
 #[test]
