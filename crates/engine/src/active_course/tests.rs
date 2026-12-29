@@ -15,6 +15,7 @@ fn stuck() -> (Keeper, Inputs) {
             name: "Mark".to_owned(),
             waypoint: None,
             leg: engine_api::Leg::default(),
+            margins: None,
         }],
         route: None,
         index: 0,

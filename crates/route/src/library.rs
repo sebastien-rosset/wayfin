@@ -2,11 +2,12 @@
 //! the types are in `engine-api`, and the `database` crate stores them.
 
 use engine_api::{
-    Fit, Invalid, Leg, LegMethod, LibraryError, MAX_MARKS, Route, Saved, Simplified, Simplify,
-    Track, Waypoint,
+    Fit, Invalid, Leg, LegMethod, LegWarning, LibraryError, MAX_FINDINGS, MAX_MARKS, Route, Saved,
+    Simplified, Simplify, Track, Waypoint,
 };
 use geodesy::{Leg as Line, LegKind};
 
+use crate::margins::kind_name;
 use crate::simplify::{self, Point};
 
 /// The most characters of a name.
@@ -67,9 +68,21 @@ pub fn check_route(route: &Route) -> Result<(), Invalid> {
     if route
         .points
         .first()
-        .is_some_and(|p| p.leg != Leg::default())
+        .is_some_and(|p| p.leg != Leg::default() || p.margins.is_some())
     {
         return Err(Invalid("first point's leg"));
+    }
+    let mut warnings = 0;
+    for margins in route.points.iter().filter_map(|p| p.margins.as_ref()) {
+        warnings += margins.warnings.len();
+        let kept = |w: &LegWarning| {
+            kind_name(&w.kind).is_some_and(|(_, value)| value.is_none_or(f64::is_finite))
+                && w.distance.metres() >= 0.0
+                && w.distance.metres().is_finite()
+        };
+        if warnings > MAX_FINDINGS || !margins.warnings.iter().all(kept) {
+            return Err(Invalid("leg warnings"));
+        }
     }
     for point in &route.points {
         text(&point.name, MAX_NAME, "point name")?;
@@ -177,7 +190,21 @@ pub fn simplified(saved: &Saved<Route>, request: &Simplify) -> Result<Simplified
         route: Route {
             name: saved.data.name.clone(),
             note: saved.data.note.clone(),
-            points: kept.iter().map(|&i| points[i].clone()).collect(),
+            points: kept
+                .iter()
+                .enumerate()
+                .map(|(at, &i)| {
+                    let mut point = points[i].clone();
+                    // Margins are of the leg they were worked out for, not of one that now runs
+                    // past points taken out.
+                    if at.checked_sub(1).and_then(|before| kept.get(before))
+                        != i.checked_sub(1).as_ref()
+                    {
+                        point.margins = None;
+                    }
+                    point
+                })
+                .collect(),
         },
         revision: saved.revision,
         kept,

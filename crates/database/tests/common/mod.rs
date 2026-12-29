@@ -35,6 +35,7 @@ pub fn route(name: &str, points: &[(f64, f64)]) -> Route {
                 name: String::new(),
                 waypoint: None,
                 leg: Leg::default(),
+                margins: None,
             })
             .collect(),
     }

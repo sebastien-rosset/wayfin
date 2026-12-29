@@ -33,6 +33,7 @@ fn route(data: &Path) -> (Id, Vec<RoutePoint>) {
         name: name.to_owned(),
         waypoint: None,
         leg: Leg::default(),
+        margins: None,
     };
     let points = vec![
         point(at(48.2, 11.516_667), "One"),

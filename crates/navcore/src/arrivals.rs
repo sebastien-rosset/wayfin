@@ -30,6 +30,7 @@ pub fn in_order(route: &Route, reversed: bool) -> Vec<RoutePoint> {
                 arrival_radius: stop.radius,
                 cross_track_limit: stop.cross_track_limit,
             },
+            margins: None,
         })
         .collect()
 }

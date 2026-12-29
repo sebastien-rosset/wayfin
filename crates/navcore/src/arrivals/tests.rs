@@ -21,6 +21,7 @@ fn point(name: &str, position: Position, method: LegMethod) -> RoutePoint {
             method,
             ..Leg::default()
         },
+        margins: None,
     }
 }
 

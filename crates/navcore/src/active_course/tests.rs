@@ -1,8 +1,8 @@
 //! Tests for SPEC-0143, criteria 1 to 9.
 
 use engine_api::{
-    ActiveCourse, Condition, CoursePoint, CourseRefused, Id, Leg, LegMethod, Monotonic, Route,
-    RoutePoint, Saved, SteerTo,
+    ActiveCourse, Condition, CoursePoint, CourseRefused, Id, Leg, LegMargins, LegMethod, LegSet,
+    Monotonic, Route, RoutePoint, Saved, SteerTo,
 };
 use geodesy::{Angle, Distance, Position};
 
@@ -47,6 +47,7 @@ fn point(position: Position, name: &str, radius: Option<f64>) -> RoutePoint {
             arrival_radius: radius,
             cross_track_limit: None,
         },
+        margins: None,
     }
 }
 
@@ -230,6 +231,45 @@ fn a_reversed_route_keeps_the_settings_of_each_leg() {
     assert_eq!(shown.destination.name, "Start");
     let near = off(here(48.0, -4.0), 0.0, 250.0);
     assert!(tick(&mut course, &mut alerts, 4, fix(near)).arrived);
+}
+
+// SPEC-0203, criterion 14: the set and warnings of a leg are those of the same water followed
+// backwards, and are saved with the course.
+#[test]
+fn the_margins_of_a_leg_are_kept_with_the_course_either_way() {
+    let margins = |set| LegMargins {
+        set,
+        warnings: Vec::new(),
+    };
+    let mut saved = route();
+    saved.data.points[1].margins = Some(margins(LegSet::CloseQuarters));
+    saved.data.points[2].margins = Some(margins(LegSet::Passage));
+    let kept = |reversed| {
+        let (mut course, mut alerts) = (Navigator::default(), Alerts::default());
+        course
+            .follow(
+                &saved,
+                reversed,
+                1,
+                Some(here(48.1, -3.9)),
+                &mut alerts,
+                secs(0),
+            )
+            .expect("followed");
+        let held = course.saved().expect("a course");
+        let mut restored = Navigator::default();
+        restored.restore(Some(held.clone()));
+        assert_eq!(restored.saved().as_ref(), Some(&held));
+        let sets: Vec<_> = held
+            .points
+            .iter()
+            .map(|point| point.margins.as_ref().map(|m| m.set))
+            .collect();
+        sets
+    };
+    let (close, passage) = (Some(LegSet::CloseQuarters), Some(LegSet::Passage));
+    assert_eq!(kept(false), [None, close, passage]);
+    assert_eq!(kept(true), [None, passage, close]);
 }
 
 // Criteria 4 and 6.

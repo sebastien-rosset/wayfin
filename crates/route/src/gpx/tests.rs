@@ -154,6 +154,7 @@ fn document() -> (Vec<Item<Waypoint>>, Vec<Item<Route>>) {
                     name: String::new(),
                     waypoint: Some(id('1')),
                     leg: Leg::default(),
+                    margins: None,
                 },
                 RoutePoint {
                     position: at(0.000_000_01, -179.999),
@@ -164,6 +165,7 @@ fn document() -> (Vec<Item<Waypoint>>, Vec<Item<Route>>) {
                         arrival_radius: Some(50.5),
                         cross_track_limit: Some(185.2),
                     },
+                    margins: None,
                 },
             ],
         },
