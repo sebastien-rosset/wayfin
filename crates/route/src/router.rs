@@ -497,10 +497,9 @@ fn closed_by(
     let limits = problem.limits_at(from, sailed, levels::LOWEST);
     let mut found = check_legs_within(&points_of(&line), &|_| limits, source)?.findings;
     found.retain(|finding| finding.kind.blocks());
-    let metres = length(from, to);
     let out = |finding: &Finding| {
         let along = finding.along.metres();
-        if back { metres - along } else { along }
+        if back { -along } else { along }
     };
     // What a berth gives up is named only where there is nothing else.
     Ok(found

@@ -268,7 +268,7 @@ fn shortest(graph: &Graph, level: Level<'_>) -> Result<Vec<Position>, Option<(Po
             (*reached, *dearness) = (Some(parent), cost);
         }
         let left = length(at, goal);
-        if nearest.is_none_or(|(least, ..)| left < least) {
+        if nearest.is_none_or(|(least, ..)| left.total_cmp(&least).is_lt()) {
             nearest = Some((left, at, sailed));
         }
         if node == 1 {
