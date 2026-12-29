@@ -978,3 +978,23 @@ fn with_the_rules_off_nothing_is_said_of_a_scheme() {
         assert_eq!(said(with([noted])), [FindingKind::Restricted], "{class:?}");
     }
 }
+
+/// SPEC-0193, criterion 15.
+#[test]
+fn no_margin_is_worked_out_for_a_thing_too_far_for_any_margin_to_reach() {
+    let asked = |north: f64| {
+        let things = with([
+            thing("B", Class::UnderwaterRock, point(500.0, north)).depth(1.0),
+            thing("B", Class::Land, point(800.0, north)),
+            thing("B", Class::Bridge, point(1100.0, north)),
+        ]);
+        let before = ASKED.get();
+        run(things);
+        ASKED.get() - before
+    };
+    // Past the clearance and the widest margin; the areas the leg lies in are within both.
+    let without = asked(2_900.0);
+    assert_eq!(asked(700.0), without);
+    // Within them, the margin decides.
+    assert!(asked(300.0) > without);
+}

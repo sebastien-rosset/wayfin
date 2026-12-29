@@ -62,6 +62,12 @@ const DETAILED: u8 = 4;
 /// The widest margin of position that data quality adds.
 const WIDEST: f64 = 500.0;
 
+#[cfg(test)]
+thread_local! {
+    /// The margins of position worked out on this thread.
+    static ASKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The least margin of position that zones C, D and U may be given: that of zone B.
 const LEAST_ZONE_MARGIN: f64 = 50.0;
 
@@ -334,6 +340,8 @@ impl<'b> Around<'_, 'b> {
     /// The margin of position for a thing `distance` from the leg at the part `at`: what it states,
     /// up to the widest margin, else what the worst zone of its cell that near does.
     fn position_margin(&self, feature: &Stored<'_>, at: f64, distance: f64) -> f64 {
+        #[cfg(test)]
+        ASKED.set(ASKED.get() + 1);
         let stated = feature
             .record
             .qualities
