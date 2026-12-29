@@ -1,4 +1,4 @@
-//! SPEC-0204, criteria 4, 11 and 12: how much of a leg is over shallow water beside a channel.
+//! SPEC-0204, criteria 4 and 11: how much of a leg is over shallow water beside a channel.
 
 use super::*;
 
