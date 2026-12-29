@@ -10,8 +10,8 @@ mod water;
 
 use chart::model::Class;
 use engine_api::{
-    Area, ChartQueryError, CheckLimits, CheckPoint, CheckedLeg, CloseQuarters, Finding,
-    FindingKind, LegMethod, Margins, NoRoute, RouteCheck, RouteTiming,
+    Area, Binding, ChartQueryError, CheckLimits, CheckPoint, CheckedLeg, Clearance, CloseQuarters,
+    Finding, FindingKind, LegMethod, Limit, Margins, NoRoute, RouteCheck, RouteTiming,
 };
 use geodesy::{Distance, Position, rhumb_line, sun};
 
@@ -464,7 +464,16 @@ pub fn solve(
         at_end(problem, start, goal, from_start, source)?,
         at_end(problem, goal, start, from_goal, source)?,
     ];
+    // As the ends were judged: with the margins given up.
+    let at_start_limits = problem.limits_at(start, from_start, levels::LOWEST);
+    let at_goal_limits = problem.limits_at(goal, from_goal, levels::LOWEST);
     let barred = |end: usize, found: Vec<Finding>| {
+        let limits = if end == 0 {
+            at_start_limits
+        } else {
+            at_goal_limits
+        };
+        let found = found.into_iter().map(|one| binding(one, &limits)).collect();
         Solved::NoRoute(match end {
             0 => NoRoute::StartNotClear(found),
             _ => NoRoute::GoalNotClear(found),
@@ -540,7 +549,7 @@ fn closed_by(
     [from, to]: [Position; 2],
     sailed: f64,
     source: &dyn Source,
-) -> Result<Vec<Finding>, ChartQueryError> {
+) -> Result<Vec<Binding>, ChartQueryError> {
     // With an arrival the search goes back from the goal, and the boat sails the other way.
     let back = problem.clock().is_some_and(|(.., arriving)| arriving);
     let line = if back { [to, from] } else { [from, to] };
@@ -563,5 +572,38 @@ fn closed_by(
                 .then_with(|| out(a).total_cmp(&out(b)))
         })
         .into_iter()
+        .map(|found| binding(found, &limits))
         .collect())
+}
+
+/// The finding with the limit of `limits` that it is against.
+fn binding(found: Finding, limits: &CheckLimits) -> Binding {
+    let clearance = |from, metres| Limit::Clearance {
+        from,
+        metres,
+        beam: limits.beam,
+    };
+    let limit = match found.kind {
+        FindingKind::Shallow { .. } | FindingKind::UnknownDepth | FindingKind::Unsurveyed => {
+            Some(Limit::Depth {
+                draft: limits.draft,
+                under_keel: limits.under_keel,
+            })
+        }
+        FindingKind::OverheadTooLow { .. } => Some(Limit::Overhead {
+            air_draft: limits.air_draft,
+            overhead: limits.overhead,
+        }),
+        FindingKind::Land => Some(clearance(Clearance::Land, limits.land)),
+        FindingKind::Structure => Some(clearance(Clearance::Structures, limits.structures)),
+        FindingKind::Mark => Some(clearance(
+            Clearance::Marks,
+            limits.lit_marks.max(limits.unlit_marks),
+        )),
+        FindingKind::EntryProhibited => Some(Limit::Entry),
+        FindingKind::AgainstLane => Some(Limit::Lane),
+        FindingKind::TrafficZone => Some(Limit::Separation),
+        _ => None,
+    };
+    Binding { found, limit }
 }

@@ -60,7 +60,7 @@ Every rule.
 15. **Given** the NOAA cells, **then** a route along the Strait of Juan de Fuca, between ports on it, neither
     runs along a lane against it nor along a separation zone.
 
-Not implemented: #804
+Not implemented: #804, criteria 4, 7 to 15
 
 ## Design
 
