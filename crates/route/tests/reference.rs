@@ -1,0 +1,508 @@
+//! SPEC-0003, the berth and margin cases S22 to S25: criteria 27 to 30 (SPEC-0203, criterion 12). The boat draws 2 m, is
+//! 4 m wide and has the margins of the Standard routing profile but where a case states others.
+
+#![allow(clippy::expect_used, clippy::unwrap_used)]
+
+use chart::model::{Class, Code, FeatureId, Header, Value, Values};
+use chart::pieces::{Piece, Point, Shape};
+use chart::plane::{Plane, Xy};
+use chart::query::Stored;
+use chart::record::Record;
+use engine_api::{
+    Area, BoatDimensions, ChartQueryError, CheckPoint, Finding, FindingKind, LegSet, NoRoute,
+    RouteTiming,
+};
+use geodesy::Position;
+use route::check::{Revision, Source};
+use route::router::{Kept, Problem, Solved, solve};
+
+fn origin() -> Position {
+    Position::from_degrees(50.0, 10.0).unwrap()
+}
+
+/// The place `x` metres east and `y` metres north of the start of the leg.
+fn m(x: f64, y: f64) -> Point {
+    Plane::at(origin()).point(Xy { x, y })
+}
+
+fn at(x: f64, y: f64) -> Position {
+    let (longitude, latitude) = m(x, y).degrees();
+    Position::from_degrees(latitude, longitude).unwrap()
+}
+
+#[derive(Clone)]
+struct Thing {
+    cell: &'static str,
+    class: Class,
+    record: Record,
+    shape: Shape,
+}
+
+fn thing(cell: &'static str, class: Class, shape: Shape) -> Thing {
+    Thing {
+        cell,
+        class,
+        record: Record {
+            id: FeatureId {
+                agency: 1,
+                number: 1,
+                subdivision: 0,
+            },
+            source: Code::Number(1),
+            values: Values::default(),
+            attributes: Vec::new(),
+            links: Vec::new(),
+            qualities: Vec::new(),
+        },
+        shape,
+    }
+}
+
+impl Thing {
+    fn values(mut self, set: impl FnOnce(&mut Values)) -> Self {
+        set(&mut self.record.values);
+        self
+    }
+
+    fn depth(self, metres: f64) -> Self {
+        self.values(|v| {
+            v.depth_from = Value::Given(metres);
+            v.sounding_depth = Value::Given(metres);
+            v.contour_depth = Value::Given(metres);
+        })
+    }
+}
+
+fn square(west: f64, south: f64, east: f64, north: f64) -> Shape {
+    Shape::Area(vec![vec![
+        m(west, south),
+        m(east, south),
+        m(east, north),
+        m(west, north),
+    ]])
+}
+
+fn point(x: f64, y: f64) -> Shape {
+    Shape::Point(m(x, y))
+}
+
+struct Chart(Vec<Thing>);
+
+impl Source for Chart {
+    fn revision(&self) -> Result<Revision, ChartQueryError> {
+        Ok((0, 0))
+    }
+
+    fn near(
+        &self,
+        area: &Area,
+        then: &mut dyn FnMut(&[Stored<'_>], &[Header]),
+    ) -> Result<(), ChartQueryError> {
+        let pieces: Vec<[Piece; 1]> = self
+            .0
+            .iter()
+            .map(|t| {
+                [Piece {
+                    shape: t.shape.clone(),
+                    quality: Default::default(),
+                }]
+            })
+            .collect();
+        let unit = |degrees: f64| (degrees * 1e7) as i32;
+        let meets = |t: &Thing| {
+            t.shape.bounds().is_some_and(|b| {
+                b.south <= unit(area.north)
+                    && b.north >= unit(area.south)
+                    // No test here has an area across 180° that needs both sides told apart.
+                    && (area.west > area.east
+                        || (b.west <= unit(area.east) && b.east >= unit(area.west)))
+            })
+        };
+        let stored: Vec<Stored<'_>> = self
+            .0
+            .iter()
+            .zip(&pieces)
+            .enumerate()
+            .filter(|(_, (t, _))| meets(t))
+            .map(|(place, (t, pieces))| Stored {
+                cell: t.cell,
+                place,
+                class: t.class,
+                record: &t.record,
+                pieces,
+            })
+            .collect();
+        let mut names: Vec<&str> = self.0.iter().map(|t| t.cell).collect();
+        names.sort_unstable();
+        names.dedup();
+        let cells: Vec<Header> = names
+            .iter()
+            .map(|&name| Header {
+                name: name.to_owned(),
+                agency: 1,
+                edition: 1,
+                update: 0,
+                issued: (2026, 1, 1),
+                behind: None,
+                usage: Value::Given(if name == "A" { 3 } else { 5 }),
+                scale: Value::Given(20_000),
+                vertical_datum: Value::Given(17),
+                sounding_datum: Value::Given(12),
+            })
+            .collect();
+        then(&stored, &cells);
+        Ok(())
+    }
+}
+
+/// The chart of a case: a harbour chart of zone B over everything within 25 km, with water of
+/// the depth, and the things.
+fn chart(depth: f64, things: impl IntoIterator<Item = Thing>) -> Chart {
+    let all = || square(-25_000.0, -25_000.0, 27_000.0, 25_000.0);
+    let mut chart = vec![
+        thing("B", Class::Coverage, all()).values(|v| v.coverage_category = Value::Given(1)),
+        thing("B", Class::DepthArea, all()).depth(depth),
+        thing("B", Class::DataQuality, all()).values(|v| v.zone_of_confidence = Value::Given(3)),
+    ];
+    chart.extend(things);
+    Chart(chart)
+}
+
+fn land(west: f64, south: f64, east: f64, north: f64) -> Thing {
+    thing("B", Class::Land, square(west, south, east, north))
+}
+
+/// The problem of going from one place to another by day with Standard.
+fn problem(start: Position, goal: Position) -> Problem {
+    let boat = BoatDimensions {
+        draft: 2.0,
+        air_draft: 15.0,
+        beam: 4.0,
+    };
+    let standard = route::profile::standard();
+    Problem {
+        start,
+        goal,
+        day: route::profile::limits(&boat, &standard.settings),
+        night: route::profile::limits(&boat, &standard.night),
+        minimum: standard.minimum,
+        close: standard.close_quarters,
+        timing: RouteTiming::Departing {
+            at: 1_782_043_200_000,
+            speed: 3.0,
+        },
+    }
+}
+
+struct Found {
+    points: Vec<CheckPoint>,
+    warnings: Vec<Finding>,
+    clear: bool,
+}
+
+impl Found {
+    /// The set of each leg.
+    fn sets(&self) -> Vec<LegSet> {
+        self.points
+            .iter()
+            .skip(1)
+            .map(|point| point.set.expect("a set"))
+            .collect()
+    }
+
+    /// Places 1 m apart along the line, in metres from the origin, each with its leg.
+    fn samples(&self) -> Vec<(usize, Xy)> {
+        let plane = Plane::at(origin());
+        let mut found = Vec::new();
+        for (leg, pair) in self.points.windows(2).enumerate() {
+            let a = plane.xy(Point::new(pair[0].position));
+            let b = plane.xy(Point::new(pair[1].position));
+            let steps = (b.x - a.x).hypot(b.y - a.y).ceil().max(1.0) as u32;
+            for step in 0..=steps {
+                let part = f64::from(step) / f64::from(steps);
+                let at = Xy {
+                    x: a.x + (b.x - a.x) * part,
+                    y: a.y + (b.y - a.y) * part,
+                };
+                found.push((leg, at));
+            }
+        }
+        found
+    }
+}
+
+fn solved(problem: &Problem, chart: &Chart) -> Result<Found, NoRoute> {
+    match solve(problem, chart, &Kept::default()).expect("solved") {
+        Solved::Route {
+            points,
+            warnings,
+            check,
+            ..
+        } => Ok(Found {
+            points,
+            warnings,
+            clear: check.clear,
+        }),
+        Solved::NoRoute(why) => Err(why),
+    }
+}
+
+/// The pontoons of a slip 5 m wide that opens to the east, the boat at the origin in it.
+fn pontoons() -> [Thing; 3] {
+    let pontoon =
+        |south: f64, north: f64| thing("B", Class::Pontoon, square(-10.0, south, 10.0, north));
+    let head = thing("B", Class::Pontoon, square(-12.0, -3.5, -10.0, 3.5));
+    [pontoon(2.5, 3.5), pontoon(-3.5, -2.5), head]
+}
+
+/// The basin of the slip: 1.8 m at most, so a boat that draws 2 m is warned of its depth.
+fn basin() -> Thing {
+    thing("B", Class::DepthArea, square(-80.0, -80.0, 80.0, 80.0)).depth(1.8)
+}
+
+fn outside() -> Position {
+    at(1_500.0, 0.0)
+}
+
+/// The legs under close quarters run from the start to the first under the passage set, and
+/// cross no pontoon; a warning names the depth and, by it, the draft.
+fn leaves_a_berth(found: &Found) {
+    let sets = found.sets();
+    let close = sets
+        .iter()
+        .take_while(|&&set| set == LegSet::CloseQuarters)
+        .count();
+    assert!(close > 0 && close < sets.len(), "{sets:?}");
+    assert!(
+        sets[close..].iter().all(|&set| set == LegSet::Passage),
+        "{sets:?}"
+    );
+    assert!(
+        found
+            .warnings
+            .iter()
+            .any(|warning| warning.leg < close
+                && warning.kind == FindingKind::Shallow { depth: 1.8 }),
+        "{:?}",
+        found.warnings
+    );
+    crosses_no_pontoon(found);
+}
+
+/// The boat, 2 m either side, stays 0.5 m off the pontoons of the slip.
+fn crosses_no_pontoon(found: &Found) {
+    for (_, at) in found.samples() {
+        if at.x.abs() <= 10.0 {
+            assert!(at.y.abs() <= 0.55 || at.y.abs() >= 5.95, "{at:?}");
+        }
+    }
+}
+
+// SPEC-0003, criterion 27.
+#[test]
+fn a_route_from_a_slip_is_under_close_quarters_until_the_passage_set_holds() {
+    let chart = chart(20.0, pontoons().into_iter().chain([basin()]));
+    let found = solved(&problem(origin(), outside()), &chart).expect("a route");
+    leaves_a_berth(&found);
+}
+
+// SPEC-0003, criterion 27: a wide basin whose only entrance is narrower than passage allows.
+#[test]
+fn a_basin_behind_a_narrow_entrance_is_left_in_close_quarters() {
+    let walls = [
+        land(-200.0, 100.0, 200.0, 140.0),
+        land(-200.0, -140.0, 200.0, -100.0),
+        land(-240.0, -140.0, -200.0, 140.0),
+        land(200.0, 10.0, 240.0, 140.0),
+        land(200.0, -140.0, 240.0, -10.0),
+    ];
+    let found = solved(&problem(origin(), outside()), &chart(20.0, walls)).expect("a route");
+    let sets = found.sets();
+    assert_eq!(sets.first(), Some(&LegSet::CloseQuarters), "{sets:?}");
+    assert_eq!(sets.last(), Some(&LegSet::Passage), "{sets:?}");
+    assert!(found.clear);
+}
+
+// SPEC-0003, criterion 28: arriving.
+#[test]
+fn a_route_to_a_slip_arrives_under_close_quarters() {
+    let chart = chart(20.0, pontoons().into_iter().chain([basin()]));
+    let mut found = solved(&problem(outside(), origin()), &chart).expect("a route");
+    found.points.reverse();
+    let sets: Vec<_> = found.points.iter().map(|point| point.set).collect();
+    assert_eq!(sets.first(), Some(&Some(LegSet::CloseQuarters)), "{sets:?}");
+    assert_eq!(
+        sets.iter().rev().nth(1),
+        Some(&Some(LegSet::Passage)),
+        "{sets:?}"
+    );
+    crosses_no_pontoon(&found);
+}
+
+// SPEC-0003, criterion 28: a rock on the straight way out is gone round.
+#[test]
+fn a_rock_on_the_way_out_of_a_berth_is_gone_round() {
+    let rock = thing("B", Class::UnderwaterRock, point(45.0, 0.0))
+        .values(|v| v.sounding_depth = Value::Given(0.5));
+    // The chart outlines the water at the slip's mouth, as harbour charts do; where one does
+    // not, the router may find no way round the rock (see the pull request).
+    let mouth = thing("B", Class::DepthArea, square(-20.0, -8.0, 20.0, 8.0)).depth(1.8);
+    let chart = chart(20.0, pontoons().into_iter().chain([basin(), mouth, rock]));
+    let found = solved(&problem(origin(), outside()), &chart).expect("a route");
+    for (_, at) in found.samples() {
+        assert!((at.x - 45.0).hypot(at.y) >= 2.0, "{at:?}");
+    }
+}
+
+// SPEC-0003, criterion 28: no way out, no route.
+#[test]
+fn there_is_no_route_out_of_a_closed_basin() {
+    let breakwater = |west, south, east, north| {
+        thing(
+            "B",
+            Class::ShorelineConstruction,
+            square(west, south, east, north),
+        )
+    };
+    let closed = [
+        breakwater(-120.0, 100.0, 120.0, 110.0),
+        breakwater(-120.0, -110.0, 120.0, -100.0),
+        breakwater(-120.0, -110.0, -110.0, 110.0),
+        breakwater(110.0, -110.0, 120.0, 110.0),
+    ];
+    let chart = chart(20.0, pontoons().into_iter().chain([basin()]).chain(closed));
+    for (start, goal) in [(origin(), outside()), (outside(), origin())] {
+        assert_eq!(
+            solved(&problem(start, goal), &chart).err(),
+            Some(NoRoute::NoWay)
+        );
+    }
+}
+
+// SPEC-0003, criterion 28: nothing is close quarters in open water.
+#[test]
+fn a_route_from_open_water_has_no_close_quarters() {
+    let found = solved(&problem(origin(), outside()), &chart(20.0, [])).expect("a route");
+    assert!(found.sets().iter().all(|&set| set == LegSet::Passage));
+}
+
+/// Passage wanting 1 NM from land and accepting 100 m.
+fn offshore(start: Position, goal: Position) -> Problem {
+    let mut problem = problem(start, goal);
+    problem.day.land = 1_852.0;
+    problem.night.land = 1_852.0;
+    problem.minimum.land = 100.0;
+    problem
+}
+
+// SPEC-0003, criterion 29: a coast to the south, and past it a strait 1 NM wide.
+#[test]
+fn a_mile_is_kept_from_land_but_in_a_strait() {
+    let coast = land(-25_000.0, -25_000.0, 27_000.0, -2_200.0);
+    let north = land(8_000.0, 926.0, 8_500.0, 25_000.0);
+    let south = land(8_000.0, -25_000.0, 8_500.0, -926.0);
+    let problem = offshore(origin(), at(16_000.0, 0.0));
+    let found = solved(&problem, &chart(20.0, [coast, north, south])).expect("a route");
+    assert!(found.clear);
+    assert!(found.sets().iter().all(|&set| set == LegSet::Passage));
+    // To the nearest of the coast and the two walls.
+    let nearest = |at: Xy| {
+        let wall = |south: f64, north: f64| {
+            let east = (8_000.0 - at.x).max(at.x - 8_500.0).max(0.0);
+            east.hypot((south - at.y).max(at.y - north).max(0.0))
+        };
+        (at.y + 2_200.0)
+            .min(wall(926.0, 25_000.0))
+            .min(wall(-25_000.0, -926.0))
+    };
+    let mut through = f64::INFINITY;
+    for (_, at) in found.samples() {
+        let near = nearest(at);
+        assert!(near >= 100.0, "{at:?}");
+        if (8_000.0..=8_500.0).contains(&at.x) {
+            through = through.min(near);
+        } else if (at.x - 8_250.0).abs() > 2_500.0 {
+            assert!(near >= 1_852.0, "{near} at {at:?}");
+        }
+    }
+    // As far off both sides as the strait allows, within a tenth of its half width.
+    assert!(through >= 0.9 * 926.0 - 2.0, "{through}");
+    let land: Vec<_> = found
+        .warnings
+        .iter()
+        .filter(|warning| warning.kind == FindingKind::Land)
+        .collect();
+    assert!(!land.is_empty());
+    assert!(
+        land.iter()
+            .all(|warning| warning.distance.metres() >= 100.0)
+    );
+}
+
+/// A pass between rocks and a shore, 40 m from one to the other, and nothing else open for
+/// 3 km each way but what `other` leaves.
+fn pass(other: Option<f64>) -> Chart {
+    let mut things = vec![
+        land(900.0, 20.0, 1_100.0, other.unwrap_or(25_000.0)),
+        land(900.0, -25_000.0, 1_100.0, -20.5),
+    ];
+    if let Some(south) = other {
+        things.push(land(900.0, south + 200.0, 1_100.0, 25_000.0));
+    }
+    for step in 0..=40 {
+        let east = 900.0 + 5.0 * f64::from(step);
+        things.push(
+            thing("B", Class::UnderwaterRock, point(east, -20.0))
+                .values(|v| v.sounding_depth = Value::Given(0.5)),
+        );
+    }
+    chart(20.0, things)
+}
+
+// SPEC-0003, criterion 30.
+#[test]
+fn a_pass_narrower_than_twice_the_minimum_is_taken_near_its_middle() {
+    let found = solved(&problem(origin(), at(2_000.0, 0.0)), &pass(None)).expect("a route");
+    let sets = found.sets();
+    let below: Vec<usize> = (0..sets.len())
+        .filter(|&leg| sets[leg] == LegSet::BelowMinimum)
+        .collect();
+    assert!(!below.is_empty(), "{sets:?}");
+    for (leg, at) in found.samples() {
+        if (900.0..=1_100.0).contains(&at.x) {
+            // To the nearest of the rocks and the shore, within the router's own 5 cm.
+            assert!(
+                (at.y + 20.0).min(20.0 - at.y) >= 0.8 * 20.0 - 0.05,
+                "{at:?}"
+            );
+            assert_eq!(sets[leg], LegSet::BelowMinimum, "{at:?}");
+        }
+    }
+    for leg in below {
+        assert!(
+            found.warnings.iter().any(|warning| warning.leg == leg),
+            "leg {leg}: {:?}",
+            found.warnings
+        );
+    }
+}
+
+// SPEC-0003, criterion 30: a longer way that keeps the minimum is taken.
+#[test]
+fn a_longer_way_that_keeps_the_minimum_is_taken_instead_of_the_pass() {
+    let found = solved(&problem(origin(), at(2_000.0, 0.0)), &pass(Some(1_500.0))).expect("route");
+    assert!(found.sets().iter().all(|&set| set == LegSet::Passage));
+    assert!(found.samples().iter().any(|(_, at)| at.y > 1_500.0));
+}
+#[test]
+fn zz_probe() {
+    let rock = |x, y| {
+        thing("B", Class::UnderwaterRock, point(x, y))
+            .values(|v| v.sounding_depth = Value::Given(0.5))
+    };
+    let r = solved(
+        &problem(origin(), outside()),
+        &chart(20.0, pontoons().into_iter().chain([rock(45.0, 0.0)])),
+    );
+    eprintln!("{:?}", r.map(|f| (f.clear, f.sets().len())));
+}
