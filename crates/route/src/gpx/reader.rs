@@ -8,7 +8,8 @@ use quick_xml::reader::NsReader;
 
 use super::{Document, Item, MAX_BYTES, MAX_FILE_POINTS, NAMESPACE, Refused};
 use crate::library::{MAX_POINTS, check_route, check_waypoint};
-use engine_api::{Id, Leg, LegMethod, Route, RoutePoint, Waypoint};
+use crate::margins::{set_named, warning};
+use engine_api::{Id, Leg, LegMargins, LegMethod, MAX_FINDINGS, Route, RoutePoint, Waypoint};
 
 /// The most elements inside one another.
 const MAX_DEPTH: usize = 64;
@@ -30,6 +31,7 @@ enum Tag {
     Cmt,
     OwnId,
     OwnWaypoint,
+    Margins,
     /// An element of which only the content is not wanted.
     Other,
 }
@@ -44,6 +46,7 @@ struct Fields {
     id: Option<Id>,
     waypoint: Option<Id>,
     leg: Leg,
+    margins: Option<LegMargins>,
 }
 
 #[derive(Debug, Default)]
@@ -59,6 +62,7 @@ struct Walk {
     waypoints_seen: usize,
     routes_seen: usize,
     points_seen: usize,
+    warnings_seen: usize,
     roots: usize,
     document: Document,
 }
@@ -175,6 +179,7 @@ impl Walk {
                 self.route = Fields::default();
                 self.points.clear();
                 self.broken = None;
+                self.warnings_seen = 0;
                 Tag::Rte
             }
             (Some(Tag::Rte), "rtept") => {
@@ -199,6 +204,38 @@ impl Walk {
                 match settings(method.as_deref(), radius.as_deref(), limit.as_deref()) {
                     Some(leg) => self.point.leg = leg,
                     None => self.broken = Some("a leg setting cannot be read"),
+                }
+                Tag::Other
+            }
+            (Some(Tag::Extensions), "margins") if own && self.in_point() => {
+                let [set] = attributes(start, ["set"])?;
+                match set.as_deref().and_then(set_named) {
+                    Some(set) => {
+                        self.point.margins = Some(LegMargins {
+                            set,
+                            warnings: Vec::new(),
+                        });
+                        Tag::Margins
+                    }
+                    None => {
+                        self.broken = Some("a leg's margins cannot be read");
+                        Tag::Other
+                    }
+                }
+            }
+            (Some(Tag::Margins), "warning") if own => {
+                let [kind, value, distance] = attributes(start, ["kind", "value", "distance"])?;
+                let found = kind.zip(lat).zip(lon).zip(distance).and_then(
+                    |(((kind, lat), lon), distance)| {
+                        warning(&kind, value.as_deref(), &lat, &lon, &distance)
+                    },
+                );
+                self.warnings_seen += 1;
+                match (found, &mut self.point.margins) {
+                    (Some(found), Some(margins)) if self.warnings_seen <= MAX_FINDINGS => {
+                        margins.warnings.push(found);
+                    }
+                    _ => self.broken = Some("a leg's warnings cannot be read"),
                 }
                 Tag::Other
             }
@@ -308,11 +345,13 @@ impl Walk {
         } else {
             fields.leg
         };
+        let margins = fields.margins.filter(|_| !self.points.is_empty());
         self.points.push(RoutePoint {
             position,
             name: fields.name,
             waypoint: fields.waypoint,
             leg,
+            margins,
         });
     }
 

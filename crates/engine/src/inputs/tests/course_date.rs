@@ -29,6 +29,7 @@ fn followed(computer: i64) -> (Option<i64>, Option<i64>) {
         name: String::new(),
         waypoint: None,
         leg: Leg::default(),
+        margins: None,
     };
     let route = Saved {
         id: Id::parse(&"a".repeat(32)).expect("an id"),

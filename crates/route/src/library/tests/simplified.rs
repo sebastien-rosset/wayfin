@@ -21,6 +21,7 @@ fn saved(north: &[f64]) -> Saved<Route> {
             name: String::new(),
             waypoint: None,
             leg: Leg::default(),
+            margins: None,
         })
         .collect();
     Saved {

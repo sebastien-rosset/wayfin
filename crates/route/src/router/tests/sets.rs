@@ -1,6 +1,6 @@
 //! SPEC-0203, criterion 9: each leg names its set, and a check judges it by that set.
 
-use engine_api::{CheckedLeg, LegSet};
+use engine_api::{CheckedLeg, CheckedRoute, LegSet, PlannedRoute, RoutingProfile};
 
 use super::*;
 use crate::sets::{Judged, Margined, judge};
@@ -126,4 +126,61 @@ fn close_quarters_are_only_near_an_end() {
         near.first().and_then(|leg| leg.set),
         Some(LegSet::CloseQuarters)
     );
+}
+
+// SPEC-0203, criterion 14: what a client saves of a planned route has each leg's set and warnings.
+#[test]
+fn a_planned_route_is_kept_with_its_sets_and_warnings() {
+    let (mut problem, chart) = walls(100.0);
+    problem.minimum.land = 20.0;
+    let Solved::Route {
+        points,
+        length,
+        legs,
+        check,
+        warnings,
+    } = solve(&problem, &chart, &Kept::default()).unwrap()
+    else {
+        panic!("no route");
+    };
+    let planned = PlannedRoute {
+        points,
+        length,
+        checked: CheckedRoute {
+            profile: profile(),
+            legs,
+            check,
+            warnings,
+        },
+    };
+    let kept = planned.route_points();
+    assert_eq!(kept.len(), planned.points.len());
+    assert_eq!(kept.first().and_then(|point| point.margins.clone()), None);
+    let counted: usize = kept
+        .iter()
+        .filter_map(|point| point.margins.as_ref())
+        .map(|margins| margins.warnings.len())
+        .sum();
+    assert!(counted > 0);
+    assert_eq!(counted, planned.checked.warnings.len());
+    for (index, point) in kept.iter().enumerate().skip(1) {
+        let margins = point.margins.as_ref().unwrap();
+        assert_eq!(Some(margins.set), planned.points[index].set);
+        for (kept, found) in margins.warnings.iter().zip(
+            planned
+                .checked
+                .warnings
+                .iter()
+                .filter(|found| found.leg == index - 1),
+        ) {
+            assert_eq!(
+                (&kept.kind, kept.position, kept.distance),
+                (&found.kind, found.position, found.distance)
+            );
+        }
+    }
+}
+
+fn profile() -> RoutingProfile {
+    crate::profile::standard()
 }

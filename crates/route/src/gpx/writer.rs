@@ -6,7 +6,9 @@ use std::fmt::Write as _;
 use geodesy::Position;
 
 use super::{Item, NAMESPACE, PointFix};
-use engine_api::{Leg, LegMethod, Route, Track, Waypoint, utc_text};
+use engine_api::{Leg, LegMargins, LegMethod, Route, Track, Waypoint, utc_text};
+
+use crate::margins::{kind_name, set_name};
 
 /// Text as the content of an element. A carriage return is written as a reference, or a reader
 /// would take it for a line end.
@@ -67,6 +69,30 @@ fn leg(leg: Leg) -> String {
     out
 }
 
+fn margins(margins: Option<&LegMargins>) -> String {
+    let Some(margins) = margins else {
+        return String::new();
+    };
+    let mut out = format!(r#"<x:margins set="{}">"#, set_name(margins.set));
+    for found in &margins.warnings {
+        let Some((kind, value)) = kind_name(&found.kind) else {
+            continue;
+        };
+        let value = value
+            .map(|value| format!(r#" value="{value}""#))
+            .unwrap_or_default();
+        let _ = write!(
+            out,
+            r#"<x:warning kind="{kind}"{value} lat="{}" lon="{}" distance="{}"/>"#,
+            found.position.latitude_degrees(),
+            found.position.longitude_degrees(),
+            found.distance.metres()
+        );
+    }
+    out.push_str("</x:margins>");
+    out
+}
+
 /// The GPX 1.1 document of these.
 pub fn write(waypoints: &[Item<Waypoint>], routes: &[Item<Route>]) -> String {
     let mut out = format!(
@@ -104,6 +130,7 @@ pub fn write(waypoints: &[Item<Waypoint>], routes: &[Item<Route>]) -> String {
                 let _ = write!(inside, "<x:waypoint>{waypoint}</x:waypoint>");
             }
             inside.push_str(&leg(point.leg));
+            inside.push_str(&margins(point.margins.as_ref()));
             extensions(&mut out, &inside);
             out.push_str("</rtept>\n");
         }

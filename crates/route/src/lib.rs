@@ -7,6 +7,7 @@ pub mod check;
 pub mod extent;
 pub mod gpx;
 pub mod library;
+pub mod margins;
 pub mod profile;
 pub mod router;
 pub mod sets;

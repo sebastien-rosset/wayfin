@@ -1,6 +1,9 @@
 //! Waypoints and routes as a client reads and changes them (SPEC-0103). Their limits and what is
 //! computed from them are in the `route` crate. SI units, WGS84.
 
+use geodesy::Distance;
+
+use crate::{FindingKind, LegSet};
 use std::fmt;
 
 use geodesy::Position;
@@ -76,6 +79,30 @@ pub struct RoutePoint {
     pub waypoint: Option<Id>,
     /// The leg that ends here. The first point has none.
     pub leg: Leg,
+    /// The margins of that leg, where a route check or the router gave them; none for a leg
+    /// drawn by hand (SPEC-0203, criterion 14).
+    pub margins: Option<LegMargins>,
+}
+
+/// The set that a leg is judged by and where it does not keep a wanted margin, as they are kept
+/// with a route.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LegMargins {
+    /// The set.
+    pub set: LegSet,
+    /// What is nearer than wanted, and how near.
+    pub warnings: Vec<LegWarning>,
+}
+
+/// One warning kept with a leg.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LegWarning {
+    /// What it is; a kind that blocks.
+    pub kind: FindingKind,
+    /// The place on the leg nearest to it.
+    pub position: Position,
+    /// How far from the track it is.
+    pub distance: Distance,
 }
 
 /// What a route holds.

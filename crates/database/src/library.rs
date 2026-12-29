@@ -4,9 +4,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use engine_api::{
-    Area, Id, Invalid, Leg, LegMethod, LibraryChange, LibraryError, LibraryRead, LoggedPoint,
-    Path as Signal, Points, Report, Route, RoutePoint, Saved, SavedCourse, SavedRoute, Simplified,
-    Simplify, Summary, Times, Track, TrackSummary, Waypoint, Within,
+    Area, Id, Invalid, Leg, LegMargins, LegMethod, LibraryChange, LibraryError, LibraryRead,
+    LoggedPoint, Path as Signal, Points, Report, Route, RoutePoint, Saved, SavedCourse, SavedRoute,
+    Simplified, Simplify, Summary, Times, Track, TrackSummary, Waypoint, Within,
 };
 use geodesy::Position;
 use route::extent::{check_area, check_tolerance};
@@ -32,7 +32,7 @@ pub const BACKUP: &str = "library.backup.db";
 const STORE: Store = Store {
     file: FILE,
     backup: BACKUP,
-    version: 7,
+    version: 8,
     shrinks: false,
     schema: "
         CREATE TABLE meta(changes INTEGER NOT NULL);
@@ -59,6 +59,7 @@ const STORE: Store = Store {
             great_circle INTEGER NOT NULL,
             arrival_radius REAL,
             cross_track_limit REAL,
+            margins TEXT,
             PRIMARY KEY (route, seq));
         CREATE INDEX route_point_waypoint ON route_point(waypoint);
         CREATE TABLE active_course(
@@ -81,7 +82,8 @@ const STORE: Store = Store {
             name TEXT NOT NULL,
             great_circle INTEGER NOT NULL,
             arrival_radius REAL,
-            cross_track_limit REAL);
+            cross_track_limit REAL,
+            margins TEXT);
         CREATE TABLE track(
             -- Never used again, so that a row of `track_point` that was noted stays that point or
             -- none.
@@ -226,9 +228,17 @@ fn all_waypoints(connection: &Connection) -> Result<Vec<Saved<Waypoint>>, Failur
     rows.map(|row| saved_waypoint(row?)).collect()
 }
 
+/// The margins kept with a leg, from their column.
+fn kept(column: Option<String>) -> Result<Option<LegMargins>, Failure> {
+    column
+        .map(|text| route::margins::decode(&text).ok_or_else(|| damaged("leg margins")))
+        .transpose()
+}
+
 fn points(connection: &Connection, route: &Id) -> Result<Vec<RoutePoint>, Failure> {
     let mut statement = connection.prepare(
-        "SELECT latitude, longitude, name, waypoint, great_circle, arrival_radius, cross_track_limit
+        "SELECT latitude, longitude, name, waypoint, great_circle, arrival_radius, cross_track_limit,
+             margins
          FROM route_point WHERE route = ?1 ORDER BY seq",
     )?;
     let mut rows = statement.query([route.as_str()])?;
@@ -248,6 +258,7 @@ fn points(connection: &Connection, route: &Id) -> Result<Vec<RoutePoint>, Failur
                 arrival_radius: row.get(5)?,
                 cross_track_limit: row.get(6)?,
             },
+            margins: kept(row.get(7)?)?,
         });
     }
     Ok(found)
@@ -297,8 +308,8 @@ fn insert_waypoint(change: &Transaction<'_>, key: &Id, data: &Waypoint) -> Resul
 }
 
 fn insert_points(change: &Transaction<'_>, route: &Id, data: &Route) -> Result<(), Failure> {
-    let mut insert =
-        change.prepare("INSERT INTO route_point VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)")?;
+    let mut insert = change
+        .prepare("INSERT INTO route_point VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)")?;
     let mut known = change.prepare("SELECT 1 FROM waypoint WHERE id = ?1")?;
     for (seq, point) in (0i64..).zip(&data.points) {
         if let Some(waypoint) = &point.waypoint
@@ -316,6 +327,7 @@ fn insert_points(change: &Transaction<'_>, route: &Id, data: &Route) -> Result<(
             point.leg.method == LegMethod::GreatCircle,
             point.leg.arrival_radius,
             point.leg.cross_track_limit,
+            point.margins.as_ref().map(route::margins::encode),
         ])?;
     }
     extent::route(change, route, &data.points)
@@ -352,7 +364,7 @@ fn saved_course(connection: &Connection) -> Result<Option<SavedCourse>, Failure>
     };
     let mut listed = connection.prepare(
         "SELECT latitude, longitude, name, great_circle, arrival_radius,
-             cross_track_limit
+             cross_track_limit, margins
          FROM active_point ORDER BY seq",
     )?;
     let mut points = Vec::new();
@@ -371,6 +383,7 @@ fn saved_course(connection: &Connection) -> Result<Option<SavedCourse>, Failure>
                 arrival_radius: point.get(4)?,
                 cross_track_limit: point.get(5)?,
             },
+            margins: kept(point.get(6)?)?,
         });
     }
     let index = usize::try_from(row.get::<_, u32>(4)?).map_err(|_| damaged("active course"))?;
@@ -412,7 +425,7 @@ fn save_course(change: &Transaction<'_>, course: Option<&SavedCourse>) -> Result
         ],
     )?;
     let mut insert =
-        change.prepare("INSERT INTO active_point VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")?;
+        change.prepare("INSERT INTO active_point VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")?;
     for (seq, point) in (0i64..).zip(&course.points) {
         insert.execute(params![
             seq,
@@ -422,6 +435,7 @@ fn save_course(change: &Transaction<'_>, course: Option<&SavedCourse>) -> Result
             point.leg.method == LegMethod::GreatCircle,
             point.leg.arrival_radius,
             point.leg.cross_track_limit,
+            point.margins.as_ref().map(route::margins::encode),
         ])?;
     }
     Ok(())

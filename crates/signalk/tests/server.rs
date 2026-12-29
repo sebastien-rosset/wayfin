@@ -121,6 +121,7 @@ fn route() -> Saved<Route> {
         name: name.to_owned(),
         waypoint: None,
         leg: Leg::default(),
+        margins: None,
     };
     Saved {
         id: Id::parse(ID).expect("an id"),

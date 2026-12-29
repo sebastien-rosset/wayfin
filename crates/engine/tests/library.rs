@@ -146,6 +146,7 @@ fn a_client_gets_a_saved_route_with_fewer_points_and_nothing_changes() {
             name: String::new(),
             waypoint: None,
             leg: engine_api::Leg::default(),
+            margins: None,
         })
         .collect();
     let saved = library

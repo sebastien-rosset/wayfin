@@ -182,6 +182,7 @@ fn arrival_is_read_from_the_saved_course_in_the_order_followed() {
         name: String::new(),
         waypoint: None,
         leg: Leg::default(),
+        margins: None,
     };
     let course = SavedCourse {
         // Followed from Brest to Honolulu.
