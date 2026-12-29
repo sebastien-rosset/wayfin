@@ -314,7 +314,7 @@ fn a_value_that_cannot_be_read_is_unknown_with_a_warning() {
     assert_eq!(bridge.values.vertical_clearance, Value::Unknown);
     assert_eq!(bridge.values.vertical_datum, Value::Unknown);
     // The text is not lost.
-    assert_eq!(bridge.attributes.len(), 2);
+    assert_eq!(bridge.written.len(), 2);
     assert_eq!(
         read.warnings,
         [
@@ -324,6 +324,11 @@ fn a_value_that_cannot_be_read_is_unknown_with_a_warning() {
                 attribute: 181
             },
             Warning::Unreadable {
+                update: 0,
+                record: 3,
+                attribute: 185
+            },
+            Warning::Disallowed {
                 update: 0,
                 record: 3,
                 attribute: 185
@@ -348,8 +353,9 @@ fn an_unknown_class_and_attribute_are_kept() {
     assert_eq!(other.class, Class::Other);
     assert_eq!(other.source, Code::Number(17_000));
     assert_eq!(other.geometry, Geometry::Point(0));
+    assert_eq!(&*other.name, "17000");
     let written: Vec<_> = other
-        .attributes
+        .written
         .iter()
         .map(|a| (a.code.clone(), a.text.as_str(), a.national))
         .collect();

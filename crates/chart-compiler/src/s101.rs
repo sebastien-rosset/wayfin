@@ -8,15 +8,18 @@ mod codes;
 mod features;
 mod records;
 mod spatial;
+mod update;
+
+pub(crate) use update::identity;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
-use chart::model::{Cell, Fault, Header, Value};
+use chart::model::{Behind, Cell, Fault, Header, Value};
 
 use crate::s57::crc::crc32;
 use crate::s57::iso8211;
-use crate::s57::{Damage, MAX_BYTES, Read, Refusal, Unsupported, Warning};
+use crate::s57::{Damage, MAX_BYTES, Read, Refusal, Unsupported, Update, Warning};
 use records::Records;
 
 /// The most curve uses that composite curves and features may expand to.
@@ -56,28 +59,44 @@ fn refusal(record: Option<usize>, bad: Bad) -> Refusal {
     }
 }
 
-/// Reads a base cell. `checksum` is the catalogue's, if there is one.
-///
-/// # Errors
-///
-/// The cell is refused.
-pub fn read_cell(bytes: &[u8], checksum: Option<u32>) -> Result<Read, Refusal> {
+/// What is checked of a file before any of it is read.
+fn check_file(bytes: &[u8], checksum: Option<u32>) -> Result<(), Refusal> {
     if bytes.len() > MAX_BYTES {
         return Err(Refusal::TooLarge);
     }
     if checksum.is_some_and(|expected| expected != crc32(bytes)) {
         return Err(Refusal::Checksum);
     }
+    Ok(())
+}
+
+/// Reads a base cell and applies its updates, in order (SPEC-0207). `checksum` is the
+/// catalogue's, if there is one.
+///
+/// # Errors
+///
+/// The cell is refused.
+pub fn read_cell(
+    bytes: &[u8],
+    checksum: Option<u32>,
+    updates: &[Update<'_>],
+) -> Result<Read, Refusal> {
+    check_file(bytes, checksum)?;
     let mut records = Records::default();
     for (index, fields) in iso8211::records(bytes)?.iter().enumerate().skip(1) {
         records
             .take(index, fields)
             .map_err(|bad| refusal(Some(index), bad))?;
     }
-    build(&records)
+    // The counts are of the base file, so they are checked before any update changes it.
+    if let Some(general) = &records.general {
+        records.counted = records.check_counts(general)?;
+    }
+    let read = build(&records, None)?;
+    update::apply(records, read, updates)
 }
 
-fn build(records: &Records) -> Result<Read, Refusal> {
+fn build(records: &Records, behind: Option<Behind>) -> Result<Read, Refusal> {
     let missing = Refusal::Damaged {
         record: None,
         damage: Damage::MissingRecord,
@@ -85,9 +104,8 @@ fn build(records: &Records) -> Result<Read, Refusal> {
     let (Some(general), Some(datum)) = (&records.general, &records.datum) else {
         return Err(missing);
     };
-    let counted = records.check_counts(general)?;
     let mut warnings = Vec::new();
-    if general.edition.is_none() || !counted {
+    if general.edition.is_none() || !records.counted {
         warnings.push(Warning::UnreadableHeader {
             record: general.record,
         });
@@ -103,7 +121,7 @@ fn build(records: &Records) -> Result<Read, Refusal> {
         }
     };
     let mut spatial = spatial::Spatial::new(records, general, &mut warnings)?;
-    let built = features::build(records, general, &mut spatial, &mut warnings)?;
+    let built = features::build(records, &mut spatial, &mut warnings)?;
     let (edition, update) = general.edition.unwrap_or_default();
     let header = Header {
         name: general.name.clone(),
@@ -111,7 +129,7 @@ fn build(records: &Records) -> Result<Read, Refusal> {
         edition,
         update,
         issued: general.issued,
-        behind: None,
+        behind,
         usage: Value::Absent,
         scale: built.scale.map_or(Value::Absent, Value::Given),
         vertical_datum: Value::Absent,

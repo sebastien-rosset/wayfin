@@ -2,5 +2,6 @@
 //! crash it and never the engine.
 
 pub mod compile;
+pub mod s100;
 pub mod s101;
 pub mod s57;

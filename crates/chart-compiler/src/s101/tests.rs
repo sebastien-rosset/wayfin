@@ -7,6 +7,8 @@ use crate::s57::Unsupported;
 use crate::s57::tests::build::{file, record};
 use crate::s57::{Damage, Refusal};
 
+mod updates;
+
 const FE: u8 = 0x1e;
 const UT: u8 = 0x1f;
 
@@ -69,9 +71,9 @@ fn data(fields: &Fields) -> Vec<u8> {
 }
 
 /// A dataset under construction. Latitudes and longitudes are in units of 1e-7 degrees.
-struct Built {
+pub(crate) struct Built {
     product: &'static str,
-    edition: &'static str,
+    pub(crate) edition: &'static str,
     datum: &'static str,
     counts: [u32; 7],
     records: Vec<Fields>,
@@ -94,7 +96,7 @@ fn index_of(list: &mut Vec<&'static str>, name: &'static str) -> u16 {
 }
 
 impl Built {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             product: "INT.IHO.S-101.2.0",
             edition: "3.2",
@@ -222,7 +224,7 @@ impl Built {
     }
 
     /// A feature whose spatial records are (kind, id, orientation).
-    fn feature(
+    pub(crate) fn feature(
         &mut self,
         id: u32,
         class: &'static str,
@@ -342,14 +344,14 @@ impl Built {
         ]
     }
 
-    fn bytes(&self) -> Vec<u8> {
+    pub(crate) fn bytes(&self) -> Vec<u8> {
         let mut records = vec![data(&self.general()), data(&self.crs())];
         records.extend(self.records.iter().map(data));
         file(&records)
     }
 
     fn read(&self) -> Result<Read, Refusal> {
-        read_cell(&self.bytes(), None)
+        read_cell(&self.bytes(), None, &[])
     }
 }
 
@@ -764,17 +766,17 @@ fn each_reason_for_refusal_is_given() {
         Damage::Field
     );
     assert_eq!(
-        read_cell(&Built::new().bytes(), Some(1)),
+        read_cell(&Built::new().bytes(), Some(1), &[]),
         Err(Refusal::Checksum)
     );
     // The size is checked first, and a file of just the most bytes is read.
     let most = crate::s57::MAX_BYTES;
     assert_eq!(
-        read_cell(&vec![b'0'; most + 1], Some(1)),
+        read_cell(&vec![b'0'; most + 1], Some(1), &[]),
         Err(Refusal::TooLarge)
     );
     assert_eq!(
-        read_cell(&vec![b'0'; most], Some(1)),
+        read_cell(&vec![b'0'; most], Some(1), &[]),
         Err(Refusal::Checksum)
     );
 }
@@ -787,7 +789,7 @@ fn another_datum_and_another_curve_are_not_read() {
         let mut bytes = built.bytes();
         let at = bytes.windows(from.len()).position(|w| w == from).unwrap();
         bytes[at..at + to.len()].copy_from_slice(to);
-        read_cell(&bytes, None)
+        read_cell(&bytes, None, &[])
     };
     assert_eq!(
         change(b"WGS84\x1f4326", b"NAD27\x1f4267"),
@@ -815,13 +817,13 @@ fn cut_and_changed_files_do_not_panic() {
     );
     let bytes = built.bytes();
     for end in 0..bytes.len() {
-        let _ = read_cell(&bytes[..end], None);
+        let _ = read_cell(&bytes[..end], None, &[]);
     }
     for at in 0..bytes.len() {
         for value in [0, 1, 0x1f, 0x7f, 0xff] {
             let mut changed = bytes.clone();
             changed[at] = value;
-            let _ = read_cell(&changed, None);
+            let _ = read_cell(&changed, None, &[]);
         }
     }
 }
@@ -912,7 +914,7 @@ fn the_origin_is_added_and_the_date_line_is_a_coordinate() {
         - 24;
     bytes[at..at + 8].copy_from_slice(&2.0_f64.to_le_bytes());
     bytes[at + 8..at + 16].copy_from_slice(&3.0_f64.to_le_bytes());
-    let position = read_cell(&bytes, None).unwrap().cell.nodes()[0].position;
+    let position = read_cell(&bytes, None, &[]).unwrap().cell.nodes()[0].position;
     assert_eq!(position.longitude_degrees(), 2.0);
     assert_eq!(position.latitude_degrees(), 3.0);
 }
@@ -924,5 +926,88 @@ fn either_name_of_the_world_datum_is_enough() {
     let mut bytes = built.bytes();
     let at = bytes.windows(5).position(|w| w == b"WGS84").unwrap();
     bytes[at..at + 5].copy_from_slice(b"other");
-    assert!(read_cell(&bytes, None).is_ok());
+    assert!(read_cell(&bytes, None, &[]).is_ok());
+}
+
+/// SPEC-0202, criterion 7: the same mark charted in S-57 and in S-101 reads with the same names.
+#[test]
+fn a_mark_reads_the_same_from_either_kind_of_cell() {
+    use crate::s57::tests::build::{CellFile, Feature as Built57};
+
+    let mut s57 = CellFile::default();
+    s57.feature(Built57 {
+        primitive: 255,
+        class: 17,
+        attributes: vec![(36, "1"), (75, "3,1"), (116, "Reef")],
+        ..Built57::default()
+    });
+    let s57 = crate::s57::read_cell(&s57.bytes(), None, &[]).unwrap();
+
+    let mut s101 = Built::new();
+    s101.feature(
+        1,
+        "LateralBuoy",
+        &[
+            ("categoryOfLateralMark", 1, 0, "1"),
+            ("colour", 1, 0, "3"),
+            ("colour", 2, 0, "1"),
+            ("featureName", 1, 0, ""),
+            ("name", 1, 4, "Reef"),
+        ],
+        &[],
+    );
+    let s101 = s101.read().unwrap();
+
+    let told = |features: &[chart::model::Feature]| {
+        let feature = &features[0];
+        let mut attributes: Vec<_> = feature
+            .attributes
+            .iter()
+            // A nesting attribute has no value of its own.
+            .filter(|a| !a.text.is_empty())
+            .map(|a| match &a.code {
+                Code::Name(name) => (name.clone(), a.text.clone()),
+                Code::Number(number) => panic!("{number} is not converted"),
+            })
+            .collect();
+        attributes.sort();
+        (feature.name.clone(), feature.class, attributes)
+    };
+    assert_eq!(told(s57.cell.features()), told(s101.cell.features()));
+}
+
+/// SPEC-0202, criterion 7: what S-101 does not allow on a light is still read from its S-57 cell,
+/// as are the sectors of a light that has no S-101 sector paths.
+#[test]
+fn the_marks_of_an_s57_light_are_what_it_wrote() {
+    use crate::s57::tests::build::{CellFile, Feature as Built57};
+
+    // Faint (3), interrupted quick (9) and obscured (7) have no place in S-101.
+    for (visibility, characteristic) in [("3", "9"), ("7", "2")] {
+        let mut s57 = CellFile::default();
+        s57.feature(Built57 {
+            primitive: 255,
+            class: 75,
+            attributes: vec![
+                (107, characteristic),
+                (108, visibility),
+                (136, "100"),
+                (137, "140"),
+            ],
+            ..Built57::default()
+        });
+        let read = crate::s57::read_cell(&s57.bytes(), None, &[]).unwrap();
+        let light = &read.cell.features()[0];
+        let marks = chart::query::marks(&light.written);
+        assert_eq!(
+            marks.visibility,
+            Value::Given(vec![visibility.parse().unwrap()])
+        );
+        assert_eq!(
+            marks.characteristic,
+            Value::Given(characteristic.parse().unwrap())
+        );
+        assert!(matches!(marks.sector_from, Value::Given(_)));
+        assert!(matches!(marks.sector_to, Value::Given(_)));
+    }
 }

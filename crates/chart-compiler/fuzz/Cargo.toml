@@ -1,6 +1,6 @@
 [package]
 name = "chart-compiler-fuzz"
-description = "Fuzz targets for the chart readers (SPEC-0185, SPEC-0201). Not part of the workspace."
+description = "Fuzz targets for the chart readers (SPEC-0185, SPEC-0201, SPEC-0207, SPEC-0208). Not part of the workspace."
 version = "0.0.0"
 edition = "2024"
 license = "MPL-2.0"
@@ -14,8 +14,22 @@ libfuzzer-sys = "0.4"
 chart-compiler = { path = ".." }
 
 [[bin]]
+name = "s100_catalogue"
+path = "fuzz_targets/s100_catalogue.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "s101_cell"
 path = "fuzz_targets/s101_cell.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "s101_updates"
+path = "fuzz_targets/s101_updates.rs"
 test = false
 doc = false
 bench = false
