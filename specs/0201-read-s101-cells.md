@@ -83,8 +83,7 @@ None in `goals/budgets.toml`.
    changes the store format and every consumer. Nothing consumes the nesting yet. Cost if wrong: the
    model changes and stored cells are compiled again (allowed at this stage).
 2. **A bridge without a clearance of its own stays a bridge.** Its spans carry the clearances, but
-   the bridge may also cover water no span does. A route may be refused under a bridge that could
-   pass it. Alternative: drop the bridge when it has spans, which risks a mast. #818.
+   the bridge may also cover water no span does. Where its spans cover it, they decide (SPEC-0209).
 3. **Geodesic and loxodromic curves are read as the model's straight segments.** The difference is
    under a metre for segments shorter than a few miles. Alternative: densify them.
 4. **More records than declared are read.** Nine IHO test cells declare one feature and one surface
