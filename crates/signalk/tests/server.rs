@@ -9,12 +9,12 @@ use std::time::{Duration, Instant};
 
 use engine_api::{
     ActiveCourse, Area, Basis, Connection, Context, CoursePoint, DateSource, Engine, EngineDate,
-    FollowedRoute, Freshness, Group, Id, Key, Kind, Leg, LegMethod, LegValues, LibraryError,
-    LibraryRead, LoggedPoint, Monotonic, Motion, NavigationStatus, Notice, Output, Path, Position,
-    Quality, Reading, ReceivedCourse, Route, RoutePoint, SafetyMessage, Saved, SignalKKind,
-    SignalKServer, Simplified, Simplify, Size, Snapshot, SourceId, SourceReading, StatementOrigin,
-    Static, Summary, Target, TargetDetails, Times, Track, TrackSummary, Transition, TurnRate,
-    Value, View, Voyage, Waypoint, Within,
+    FollowedRoute, Freshness, Group, Id, Key, Kind, Leg, LegMargins, LegMethod, LegSet, LegValues,
+    LibraryError, LibraryRead, LoggedPoint, Monotonic, Motion, NavigationStatus, Notice, Output,
+    Path, Position, Quality, Reading, ReceivedCourse, Route, RoutePoint, SafetyMessage, Saved,
+    SignalKKind, SignalKServer, Simplified, Simplify, Size, Snapshot, SourceId, SourceReading,
+    StatementOrigin, Static, Summary, Target, TargetDetails, Times, Track, TrackSummary,
+    Transition, TurnRate, Value, View, Voyage, Waypoint, Within,
 };
 use serde_json::{Value as Json, json};
 use signalk::{Network, Options, Server};
@@ -280,6 +280,7 @@ fn boat() -> Boat {
             },
             leg_start: place(48.0, -4.0),
             method: LegMethod::Rhumb,
+            margins: None,
             route: Some(FollowedRoute {
                 id: Id::parse(ID).expect("an id"),
                 name: "Home".to_owned(),
@@ -581,6 +582,35 @@ fn the_course_is_served_and_its_values_end() {
     }
     let messages = rig.messages(&mut socket, Duration::from_millis(1500));
     assert_eq!(value(&messages, SELF, path), Some(&Json::Null));
+}
+
+// SPEC-0203, criterion 10: a client that steers is told no course along a tight leg.
+#[test]
+fn a_course_along_close_quarters_or_below_a_minimum_is_not_served() {
+    for (set, served) in [
+        (LegSet::Passage, true),
+        (LegSet::CloseQuarters, false),
+        (LegSet::BelowMinimum, false),
+    ] {
+        let mut rig = Rig::new(everything());
+        if let Some(course) = &mut rig.engine.0.lock().expect("the boat").course {
+            course.margins = Some(LegMargins {
+                set,
+                warnings: Vec::new(),
+            });
+        }
+        let (_, course) = rig.get("/signalk/v2/api/vessels/self/navigation/course");
+        assert_eq!(
+            course.get("nextPoint").is_some(),
+            served,
+            "{set:?}: {course}"
+        );
+        assert_eq!(
+            course.get("calcValues").is_some(),
+            served,
+            "{set:?}: {course}"
+        );
+    }
 }
 
 #[test]

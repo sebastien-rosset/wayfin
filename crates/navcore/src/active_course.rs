@@ -513,6 +513,7 @@ impl Navigator {
             destination: stop.point.clone(),
             leg_start: state.leg_start,
             method: stop.method,
+            margins: stop.margins.clone(),
             route: state.route.as_ref().map(|followed| FollowedRoute {
                 id: followed.id.clone(),
                 name: followed.name.clone(),
