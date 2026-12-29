@@ -49,6 +49,11 @@ fn weight(level: u8) -> f64 {
     }
 }
 
+/// How eagerly the search makes for the goal with no leg below the level `lowest`.
+fn eagerness(_lowest: u8) -> f64 {
+    1.0
+}
+
 /// The highest margins that a leg keeps, if any that are searched.
 type Level<'a> = &'a dyn Fn(Position, Position, f64) -> Option<u8>;
 
@@ -240,7 +245,11 @@ impl Graph {
 ///
 /// Where there is none, the error is the place nearest the goal that was reached, with how far
 /// was sailed there.
-fn shortest(graph: &Graph, level: Level<'_>) -> Result<Vec<Position>, Option<(Position, f64)>> {
+fn shortest(
+    graph: &Graph,
+    level: Level<'_>,
+    _eager: f64,
+) -> Result<Vec<Position>, Option<(Position, f64)>> {
     let Some(&goal) = graph.places.get(1) else {
         return Err(None);
     };
@@ -617,7 +626,7 @@ pub(super) fn way(problem: &Problem, water: &Water, lowest: u8) -> Result<Option
     let close_by = [0, 1]
         .map(|end| lowest >= levels::CLOSE && shut(&graph, end, problem.close.length, &passage));
     let level = |from, to, so_far| of(from, to, so_far, close_by);
-    let way = match shortest(&graph, &level) {
+    let way = match shortest(&graph, &level, eagerness(lowest)) {
         Ok(way) => way,
         Err(reached) => {
             water
