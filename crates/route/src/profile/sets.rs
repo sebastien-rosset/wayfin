@@ -30,7 +30,7 @@ pub(super) const STANDARD_CLOSE_QUARTERS: CloseQuarters = CloseQuarters {
         structures: 0.5,
         zone_margin: 0.0,
     },
-    length: 1_000.0,
+    length: 2_000.0,
 };
 
 /// A number of metres that a table may state.

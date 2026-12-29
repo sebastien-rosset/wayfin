@@ -132,3 +132,64 @@ fn a_start_hard_against_land_is_left_with_a_warning() {
             .any(|found| found.class == Some(Class::Land))
     );
 }
+
+/// A route from or to a position on land, with the legs that its warnings of land are on.
+fn joined(problem: &Problem, chart: &Chart) -> (Vec<Position>, Vec<usize>) {
+    let (places, warnings) = unclear(problem, chart);
+    let legs = warnings
+        .iter()
+        .filter(|found| found.class == Some(Class::Land) && found.distance.metres() < 2.0)
+        .map(|found| found.leg)
+        .collect();
+    (places, legs)
+}
+
+fn islet(x: f64) -> Thing {
+    thing("B", Class::Land, square(x - 20.0, -20.0, x + 20.0, 20.0))
+}
+
+// SPEC-0203, criterion 8: a start charted as land is joined to the water by a straight piece.
+#[test]
+fn a_start_charted_as_land_is_joined_to_the_water() {
+    let problem = berth();
+    let (places, legs) = joined(&problem, &with([islet(0.0)]));
+    assert_eq!(places[0], problem.start);
+    assert!(length(places[0], places[1]) < 100.0, "{places:?}");
+    assert!(
+        !legs.is_empty() && legs.iter().all(|&leg| leg == 0),
+        "{legs:?}"
+    );
+}
+
+// SPEC-0203, criterion 8: and so is a goal.
+#[test]
+fn a_goal_charted_as_land_is_joined_to_the_water() {
+    let problem = berth();
+    let (places, legs) = joined(&problem, &with([islet(2000.0)]));
+    assert_eq!(places.last(), Some(&problem.goal));
+    let last = places.len() - 2;
+    assert!(
+        !legs.is_empty() && legs.iter().all(|&leg| leg == last),
+        "{legs:?}"
+    );
+}
+
+// SPEC-0203, criterion 8: no piece is longer than close quarters.
+#[test]
+fn a_start_far_inside_land_is_not_joined() {
+    let mut problem = berth();
+    problem.close.length = 50.0;
+    let land = thing("B", Class::Land, square(-200.0, -200.0, 200.0, 200.0));
+    let why = none(&problem, &with([land]));
+    assert!(matches!(why, NoRoute::StartNotClear(_)), "{why:?}");
+}
+
+// SPEC-0203, criterion 8: the water is looked for all round, not only one way.
+#[test]
+fn the_water_beside_a_start_on_land_is_found_in_any_direction() {
+    let land = thing("B", Class::Land, square(-20.0, -200.0, 200.0, 200.0));
+    let problem = berth();
+    let (places, _) = joined(&problem, &with([land]));
+    let west = Plane::at(origin()).xy(Point::new(places[1])).x;
+    assert!(west < -20.0, "{places:?}");
+}

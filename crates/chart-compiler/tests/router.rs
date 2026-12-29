@@ -84,7 +84,7 @@ fn close() -> CloseQuarters {
             structures: 0.5,
             zone_margin: 0.0,
         },
-        length: 1_000.0,
+        length: 2_000.0,
     }
 }
 
@@ -223,4 +223,24 @@ fn a_route_from_brisbane_round_the_peninsula_to_santa_cruz_is_found() {
     };
     let legs: Vec<bool> = route.windows(2).map(short).collect();
     assert!(!legs.windows(2).any(|two| two == [true, true]), "{route:?}");
+}
+
+/// SPEC-0203, criterion 11: from a berth of Brisbane Marina, whose water charts less than the
+/// boat draws, out to San Francisco Bay.
+#[test]
+#[ignore = "compiles the NOAA cells of California and takes minutes; run in release"]
+fn a_route_from_a_marina_berth_is_found() {
+    let (_dir, store) = compiled("enc-ca");
+    let (berth, bay) = ((37.6716, -122.3846), (37.670, -122.340));
+    match solved(&store, (berth, bay), standard()) {
+        Solved::Route {
+            points, warnings, ..
+        } => {
+            assert_eq!(points.first().map(|p| p.position), Some(at(berth)));
+            assert_eq!(points.last().map(|p| p.position), Some(at(bay)));
+            // What the berth gives up is said.
+            assert!(!warnings.is_empty());
+        }
+        Solved::NoRoute(why) => panic!("{why:?}"),
+    }
 }
