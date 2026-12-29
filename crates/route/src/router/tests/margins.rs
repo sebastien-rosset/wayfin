@@ -83,7 +83,7 @@ fn the_depth_under_the_keel_is_given_up_in_steps() {
         let (_, warnings) = warned(&problem, &across(depth));
         assert!(!warnings.is_empty(), "{depth}");
     }
-    assert_eq!(none(&problem, &across(1.9)), NoRoute::NoWay);
+    assert!(matches!(none(&problem, &across(1.9)), NoRoute::NoWay(_)));
 }
 
 // SPEC-0203, criterion 3: a route of one leg, all of it nearer than wanted, warns, and only of what

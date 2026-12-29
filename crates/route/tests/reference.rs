@@ -374,9 +374,14 @@ fn there_is_no_route_out_of_a_closed_basin() {
     ];
     let chart = chart(20.0, pontoons().into_iter().chain([basin()]).chain(closed));
     for (start, goal) in [(origin(), outside()), (outside(), origin())] {
+        let why = solved(&problem(start, goal), &chart).err();
+        let Some(NoRoute::NoWay(closing)) = why else {
+            panic!("{why:?}");
+        };
+        // The answer names the breakwater.
         assert_eq!(
-            solved(&problem(start, goal), &chart).err(),
-            Some(NoRoute::NoWay)
+            closing.iter().map(|found| found.class).collect::<Vec<_>>(),
+            [Some(Class::ShorelineConstruction)]
         );
     }
 }
