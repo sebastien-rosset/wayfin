@@ -169,10 +169,21 @@ const MOST_PIECES: f64 = 4_096.0;
 /// The most boundaries in one square: beyond it the comparing of each with each would not end.
 const CROWDED: usize = 5_000;
 
-/// The most places of boundaries in squares, over all of them. A short boundary takes one to
-/// three squares, so the most positions of an area stay well inside it, and boundaries that
-/// would fill the memory with squares are refused.
-const MOST_PLACES: i64 = 4 * super::MAX_POSITIONS as i64;
+/// The places of boundaries in squares, and the pieces they are cut into, that are allowed: a number for each boundary, as a short
+/// one takes one to three squares, and some to spare for long ones, up to a limit. Boundaries
+/// that would fill the memory with squares are refused, and few boundaries take little of it
+/// however long they are.
+const PLACES_EACH: u64 = 8;
+const SPARE_PLACES: u64 = 1 << 20;
+const MOST_PLACES: u64 = 4 * super::MAX_POSITIONS as u64;
+
+/// The most places, or pieces, that this many boundaries may take.
+fn allowed(boundaries: usize) -> u64 {
+    PLACES_EACH
+        .saturating_mul(boundaries as u64)
+        .saturating_add(SPARE_PLACES)
+        .min(MOST_PLACES)
+}
 
 /// How far beside a square, in metres, a segment still counts as passing through it, so that
 /// rounding cannot hide a crossing at the side of one.
@@ -187,15 +198,13 @@ fn square(value: f64) -> i64 {
 /// around it, which for a long slanting one are millions. None when there are too many.
 fn gridded(segments: &[(Xy, Xy)]) -> Option<HashMap<(i64, i64), Vec<usize>>> {
     let mut squares: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
-    let mut left = MOST_PLACES;
+    let mut left = allowed(segments.len());
     for (place, &(a, b)) in segments.iter().enumerate() {
         let (west, east) = (a.x.min(b.x), a.x.max(b.x));
         let (first, last) = (square(west), square(east));
-        // Each column takes a place at least, so one that is too long is refused unwalked.
-        if last.saturating_sub(first) >= left {
-            return None;
-        }
         for x in first..=last {
+            // A column costs too, so that the walk ends even where it holds no place.
+            left = left.checked_sub(1)?;
             // The ends of the part of the segment in this column.
             let height = |side: f64| {
                 if east > west {
@@ -212,11 +221,9 @@ fn gridded(segments: &[(Xy, Xy)]) -> Option<HashMap<(i64, i64), Vec<usize>>> {
             };
             let low = square(one.min(other) - SLACK);
             let high = square(one.max(other) + SLACK);
-            left = left.saturating_sub(high.saturating_sub(low).saturating_add(1));
-            if left < 0 {
-                return None;
-            }
             for y in low..=high {
+                // One at a time, so that no count worked out beforehand can be wrong.
+                left = left.checked_sub(1)?;
                 squares.entry((x, y)).or_default().push(place);
             }
         }
@@ -261,6 +268,7 @@ pub(super) fn uncrossed(segments: &[(Xy, Xy)]) -> Option<Vec<(Xy, Xy)>> {
         }
     }
     let mut parts = Vec::with_capacity(segments.len());
+    let mut left = allowed(segments.len());
     for (&(a, b), mut cuts) in segments.iter().zip(cuts) {
         cuts.sort_by(f64::total_cmp);
         cuts.push(1.0);
@@ -274,6 +282,7 @@ pub(super) fn uncrossed(segments: &[(Xy, Xy)]) -> Option<Vec<(Xy, Xy)>> {
                 .clamp(1.0, MOST_PIECES) as u32;
             let mut at = from;
             for piece in 1..=pieces {
+                left = left.checked_sub(1)?;
                 let next = between(from, to, f64::from(piece) / f64::from(pieces));
                 parts.push((at, next));
                 at = next;
