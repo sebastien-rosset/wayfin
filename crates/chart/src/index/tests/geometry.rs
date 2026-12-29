@@ -419,3 +419,35 @@ fn long_slanting_boundaries_are_cut_where_they_cross() {
         .count();
     assert_eq!(meeting, 4);
 }
+
+#[test]
+fn a_boundary_given_again_leaves_the_mesh_as_it_was() {
+    // SPEC-0195, criterion 11. Areas that touch each give the boundary between them, one in each
+    // direction. Given the other way round, this one was not cut where the second meets it, and
+    // added a position of its own.
+    let line = (xy(399.5345, 1553.066), xy(399.5345, 106.855));
+    let back = (line.1, line.0);
+    let meeting = (xy(309.5345, 860.865), xy(399.5345, 860.865));
+    let corners = [
+        xy(-9.0, -9.0),
+        xy(999.0, -9.0),
+        xy(999.0, 2999.0),
+        xy(-9.0, 2999.0),
+    ];
+    let vertices = |segments: &[(Xy, Xy)]| triangulate(segments, corners).unwrap().num_vertices();
+    assert_eq!(
+        vertices(&[line, back, meeting, line]),
+        vertices(&[line, meeting])
+    );
+}
+
+#[test]
+fn a_boundary_given_very_often_counts_once_towards_the_crowding() {
+    // SPEC-0195, criteria 9 and 11: more than 5,000 boundaries in one square are refused.
+    let line = (xy(10.0, 10.0), xy(20.0, 10.0));
+    let segments: Vec<_> = (0..6000)
+        .map(|i| if i % 2 == 0 { line } else { (line.1, line.0) })
+        .collect();
+    let corners = [xy(0.0, 0.0), xy(30.0, 0.0), xy(30.0, 30.0), xy(0.0, 30.0)];
+    assert!(triangulate(&segments, corners).is_some());
+}
