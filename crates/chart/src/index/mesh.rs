@@ -34,7 +34,8 @@ pub struct Triangle {
     /// Its corners, anticlockwise.
     pub corners: [Position; 3],
     /// The triangle across each edge, from corner 0 to 1, 1 to 2 and 2 to 0.
-    pub neighbours: [Option<usize>; 3],
+    /// A mesh is large, and each number is kept small for it.
+    pub neighbours: [Option<u32>; 3],
     /// What is at its middle.
     pub water: Water,
 }
@@ -505,6 +506,8 @@ pub(crate) fn build(
         ]
         .map(|(x, y)| Xy { x, y }),
     )?;
+    // Given back before the triangles are made: with them it is the most that is held.
+    drop(segments);
     // In strips gone along from south to north, so that `spade` finds each place at once.
     places.retain(|at| (0.0..=corner.x).contains(&at.x) && (0.0..=corner.y).contains(&at.y));
     places.sort_by(|a, b| {
@@ -534,9 +537,10 @@ pub(crate) fn build(
         .filter_map(|(face, water)| {
             let points = face.vertices().map(|v| v.position());
             let [a, b, c] = points.map(|p| flat.back(Xy { x: p.x, y: p.y }));
-            let neighbours = face
-                .adjacent_edges()
-                .map(|edge| number_of(edge.rev().face().as_inner()?.fix().index()));
+            let neighbours = face.adjacent_edges().map(|edge| {
+                let number = number_of(edge.rev().face().as_inner()?.fix().index())?;
+                u32::try_from(number).ok()
+            });
             Some(Triangle {
                 corners: [a?, b?, c?],
                 neighbours,

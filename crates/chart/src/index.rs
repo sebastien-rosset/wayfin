@@ -263,7 +263,7 @@ fn portals(flat: &Flat, hazards: &hazards::Hazards, triangles: &[Triangle]) -> V
         if constrained.get(from) != Some(&true) {
             continue;
         }
-        for &to in triangle.neighbours.iter().flatten() {
+        for to in triangle.neighbours.iter().flatten().map(|&to| to as usize) {
             if constrained.get(to) == Some(&false) && triangles.get(to).is_some_and(navigable) {
                 found.push(Portal { from, to });
             }
