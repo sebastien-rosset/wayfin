@@ -160,9 +160,10 @@ fn each_kind_of_thing_that_closes_names_its_own_limit() {
     assert_eq!(limits, [Some(Limit::Separation)]);
 }
 
-/// Criteria 1 and 3: an end is judged by its own limits, the start by the start's.
+/// Criteria 1 and 3: an end is judged by its own limits, the start's by day and the goal's in
+/// the dark that the passage ends in.
 #[test]
-fn an_end_that_is_not_clear_names_its_limit() {
+fn an_end_that_is_not_clear_names_its_own_limit() {
     let block = |x: f64| {
         thing(
             "B",
@@ -170,21 +171,22 @@ fn an_end_that_is_not_clear_names_its_limit() {
             square(x - 100.0, -100.0, x + 100.0, 100.0),
         )
     };
-    let night_at_goal = |x: f64| {
-        let mut problem = by_day();
+    let beam = |x: f64| {
+        // Over an hour across the 2 km, from before sunset.
+        let mut problem = problem(RouteTiming::Departing {
+            at: NOON + 7 * 3_600_000,
+            speed: 0.5,
+        });
         problem.night.beam = 6.0;
-        match none(&problem, &with([block(x)])) {
-            NoRoute::StartNotClear(found) | NoRoute::GoalNotClear(found) => {
-                found.first().and_then(|b| b.limit)
-            }
+        let found = match none(&problem, &with([block(x)])) {
+            NoRoute::StartNotClear(found) | NoRoute::GoalNotClear(found) => found,
             why => panic!("{why:?}"),
-        }
-    };
-    for x in [0.0, 2000.0] {
-        let beam = match night_at_goal(x) {
+        };
+        match found.first().and_then(|b| b.limit) {
             Some(Limit::Clearance { beam, .. }) => beam,
             other => panic!("{other:?}"),
-        };
-        assert!((beam - 4.0).abs() < f64::EPSILON, "{beam}");
-    }
+        }
+    };
+    assert!((beam(0.0) - 4.0).abs() < f64::EPSILON);
+    assert!((beam(2000.0) - 6.0).abs() < f64::EPSILON);
 }
