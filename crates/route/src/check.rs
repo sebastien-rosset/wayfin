@@ -88,6 +88,21 @@ pub(crate) fn margins(zone: u8) -> (f64, f64, f64) {
     }
 }
 
+/// [`margins`] with the position margin of zones C, D and U that the limits state. Limits that state
+/// none ask no margin of any zone, of position or of depth, as the router's close quarters do.
+pub(crate) fn zone_margins(zone: u8, limits: &CheckLimits) -> (f64, f64, f64) {
+    if limits.zone_margin <= 0.0 {
+        return (0.0, 0.0, 0.0);
+    }
+    let (position, fixed, part) = margins(zone);
+    let position = if zone >= 4 {
+        limits.zone_margin
+    } else {
+        position
+    };
+    (position, fixed, part)
+}
+
 fn given<T: Copy>(value: &Value<T>) -> Option<T> {
     match value {
         Value::Given(given) => Some(*given),
@@ -326,6 +341,10 @@ impl<'b> Around<'_, 'b> {
             .filter_map(|quality| given(&quality.accuracy))
             .chain(given(&feature.record.values.position_accuracy))
             .reduce(f64::max);
+        // Limits that state no margin ask none, whatever the chart says of its accuracy.
+        if self.limits.zone_margin <= 0.0 {
+            return 0.0;
+        }
         if let Some(stated) = stated {
             return stated.min(WIDEST);
         }
@@ -354,7 +373,7 @@ impl<'b> Around<'_, 'b> {
     /// Whether the depth is too little, and whether only the margin of depth makes it so.
     fn too_shallow(&self, cell: &str, depth: f64) -> Option<bool> {
         let needed = self.limits.draft + self.limits.under_keel;
-        let (_, fixed, part) = margins(self.zone(cell));
+        let (_, fixed, part) = zone_margins(self.zone(cell), self.limits);
         (depth < needed + fixed + part * needed).then_some(depth >= needed)
     }
 }

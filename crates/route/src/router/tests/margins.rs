@@ -2,22 +2,6 @@
 
 use super::*;
 
-/// The route's places and what it warns of; it must be clear of what it was searched under.
-fn warned(problem: &Problem, chart: &Chart) -> (Vec<Position>, Vec<Finding>) {
-    match solve(problem, chart, &Kept::default()).unwrap() {
-        Solved::Route {
-            points,
-            check,
-            warnings,
-            ..
-        } => {
-            assert!(check.clear, "{check:?}");
-            (points.iter().map(|p| p.position).collect(), warnings)
-        }
-        Solved::NoRoute(why) => panic!("no route: {why:?}"),
-    }
-}
-
 /// How far from the middle of the gap the line crosses the walls.
 fn off_middle(places: &[Position]) -> f64 {
     (-50..=50)
@@ -86,7 +70,7 @@ fn a_gap_narrower_than_the_minimum_is_the_least_bad_way() {
 }
 
 // SPEC-0203, criterion 4: the depth wanted under the keel is given up, the draft never. The
-// boat draws 2 m, wants 0.5 m under it, and zone A1 asks another 0.52 m.
+// boat draws 2 m, wants 0.5 m under it, and zone A1 asks another 0.52 m, which is given up last (criterion 13).
 #[test]
 fn the_depth_under_the_keel_is_given_up_in_steps() {
     let across = |depth: f64| {
@@ -95,13 +79,11 @@ fn the_depth_under_the_keel_is_given_up_in_steps() {
     };
     let mut problem = by_day();
     problem.minimum.under_keel = 0.3;
-    for depth in [2.9, 2.6] {
+    for depth in [2.9, 2.6, 2.4] {
         let (_, warnings) = warned(&problem, &across(depth));
         assert!(!warnings.is_empty(), "{depth}");
     }
-    for depth in [2.4, 1.9] {
-        assert_eq!(none(&problem, &across(depth)), NoRoute::NoWay, "{depth}");
-    }
+    assert_eq!(none(&problem, &across(1.9)), NoRoute::NoWay);
 }
 
 // SPEC-0203, criterion 3: a route of one leg, all of it nearer than wanted, warns, and only of what
@@ -127,8 +109,8 @@ fn a_straight_way_that_is_nearer_than_wanted_is_warned_of() {
     }
 }
 
-// SPEC-0203, criteria 3 and 4: each margin in steps from wanted to the minimum, then towards
-// nothing; a minimum above what is wanted is what is wanted.
+// SPEC-0203, criteria 3 to 5: each margin in steps from wanted to the minimum, then close
+// quarters, then towards nothing; a minimum above what is wanted is what is wanted.
 #[test]
 fn each_margin_is_lowered_level_by_level() {
     let wanted = CheckLimits {
@@ -151,8 +133,17 @@ fn each_margin_is_lowered_level_by_level() {
         structures: 120.0,
         zone_margin: 100.0,
     };
+    problem.close.margins = Margins {
+        under_keel: 0.1,
+        land: 0.5,
+        dangers: 0.6,
+        lit_marks: 0.7,
+        unlit_marks: 0.8,
+        structures: 0.9,
+        zone_margin: 0.0,
+    };
     let at = |level| {
-        let l = super::super::levels::lowered(wanted, &problem.minimum, level);
+        let l = super::super::levels::lowered(wanted, &problem, level);
         [
             l.under_keel,
             l.land,
@@ -167,9 +158,10 @@ fn each_margin_is_lowered_level_by_level() {
         (0, [1.0, 100.0, 90.0, 80.0, 70.0, 60.0, 500.0]),
         (1, [0.8, 80.0, 70.0, 70.0, 60.0, 60.0, 400.0]),
         (4, [0.2, 20.0, 10.0, 40.0, 30.0, 60.0, 100.0]),
-        (5, [0.1, 10.0, 5.0, 20.0, 15.0, 30.0, 50.0]),
-        (6, [0.05, 5.0, 2.5, 10.0, 7.5, 15.0, 25.0]),
-        (7, [0.0; 7]),
+        (5, [0.1, 0.5, 0.6, 0.7, 0.8, 0.9, 0.0]),
+        (6, [0.1, 10.0, 5.0, 20.0, 15.0, 30.0, 50.0]),
+        (7, [0.05, 5.0, 2.5, 10.0, 7.5, 15.0, 25.0]),
+        (8, [0.0; 7]),
     ];
     for (level, values) in expected {
         let found = at(level);

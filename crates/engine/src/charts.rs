@@ -118,6 +118,7 @@ impl ChartRead for Charts {
             day: route::profile::limits(&problem.boat, &profile.settings),
             night: route::profile::limits(&problem.boat, &profile.night),
             minimum: profile.minimum,
+            close: profile.close_quarters,
             timing: problem.timing,
         };
         Ok(match route::router::solve(&wanted, self, &self.kept)? {
