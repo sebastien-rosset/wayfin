@@ -71,7 +71,7 @@ pub fn approach(
     );
     let relative_speed = u.hypot(v);
     let range = east.hypot(north);
-    let time = (relative_speed > 0.0).then(|| -(east * u + north * v) / (u * u + v * v));
+    let time = (relative_speed > 0.0).then_some(-(east * u + north * v) / (u * u + v * v));
     // From now, when it has passed or nothing changes.
     let ahead = time.unwrap_or(0.0).max(0.0);
     let distance = (east + u * ahead).hypot(north + v * ahead);
