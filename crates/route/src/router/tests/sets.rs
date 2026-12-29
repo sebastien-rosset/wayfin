@@ -22,7 +22,7 @@ fn repeated(problem: &Problem, chart: &Chart) -> Vec<LegSet> {
         check,
         warnings,
         ..
-    } = solve(problem, chart, &Kept::default()).unwrap()
+    } = solve(problem, chart, &Kept::default(), &|| None).unwrap()
     else {
         panic!("no route");
     };
@@ -139,7 +139,7 @@ fn a_planned_route_is_kept_with_its_sets_and_warnings() {
         legs,
         check,
         warnings,
-    } = solve(&problem, &chart, &Kept::default()).unwrap()
+    } = solve(&problem, &chart, &Kept::default(), &|| None).unwrap()
     else {
         panic!("no route");
     };
