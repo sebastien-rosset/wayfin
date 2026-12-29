@@ -324,6 +324,13 @@ impl Cell {
         &self.features
     }
 
+    /// Adds attributes to the feature at this index, if there is one. The geometry is as it was.
+    pub fn add_attributes(&mut self, feature: usize, attributes: Vec<Attribute>) {
+        if let Some(feature) = self.features.get_mut(feature) {
+            feature.attributes.extend(attributes);
+        }
+    }
+
     /// For each feature, the depth taken for it if it is a dredged area that charts none
     /// (SPEC-0204): the shallowest of the depth areas and dredged areas of charted depth that
     /// share an edge with it.
