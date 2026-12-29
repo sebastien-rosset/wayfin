@@ -137,6 +137,10 @@ fn routes_across_puget_sound_are_found() {
 fn a_route_from_brisbane_round_the_peninsula_to_santa_cruz_is_found() {
     let routes = run("enc-ca", &[((37.670, -122.340), (36.930, -122.020))]);
     let route = routes.first().unwrap();
+    for pair in route.windows(2) {
+        let i = geodesy::rhumb_line::inverse(pair[0], pair[1]);
+        println!("P {:.5} {:.5} {:.0} m", pair[0].latitude_degrees(), pair[0].longitude_degrees(), i.distance.metres());
+    }
     // Out through the Golden Gate, which is west of the start and away from the goal.
     assert!(
         route

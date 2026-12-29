@@ -472,6 +472,26 @@ fn an_end_in_a_traffic_lane_is_left_with_the_lane() {
     assert!(places.len() > 2 && length > 2_500.0, "{length}");
 }
 
+/// Criterion 15: no way is made against a lane, not even by zigzags just off the reverse of its
+/// direction or across it.
+#[test]
+fn no_way_is_made_against_a_lane() {
+    // A lane from shore to shore, so that the only way east is through it.
+    let shores = |direction: &str| {
+        let land = |south: f64, north: f64| {
+            thing("B", Class::Land, square(-25_000.0, south, 27_000.0, north))
+        };
+        let lane = square(500.0, -600.0, 1500.0, 600.0);
+        with([
+            land(600.0, 25_000.0),
+            land(-25_000.0, -600.0),
+            thing("B", Class::TrafficLane, lane).attribute(117, direction),
+        ])
+    };
+    assert_eq!(route(&by_day(), &shores("90")).0.len(), 2);
+    assert_eq!(none(&by_day(), &shores("270")), NoRoute::NoWay);
+}
+
 /// Criterion 6: water that no chart covers is gone round.
 #[test]
 fn a_gap_in_the_charts_is_gone_round() {
