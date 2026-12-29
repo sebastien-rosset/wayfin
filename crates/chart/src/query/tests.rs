@@ -654,3 +654,33 @@ fn a_covering_cell_without_a_zone_makes_an_area_low_quality() {
     assert!(answer(&[covered("A"), good("A"), covered("B")]).low_quality);
     assert!(!answer(&[]).low_quality);
 }
+
+/// SPEC-0201, criterion 8: what an S-101 mark shows is read from its attribute names.
+#[test]
+fn an_s101_mark_is_read_by_its_names() {
+    let named = |name: &str, text: &str| Attribute {
+        code: Code::Name(name.into()),
+        text: text.to_owned(),
+        national: false,
+    };
+    let marks = marks(&[
+        named("categoryOfLateralMark", "2"),
+        named("colour", "3"),
+        named("colour", "1"),
+        named("buoyShape", "1"),
+        named("featureName.name", "Two"),
+        named("rhythmOfLight.lightCharacteristic", "2"),
+        named("rhythmOfLight.signalPeriod", "4"),
+        named("valueOfNominalRange", "1"),
+        named("height", "7"),
+    ]);
+    assert_eq!(marks.lateral, Value::Given(2));
+    assert_eq!(marks.colours, Value::Given(vec![3, 1]));
+    assert_eq!(marks.buoy_shape, Value::Given(1));
+    assert_eq!(marks.name, Value::Given("Two".to_owned()));
+    assert_eq!(marks.characteristic, Value::Given(2));
+    assert_eq!(marks.period, Value::Given(4.0));
+    assert_eq!(marks.range, Value::Given(Distance::from_metres(1_852.0)));
+    assert_eq!(marks.height, Value::Given(7.0));
+    assert_eq!(marks.cardinal, Value::Absent);
+}
