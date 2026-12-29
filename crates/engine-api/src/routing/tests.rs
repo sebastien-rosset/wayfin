@@ -38,6 +38,7 @@ fn profile() -> RoutingProfile {
             length: 2_000.0,
         },
         less_safe: Vec::new(),
+        solve_time_limit: 600.0,
     }
 }
 
@@ -68,6 +69,7 @@ fn each_point_has_the_set_and_the_warnings_of_the_leg_that_ends_there() {
             point(3.0, Some(sets[1])),
         ],
         length: Distance::from_metres(2.0),
+        cut_short: false,
         checked: CheckedRoute {
             profile: profile(),
             legs: sets

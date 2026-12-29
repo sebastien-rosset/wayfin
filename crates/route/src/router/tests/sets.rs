@@ -139,6 +139,7 @@ fn a_planned_route_is_kept_with_its_sets_and_warnings() {
         legs,
         check,
         warnings,
+        cut_short,
     } = solve(&problem, &chart, &Kept::default(), &|| None).unwrap()
     else {
         panic!("no route");
@@ -146,6 +147,7 @@ fn a_planned_route_is_kept_with_its_sets_and_warnings() {
     let planned = PlannedRoute {
         points,
         length,
+        cut_short,
         checked: CheckedRoute {
             profile: profile(),
             legs,

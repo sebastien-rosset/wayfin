@@ -260,7 +260,9 @@ fn route(problem: &Problem, chart: &Chart) -> (Vec<Position>, f64) {
             legs,
             check,
             warnings,
+            cut_short,
         } => {
+            assert!(!cut_short);
             assert!(check.clear, "{check:?}");
             assert_eq!(warnings, []);
             assert_eq!(legs.len() + 1, points.len());
