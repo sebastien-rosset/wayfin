@@ -55,8 +55,11 @@ No route says why:
   from every hazard of the index, the clearance of the profile, half the beam, and the margin of the
   data's quality where it runs (SPEC-0193); depths need draft, the clearance under the keel and that
   quality's margin of depth.
-- The shortest way is wanted, which at one speed is the soonest. Points are then left out where the
-  straight leg is as safe.
+- A short way is wanted, which at one speed is soon. The search makes for the goal: it weighs what
+  is left to it as 1.1 times its length, and so looks at far less and may take a way up to 10 %
+  longer than the shortest over the index. Where margins are given up, or with a departure or an
+  arrival (a longer way comes later to each place, maybe into the dark), it weighs it as it is. Points are then left
+  out where the straight leg is as safe.
 - With a departure, a leg has the margins of the night if it would be sailed in the dark at that
   time; with an arrival, the times are counted back from the goal; with any, every leg has them.
 - The route is then checked (SPEC-0193). What the check blocks that the index does not know (things
@@ -110,6 +113,9 @@ The same problem on the same store gives the same answer.
 19. **Given** things that bar a leg (overhead, closed areas, lanes) far from it, **then** the leg is
     tested only against those near it. **Then** every one that is near is tested, also one many miles
     across and one on the other side of the 180th meridian, so the answer is as before.
+20. **Given** a way that keeps the wanted margins and no departure or arrival, **then** the search
+    may give one up to 10 % longer than the shortest over the index, to look at less. **Given** that
+    margins are given up, or a departure or an arrival, **then** it does not.
 
 ## Design
 
@@ -125,7 +131,9 @@ route (six searches for the longest). A search made again because
 the check blocked the way keeps the answers of the legs already tested (criterion 17): on
 2026-12-29, same kind of machine, the 79 NM went from 130 s to 67 s and the 31 NM from 52 s to
 34 s, with the same routes. Taking what bars a leg by location (criterion 19) took them from 63 s to
-58 s and from 32 s to 30 s, with the same routes (2026-12-29). Making it faster: #809.
+58 s and from 32 s to 30 s, with the same routes (2026-12-29). Weighing
+what is left to the goal by 1.1 (criterion 20) took them to 36 s and 12.5 s: the 79 NM route is 0.04 %
+longer, 79.10 NM, and the 31 NM route 1.6 % longer, 32.33 NM. Making it faster: #809.
 
 ## Decisions
 
@@ -137,7 +145,7 @@ Ordered by cost of changing later. Merging accepts them as written.
    after 20 rounds, or because what one round blocks closes a narrow way; a wrong route is not
    given. The course at the start and the goal is the route's to choose, so a lane there does not
    refuse them.
-2. **Shortest at one speed.** There is no performance model or current yet. Alternative: wait for
+2. **Short at one speed.** There is no performance model or current yet. Alternative: wait for
    them. Cost: under sail the route may not be the quickest, and it takes no account of the wind.
 3. **Channels are water like any other** (#804). A route does not keep to starboard in a channel or
    prefer it, so it is a suggestion that the skipper must apply the rules of the road to.
@@ -152,6 +160,15 @@ Ordered by cost of changing later. Merging accepts them as written.
    board (a lower limit keeps one area), or a saving that few routes get.
 6. **Numbers chosen here:** the area's margins (3 NM, a quarter) and 20 rounds. Wider areas cost
    memory and time (SPEC-0195); a way that needs a longer detour is not found.
+7. **The estimate is weighed by 1.1** (criterion 20), the most that keeps the way over the index
+   within the 10 % of criterion 2. The index puts places only here and there on its edges, so its
+   shortest way is already a little longer than the true one, which the straightening of the legs
+   mostly wins back. Alternative: 1.05, which looks at more places. Cost if wrong: a route more
+   than 10 % longer than the shortest there is; none was seen on the NOAA routes (at most 1.6 %
+   longer than before).
+8. **What bars a leg is found in squares of 0.01°,** and a thing over more than 100 of them is given
+   to every leg. Squares of about a kilometre hold few things, and the limit keeps one large closed
+   area from filling thousands. Cost if wrong: speed only.
 
 ## Tests
 
@@ -159,6 +176,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 | --- | --- | --- |
 | 1 to 11, 13 to 17 | `route::router::tests` | unit, on features built in the test |
 | 19 | `route::router::water::bars::tests` | unit |
+| 20 | `route::router::search::tests` | unit |
 | 10 | `crates/engine/tests/charts/router.rs` | integration, on a compiled store |
 | 12, 16 | `crates/chart-compiler/tests/router.rs` | integration, on the NOAA cells; nightly, in release |
 | 18 | `crates/chart-compiler/tests/router_memory.rs` | the same, alone in its process |
