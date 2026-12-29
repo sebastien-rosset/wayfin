@@ -148,6 +148,8 @@ impl Graph {
         most: usize,
         halted: &Halted<'_>,
     ) -> Option<Self> {
+        #[cfg(test)]
+        BUILT.set(BUILT.get() + 1);
         // The water that the loosest margins of the search float in.
         let mut floats = levels::lowered(
             problem.day,
@@ -591,6 +593,16 @@ fn parted(way: &[Position], shut: [bool; 2], level: Level<'_>) -> Vec<Position> 
     out
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many graphs this thread has built.
+    pub(super) static BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The graph of the last search, for one made again in the same water.
+#[derive(Default)]
+pub(super) struct Drawn(Option<([u64; 5], Graph)>);
+
 /// A way, and the margins that each of its legs keeps.
 pub(super) struct Way {
     pub(super) places: Vec<Position>,
@@ -603,6 +615,7 @@ pub(super) fn way(
     water: &Water,
     lowest: u8,
     halted: &Halted<'_>,
+    _drawn: &mut Drawn,
 ) -> Result<Option<Way>, NoRoute> {
     // With an arrival the times are counted back from the goal, and so the search goes.
     let back = problem.clock().is_some_and(|(.., arriving)| arriving);

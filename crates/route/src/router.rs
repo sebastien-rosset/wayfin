@@ -267,8 +267,9 @@ fn attempt(
     water.ruled_at(level);
     // Only what stops the search at this level is named.
     water.stopped.set(None);
+    let mut drawn = search::Drawn::default();
     for _ in 0..ROUNDS {
-        let searched = search::way(problem, water, level, halted);
+        let searched = search::way(problem, water, level, halted, &mut drawn);
         // A search that was halted says nothing of what is there.
         if let Err(why) = go_on(halted)? {
             return Ok(Err(why));
