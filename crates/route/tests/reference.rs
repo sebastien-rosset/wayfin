@@ -380,7 +380,10 @@ fn there_is_no_route_out_of_a_closed_basin() {
         };
         // The answer names the breakwater.
         assert_eq!(
-            closing.iter().map(|found| found.class).collect::<Vec<_>>(),
+            closing
+                .iter()
+                .map(|named| named.found.class)
+                .collect::<Vec<_>>(),
             [Some(Class::ShorelineConstruction)]
         );
     }
