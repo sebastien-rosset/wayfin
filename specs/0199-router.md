@@ -102,6 +102,9 @@ The same problem on the same store gives the same answer.
 16. **Given** a cable that charts only a vertical clearance across the way, **then** there is no route,
     and with a profile that states a cable margin there is one (SPEC-0193, criterion 14). On the NOAA
     cells this is the difference between no route and a route through Tacoma Narrows.
+17. **Given** the NOAA cells of Washington, **when** a route of 30 NM is solved across Puget Sound,
+    **then** the peak resident memory of the process stays under `memory.resident_mb_max` of
+    `goals/budgets.toml`.
 
 ## Design
 
@@ -148,6 +151,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 | 1 to 11, 13 to 16 | `route::router::tests` | unit, on features built in the test |
 | 10 | `crates/engine/tests/charts/router.rs` | integration, on a compiled store |
 | 12, 16 | `crates/chart-compiler/tests/router.rs` | integration, on the NOAA cells; nightly, in release |
+| 17 | `crates/chart-compiler/tests/router_memory.rs` | the same, alone in its process |
 
 It covers SPEC-0003 cases S2 and S4; the others need what is out of scope below.
 
