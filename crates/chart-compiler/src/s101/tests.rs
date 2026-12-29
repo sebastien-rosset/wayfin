@@ -224,7 +224,7 @@ impl Built {
     }
 
     /// A feature whose spatial records are (kind, id, orientation).
-    fn feature(
+    pub(crate) fn feature(
         &mut self,
         id: u32,
         class: &'static str,

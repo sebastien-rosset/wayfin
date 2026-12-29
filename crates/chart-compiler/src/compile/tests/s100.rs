@@ -3,9 +3,12 @@
 use std::path::PathBuf;
 
 use super::*;
+use crate::s57::tests::build::{catd, file};
+use crate::s57::tests::update::base;
 use crate::s101::tests::Built;
 
 const NAME: &str = "101XX00TEST1";
+const BASE_57: &str = "XX5TEST1/XX5TEST1.000";
 const BASE: &str = "S-101/DATASET_FILES/101XX00TEST1.000";
 const UPDATE: &str = "S-101/DATASET_FILES/101XX00TEST1.001";
 
@@ -145,4 +148,114 @@ fn a_withdrawn_cell_is_removed_with_or_without_a_file() {
         assert_eq!(only(&compiled(&dir, &files)), Outcome::Removed);
         assert_eq!(stored(&dir), None);
     }
+}
+
+#[test]
+fn a_withdrawal_holds_whatever_else_the_set_says() {
+    // Criterion 6.
+    let spelt = || Listed {
+        extra: "<purpose>cancelled</purpose>",
+        ..listed(BASE, None)
+    };
+    let barred = Listed {
+        extra: "<dataProtection>true</dataProtection>",
+        ..listed(BASE, cell("3.0"))
+    };
+    for other in [vec![barred], vec![listed(BASE, None)], vec![]] {
+        let dir = Dir::new();
+        compiled(&dir, &[listed(BASE, cell("3.0"))]);
+        let mut files = vec![spelt()];
+        files.extend(other);
+        assert_eq!(only(&compiled(&dir, &files)), Outcome::Removed);
+        assert_eq!(stored(&dir), None);
+    }
+}
+
+#[test]
+fn a_cancellation_of_another_cell_removes_nothing() {
+    // Criterion 6: the file of one cell, listed as an update of another.
+    let dir = Dir::new();
+    compiled(&dir, &[listed(BASE, cell("3.0"))]);
+    let other = "S-101/DATASET_FILES/101XX00OTHER.001";
+    compiled(&dir, &[listed(other, cell("0.1"))]);
+    assert_eq!(stored(&dir), Some((3, 0, None)));
+}
+
+#[test]
+fn compressed_and_undated_cells_are_refused() {
+    // Criterion 4.
+    let dir = Dir::new();
+    let compressed = Listed {
+        extra: "<compressionFlag>true</compressionFlag>",
+        ..listed(BASE, cell("3.0"))
+    };
+    assert_eq!(
+        only(&compiled(&dir, &[compressed])),
+        Outcome::Refused {
+            why: Why::Compressed,
+            marked: false
+        }
+    );
+    let root = set(&dir, &[]);
+    let xml = format!(
+        "<S100_ExchangeCatalogue><S100_DatasetDiscoveryMetadata><fileName>{BASE}</fileName>\
+         <purpose>cancellation</purpose><productSpecification><productIdentifier>S-101\
+         </productIdentifier></productSpecification></S100_DatasetDiscoveryMetadata>\
+         </S100_ExchangeCatalogue>"
+    );
+    std::fs::write(root.join("CATALOG.XML"), xml).unwrap();
+    let report = compile(&root, &dir.data()).unwrap();
+    assert_eq!(
+        only(&report),
+        Outcome::Refused {
+            why: Why::Undated,
+            marked: false
+        }
+    );
+}
+
+#[test]
+fn a_combined_set_has_both_kinds_compiled() {
+    // Criterion 3.
+    let dir = Dir::new();
+    let root = set(&dir, &[listed(BASE, cell("3.0"))]);
+    let s57 = root.parent().unwrap().join("ENC_ROOT");
+    std::fs::create_dir_all(s57.join("XX5TEST1")).unwrap();
+    let listed_57 = catd(0, "XX5TEST1\\XX5TEST1.000", "");
+    std::fs::write(s57.join("CATALOG.031"), file(&[listed_57])).unwrap();
+    std::fs::write(s57.join(BASE_57), base().bytes()).unwrap();
+    let report = compile(root.parent().unwrap(), &dir.data()).unwrap();
+    let outcomes: Vec<Outcome> = report.cells.iter().map(|c| c.outcome).collect();
+    assert_eq!(outcomes, [Outcome::Added, Outcome::Added], "{report:?}");
+}
+
+#[test]
+fn a_support_file_named_by_uri_is_kept() {
+    // Criterion 1, and the files of the cell.
+    let mut built = Built::new();
+    built.feature(
+        1,
+        "LandArea",
+        &[("fileReference", 1, 0, "file::NOTE.TXT")],
+        &[],
+    );
+    let dir = Dir::new();
+    let root = set(&dir, &[listed(BASE, Some(built.bytes()))]);
+    std::fs::create_dir_all(root.join("S-101/SUPPORT_FILES")).unwrap();
+    std::fs::write(root.join("S-101/SUPPORT_FILES/NOTE.TXT"), b"note").unwrap();
+    let catalogue = std::fs::read_to_string(root.join("CATALOG.XML"))
+        .unwrap()
+        .replace(
+            "</S100_ExchangeCatalogue>",
+            "<S100_SupportFileDiscoveryMetadata>\
+             <fileName>file:/S-101/SUPPORT_FILES/NOTE.TXT</fileName>\
+             </S100_SupportFileDiscoveryMetadata></S100_ExchangeCatalogue>",
+        );
+    std::fs::write(root.join("CATALOG.XML"), catalogue).unwrap();
+    compile(&root, &dir.data()).unwrap();
+    let kept = Charts::open(&dir.data())
+        .unwrap()
+        .file(NAME, "file::NOTE.TXT")
+        .unwrap();
+    assert_eq!(kept.as_deref(), Some(&b"note"[..]));
 }

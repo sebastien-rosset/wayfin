@@ -145,9 +145,12 @@ impl Walk {
         let parent = self.open.last().map(String::as_str);
         match (parent, name.as_str()) {
             (Some(DATASET | SUPPORT), "fileName") => self.dataset.file = path(value),
-            (Some(DATASET), "compressionFlag") => self.dataset.compressed = truth(value),
-            (Some(DATASET), "dataProtection") => self.dataset.protected = truth(value),
-            (Some(DATASET), "purpose") => self.dataset.cancellation = value == "cancellation",
+            (Some(DATASET | SUPPORT), "compressionFlag") => self.dataset.compressed = truth(value),
+            (Some(DATASET | SUPPORT), "dataProtection") => self.dataset.protected = truth(value),
+            // The standard spells it both ways.
+            (Some(DATASET), "purpose") => {
+                self.dataset.cancellation = matches!(value, "cancellation" | "cancelled");
+            }
             (Some(DATASET), "issueDate") => self.dataset.issued = day(value),
             // Also written by the name of the product specification.
             (Some("productSpecification"), "productIdentifier") => {
@@ -160,9 +163,10 @@ impl Walk {
                 }
             }
             (_, SUPPORT) => {
-                let file = std::mem::take(&mut self.dataset).file;
-                if !file.is_empty() {
-                    self.found.support.push(file);
+                let support = std::mem::take(&mut self.dataset);
+                // What is scrambled or packed is not the file that features name.
+                if !(support.file.is_empty() || support.compressed || support.protected) {
+                    self.found.support.push(support.file);
                 }
             }
             _ => {}
@@ -170,9 +174,12 @@ impl Walk {
     }
 }
 
-/// A path as the file system takes it: a name may be written as a `file:` URI from the root.
-fn path(value: &str) -> String {
-    let value = value.strip_prefix("file:").unwrap_or(value);
+/// A path as the file system takes it: a name may be written as a `file:` URI from the root,
+/// with one colon or two.
+pub(crate) fn path(value: &str) -> String {
+    let value = value
+        .strip_prefix("file:")
+        .map_or(value, |rest| rest.trim_start_matches(':'));
     value.replace('\\', "/").trim_start_matches('/').to_owned()
 }
 
