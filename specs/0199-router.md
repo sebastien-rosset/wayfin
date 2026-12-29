@@ -145,6 +145,8 @@ On 2026-12-29, with the binding limits and traffic schemes in (same kind of mach
 51 s and the 32 NM 23 s. Keeping the graph (criterion 21) took them to 47 s and 16 s with the same
 routes; the estimate over the water (criterion 22) to 28 s and 11 s, with routes a little shorter
 (79.46 NM and 32.18 NM, from 79.55 and 32.56).
+Working out a margin of position only where it decides (SPEC-0193, criterion 15) then took the 79 NM
+from 25 s to 20 s with the same route, and left the 32 NM at 10 s.
 
 ## Decisions
 
