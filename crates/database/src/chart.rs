@@ -32,7 +32,8 @@ const STORE: Store = Store {
     // 3: cancellations are kept.
     // 4: the files of each cell are kept.
     // 5: so are the text and picture files that its features name.
-    version: 5,
+    // 6: a dredged area with no charted depth has the depth taken for it.
+    version: 6,
     shrinks: true,
     schema: "
         CREATE TABLE meta(changes INTEGER NOT NULL);
@@ -398,12 +399,17 @@ fn insert(
         .prepare("INSERT INTO piece(cell, place, shape, quality) VALUES (?1,?2,?3,?4)")?;
     let mut box_row = connection
         .prepare("INSERT INTO box(id, west, east, south, north) VALUES (?1,?2,?3,?4,?5)")?;
+    let taken = cell.depths_beside();
     for (place, feature) in cell.features().iter().enumerate() {
+        let mut values = feature.values.clone();
+        if let Some(Some(depth)) = taken.get(place) {
+            values.depth_taken = Value::Given(*depth);
+        }
         let place = i64::try_from(place).map_err(|_| damaged("place"))?;
         let record = Record {
             id: feature.id,
             source: feature.source.clone(),
-            values: feature.values.clone(),
+            values,
             attributes: feature.attributes.clone(),
             links: feature.links.clone(),
             qualities: qualities(cell, feature),

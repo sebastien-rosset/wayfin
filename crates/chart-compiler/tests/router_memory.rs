@@ -1,4 +1,4 @@
-//! SPEC-0199, criterion 17: what a long route on the NOAA cells takes of memory. It is alone in
+//! SPEC-0199, criterion 18: what a long route on the NOAA cells takes of memory. It is alone in
 //! its file, so that nothing else runs in the process that is measured.
 
 // The peak is printed for the nightly run, which is where it is read.
