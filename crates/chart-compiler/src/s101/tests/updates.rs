@@ -581,3 +581,230 @@ fn an_association_changed_over_and_over_is_given_up() {
         Some(Staleness::Damaged)
     );
 }
+
+/// The base with a hole in its area, a link and a mask to remove, and two points that say how
+/// well they are placed.
+fn rich() -> Built {
+    let mut base = base();
+    base.information(
+        1,
+        "SpatialQuality",
+        &[("qualityOfHorizontalMeasurement", 1, 0, "4")],
+    );
+    base.point(9, 10, 20);
+    base.curve(9, (9, 9), &[(10, 20), (10, 30), (20, 30), (10, 20)]);
+    // The area again, now with the hole.
+    base.surface(2, &[(COMPOSITE, 1, 1, 1), (CURVE, 9, 1, 2)]);
+    base.point(8, 70, 70);
+    base.inas(1);
+    base.point(7, 80, 80);
+    base.feature(5, "Obstruction", &[], &[(POINT, 8, 255)]);
+    base.fasc(3, "StructureEquipment", "supports");
+    base.feature(6, "LandArea", &[], &[(SURFACE, 2, 1)]);
+    base.mask(1, 2);
+    base
+}
+
+fn link(change: &mut Change, to: u32, instruction: u8) {
+    let association = index_of(&mut change.file.associations, "StructureEquipment");
+    let role = index_of(&mut change.file.roles, "supports");
+    change.add(
+        "FASC",
+        F::default()
+            .u8(FEATURE)
+            .u32(to)
+            .u16(association)
+            .u16(role)
+            .u8(instruction),
+    );
+}
+
+fn inas(change: &mut Change, id: u32, instruction: u8) {
+    let association = index_of(&mut change.file.associations, "SpatialAssociation");
+    let role = index_of(&mut change.file.roles, "theQualityInformation");
+    let bytes = F::default()
+        .u8(INFORMATION)
+        .u32(id)
+        .u16(association)
+        .u16(role)
+        .u8(instruction);
+    change.add("INAS", bytes);
+}
+
+fn spas(change: &mut Change, kind: u8, id: u32, instruction: u8) {
+    change.add(
+        "SPAS",
+        F::default()
+            .u8(kind)
+            .u32(id)
+            .u8(1)
+            .u32(u32::MAX)
+            .u32(u32::MAX)
+            .u8(instruction),
+    );
+}
+
+fn quality_at(read: &Read, latitude: i32) -> Value<u8> {
+    let at = f64::from(latitude) * 1e-7;
+    read.cell
+        .nodes()
+        .iter()
+        .find(|n| (n.position.latitude_degrees() - at).abs() < 1e-9)
+        .unwrap()
+        .quality
+        .position
+        .clone()
+}
+
+#[test]
+fn what_an_update_takes_away_is_gone() {
+    // Criteria 1 and 3.
+    let before = read_with(&rich(), &[]).unwrap();
+    assert_eq!(before.cell.features()[3].links.len(), 1);
+    assert_eq!(quality_at(&before, 70), Value::Given(4));
+    assert_eq!(quality_at(&before, 80), Value::Absent);
+
+    let mut change = Change::new(3);
+    // The information moves from one point to the other, which also moves.
+    change.spatial(1, "PRID", POINT, 8, 2, MODIFY);
+    inas(&mut change, 1, DELETE);
+    change.spatial(1, "PRID", POINT, 7, 2, MODIFY);
+    change.add("C2IT", F::default().i32(90).i32(90));
+    inas(&mut change, 1, INSERT);
+    inas(&mut change, 1, MODIFY);
+    change.feature(5, "Obstruction", 2, MODIFY);
+    change.add("FOID", F::default().u16(550).u32(5).u16(1));
+    spas(&mut change, POINT, 8, DELETE);
+    spas(&mut change, POINT, 7, INSERT);
+    link(&mut change, 3, MODIFY);
+    link(&mut change, 3, DELETE);
+    change.feature(6, "LandArea", 2, MODIFY);
+    change.add("MASK", F::default().u8(CURVE).u32(1).u8(2).u8(DELETE));
+    change.spatial(5, "SRID", SURFACE, 2, 2, MODIFY);
+    change.add("RIAS", F::default().u8(CURVE).u32(9).u8(1).u8(2).u8(DELETE));
+    // Records that change only what they are about.
+    change.spatial(2, "MRID", MULTI, 1, 2, MODIFY);
+    change.spatial(4, "CCID", COMPOSITE, 1, 2, MODIFY);
+    let read = read_with(&rich(), &[&change]).unwrap();
+    assert_eq!(read.cell.header().behind, None, "{:?}", read.warnings);
+
+    assert_eq!(quality_at(&read, 70), Value::Absent);
+    assert_eq!(quality_at(&read, 90), Value::Given(4));
+    let features = read.cell.features();
+    assert!(features[3].links.is_empty());
+    let Geometry::Point(at) = features[3].geometry else {
+        panic!();
+    };
+    let moved = read.cell.nodes()[at].position.latitude_degrees();
+    assert!((moved - 9e-6).abs() < 1e-9);
+    let Geometry::Area { outer, holes } = &features[4].geometry else {
+        panic!();
+    };
+    assert!(holes.is_empty());
+    assert!(outer.iter().all(|u| !u.masked));
+}
+
+#[test]
+fn each_instruction_that_cannot_be_followed_damages_the_update() {
+    // Criterion 6.
+    let wrong: [fn(&mut Change); 12] = [
+        // An instruction that is none of the three, and one for no entries.
+        |c| {
+            c.spatial(2, "MRID", MULTI, 1, 2, MODIFY);
+            c.control("COCC", 4, 1, 1);
+        },
+        |c| {
+            c.spatial(2, "MRID", MULTI, 1, 2, MODIFY);
+            c.control("COCC", DELETE, 1, 0);
+        },
+        // Entries without a word on where they go.
+        |c| {
+            c.spatial(4, "CCID", COMPOSITE, 1, 2, MODIFY);
+            c.add("CUCO", F::default().u8(CURVE).u32(1).u8(1));
+        },
+        // A ring that is neither outer nor inner.
+        |c| {
+            c.spatial(5, "SRID", SURFACE, 2, 2, MODIFY);
+            c.add("RIAS", F::default().u8(CURVE).u32(9).u8(1).u8(3).u8(INSERT));
+        },
+        // Each list, told to remove or change what it does not hold.
+        |c| {
+            c.feature(6, "LandArea", 2, MODIFY);
+            c.add("MASK", F::default().u8(CURVE).u32(1).u8(1).u8(DELETE));
+        },
+        |c| {
+            c.feature(6, "LandArea", 2, MODIFY);
+            c.add("MASK", F::default().u8(CURVE).u32(1).u8(3).u8(INSERT));
+        },
+        |c| {
+            c.feature(5, "Obstruction", 2, MODIFY);
+            link(c, 2, DELETE);
+        },
+        |c| {
+            c.feature(5, "Obstruction", 2, MODIFY);
+            link(c, 2, MODIFY);
+        },
+        |c| {
+            c.feature(5, "Obstruction", 2, MODIFY);
+            spas(c, POINT, 7, DELETE);
+        },
+        |c| {
+            c.spatial(1, "PRID", POINT, 7, 2, MODIFY);
+            inas(c, 1, DELETE);
+        },
+        // Another identifier for the feature.
+        |c| {
+            c.feature(5, "Obstruction", 2, MODIFY);
+            c.add("FOID", F::default().u16(550).u32(55).u16(1));
+        },
+        // Fewer positions than the control says.
+        |c| {
+            c.spatial(2, "MRID", MULTI, 1, 2, MODIFY);
+            c.control("COCC", INSERT, 1, 2);
+            c.add("C3IL", F::default().u8(1).i32(1).i32(1).i32(1));
+        },
+    ];
+    for (which, wrong) in wrong.iter().enumerate() {
+        let mut change = Change::new(3);
+        wrong(&mut change);
+        let read = read_with(&rich(), &[&change]).unwrap();
+        assert_eq!(read.cell.header().update, 2, "{which}");
+        assert!(read.cell.header().behind.is_some(), "{which}");
+    }
+}
+
+#[test]
+fn a_warning_names_the_update_that_wrote_the_record() {
+    // Criterion 1: an inserted feature and an inserted point with a value that cannot be read.
+    let mut change = Change::new(3);
+    change.spatial(1, "PRID", POINT, 6, 1, INSERT);
+    change.add("C2IT", F::default().i32(20).i32(30));
+    inas(&mut change, 1, INSERT);
+    change.spatial(0, "IRID", INFORMATION, 1, 2, MODIFY);
+    let class = index_of(&mut change.file.informations, "SpatialQuality");
+    change.file.records.last_mut().unwrap()[0].1 = F::default()
+        .u8(INFORMATION)
+        .u32(1)
+        .u16(class)
+        .u16(2)
+        .u8(MODIFY)
+        .0;
+    change.attributes(&[("qualityOfHorizontalMeasurement", 1, 0, MODIFY, "none")]);
+    change.feature(9, "Obstruction", 1, INSERT);
+    change.add("FOID", F::default().u16(550).u32(9).u16(1));
+    change.attributes(&[("valueOfSounding", 1, 0, INSERT, "deep")]);
+    spas(&mut change, POINT, 6, INSERT);
+    let read = read_with(&rich(), &[&change]).unwrap();
+    assert_eq!(read.cell.header().behind, None, "{:?}", read.warnings);
+    let updates: Vec<u32> = read
+        .warnings
+        .iter()
+        .filter_map(|w| match w {
+            Warning::Unreadable { update, .. } => Some(*update),
+            _ => None,
+        })
+        .collect();
+    // The new point and the new feature; the point that was there already is the base file's.
+    let of = |number| updates.iter().filter(|&&u| u == number).count();
+    assert_eq!((of(3), of(0)), (2, 1), "{:?}", read.warnings);
+}
