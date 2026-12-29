@@ -3,7 +3,7 @@
 - **Charter job:** Plan, Navigate
 - **Owner:** product owner
 - **Decision records:** ADR-0006, ADR-0014, ADR-0020, ADR-0023, ADR-0030, ADR-0032
-- **Issues:** #706 (tracker #715). Builds on SPEC-0185 and SPEC-0186.
+- **Issues:** #706, #737, #748 (tracker #715). Builds on SPEC-0185 and SPEC-0186.
 
 ## User story
 
@@ -40,6 +40,8 @@ Reading the cells takes 1.2 s. The times are of the box query, decoding and a po
 - **Feature:** its cell and place in it, identifier, class, source code, typed values with their three
   states, other attributes, links, and each distinct position quality (QUAPOS, POSACC) of the nodes
   and edges that make it.
+- **Files:** the base file and the updates the cell holds, each compressed with gzip (ADR-0031), so
+  that later updates can be applied to them.
 - **Pieces:** a feature's geometry, in integers of 1e-7 degrees.
   - A point is one piece. Soundings are cut into pieces of at most 64, each with its depth.
   - A line is cut into pieces of at most 64 positions, each starting with the last position of the one
@@ -59,9 +61,10 @@ Writing and reading are in `database`; the cutting and the boxes are in `chart`,
 
 | Operation | Does |
 | --- | --- |
-| `add(cell)` | adds the cell, or replaces the one of its name; says which it did |
+| `add(cell, files)` | adds the cell and the files it was read from, or replaces the one of its name; says which it did |
 | `remove(name)` | removes a cell and all of it |
 | `cells()` | the cells, each with its header |
+| `sources(name)` | the files kept of a cell |
 | `find(area, classes)` | each feature of those classes (or any) with a piece whose box meets the area, with the pieces that do |
 | `feature(cell, place)` | one feature with all its pieces |
 
@@ -87,10 +90,13 @@ not there is passed to the reader as absent. A file name that leads out of the f
   cancelling file: a cell of that agency issued on or before it is not added again, and one issued
   later is, which ends the cancellation. `remove` forgets the cancellation with the cell.
 - A **refused** cell leaves the stored cell of that name, marked behind as damaged.
-- Updates **without their base cell** in the set cannot be applied to a stored cell (#737). Their
-  headers are read: a cancellation removes the stored cell and is kept, a higher edition marks it behind with a
-  new edition, and a later update of its edition marks it behind. Those of another agency or an
-  earlier edition do nothing.
+- Updates **without their base cell** in the set are applied to the files kept of the stored cell,
+  as far as they follow one another from its last update, with the same checks as in a whole set
+  (SPEC-0186); the cell is then replaced. Their headers say the rest: a cancellation removes the
+  stored cell and is kept, a higher edition marks it behind with a new edition, and a later update
+  of its edition that was not applied marks it behind, with the reason a whole set would give.
+  Those of another agency, an earlier edition or a number the cell already holds do nothing. A cell
+  whose kept files are damaged is marked behind as damaged, and the rest of the set is compiled.
 - Each cell is one transaction. The command reports what was added, replaced, removed, marked and
   refused, with the warnings, and fails if any cell was refused or left behind.
 
@@ -124,6 +130,9 @@ is left as it is and reported.
 10. **Given** the same files, **then** the same store content and the same results in the same order.
 11. **Given** a cancellation that was compiled, with or without the cell stored, **then** a set from
     before it does not add the cell, a later issue does, and removing the name forgets it.
+12. **Given** a stored cell and a set with only later updates of it, **then** it holds the same as
+    if the whole set had been compiled, as far as the updates follow; one that is damaged, missing
+    or does not follow leaves the cell as it was, marked behind for that reason.
 
 ## Design
 
@@ -136,7 +145,8 @@ None in `goals/budgets.toml`. The implementation records, for the NOAA cells on 
 the compile time, the store size, and query times at a point and in 1 NM and 10 NM boxes.
 
 Measured on 2026-12-28 on a 4-core 2.1 GHz Xeon VM, release build, file in the page cache: the 183
-cells compile in 29 s (a process for each), into 99 MB. Over 1,000 places of wrecks and obstructions,
+cells compile in 29 s (a process for each), into 99 MB. With each cell's files kept (measured
+later the same day), they compile in 40 s into 132 MB, of which the compressed files are 33 MB. Over 1,000 places of wrecks and obstructions,
 `find` of every class took, median and 99th percentile: at a point 0.57 and 0.90 ms (76 features), in
 a 1 NM box 1.6 and 3.7 ms (262 features), in a 10 NM box 25 and 62 ms (3,849 features). Opening the
 store checks the whole file, which took 0.17 s.
@@ -164,7 +174,15 @@ Ordered by cost of changing later. Merging accepts them as written.
    replaces it. The source cells may no longer be at hand, so deleting charts is not done unasked. Cost:
    one manual step after an upgrade that changes the schema.
 6. **No backup copy.** Unlike routes and tracks, the store can be compiled again from the cells.
-7. **One file for all cells.** Alternative: a file a cell, which makes replacing one a rename but every
+7. **The store keeps each cell's files.** Update-only sets are the weekly ones, and an update
+   changes records of the file, not of the store. Alternative: keep the records instead of the
+   files, which would need a second format of everything the reader reads. Cost: see the size below,
+   and `flate2` (ADR-0031) is used by `database` too.
+8. **Applying later updates can clear a damaged mark.** A refused base marks the stored cell, and it
+   may have been a newer edition; later updates of the stored edition then make it whole and clear
+   the mark, as compiling the whole set of that edition again does. Alternative: only a whole set
+   clears it. Cost if wrong: a newer edition goes unnoticed until its next file.
+9. **One file for all cells.** Alternative: a file a cell, which makes replacing one a rename but every
    query a search of many files.
 
 ## Tests
@@ -177,6 +195,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 | 8 | fuzz targets for the geometry decoder and the cutting | fuzz |
 | 9 | `crates/chart-compiler/tests/noaa.rs` | integration |
 | 11 | `database::chart::tests`, `chart_compiler::compile::tests` | unit |
+| 12 | `database::chart::tests`, `chart_compiler::compile::tests` | unit |
 
 ## Out of scope
 

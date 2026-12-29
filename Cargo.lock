@@ -158,6 +158,7 @@ dependencies = [
  "database",
  "engine-api",
  "geodesy",
+ "rusqlite",
 ]
 
 [[package]]
@@ -347,6 +348,7 @@ version = "0.0.0"
 dependencies = [
  "chart",
  "engine-api",
+ "flate2",
  "geodesy",
  "proptest",
  "route",
