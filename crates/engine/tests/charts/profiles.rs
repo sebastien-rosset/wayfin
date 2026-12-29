@@ -77,7 +77,10 @@ fn standard_is_listed_first_and_then_every_document() {
     assert_eq!(problems(&all[1]).len(), 2);
     assert_eq!(all[2].profile.as_ref().unwrap().settings.land, 200.0);
     assert!(problems(&all[3])[0].contains("id"));
-    assert_eq!(all[4].profile.as_ref().unwrap().less_safe, ["land"]);
+    assert_eq!(
+        all[4].profile.as_ref().unwrap().less_safe,
+        ["land", "minimum.land"]
+    );
     assert!(problems(&all[5])[0].contains("shipped"));
 }
 
@@ -135,7 +138,7 @@ fn a_check_uses_the_profile_asked_for_as_it_is_now() {
     dir.profile("wide", &named("Wide", "dangers = 20\n"));
     let narrow = check(&dir, 0.001, Some("wide")).unwrap();
     assert!(narrow.check.clear, "{:?}", narrow.check.findings);
-    assert_eq!(narrow.profile.less_safe, ["dangers"]);
+    assert_eq!(narrow.profile.less_safe, ["dangers", "minimum.dangers"]);
     assert!(check(&dir, 0.001, Some("standard")).unwrap().check.clear);
 }
 

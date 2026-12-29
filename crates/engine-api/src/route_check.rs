@@ -35,15 +35,15 @@ pub struct CheckLimits {
     pub overhead: f64,
     /// The width of the boat: above 0 to 40.
     pub beam: f64,
-    /// From land and coastline: 1 to 1,000.
+    /// From land and coastline: 1 to 3,704.
     pub land: f64,
-    /// From shoals, dangers and unsurveyed water: 1 to 1,000.
+    /// From shoals, dangers and unsurveyed water: 1 to 3,704.
     pub dangers: f64,
-    /// From marks with a light: 1 to 1,000.
+    /// From marks with a light: 1 to 3,704.
     pub lit_marks: f64,
-    /// From marks without one: 1 to 1,000.
+    /// From marks without one: 1 to 3,704.
     pub unlit_marks: f64,
-    /// From structures in the water: 1 to 1,000.
+    /// From structures in the water: 1 to 3,704.
     pub structures: f64,
     /// The margin of position of zones of confidence C, D and U, in metres: 50 to 500.
     pub zone_margin: f64,
