@@ -137,6 +137,28 @@ fn an_edge_is_clipped_to_the_box() {
     assert!(clipped(xy(10.0, 20.0), xy(11.0, 21.0)).is_some());
 }
 
+/// SPEC-0195, criterion 9: a part of an edge never reaches out of the box, so the squares it is
+/// listed in are those of the box at most, however far off its ends are.
+#[test]
+fn a_clipped_edge_stays_in_the_box_however_far_it_reaches() {
+    let box_of = [0.0, 10.0, 0.0, 10.0];
+    let within = |v: f64| (0.0..=10.0).contains(&v);
+    for far in [1e17, 3e17, 1e18] {
+        for near in 0..100 {
+            let near = f64::from(near);
+            let (a, b) = (xy(-far, -far), xy(near, near));
+            for (from, to) in [(a, b), (b, a)] {
+                let Some((from, to)) = clip(from, to, box_of) else {
+                    continue;
+                };
+                for end in [from, to] {
+                    assert!(within(end.x) && within(end.y), "{far} {near} {end:?}");
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn boundaries_are_cut_where_they_cross_and_into_short_pieces() {
     let parts = uncrossed(&[
