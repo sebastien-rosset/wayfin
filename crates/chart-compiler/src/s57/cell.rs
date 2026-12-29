@@ -58,6 +58,12 @@ pub enum Warning {
         /// The attribute's code.
         attribute: u16,
     },
+    /// The depths around some hazards were not derived: it would take more work than a cell
+    /// may ask for.
+    NotDerived {
+        /// How many hazards are without them.
+        features: usize,
+    },
     /// A code in the header is not one the standard defines. Its value is unknown.
     UnreadableHeader {
         /// The record it is in.
