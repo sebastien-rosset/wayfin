@@ -37,6 +37,9 @@ const MOST_ZONES: f64 = 64.0;
 /// distance to a few millimetres of each other, and a way is pulled to the very edge of it.
 const SLACK: f64 = 0.05;
 
+/// How far from an end that lies in a separation zone a leg is left as it is, in metres.
+const BESIDE_AN_END: f64 = 500.0;
+
 /// What is never passed under or through by some boats.
 #[derive(Debug)]
 enum Bar {
@@ -536,17 +539,17 @@ impl Water {
                 Bar::Separation(traffic) => {
                     let off = (course - traffic).rem_euclid(180.0);
                     let square = (off - 90.0).abs() <= limits.lane_angle.to_degrees() + 1e-9;
-                    // A leg from an end in the zone is left as it is.
-                    let at_end = || {
+                    // The way out of or into an end that lies in the zone is left as it is.
+                    let beside_an_end = || {
                         self.ends.iter().any(|&end| {
                             let end = plane.xy(end);
-                            let ends_there = [a, b]
+                            let near = [a, b]
                                 .iter()
-                                .any(|p| (p.x - end.x).hypot(p.y - end.y) < 0.5);
-                            ends_there && nearest(plane, shape, end, end).0 <= hull
+                                .all(|p| (p.x - end.x).hypot(p.y - end.y) <= BESIDE_AN_END);
+                            near && nearest(plane, shape, end, end).0 <= hull
                         })
                     };
-                    if square || at_end() {
+                    if square || beside_an_end() {
                         return false;
                     }
                     hull
