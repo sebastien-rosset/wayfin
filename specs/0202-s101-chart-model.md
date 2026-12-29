@@ -27,6 +27,11 @@ Not implemented: #831
   [draft 0.0.1](https://iho.int/uploads/user/Services%20and%20Standards/S-100WG/S-101PT6/S-101PT6_2021_INF02A_EN_S-57%20to%20S-101%20Conversion%20Guidance_Draft.pdf);
   the implementation uses the current edition and names it here.
 - IHO S-57 Appendix A, for the classes and attributes converted from.
+- IHO [S-98 edition 3.0.0](https://iho.int/uploads/user/pubs/standards/S-98/S-98%20Ed%203.0.0_FINAL.pdf),
+  for the transition. Section 4.1 quotes IMO MSC.530(106): an ECDIS keeps the chart data in a format
+  of its maker's choosing, transformed without loss. Keeping the written attributes serves that.
+  Section 17.1 has an ECDIS draw S-57 data by the S-57 and S-52 rules, not the S-101 ones. This spec
+  does not choose how to draw (#712).
 
 ## The model
 
