@@ -268,8 +268,7 @@ checksum = "a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b"
 [[package]]
 name = "spade"
 version = "2.15.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9699399fd9349b00b184f5635b074f9ec93afffef30c853f8c875b32c0f8c7fa"
+source = "git+https://github.com/sebastien-rosset/spade?rev=0421964a7d51123d7a4a854887245878d4755632#0421964a7d51123d7a4a854887245878d4755632"
 dependencies = [
  "hashbrown 0.16.1",
  "num-traits",
