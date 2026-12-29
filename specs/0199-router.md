@@ -116,6 +116,8 @@ The same problem on the same store gives the same answer.
 20. **Given** a way that keeps the wanted margins and no departure or arrival, **then** the search
     may give one up to 10 % longer than the shortest over the index, to look at less. **Given** that
     margins are given up, or a departure or an arrival, **then** it does not.
+21. **Given** a search that is made again in the same water with the same depth needed, **then** the
+    graph of the water is not built again, and the answer is the same.
 
 ## Design
 
@@ -177,6 +179,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 | 1 to 11, 13 to 17 | `route::router::tests` | unit, on features built in the test |
 | 19 | `route::router::water::bars::tests` | unit |
 | 20 | `route::router::search::tests` | unit |
+| 21 | `route::router::tests` | unit |
 | 10 | `crates/engine/tests/charts/router.rs` | integration, on a compiled store |
 | 12, 16 | `crates/chart-compiler/tests/router.rs` | integration, on the NOAA cells; nightly, in release |
 | 18 | `crates/chart-compiler/tests/router_memory.rs` | the same, alone in its process |
