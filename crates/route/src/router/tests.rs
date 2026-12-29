@@ -818,29 +818,39 @@ fn a_way_that_is_closed_names_what_closes_it_only() {
     let land = |west: f64, south: f64, east: f64, north: f64| {
         thing("B", Class::Land, square(west, south, east, north))
     };
-    // A wall from shore to shore far along, and an island that is only gone round.
+    // Two walls from shore to shore far along, and a pier that is only gone round.
     let chart = with([
         land(-25_000.0, 2_000.0, 27_000.0, 25_000.0),
         land(-25_000.0, -25_000.0, 27_000.0, -2_000.0),
-        land(1_000.0, -500.0, 1_200.0, 500.0),
+        // A pier, so that it is told from the second wall.
+        thing(
+            "B",
+            Class::ShorelineConstruction,
+            square(1_000.0, -500.0, 1_200.0, 500.0),
+        ),
         thing(
             "B",
             Class::ShorelineConstruction,
             square(12_000.0, -2_100.0, 12_100.0, 2_100.0),
         ),
+        land(16_000.0, -2_100.0, 16_100.0, 2_100.0),
     ]);
     let arriving = problem(RouteTiming::Arriving {
         at: NOON,
         speed: 3.0,
     });
-    // Whichever end the search starts from, the wall is what is named.
-    for mut problem in [by_day(), arriving] {
+    // The search goes from the start, or back from an arrival: the wall that it comes to is
+    // what is named.
+    for (mut problem, wall) in [
+        (by_day(), Class::ShorelineConstruction),
+        (arriving, Class::Land),
+    ] {
         problem.goal = at(20_000.0, 0.0);
         let why = none(&problem, &chart);
         let NoRoute::NoWay(closing) = &why else {
             panic!("{why:?}");
         };
         let classes: Vec<_> = closing.iter().map(|found| found.class).collect();
-        assert_eq!(classes, [Some(Class::ShorelineConstruction)]);
+        assert_eq!(classes, [Some(wall)]);
     }
 }
