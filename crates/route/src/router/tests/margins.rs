@@ -102,3 +102,26 @@ fn the_depth_under_the_keel_is_given_up_in_steps() {
         assert_eq!(none(&problem, &across(depth)), NoRoute::NoWay, "{depth}");
     }
 }
+
+// SPEC-0203, criterion 3: a route of one leg, all of it nearer than wanted, warns, and only of what
+// is nearer: the cable that it is let pass under blocks nothing.
+#[test]
+fn a_straight_way_that_is_nearer_than_wanted_is_warned_of() {
+    let wall = |from: f64, to: f64| thing("B", Class::Land, square(900.0, from, 1100.0, to));
+    let line = Shape::Line(vec![m(400.0, -24_000.0), m(400.0, 24_000.0)]);
+    let cable = thing("B", Class::OverheadCable, line)
+        .values(|v| v.vertical_clearance = Value::Given(60.0));
+    let chart = with([wall(-24_000.0, -35.0), wall(35.0, 24_000.0), cable]);
+    let mut problem = by_day();
+    problem.minimum.land = 20.0;
+    problem.day.cable_margin = Some(5.0);
+    problem.night.cable_margin = Some(5.0);
+    let (places, warnings) = warned(&problem, &chart);
+    assert_eq!(places.len(), 2);
+    assert!(!warnings.is_empty());
+    for found in &warnings {
+        assert_eq!(found.class, Some(Class::Land), "{found:?}");
+        let distance = found.distance.metres();
+        assert!((27.0..36.0).contains(&distance), "{found:?}");
+    }
+}

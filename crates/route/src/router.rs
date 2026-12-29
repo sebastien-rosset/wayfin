@@ -309,6 +309,7 @@ pub fn solve(
         return Ok(Solved::NoRoute(NoRoute::GoalNotClear(found)));
     }
 
+    let mut searched = false;
     let mut largest = None;
     for times in [1.0, 2.0] {
         let Some(area) = area(start, goal, times) else {
@@ -317,17 +318,17 @@ pub fn solve(
         let mut water = match Water::read(&area, source, kept)? {
             Ok(water) => water,
             // The smaller area was searched and held no way.
-            Err(_) if largest.is_some() => break,
+            Err(_) if searched => break,
             Err(why) => return Ok(Solved::NoRoute(why)),
         };
         water.ends = [start, goal].map(chart::pieces::Point::new).to_vec();
         match attempt(problem, &mut water, 0, source)? {
             Ok(Some(found)) => return Ok(found),
             Ok(None) => {}
-            Err(_) if largest.is_some() => break,
+            Err(_) if searched => break,
             Err(why) => return Ok(Solved::NoRoute(why)),
         }
-        largest = Some(water);
+        (searched, largest) = (true, Some(water));
     }
     // No way keeps what is wanted, however long.
     if let Some(mut water) = largest {
