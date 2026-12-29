@@ -93,7 +93,7 @@ fn westbound_lane() -> Water {
         tested: std::cell::Cell::default(),
         built: Arc::new(Built {
             index: Index::build(&area, &[], &[]).unwrap(),
-            bars: vec![lane],
+            bars: Bars::new(vec![lane]),
             coverage: Vec::new(),
             bytes: 0,
         }),
@@ -250,7 +250,7 @@ fn a_cable_bars_the_way_by_the_clearance_that_counts() {
             pieces: &pieces,
         };
         let built = Arc::get_mut(&mut water.built).unwrap();
-        built.bars = bars(&feature);
+        built.bars = Bars::new(barriers(&feature));
         assert_eq!(
             water.barred(&plane, a, b, 90.0, 5.0, &limits(margin)),
             expected,
@@ -360,7 +360,7 @@ fn covered() -> Arc<Built> {
     ]];
     Arc::new(Built {
         index: Index::build(&area, &[], &[]).unwrap(),
-        bars: Vec::new(),
+        bars: Bars::new(Vec::new()),
         coverage: vec![Covered::new(rings)],
         bytes: 0,
     })

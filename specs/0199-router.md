@@ -107,6 +107,9 @@ The same problem on the same store gives the same answer.
 18. **Given** the NOAA cells of Washington, **when** a route of 30 NM is solved across Puget Sound,
     **then** the peak resident memory of the process stays under `memory.resident_mb_max` of
     `goals/budgets.toml`.
+19. **Given** things that bar a leg (overhead, closed areas, lanes) far from it, **then** the leg is
+    tested only against those near it. **Then** every one that is near is tested, also one many miles
+    across and one on the other side of the 180th meridian, so the answer is as before.
 
 ## Design
 
@@ -121,7 +124,8 @@ in under 3 minutes. The time goes into testing legs, and into searching again af
 route (six searches for the longest). A search made again because
 the check blocked the way keeps the answers of the legs already tested (criterion 17): on
 2026-12-29, same kind of machine, the 79 NM went from 130 s to 67 s and the 31 NM from 52 s to
-34 s, with the same routes. Making it faster: #809.
+34 s, with the same routes. Taking what bars a leg by location (criterion 19) took them from 63 s to
+58 s and from 32 s to 30 s, with the same routes (2026-12-29). Making it faster: #809.
 
 ## Decisions
 
@@ -154,6 +158,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
 | 1 to 11, 13 to 17 | `route::router::tests` | unit, on features built in the test |
+| 19 | `route::router::water::bars::tests` | unit |
 | 10 | `crates/engine/tests/charts/router.rs` | integration, on a compiled store |
 | 12, 16 | `crates/chart-compiler/tests/router.rs` | integration, on the NOAA cells; nightly, in release |
 | 18 | `crates/chart-compiler/tests/router_memory.rs` | the same, alone in its process |
