@@ -365,3 +365,64 @@ fn covered() -> Arc<Built> {
         bytes: 0,
     })
 }
+
+/// SPEC-0205, criteria 1 and 2: a zone is entered within the angle of square to the traffic
+/// beside it, or from an end in it and only beside that end.
+#[test]
+fn a_zone_is_crossed_square_to_its_traffic_or_left_from_an_end_in_it() {
+    let origin = Position::from_degrees(50.0, 10.0).unwrap();
+    let plane = Plane::at(origin);
+    let mut water = westbound_lane();
+    let zone = Barrier {
+        cell: "A".to_owned(),
+        bar: Bar::Separation(40.0),
+        shape: lane_area(origin),
+        bounds: Bounds::of(&lane_area(origin)),
+    };
+    Arc::get_mut(&mut water.built).unwrap().bars = Bars::new(vec![zone]);
+    // Within 30° of a right angle, with a boat 4 m wide.
+    let limits = CheckLimits {
+        draft: 2.0,
+        under_keel: 0.5,
+        air_draft: 18.0,
+        overhead: 1.0,
+        beam: 4.0,
+        land: 50.0,
+        dangers: 50.0,
+        lit_marks: 20.0,
+        unlit_marks: 30.0,
+        structures: 20.0,
+        zone_margin: 500.0,
+        lane_angle: std::f64::consts::FRAC_PI_6,
+        cable_margin: None,
+    };
+    let at = |x, y| Xy { x, y };
+    let (west, east) = (at(0.0, 0.0), at(2_000.0, 0.0));
+    let barred = |water: &Water, a, b, course| water.barred(&plane, a, b, course, 0.0, &limits);
+    for (course, expected) in [
+        (130.0, false),
+        (310.0, false),
+        (101.0, false),
+        (159.0, false),
+        (99.0, true),
+        (161.0, true),
+        // Exactly the angle from square is still square.
+        (100.0, false),
+        (160.0, false),
+        (40.0, true),
+        (90.0, true),
+    ] {
+        assert_eq!(barred(&water, west, east, course), expected, "{course}");
+    }
+    // An end in the zone, which is from 500 m to 1500 m east of the origin.
+    water.ends = vec![plane.point(at(1_000.0, 100.0))];
+    let end = at(1_000.0, 100.0);
+    assert!(!barred(&water, end, at(1_400.0, 100.0), 90.0));
+    assert!(!barred(&water, at(600.0, 100.0), at(1_300.0, 100.0), 90.0));
+    assert!(barred(&water, end, at(1_501.0, 100.0), 90.0));
+    assert!(barred(&water, at(499.0, 100.0), end, 90.0));
+    assert!(barred(&water, end, at(1_300.0, -320.0), 90.0));
+    // An end outside the zone exempts nothing.
+    water.ends = vec![plane.point(at(400.0, 100.0))];
+    assert!(barred(&water, at(400.0, 100.0), at(700.0, 100.0), 90.0));
+}
