@@ -185,11 +185,14 @@ Unless stated, "solved" means solved with a test profile whose accuracy target i
     course along those legs is sent to the autopilot. **Given** also a longer way that keeps the
     minimum, **then** the route takes it.
 
-Not implemented: #815, criteria 27 to 30
+Not implemented: #850, criteria 28
 
 ## Design
 
 No UI in this spec. Results are checked as data.
+
+Criterion 28 is met but for naming the breakwater (#850). S23's rock is found round only where
+the chart outlines the water at the slip's mouth (#849).
 
 ## Budgets
 
@@ -228,6 +231,7 @@ These are engine performance targets; each profile's own solve-time limit is a u
 | 24 | `crates/route/tests/reference.rs::breaking_seas_on_shoals` | unit |
 | 25 | (withdrawn) | |
 | 26 | `crates/engine/tests/reference_routes.rs::bridge_by_air_draft` | nightly |
+| 27 to 30 | `crates/route/tests/reference.rs` | unit |
 | 27, 28 | `crates/route/tests/reference.rs::close_quarters_from_and_to_a_berth` | unit |
 | 29 | `crates/route/tests/reference.rs::wanted_and_minimum_clearances` | unit |
 | 30 | `crates/route/tests/reference.rs::least_bad_way_through_a_narrow_pass` | unit |
