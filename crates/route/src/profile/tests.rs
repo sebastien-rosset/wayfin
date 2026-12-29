@@ -88,6 +88,7 @@ fn values_at_the_limits_are_taken() {
 }
 
 // Criterion 3.
+// SPEC-0205, criterion 5: a lane angle above 45° is one such value.
 #[test]
 fn a_value_outside_its_limits_is_refused_by_name() {
     for p in PARAMETERS {
@@ -428,4 +429,17 @@ fn the_preference_for_channels_is_a_quarter_unless_stated() {
             .less_safe
             .is_empty()
     );
+}
+
+// SPEC-0206, criterion 7: the profile says how long a solve may take.
+#[test]
+fn the_solve_time_limit_is_600_seconds_unless_the_profile_says_less() {
+    assert!((standard().solve_time_limit - 600.0).abs() < f64::EPSILON);
+    let mine = cruise("solve_time_limit = 30").unwrap();
+    assert!((mine.solve_time_limit - 30.0).abs() < f64::EPSILON);
+    assert!(mine.less_safe.is_empty());
+    for wrong in ["0.9", "601", "0", "-5", "nan"] {
+        let problems = cruise(&format!("solve_time_limit = {wrong}")).unwrap_err();
+        assert!(problems[0].starts_with("solve_time_limit"), "{problems:?}");
+    }
 }

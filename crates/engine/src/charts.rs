@@ -4,7 +4,9 @@ pub(crate) mod library;
 #[cfg(test)]
 mod tests;
 
+use route::router::Halt;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use chart::model::Header;
 use chart::query::{AREA_CLASSES, DEPTH_CLASSES, Stored, area_answer, depth, search_box};
@@ -13,6 +15,7 @@ use engine_api::{
     Area, BoatDimensions, ChartCell, ChartClass, ChartFeatures, ChartQueryError, ChartRead,
     CheckPoint, CheckedRoute, DepthAnswer, Distance, MAX_CHART_FEATURES, MAX_DEPTH_RADIUS_METRES,
     PlannedRoute, Position, ProfileEntry, ProfileRead, RouteAnswer, RouteTiming, RoutingProblem,
+    Stop,
 };
 use route::check::{Revision, Source};
 
@@ -109,7 +112,12 @@ impl ChartRead for Charts {
         Ok(depth(position, within, &stored(&found), &cells))
     }
 
-    fn plan_route(&self, problem: &RoutingProblem) -> Result<RouteAnswer, ChartQueryError> {
+    fn plan_route(
+        &self,
+        problem: &RoutingProblem,
+        stop: &Stop,
+    ) -> Result<RouteAnswer, ChartQueryError> {
+        let began = Instant::now();
         let profile = routing_profiles::resolve(&self.data, problem.profile.as_deref())
             .map_err(ChartQueryError::Profile)?;
         let wanted = route::router::Problem {
@@ -122,25 +130,38 @@ impl ChartRead for Charts {
             close: profile.close_quarters,
             timing: problem.timing,
         };
-        Ok(match route::router::solve(&wanted, self, &self.kept)? {
-            route::router::Solved::NoRoute(why) => RouteAnswer::NoRoute(why),
-            route::router::Solved::Route {
-                points,
-                length,
-                legs,
-                check,
-                warnings,
-            } => RouteAnswer::Route(Box::new(PlannedRoute {
-                points,
-                length,
-                checked: CheckedRoute {
-                    profile,
+        // A value that is no time is one that the profile did not allow.
+        let most = Duration::try_from_secs_f64(profile.solve_time_limit).unwrap_or(Duration::ZERO);
+        let halted = || {
+            if stop.stopped() {
+                Some(Halt::Stopped)
+            } else {
+                (began.elapsed() >= most).then_some(Halt::OutOfTime)
+            }
+        };
+        Ok(
+            match route::router::solve(&wanted, self, &self.kept, &halted)? {
+                route::router::Solved::NoRoute(why) => RouteAnswer::NoRoute(why),
+                route::router::Solved::Route {
+                    points,
+                    length,
                     legs,
                     check,
                     warnings,
-                },
-            })),
-        })
+                    cut_short,
+                } => RouteAnswer::Route(Box::new(PlannedRoute {
+                    points,
+                    length,
+                    cut_short,
+                    checked: CheckedRoute {
+                        profile,
+                        legs,
+                        check,
+                        warnings,
+                    },
+                })),
+            },
+        )
     }
 
     fn check_route(

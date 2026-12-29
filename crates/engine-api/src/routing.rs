@@ -1,5 +1,7 @@
 //! Routing profiles as a client reads them, and a route checked with one (SPEC-0194). SI units.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use geodesy::{Distance, Position};
 
 use crate::{
@@ -128,6 +130,8 @@ pub struct RoutingProfile {
     pub minimum: Margins,
     /// The set for leaving and arriving.
     pub close_quarters: CloseQuarters,
+    /// The longest a solve may take, in seconds (SPEC-0206).
+    pub solve_time_limit: f64,
     /// The names of the settings that are less safe than those of the shipped Standard profile;
     /// `night.<name>`, `minimum.<name>` or `close_quarters.<name>` for one of a set other than the
     /// wanted one by day.
@@ -202,6 +206,9 @@ pub struct PlannedRoute {
     pub length: Distance,
     /// What `check_route` answers for these points with the same boat, profile and timing.
     pub checked: CheckedRoute,
+    /// Whether the profile's time limit ended the search: a route that keeps more of the wanted
+    /// margins may be there.
+    pub cut_short: bool,
 }
 
 impl PlannedRoute {
@@ -257,12 +264,87 @@ pub enum NoRoute {
     /// The area between them holds more than the router takes.
     TooMuch,
     /// The margins cannot be kept at the start; what blocks there.
-    StartNotClear(Vec<Finding>),
+    StartNotClear(Vec<Binding>),
     /// The margins cannot be kept at the goal; what blocks there.
-    GoalNotClear(Vec<Finding>),
+    GoalNotClear(Vec<Binding>),
     /// No clear way was found: what stands on from the place nearest the other end that was
     /// reached; empty where that is not known.
-    NoWay(Vec<Finding>),
+    NoWay(Vec<Binding>),
+    /// The profile's time limit was reached before a checked route was found. There may be one.
+    OutOfTime,
+}
+
+/// What closes a way, and which of the boat's limits that is (SPEC-0206).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Binding {
+    /// What is there, where, and what it charts.
+    pub found: Finding,
+    /// The limit it is against; `None` where it is none of the boat's, as water on no chart.
+    pub limit: Option<Limit>,
+}
+
+/// A limit of the boat or its profile, with its value as the search had lowered it when it gave up
+/// (SPEC-0203), in metres.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Limit {
+    /// Water of the draft and this much under the keel.
+    Depth {
+        /// The boat's draft.
+        draft: f64,
+        /// The clearance under the keel.
+        under_keel: f64,
+    },
+    /// Passing under with this much above the mast.
+    Overhead {
+        /// The boat's height above the water.
+        air_draft: f64,
+        /// The clearance above the mast.
+        overhead: f64,
+    },
+    /// Keeping off something: the margin from the hull, and the width of the hull.
+    Clearance {
+        /// What is kept off.
+        from: Clearance,
+        /// The margin that was still wanted.
+        metres: f64,
+        /// The boat's beam.
+        beam: f64,
+    },
+    /// Entry that is prohibited.
+    Entry,
+    /// A traffic lane's direction.
+    Lane,
+    /// A traffic separation zone or line, which is only crossed.
+    Separation,
+}
+
+/// What a margin of position is kept from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Clearance {
+    /// Land and coastline.
+    Land,
+    /// Structures in the water.
+    Structures,
+    /// Marks.
+    Marks,
+}
+
+/// A client's word to a solve that it is no longer wanted (SPEC-0206): given to the solve, and
+/// told from any thread.
+#[derive(Debug, Default)]
+pub struct Stop(AtomicBool);
+
+impl Stop {
+    /// Ends the solve that was given this.
+    pub fn stop(&self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+
+    /// Whether [`Stop::stop`] was called.
+    #[must_use]
+    pub fn stopped(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
 }
 
 #[cfg(test)]

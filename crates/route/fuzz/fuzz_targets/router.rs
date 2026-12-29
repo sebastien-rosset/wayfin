@@ -135,7 +135,7 @@ fuzz_target!(|input: (u8, (i16, i16), u8, &[u8], Vec<(u8, Vec<u8>)>)| {
         },
         timing,
     };
-    if let Ok(Solved::Route { check, .. }) = solve(&problem, &things, &Kept::default()) {
+    if let Ok(Solved::Route { check, .. }) = solve(&problem, &things, &Kept::default(), &|| None) {
         assert!(check.clear);
     }
 });

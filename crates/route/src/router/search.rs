@@ -1,17 +1,20 @@
 //! The way through the water: A* over places on the edges of the mesh, then pulled straight.
 
+mod estimate;
 #[cfg(test)]
 mod tests;
+
+use estimate::Estimate;
 
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 
 use chart::index::Triangle;
-use engine_api::NoRoute;
+use engine_api::{CheckLimits, NoRoute};
 use geodesy::{Position, rhumb_line};
 
 use super::water::Water;
-use super::{Problem, length, levels};
+use super::{Halted, Problem, length, levels};
 
 /// The nearest to the end of a mesh edge that a place is put, in metres. Each next place is twice
 /// as far, so that one lies just outside a margin of any width.
@@ -157,18 +160,11 @@ impl Graph {
         ends: [Position; 2],
         lowest: u8,
         most: usize,
+        halted: &Halted<'_>,
     ) -> Option<Self> {
-        // The water that the loosest margins of the search float in.
-        let mut floats = levels::lowered(
-            problem.day,
-            &problem.minimum,
-            &problem.close.margins,
-            lowest,
-        );
-        if lowest >= levels::CLOSE {
-            floats.under_keel = floats.under_keel.min(problem.close.margins.under_keel);
-        }
-        let floor = levels::floor(floats.draft, lowest);
+        #[cfg(test)]
+        BUILT.set(BUILT.get() + 1);
+        let (floats, floor) = floating(problem, lowest);
         let triangles = water.triangles();
         let mut graph = Self {
             places: ends.to_vec(),
@@ -177,6 +173,10 @@ impl Graph {
             borders: Vec::new(),
         };
         for (number, triangle) in triangles.iter().enumerate() {
+            // Asked here too: on a wide area the graph takes seconds.
+            if number % 1024 == 0 && halted().is_some() {
+                return None;
+            }
             let own = u32::try_from(number).ok()?;
             for (node, end) in ends.iter().enumerate() {
                 if holds(triangle, *end) {
@@ -271,6 +271,7 @@ fn shortest(
     level: Level<'_>,
     outside: Outside<'_>,
     eager: f64,
+    estimate: &Estimate,
 ) -> Result<Vec<Position>, Option<(Position, f64)>> {
     let Some(&goal) = graph.places.get(1) else {
         return Err(None);
@@ -315,7 +316,7 @@ fn shortest(
                 let more = (metres + out) * weight(kept) - metres;
                 cost += more;
                 open.push(Open {
-                    total: cost + eager * length(at, goal),
+                    total: cost + eager * estimate.left(node, length(at, goal)),
                     cost,
                     sailed,
                     weighed: true,
@@ -357,7 +358,7 @@ fn shortest(
             };
             let metres = length(at, place);
             open.push(Open {
-                total: cost + metres + eager * length(place, goal),
+                total: cost + metres + eager * estimate.left(next, length(place, goal)),
                 cost: cost + metres,
                 sailed: sailed + metres,
                 weighed: false,
@@ -617,6 +618,58 @@ fn parted(way: &[Position], shut: [bool; 2], level: Level<'_>) -> Vec<Position> 
     out
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many graphs this thread has built.
+    pub(super) static BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The graph of the first search of an attempt, for those made again. They have the same ends and
+/// margins, and what the check blocked is no part of a graph.
+#[derive(Default)]
+pub(super) struct Drawn(Option<Graph>);
+
+impl Drawn {
+    /// The graph for the ends in the water, built the first time it is asked for; none when it has
+    /// more places than are searched, or the solve is to end.
+    fn graph(
+        &mut self,
+        water: &Water,
+        problem: &Problem,
+        ends: [Position; 2],
+        lowest: u8,
+        halted: &Halted<'_>,
+    ) -> Option<&Graph> {
+        if self.0.is_none() {
+            self.0 = Some(Graph::new(
+                water,
+                problem,
+                ends,
+                lowest,
+                MOST_PLACES,
+                halted,
+            )?);
+        }
+        self.0.as_ref()
+    }
+}
+
+/// The margins and the floor of the water that the loosest margins of a search with no leg below
+/// the level `lowest` float in.
+fn floating(problem: &Problem, lowest: u8) -> (CheckLimits, Option<f64>) {
+    let mut floats = levels::lowered(
+        problem.day,
+        &problem.minimum,
+        &problem.close.margins,
+        lowest,
+    );
+    if lowest >= levels::CLOSE {
+        floats.under_keel = floats.under_keel.min(problem.close.margins.under_keel);
+    }
+    let floor = levels::floor(floats.draft, lowest);
+    (floats, floor)
+}
+
 /// A way, and the margins that each of its legs keeps.
 pub(super) struct Way {
     pub(super) places: Vec<Position>,
@@ -624,7 +677,13 @@ pub(super) struct Way {
 }
 
 /// The way from the start to the goal with no leg below the level `lowest`, if one is found.
-pub(super) fn way(problem: &Problem, water: &Water, lowest: u8) -> Result<Option<Way>, NoRoute> {
+pub(super) fn way(
+    problem: &Problem,
+    water: &Water,
+    lowest: u8,
+    halted: &Halted<'_>,
+    drawn: &mut Drawn,
+) -> Result<Option<Way>, NoRoute> {
     // With an arrival the times are counted back from the goal, and so the search goes.
     let back = problem.clock().is_some_and(|(.., arriving)| arriving);
     let ends = if back {
@@ -632,7 +691,9 @@ pub(super) fn way(problem: &Problem, water: &Water, lowest: u8) -> Result<Option
     } else {
         [problem.start, problem.goal]
     };
-    let graph = Graph::new(water, problem, ends, lowest, MOST_PLACES).ok_or(NoRoute::TooMuch)?;
+    let graph = drawn
+        .graph(water, problem, ends, lowest, halted)
+        .ok_or(NoRoute::TooMuch)?;
     // The hull is in the channel, or the leg is outside it.
     let outside = |from: Position, to: Position| {
         let (first, second) = if back { (to, from) } else { (from, to) };
@@ -646,6 +707,10 @@ pub(super) fn way(problem: &Problem, water: &Water, lowest: u8) -> Result<Option
         )
     };
     let of = |from: Position, to: Position, so_far: f64, close_by: [bool; 2]| {
+        // With no leg taken the search soon ends; the caller then asks why.
+        if halted().is_some() {
+            return None;
+        }
         let far = so_far + length(from, to);
         let (first, second) = if back { (to, from) } else { (from, to) };
         let clear = |kept: u8| {
@@ -677,13 +742,14 @@ pub(super) fn way(problem: &Problem, water: &Water, lowest: u8) -> Result<Option
     // Looked for only where the search may use close quarters at all.
     let passage = |from, to, so_far| of(from, to, so_far, [false; 2]);
     let close_by = [0, 1]
-        .map(|end| lowest >= levels::CLOSE && shut(&graph, end, problem.close.length, &passage));
+        .map(|end| lowest >= levels::CLOSE && shut(graph, end, problem.close.length, &passage));
     let level = |from, to, so_far| of(from, to, so_far, close_by);
     let way = match shortest(
-        &graph,
+        graph,
         &level,
         &outside,
         eagerness(lowest, problem.clock().is_some()),
+        &Estimate::new(graph, halted),
     ) {
         Ok(way) => way,
         Err(reached) => {
