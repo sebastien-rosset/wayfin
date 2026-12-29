@@ -617,7 +617,7 @@ fn turn_from(direction: f64, course: f64) -> f64 {
 
 /// Whether the course makes any way against the direction of the lane: more than square to it.
 pub(crate) fn against(feature: &Stored<'_>, course: f64) -> bool {
-    let orientation = given(&marks(&feature.record.attributes).orientation);
+    let orientation = given(&marks(feature.record.told()).orientation);
     // A hair more, for a crossing that is exactly square after the conversion.
     orientation.is_some_and(|to| turn_from(to.degrees(), course) > 90.0 + 1e-6)
 }
@@ -626,7 +626,7 @@ pub(crate) fn against(feature: &Stored<'_>, course: f64) -> bool {
 pub(crate) fn lane(feature: &Stored<'_>, course: f64, angle: f64) -> Option<FindingKind> {
     // A hair more, so that a course exactly at the angle is within it after the conversion.
     let angle = angle.to_degrees() + 1e-9;
-    let Some(orientation) = given(&marks(&feature.record.attributes).orientation) else {
+    let Some(orientation) = given(&marks(feature.record.told()).orientation) else {
         return Some(FindingKind::LaneAngle);
     };
     let turn = turn_from(orientation.degrees(), course);

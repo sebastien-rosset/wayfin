@@ -27,6 +27,19 @@ pub struct Record {
     pub qualities: Vec<Quality>,
 }
 
+impl Record {
+    /// The attributes as the source told them: what an S-57 cell wrote, and otherwise the S-101
+    /// attributes. Marks and lights are read from these (SPEC-0202).
+    #[must_use]
+    pub fn told(&self) -> &[Attribute] {
+        if self.written.is_empty() {
+            &self.attributes
+        } else {
+            &self.written
+        }
+    }
+}
+
 /// The tags of the three states of a value.
 const ABSENT: u8 = 0;
 const UNKNOWN: u8 = 1;
