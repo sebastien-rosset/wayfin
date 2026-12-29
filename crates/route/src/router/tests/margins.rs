@@ -126,3 +126,55 @@ fn a_straight_way_that_is_nearer_than_wanted_is_warned_of() {
         assert!((27.0..36.0).contains(&distance), "{found:?}");
     }
 }
+
+// SPEC-0203, criteria 3 and 4: each margin in steps from wanted to the minimum, then towards
+// nothing; a minimum above what is wanted is what is wanted.
+#[test]
+fn each_margin_is_lowered_level_by_level() {
+    let wanted = CheckLimits {
+        under_keel: 1.0,
+        land: 100.0,
+        dangers: 90.0,
+        lit_marks: 80.0,
+        unlit_marks: 70.0,
+        structures: 60.0,
+        zone_margin: 500.0,
+        ..DAY
+    };
+    let mut problem = by_day();
+    problem.minimum = Margins {
+        under_keel: 0.2,
+        land: 20.0,
+        dangers: 10.0,
+        lit_marks: 40.0,
+        unlit_marks: 30.0,
+        structures: 120.0,
+        zone_margin: 100.0,
+    };
+    let at = |level| {
+        let l = super::super::levels::lowered(wanted, &problem.minimum, level);
+        [
+            l.under_keel,
+            l.land,
+            l.dangers,
+            l.lit_marks,
+            l.unlit_marks,
+            l.structures,
+            l.zone_margin,
+        ]
+    };
+    let expected = [
+        (0, [1.0, 100.0, 90.0, 80.0, 70.0, 60.0, 500.0]),
+        (1, [0.8, 80.0, 70.0, 70.0, 60.0, 60.0, 400.0]),
+        (4, [0.2, 20.0, 10.0, 40.0, 30.0, 60.0, 100.0]),
+        (5, [0.1, 10.0, 5.0, 20.0, 15.0, 30.0, 50.0]),
+        (6, [0.05, 5.0, 2.5, 10.0, 7.5, 15.0, 25.0]),
+        (7, [0.0; 7]),
+    ];
+    for (level, values) in expected {
+        let found = at(level);
+        for (found, value) in found.iter().zip(values) {
+            assert!((found - value).abs() < 1e-9, "{level}: {:?}", at(level));
+        }
+    }
+}
