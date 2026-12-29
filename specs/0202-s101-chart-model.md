@@ -88,11 +88,13 @@ and S-65 Annex B (clauses 6.1.2 and 6.2) say. Nothing but portrayal reads them.
 - **`defaultClearanceDepth`:** only where no depth and no height is charted for the hazard. From the
   guide's tables 30.1 to 30.3; their "least depth" is the shoalest minimum depth, and applies only
   where every covering area charts one. Where the tables have no row (a wreck of category 1 that
-  covers and uncovers in unsurveyed water) it is -15, the most cautious value in them.
+  covers and uncovers in unsurveyed water) it is -15, the most cautious value in them. A category
+  that is written and unknown is not the same as none.
 - **A dredged area with no charted depth** counts as unknown: the depth taken for it (SPEC-0204) is
   our inference and is not written into a chart attribute.
-- **Bounded:** the work for one cell is limited; past the limit the rest get neither and there is a
-  warning.
+- **Bounded:** the work for one cell, and what is held for it, are limited. Past the work limit the
+  remaining hazards get neither; where the depth areas are more than may be held, all do, as a part
+  of them could miss the shoalest. Either way there is a warning.
 
 ## Consumers
 

@@ -112,7 +112,7 @@ fn a_hazard_has_the_depth_around_it_and_a_clearance_only_where_its_depth_is_unkn
 }
 
 #[test]
-fn a_dangerous_wreck_in_very_deep_water_clears_66_metres_less_than_it() {
+fn a_wreck_not_dangerous_to_shipping_in_very_deep_water_clears_66_metres_less_than_it() {
     // Criterion 11.
     let mut cell = CellFile::default();
     area(&mut cell, 1, -123.0, -122.9, DEPARE, &[(DRVAL1, "100")]);
@@ -187,7 +187,57 @@ fn past_the_most_work_for_a_cell_the_rest_are_given_no_depths() {
     area(&mut cell, 1, -123.0, -122.9, DEPARE, &[(DRVAL1, "5")]);
     hazard(&mut cell, -122.95, UWTROC, &[]);
     let read = read_cell(&cell.bytes(), None, &[]).unwrap();
-    let (added, left) = super::depths_within(&read.cell, 0);
-    assert!(added.is_empty());
-    assert_eq!(left, 1);
+    // Too little work, and more areas than may be held.
+    for (work, held) in [(0, super::HELD), (super::WORK, 3)] {
+        let (added, left) = super::depths_within(&read.cell, work, held);
+        assert!(added.is_empty());
+        assert_eq!(left, 1);
+    }
+}
+
+#[test]
+fn what_the_tables_have_no_row_for_takes_the_most_cautious_value() {
+    // Criteria 11 and 13.
+    let unsurveyed = |class, written: Written| {
+        let mut cell = CellFile::default();
+        area(&mut cell, 1, -123.0, -122.9, UNSARE, &[]);
+        hazard(&mut cell, -122.95, class, written);
+        derived(&cell).1
+    };
+    let given = |text: &str| Some(text.to_owned());
+    assert_eq!(
+        unsurveyed(WRECKS, &[(CATWRK, "1"), (WATLEV, "1")]),
+        given("-15")
+    );
+    assert_eq!(unsurveyed(OBSTRN, &[(WATLEV, "2")]), given("-15"));
+    // A rock that is said to be dry, with no height to say by how much.
+    assert_eq!(in_water(UWTROC, &[(WATLEV, "1")]).1, given("-15"));
+    // A category that is there and unknown is not the same as none.
+    assert_eq!(
+        in_water(WRECKS, &[(CATWRK, ""), (WATLEV, "3")]).1,
+        given("-15")
+    );
+}
+
+#[test]
+fn a_line_that_only_touches_an_area_meets_it() {
+    // Criterion 12: through two corners, and along a side.
+    for (from, to) in [
+        ((47.9, -123.1), (48.2, -122.8)),
+        ((48.0, -123.1), (48.0, -122.8)),
+    ] {
+        let mut cell = CellFile::default();
+        area(&mut cell, 1, -123.0, -122.9, DEPARE, &[(DRVAL1, "5")]);
+        cell.node(CONNECTED, 900, from.0, from.1);
+        cell.node(CONNECTED, 901, to.0, to.1);
+        cell.edge(900, 900, 901, &[]);
+        cell.feature(Built {
+            primitive: 2,
+            class: OBSTRN,
+            attributes: vec![(EXPSOU, "1"), (WATLEV, "3")],
+            spatial: vec![(EDGE, 900, 1, 255, 255)],
+            ..Built::default()
+        });
+        assert_eq!(derived(&cell), pair("5", "5"), "{from:?} {to:?}");
+    }
 }
