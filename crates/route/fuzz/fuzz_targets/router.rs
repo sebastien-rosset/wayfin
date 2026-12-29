@@ -6,7 +6,7 @@ use chart::model::{Class, Header, Value};
 use chart::pieces::{Piece, decode};
 use chart::query::Stored;
 use chart::record;
-use engine_api::{Area, ChartQueryError, CheckLimits, Margins, RouteTiming};
+use engine_api::{Area, ChartQueryError, CheckLimits, CloseQuarters, Margins, RouteTiming};
 use geodesy::Position;
 use libfuzzer_sys::fuzz_target;
 use route::check::{Revision, Source};
@@ -119,6 +119,18 @@ fuzz_target!(|input: (u8, (i16, i16), u8, &[u8], Vec<(u8, Vec<u8>)>)| {
             unlit_marks: 15.0,
             structures: 10.0,
             zone_margin: 50.0,
+        },
+        close: CloseQuarters {
+            margins: Margins {
+                under_keel: 0.2,
+                land: 0.5,
+                dangers: 0.5,
+                lit_marks: 0.5,
+                unlit_marks: 0.5,
+                structures: 0.5,
+                zone_margin: 0.0,
+            },
+            length: 1_000.0,
         },
         timing,
     };
