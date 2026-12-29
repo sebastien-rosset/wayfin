@@ -18,7 +18,7 @@ const EAST: f64 = 111_200.0;
 const SHORT: f64 = 0.995;
 
 /// The metres between two places near each other, or a little less.
-fn apart(from: Position, to: Position) -> f64 {
+pub(super) fn apart(from: Position, to: Position) -> f64 {
     let east = to.longitude_degrees() - from.longitude_degrees();
     let east = east - 360.0 * (east / 360.0).round();
     let north = to.latitude_degrees() - from.latitude_degrees();
