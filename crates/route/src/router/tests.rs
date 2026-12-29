@@ -238,6 +238,7 @@ fn problem(timing: RouteTiming) -> Problem {
         night: NIGHT,
         minimum: LEAST,
         close: NOT_CLOSE,
+        channel_preference: 0.0,
         timing,
     }
 }

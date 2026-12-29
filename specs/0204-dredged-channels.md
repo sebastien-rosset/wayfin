@@ -31,7 +31,8 @@ One more setting of a routing profile (SPEC-0194):
 | --- | --- | --- | --- |
 | `channel_preference` | how much longer a way may be to stay in a dredged channel, as a part of its length | 0 to 1 | 0.25 |
 
-Larger is safer. It has no unit. The router counts each metre of a leg outside a dredged area as
+It has no unit. It is a preference and not a margin: it has no floor (0 is none), a smaller value is
+not named as less safe, and the night keeps the day's. The router counts each metre of a leg outside a dredged area as
 `1 + channel_preference` metres, and a metre inside as one, where the area of the route holds a
 dredged area. A leg is inside where the hull is: the place and the places half the beam to each side
 of it. The preference chooses between ways; it never gives up a margin or a depth, and the length of
@@ -56,8 +57,6 @@ a route and its times are the true ones.
    line, not of the weighted one.
 8. **Given** a profile document with `channel_preference`, **then** it has that value; without it,
    0.25; below 0 or above 1 refuses the document.
-
-Not implemented: #853, criteria 4 to 8
 
 ## Design
 
