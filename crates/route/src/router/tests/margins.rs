@@ -1,0 +1,104 @@
+//! SPEC-0203, criteria 2 to 4: margins lowered only where no way keeps them.
+
+use super::*;
+
+/// The route's places and what it warns of; it must be clear of what it was searched under.
+fn warned(problem: &Problem, chart: &Chart) -> (Vec<Position>, Vec<Finding>) {
+    match solve(problem, chart, &Kept::default()).unwrap() {
+        Solved::Route {
+            points,
+            check,
+            warnings,
+            ..
+        } => {
+            assert!(check.clear, "{check:?}");
+            (points.iter().map(|p| p.position).collect(), warnings)
+        }
+        Solved::NoRoute(why) => panic!("no route: {why:?}"),
+    }
+}
+
+/// How far from the middle of the gap the line crosses the walls.
+fn off_middle(places: &[Position]) -> f64 {
+    (-50..=50)
+        .map(f64::from)
+        .min_by(|a, b| passes(places, 1000.0, *a).total_cmp(&passes(places, 1000.0, *b)))
+        .unwrap()
+        .abs()
+}
+
+// SPEC-0203, criterion 2.
+#[test]
+fn a_way_that_keeps_what_is_wanted_is_taken_without_a_warning() {
+    let wall = |from: f64, to: f64| thing("B", Class::Land, square(900.0, from, 1100.0, to));
+    // A gap of 60 m on the line, and one of 300 m far off it.
+    let chart = with([
+        wall(-24_000.0, -30.0),
+        wall(30.0, 1_500.0),
+        wall(1_800.0, 24_000.0),
+    ]);
+    let mut problem = by_day();
+    problem.minimum.land = 5.0;
+    let (places, warnings) = warned(&problem, &chart);
+    assert_eq!(warnings, []);
+    assert!(passes(&places, 1000.0, 1650.0) < 100.0, "{places:?}");
+}
+
+// SPEC-0203, criterion 3: nearer only where the way needs it, near the middle there.
+#[test]
+fn a_gap_narrower_than_wanted_is_taken_with_a_warning() {
+    let (mut problem, mut chart) = walls(100.0);
+    problem.minimum.land = 20.0;
+    chart.0.push(thing(
+        "B",
+        Class::Land,
+        square(1500.0, -100.0, 1600.0, 100.0),
+    ));
+    let (places, warnings) = warned(&problem, &chart);
+    assert!(off_middle(&places) <= 8.0, "{places:?}");
+    assert!(!warnings.is_empty());
+    for found in &warnings {
+        assert_eq!(found.class, Some(Class::Land), "{found:?}");
+        let distance = found.distance.metres();
+        assert!((40.0..52.0).contains(&distance), "{found:?}");
+    }
+    // The island beyond the walls is still given what is wanted.
+    for x in [1500.0, 1600.0] {
+        let near = passes(&places, x, 100.0).min(passes(&places, x, -100.0));
+        assert!(near >= 52.0, "{near}");
+    }
+}
+
+// SPEC-0203, criterion 4: below the minimum, the way whose worst place is farthest from things.
+#[test]
+fn a_gap_narrower_than_the_minimum_is_the_least_bad_way() {
+    let (mut problem, chart) = walls(30.0);
+    problem.minimum.land = 20.0;
+    let (places, warnings) = warned(&problem, &chart);
+    assert!(off_middle(&places) <= 5.0, "{places:?}");
+    let distance = warnings
+        .iter()
+        .map(|found| found.distance.metres())
+        .fold(f64::INFINITY, f64::min);
+    // The chart's own 5 m of position margin is kept, so 8 m is the most there is.
+    assert!((4.9..8.5).contains(&distance), "{warnings:?}");
+}
+
+// SPEC-0203, criterion 4: the depth wanted under the keel is given up, the draft never. The
+// boat draws 2 m, wants 0.5 m under it, and zone A1 asks another 0.52 m.
+#[test]
+fn the_depth_under_the_keel_is_given_up_in_steps() {
+    let across = |depth: f64| {
+        let shoal = square(900.0, -24_000.0, 1100.0, 24_000.0);
+        with([thing("B", Class::DepthArea, shoal).depth(depth)])
+    };
+    let mut problem = by_day();
+    problem.minimum.under_keel = 0.3;
+    for depth in [2.9, 2.6] {
+        let (_, warnings) = warned(&problem, &across(depth));
+        assert!(!warnings.is_empty(), "{depth}");
+    }
+    for depth in [2.4, 1.9] {
+        assert_eq!(none(&problem, &across(depth)), NoRoute::NoWay, "{depth}");
+    }
+}
