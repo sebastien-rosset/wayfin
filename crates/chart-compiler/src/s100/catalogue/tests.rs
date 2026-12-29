@@ -73,3 +73,51 @@ fn a_catalogue_that_is_not_whole_is_refused() {
         Err(Refusal::TooLarge)
     );
 }
+
+#[test]
+fn a_day_a_depth_and_a_root_are_taken_only_as_they_should_be() {
+    // Criteria 1 and 2.
+    let issued = |text: &str| {
+        let xml = catalogue(&format!(
+            "<x:S100_DatasetDiscoveryMetadata><x:fileName>a.000</x:fileName>\
+             <x:issueDate>{text}</x:issueDate></x:S100_DatasetDiscoveryMetadata>"
+        ));
+        read_catalogue(xml.as_bytes()).unwrap().datasets[0].issued
+    };
+    assert_eq!(issued("2026-12-31+01:00"), Some((2026, 12, 31)));
+    for bad in [
+        "26-12-31",
+        "2026-13-01",
+        "2026-00-01",
+        "2026-01-32",
+        "2026-01-00",
+        "soon",
+    ] {
+        assert_eq!(issued(bad), None, "{bad}");
+    }
+    // As many elements as are taken, and one more.
+    let nested = |count: usize| {
+        let body = format!(
+            "{}{}{}",
+            "<a>".repeat(count),
+            dataset("a.000", ""),
+            "</a>".repeat(count)
+        );
+        read_catalogue(catalogue(&body).as_bytes())
+    };
+    // The root and the four elements down to a product name are five.
+    assert!(nested(MAX_DEPTH - 5).is_ok());
+    assert!(nested(MAX_DEPTH - 4).is_err());
+    let long = format!("<{0}></{0}>", "a".repeat(MAX_TEXT + 1));
+    let two = catalogue(&dataset("a.000", "")).repeat(2);
+    for bad in [
+        catalogue(&format!("{long}{}", dataset("a.000", ""))),
+        two.replacen("<?xml version=\"1.0\"?>", "", 2),
+    ] {
+        assert!(read_catalogue(bad.as_bytes()).is_err());
+    }
+    // A catalogue of the most bytes is read.
+    let mut most = catalogue(&dataset("a.000", "")).into_bytes();
+    most.resize(MAX_BYTES, b' ');
+    assert!(read_catalogue(&most).is_ok());
+}
