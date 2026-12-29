@@ -35,14 +35,18 @@ One more setting of a routing profile (SPEC-0194):
 
 | Name | What it says | Limits | Standard |
 | --- | --- | --- | --- |
-| `channel_preference` | how much longer a way may be to stay in a dredged channel, as a part of its length | 0 to 1 | 0.25 |
+| `channel_preference` | how much longer a way may be to stay in a dredged channel, as a part of its length | 0 to 1 | 1 |
 
 It has no unit. It is a preference and not a margin: it has no floor (0 is none), a smaller value is
-not named as less safe, and the night keeps the day's. The router counts each metre of a leg outside a dredged area as
-`1 + channel_preference` metres, and a metre inside as one, where the area of the route holds a
-dredged area that is preferred. A leg is inside where the hull is: the place and the places half the beam to each side
-of it. The preference chooses between ways; it never gives up a margin or a depth, and the length of
-a route and its times are the true ones.
+not named as less safe, and the night keeps the day's.
+
+What is held against a way is leaving a channel over the shallow water beside it. The router counts
+as `1 + channel_preference` metres each metre of a leg that is over a depth area, near a dredged
+area, charted less than **2 m** deeper than the boat needs, and not in a preferred dredged area.
+Every other metre counts as one: open water, also just past the end of a channel, costs what it
+did. Where the hull is decides: the place and the places half the beam to each side of it. The
+preference chooses between ways; it never gives up a margin or a depth, and the length of a route
+and its times are the true ones.
 
 ## Acceptance criteria
 
@@ -62,11 +66,13 @@ a route and its times are the true ones.
 7. **Given** a route in a channel, **then** its length and the times of its legs are those of the
    line, not of the weighted one.
 8. **Given** a profile document with `channel_preference`, **then** it has that value; without it,
-   0.25; below 0 or above 1 refuses the document.
+   1; below 0 or above 1 refuses the document.
 9. **Given** the channel of criterion 4 with 2 m or more to spare in the water beside it, **then**
    the route takes the way outside, whatever the preference.
 10. **Given** a cell with a dredged area beside depth areas, **then** the store records the
     shallowest of them for it; **given** none beside it, **then** none.
+11. **Given** a way outside a channel over water that is not shallow, **then** it counts its own
+    length, and no more.
 
 ## Design
 
@@ -75,9 +81,10 @@ No UI. No new dependency.
 ## Budgets
 
 `coastal_route_s_max_pi5` is not met today (SPEC-0199). NOAA routes, release build, without and with
-the preference, on a cloud x86-64 machine: Brisbane Marina to Santa Cruz 80 and 102 s, across Puget
-Sound 54 and 78 s, Tacoma Narrows 40 and 41 s, the marina berth 15 and 15 s. Weighing a leg costs
-under 1 s of that; the rest is that the search looks further where a channel may be worth a detour.
+the preference, on a cloud x86-64 machine: Brisbane Marina to Santa Cruz 80 to 85 and 84 to 89 s,
+across Puget Sound 55 to 61 and 54 to 56 s, Tacoma Narrows 38 and 39 s, the marina berth 15 and 15 s.
+The search examines the same places either way; what is added, about 3 s on the longest route, is
+asking how much of a leg is over shallow water beside a channel.
 
 ## Decisions
 
@@ -88,8 +95,11 @@ Ordered by cost of changing later. Merging accepts them as written.
    legs of one channel. Cost if wrong: a cell has to be added again when the rule changes.
 2. **The preference weighs the search only.** Alternative: a bonus on a finished route, which the
    search would not find. A leg is weighed when it is put forward, before it is looked at; weighed
-   after, the Santa Cruz route took twice as long. Cost: the slower routes of "Budgets".
+   after, the Santa Cruz route took twice as long.
 3. **A route may run along the edge of a channel.** Keeping to the starboard side is #804.
+4. **Only shallow water outside a channel counts for more.** Alternative: every metre outside one,
+   which made Puget Sound take half as long again to search, as the estimate of what is left does
+   not know of it. Cost if wrong: a route leaves a channel early where the water is deep.
 
 ## Tests
 
@@ -101,6 +111,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 | 8 | `route::profile::tests` | unit |
 | 9 | `route::router::tests::channel` | unit |
 | 10 | `database` `chart::tests` | unit |
+| 11 | `chart::index::tests::dredged` | unit |
 
 ## Out of scope
 

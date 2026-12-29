@@ -52,8 +52,8 @@ fn weight(level: u8) -> f64 {
 /// The highest margins that a leg keeps, if any that are searched.
 type Level<'a> = &'a dyn Fn(Position, Position, f64) -> Option<u8>;
 
-/// The metres that a leg counts for beyond its length, being outside dredged channels. It asks
-/// nothing of the margins, so a leg is weighed by it before it is looked at.
+/// The metres that a leg counts for beyond its length, being over shallow water beside dredged
+/// channels. Few legs are, so it is asked only of those that would be the way there.
 type Outside<'a> = &'a dyn Fn(Position, Position) -> f64;
 
 /// The depth to spare beyond what the boat needs, in metres, below which the water beside a
@@ -264,9 +264,10 @@ fn shortest(
             let Some(kept) = level(from, at, sailed - metres) else {
                 continue;
             };
-            if kept > 0 {
+            let out = outside(from, at);
+            if kept > 0 || out > 0.0 {
                 // Dearer than it was taken to be: another way there may be cheaper.
-                let more = (metres + outside(from, at)) * (weight(kept) - 1.0);
+                let more = (metres + out) * weight(kept) - metres;
                 cost += more;
                 open.push(Open {
                     total: cost + length(at, goal),
@@ -310,10 +311,9 @@ fn shortest(
                 return;
             };
             let metres = length(at, place);
-            let counted = metres + outside(at, place);
             open.push(Open {
-                total: cost + counted + length(place, goal),
-                cost: cost + counted,
+                total: cost + metres + length(place, goal),
+                cost: cost + metres,
                 sailed: sailed + metres,
                 weighed: false,
                 node: next,

@@ -252,3 +252,86 @@ fn a_leg_in_close_quarters_is_parted_where_the_passage_margins_hold_again() {
     // Nothing of a leg is taken off a shut end towards its way out.
     assert_eq!(found(&leg, [true, false], &tight(7.0, 10.1)), [0.0, 10.0]);
 }
+
+// SPEC-0204, criterion 4: metres outside a channel count when a way is chosen.
+#[test]
+fn metres_outside_a_channel_count_for_a_way() {
+    let graph = graph();
+    let (short, long) = (graph.places[2], graph.places[3]);
+    let way = |share: f64| {
+        let outside = |from: Position, to: Position| {
+            if from == short || to == short {
+                share * length(from, to)
+            } else {
+                0.0
+            }
+        };
+        // The straight line is blocked.
+        let level = |from, to, _| (from != graph.places[0] || to != graph.places[1]).then_some(0);
+        shortest(&graph, &level, &outside).unwrap()[1]
+    };
+    // The long way is a little over a quarter longer.
+    assert_eq!(way(0.2), short);
+    assert_eq!(way(0.4), long);
+}
+
+// SPEC-0204, criterion 4: a leg that keeps less counts its metres outside at the same weight.
+#[test]
+fn metres_outside_a_channel_are_weighed_with_the_leg() {
+    let graph = graph();
+    let (short, long) = (graph.places[2], graph.places[3]);
+    let over = |place| length(graph.places[0], place) + length(place, graph.places[1]);
+    let level = |from: Position, to: Position, _| {
+        if from == short || to == short {
+            Some(0)
+        } else {
+            (from == long || to == long).then_some(1)
+        }
+    };
+    // The short way, which keeps what is wanted, counts for this many times the long one, which
+    // does not and so counts for 1,000 times its length.
+    let way = |times: f64| {
+        let more = times * over(long) - over(short);
+        let outside = |from: Position, to: Position| {
+            if from == short || to == short {
+                more / 2.0
+            } else {
+                0.0
+            }
+        };
+        shortest(&graph, &level, &outside).unwrap()[1]
+    };
+    assert_eq!(way(999.5), short);
+    assert_eq!(way(1_000.5), long);
+}
+
+// SPEC-0204, criterion 4: places are left out of a way that is partly outside channels, where the
+// leg that takes their place is no more outside than they were.
+#[test]
+fn places_are_left_out_of_a_way_outside_channels() {
+    let way: Vec<Position> = (0..20).map(|n| at(f64::from(n), 0.0)).collect();
+    let half = |from, to| 0.5 * length(from, to);
+    assert_eq!(
+        shortened(&way, &|_, _, _| Some(0), &half),
+        [way[0], way[19]]
+    );
+}
+
+// SPEC-0204, criterion 4: a corner is not pulled to where the legs count for more.
+#[test]
+fn a_corner_is_not_pulled_farther_out_of_a_channel() {
+    let low = at(0.0, 4.0).latitude_degrees();
+    // Outside channels for half of each leg that reaches 4 m north, and for all of the others.
+    let outside = |from: Position, to: Position| {
+        let north = from.latitude_degrees().max(to.latitude_degrees());
+        length(from, to) * if north >= low { 0.5 } else { 1.0 }
+    };
+    let mut way = vec![at(0.0, 0.0), at(10.0, 8.0), at(20.0, 0.0)];
+    pulled(&mut way, &|_, _, _| Some(0), &outside);
+    assert!((way[1].latitude_degrees() - low).abs() < 1e-4, "{way:?}");
+    // A corner that saves less than a centimetre is still pulled.
+    let mut way = vec![at(0.0, 0.0), at(10.0, 0.018), at(20.0, 0.0)];
+    let half = |from, to| 0.5 * length(from, to);
+    pulled(&mut way, &|_, _, _| Some(0), &half);
+    assert!(way[1].latitude_degrees() < 1e-6, "{way:?}");
+}

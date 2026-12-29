@@ -8,11 +8,13 @@ mod mesh;
 #[cfg(test)]
 mod tests;
 
+use std::collections::HashMap;
+
 use engine_api::{Area, ChartValue};
 use geodesy::Position;
 
 use crate::model::{Class, Header};
-use crate::pieces::Shape;
+use crate::pieces::{Point, Shape};
 use crate::query::{Stored, marks};
 
 use flat::{Flat, Xy};
@@ -30,6 +32,17 @@ const GATE: f64 = 300.0;
 
 /// How near land a place is that is constrained water, in metres.
 const CONSTRAINED: f64 = 500.0;
+
+/// How near the box of a dredged area that of a depth area comes for it to be one of its banks,
+/// in metres.
+const BANK: f64 = 500.0;
+
+/// The side of a square in which the banks near it are listed, in metres.
+const BANK_SQUARE: f64 = 2000.0;
+
+fn bank_square(metres: f64) -> i64 {
+    metres.div_euclid(BANK_SQUARE) as i64
+}
 
 /// Why no index was built.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,6 +83,10 @@ pub struct Index {
     zones: Vec<(String, u8, hazards::Ring)>,
     /// The dredged areas, with the cell of each and the shallowest water beside it.
     dredged: Vec<(String, Option<f64>, hazards::Ring)>,
+    /// The depth areas near a dredged area, with the cell and the depth of each.
+    banks: Vec<(String, f64, hazards::Ring)>,
+    /// The banks whose box meets each square, as places in `banks`.
+    banked: HashMap<(i64, i64), Vec<usize>>,
     detail: hazards::Detail,
 }
 
@@ -122,7 +139,7 @@ impl Index {
             })
             .map(|(cell, zone, rings)| (cell, zone, hazards::Ring::new(&flat, rings)))
             .collect();
-        let dredged = features
+        let dredged: Vec<_> = features
             .iter()
             .filter(|f| f.class == Class::DredgedArea)
             .flat_map(|f| {
@@ -138,7 +155,62 @@ impl Index {
                 })
             })
             .collect();
+        // Where a depth area must reach to be a bank: most do not, and no ring is made of them.
+        let reaches: Vec<[f64; 4]> = dredged
+            .iter()
+            .map(|(.., channel)| {
+                let [west, east, south, north] = channel.bounds();
+                [west - BANK, east + BANK, south - BANK, north + BANK]
+            })
+            .collect();
+        let near_a_channel = |rings: &[Vec<Point>]| {
+            let mut places = rings.iter().flatten().map(|&at| flat.stored(at));
+            let Some(first) = places.next() else {
+                return false;
+            };
+            let [west, east, south, north] = places.fold(
+                [first.x, first.x, first.y, first.y],
+                |[west, east, south, north], at| {
+                    [
+                        west.min(at.x),
+                        east.max(at.x),
+                        south.min(at.y),
+                        north.max(at.y),
+                    ]
+                },
+            );
+            reaches
+                .iter()
+                .any(|&[w, e, s, n]| west <= e && east >= w && south <= n && north >= s)
+        };
+        let banks: Vec<_> = features
+            .iter()
+            .filter(|f| f.class == Class::DepthArea)
+            .filter_map(|f| match f.record.values.depth_from {
+                ChartValue::Given(depth) => Some((f, depth)),
+                ChartValue::Absent | ChartValue::Unknown => None,
+            })
+            .flat_map(|(f, depth)| {
+                f.pieces.iter().filter_map(move |piece| match &piece.shape {
+                    Shape::Area(rings) => Some((f.cell, depth, rings)),
+                    _ => None,
+                })
+            })
+            .filter(|(.., rings)| near_a_channel(rings))
+            .map(|(cell, depth, rings)| (cell.to_owned(), depth, hazards::Ring::new(&flat, rings)))
+            .collect();
+        let mut banked: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+        for (place, (.., ring)) in banks.iter().enumerate() {
+            let [west, east, south, north] = ring.bounds();
+            for x in bank_square(west)..=bank_square(east) {
+                for y in bank_square(south)..=bank_square(north) {
+                    banked.entry((x, y)).or_default().push(place);
+                }
+            }
+        }
         Ok(Self {
+            banked,
+            banks,
             dredged,
             zones,
             detail,
@@ -210,26 +282,29 @@ impl Index {
             .any(|(_, beside, _)| beside.is_some_and(|depth| depth < below))
     }
 
-    /// How many metres of the straight leg are not inside a dredged area whose water beside it
-    /// is shallower than `below` (SPEC-0204). A place is inside where it and the places `beside`
-    /// metres to each side of the leg are in such areas of cells that decide there.
+    /// How many metres of the straight leg are over shallow water beside the channels: water of a
+    /// depth area charted shallower than `below`, outside every dredged area whose water beside it
+    /// is that shallow (SPEC-0204). Open water counts nothing. A place of the leg is over such
+    /// water where it, or one of the places `beside` metres to each side of the leg, is.
     #[must_use]
     pub fn outside_dredged(&self, from: Position, to: Position, beside: f64, below: f64) -> f64 {
         let (a, b) = (self.flat.xy(from), self.flat.xy(to));
-        let (east, north) = (b.x - a.x, b.y - a.y);
-        let length = east.hypot(north);
-        if length <= 0.0 {
-            return 0.0;
-        }
-        let near: Vec<_> = self
+        let channels: Vec<_> = self
             .dredged
             .iter()
             .filter(|(_, water, ring)| {
                 water.is_some_and(|depth| depth < below) && ring.meets(a, b, beside)
             })
             .collect();
-        if near.is_empty() {
-            return length;
+        let banks: Vec<_> = self
+            .banks_near(a, b, beside)
+            .into_iter()
+            .filter(|(_, depth, ring)| *depth < below && ring.meets(a, b, beside))
+            .collect();
+        let (east, north) = (b.x - a.x, b.y - a.y);
+        let length = east.hypot(north);
+        if banks.is_empty() || length <= 0.0 {
+            return 0.0;
         }
         // The leg and the two lines beside it.
         let lines = [-beside, 0.0, beside].map(|off| {
@@ -241,15 +316,18 @@ impl Index {
             (moved(a), moved(b))
         });
         let mut cuts = vec![0.0, 1.0];
-        for (_, _, ring) in &near {
+        let rings = banks.iter().map(|(.., ring)| ring);
+        for ring in rings.chain(channels.iter().map(|(.., ring)| ring)) {
             for (start, end) in lines {
                 ring.crossings(start, end, &mut cuts);
             }
         }
         cuts.sort_by(f64::total_cmp);
-        let held = |at: Xy| {
-            near.iter()
-                .any(|(cell, _, ring)| ring.holds(at) && self.detail.decides(cell, at))
+        let over_a_bank = |at: Xy| {
+            let holds =
+                |cell: &str, ring: &hazards::Ring| ring.holds(at) && self.detail.decides(cell, at);
+            banks.iter().any(|(cell, _, ring)| holds(cell, ring))
+                && !channels.iter().any(|(cell, _, ring)| holds(cell, ring))
         };
         cuts.windows(2)
             .filter_map(|pair| match pair {
@@ -257,12 +335,28 @@ impl Index {
                 _ => None,
             })
             .filter(|&(middle, _)| {
-                !lines
+                lines
                     .iter()
-                    .all(|&(start, end)| held(crate::plane::between(start, end, middle)))
+                    .any(|&(start, end)| over_a_bank(crate::plane::between(start, end, middle)))
             })
             .map(|(_, part)| part * length)
             .sum()
+    }
+
+    /// The banks listed in a square that the box of the leg, grown by `by`, meets.
+    fn banks_near(&self, a: Xy, b: Xy, by: f64) -> Vec<&(String, f64, hazards::Ring)> {
+        let mut places = Vec::new();
+        for x in bank_square(a.x.min(b.x) - by)..=bank_square(a.x.max(b.x) + by) {
+            for y in bank_square(a.y.min(b.y) - by)..=bank_square(a.y.max(b.y) + by) {
+                places.extend(self.banked.get(&(x, y)).into_iter().flatten().copied());
+            }
+        }
+        places.sort_unstable();
+        places.dedup();
+        places
+            .into_iter()
+            .filter_map(|place| self.banks.get(place))
+            .collect()
     }
 
     /// The triangles of the mesh.

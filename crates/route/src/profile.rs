@@ -176,7 +176,7 @@ const CABLE_MARGIN: Field = Field {
 
 /// How much longer a way may be to stay in a dredged channel (SPEC-0204), as a part of its
 /// length, in Standard.
-const CHANNEL_PREFERENCE_STANDARD: f64 = 0.25;
+const CHANNEL_PREFERENCE_STANDARD: f64 = 1.0;
 
 /// A preference and no margin, so not among the settings of the macro: it has no floor, and the
 /// night keeps the day's.

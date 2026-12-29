@@ -169,7 +169,7 @@ fn the_limits_of_a_check_are_the_boat_and_the_profile() {
         zone_margin: 80.0,
         lane_angle: 0.2,
         cable_margin: None,
-        channel_preference: 0.25,
+        channel_preference: 1.0,
     };
     let expected = CheckLimits {
         draft: 2.1,
@@ -414,11 +414,11 @@ fn a_less_safe_value_is_named_with_its_set() {
 /// SPEC-0204, criterion 8.
 #[test]
 fn the_preference_for_channels_is_a_quarter_unless_stated() {
-    assert!((STANDARD.channel_preference - 0.25).abs() < 1e-12);
+    assert!((STANDARD.channel_preference - 1.0).abs() < 1e-12);
     let stated = |text| cruise(text).map(|profile| profile.settings.channel_preference);
     assert_eq!(stated("channel_preference = 0.0"), Ok(0.0));
     assert_eq!(stated("channel_preference = 1.0"), Ok(1.0));
-    assert_eq!(stated(""), Ok(0.25));
+    assert_eq!(stated(""), Ok(1.0));
     assert!(stated("channel_preference = -0.1").is_err());
     assert!(stated("channel_preference = 1.1").is_err());
     // A preference is no margin: neither value is less safe than Standard.
