@@ -7,6 +7,8 @@ use crate::s57::Unsupported;
 use crate::s57::tests::build::{file, record};
 use crate::s57::{Damage, Refusal};
 
+mod updates;
+
 const FE: u8 = 0x1e;
 const UT: u8 = 0x1f;
 
@@ -349,7 +351,7 @@ impl Built {
     }
 
     fn read(&self) -> Result<Read, Refusal> {
-        read_cell(&self.bytes(), None)
+        read_cell(&self.bytes(), None, &[])
     }
 }
 
@@ -764,17 +766,17 @@ fn each_reason_for_refusal_is_given() {
         Damage::Field
     );
     assert_eq!(
-        read_cell(&Built::new().bytes(), Some(1)),
+        read_cell(&Built::new().bytes(), Some(1), &[]),
         Err(Refusal::Checksum)
     );
     // The size is checked first, and a file of just the most bytes is read.
     let most = crate::s57::MAX_BYTES;
     assert_eq!(
-        read_cell(&vec![b'0'; most + 1], Some(1)),
+        read_cell(&vec![b'0'; most + 1], Some(1), &[]),
         Err(Refusal::TooLarge)
     );
     assert_eq!(
-        read_cell(&vec![b'0'; most], Some(1)),
+        read_cell(&vec![b'0'; most], Some(1), &[]),
         Err(Refusal::Checksum)
     );
 }
@@ -787,7 +789,7 @@ fn another_datum_and_another_curve_are_not_read() {
         let mut bytes = built.bytes();
         let at = bytes.windows(from.len()).position(|w| w == from).unwrap();
         bytes[at..at + to.len()].copy_from_slice(to);
-        read_cell(&bytes, None)
+        read_cell(&bytes, None, &[])
     };
     assert_eq!(
         change(b"WGS84\x1f4326", b"NAD27\x1f4267"),
@@ -815,13 +817,13 @@ fn cut_and_changed_files_do_not_panic() {
     );
     let bytes = built.bytes();
     for end in 0..bytes.len() {
-        let _ = read_cell(&bytes[..end], None);
+        let _ = read_cell(&bytes[..end], None, &[]);
     }
     for at in 0..bytes.len() {
         for value in [0, 1, 0x1f, 0x7f, 0xff] {
             let mut changed = bytes.clone();
             changed[at] = value;
-            let _ = read_cell(&changed, None);
+            let _ = read_cell(&changed, None, &[]);
         }
     }
 }
@@ -912,7 +914,7 @@ fn the_origin_is_added_and_the_date_line_is_a_coordinate() {
         - 24;
     bytes[at..at + 8].copy_from_slice(&2.0_f64.to_le_bytes());
     bytes[at + 8..at + 16].copy_from_slice(&3.0_f64.to_le_bytes());
-    let position = read_cell(&bytes, None).unwrap().cell.nodes()[0].position;
+    let position = read_cell(&bytes, None, &[]).unwrap().cell.nodes()[0].position;
     assert_eq!(position.longitude_degrees(), 2.0);
     assert_eq!(position.latitude_degrees(), 3.0);
 }
@@ -924,7 +926,7 @@ fn either_name_of_the_world_datum_is_enough() {
     let mut bytes = built.bytes();
     let at = bytes.windows(5).position(|w| w == b"WGS84").unwrap();
     bytes[at..at + 5].copy_from_slice(b"other");
-    assert!(read_cell(&bytes, None).is_ok());
+    assert!(read_cell(&bytes, None, &[]).is_ok());
 }
 
 /// SPEC-0202, criterion 7: the same mark charted in S-57 and in S-101 reads with the same names.

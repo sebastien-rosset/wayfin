@@ -102,6 +102,7 @@ None in `goals/budgets.toml`.
 
 ## Out of scope
 
-- Update files, S-100 exchange sets (`CATALOG.XML`) and adding S-101 charts to the library: #817.
+- Update files: SPEC-0207. S-100 exchange sets (`CATALOG.XML`) and adding S-101 charts to the
+  library: #817.
 - Light sectors and other complex light attributes in the marks: #819.
 - Portrayal (#712) and encrypted datasets (S-100 Part 15, #714).
