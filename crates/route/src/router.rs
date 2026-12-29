@@ -29,6 +29,15 @@ const LEAST_BEYOND: f64 = 5_556.0;
 /// The most searches of one area, each ruling out what the check blocked in the one before.
 const ROUNDS: usize = 20;
 
+/// The longest piece that joins an end charted as land or on a structure to the water: the error
+/// of a position fix and of the chart, and no way across a breakwater.
+const JOIN_METRES: f64 = 50.0;
+
+/// The circles and the directions on each that such water is looked for on: from 2 m, 16 circles
+/// reach past [`JOIN_METRES`].
+const CIRCLES: usize = 16;
+const BEARINGS: u32 = 16;
+
 /// Metres in a degree of latitude.
 const DEGREE: f64 = 111_120.0;
 
@@ -185,21 +194,76 @@ fn checked(
     })
 }
 
-/// The route that the search finds in the water with no leg below the level, checked.
+/// The ends that chart as land or on a structure and are joined to water by a straight piece
+/// (SPEC-0203, criterion 8): the start, then the goal, as they were asked for.
+type Joins = [Option<Position>; 2];
+
+/// Whether the piece to an end that charts as land or a structure may cross it.
+fn on_it(finding: &Finding) -> bool {
+    matches!(finding.kind, FindingKind::Land | FindingKind::Structure)
+}
+
+/// The water nearest to the place that a boat may be in, no farther than [`JOIN_METRES`]:
+/// looked for on circles round the place, each a quarter wider than the one before.
+fn water_near(
+    problem: &Problem,
+    place: Position,
+    to: Position,
+    sailed: f64,
+    source: &dyn Source,
+) -> Result<Option<Position>, ChartQueryError> {
+    let mut radius = 2.0;
+    // Counted, so that no length makes the loop run on.
+    for _ in 0..CIRCLES {
+        let metres = f64::min(radius, JOIN_METRES);
+        for bearing in 0..BEARINGS {
+            let course =
+                geodesy::Angle::from_degrees(360.0 * f64::from(bearing) / f64::from(BEARINGS));
+            let out = Distance::from_metres(metres);
+            let Ok(at) = rhumb_line::direct(place, course, out) else {
+                continue;
+            };
+            if at_end(problem, at, to, sailed, source)?.is_empty() {
+                return Ok(Some(at));
+            }
+        }
+        if radius >= JOIN_METRES {
+            break;
+        }
+        radius *= 1.25;
+    }
+    Ok(None)
+}
+
+/// The route that the search finds in the water with no leg below the level, checked. The problem
+/// is between places on the water; `joins` are the ends that the pieces to them go to.
 fn attempt(
     problem: &Problem,
+    joins: Joins,
     water: &mut Water,
     level: u8,
     source: &dyn Source,
 ) -> Result<Result<Option<Solved>, NoRoute>, ChartQueryError> {
     water.ruled_at(level);
     for _ in 0..ROUNDS {
-        let way = match search::way(problem, water, level) {
+        let mut way = match search::way(problem, water, level) {
             Ok(Some(way)) => way,
             Ok(None) => break,
             Err(why) => return Ok(Err(why)),
         };
+        let [start, goal] = joins;
+        if let Some(start) = start {
+            way.places.insert(0, start);
+            way.levels.insert(0, levels::LOWEST);
+        }
+        if let Some(goal) = goal {
+            way.places.push(goal);
+            way.levels.push(levels::LOWEST);
+        }
         let found = checked(problem, &way.places, &way.levels, source)?;
+        let piece = |leg: usize| {
+            (leg == 0 && start.is_some()) || (leg + 2 == way.places.len() && goal.is_some())
+        };
         // A leg in a berth may rest on what the check does not find clear; it is warned of.
         let barred: Vec<Finding> = found
             .check
@@ -207,7 +271,9 @@ fn attempt(
             .iter()
             .filter(|finding| {
                 let level = way.levels.get(finding.leg).copied().unwrap_or(0);
-                finding.kind.blocks() && !(level >= levels::BERTH && given_up(finding))
+                let allowed = level >= levels::BERTH && given_up(finding)
+                    || piece(finding.leg) && on_it(finding);
+                finding.kind.blocks() && !allowed
             })
             .cloned()
             .collect();
@@ -239,17 +305,18 @@ fn attempt(
 /// which there is a way, found by halving.
 fn lower(
     problem: &Problem,
+    joins: Joins,
     water: &mut Water,
     source: &dyn Source,
 ) -> Result<Result<Option<Solved>, NoRoute>, ChartQueryError> {
     let (mut without, mut with) = (0, levels::LOWEST);
-    let mut found = match attempt(problem, water, with, source)? {
+    let mut found = match attempt(problem, joins, water, with, source)? {
         Ok(Some(found)) => found,
         other => return Ok(other),
     };
     while with - without > 1 {
         let level = u8::midpoint(without, with);
-        match attempt(problem, water, level, source)? {
+        match attempt(problem, joins, water, level, source)? {
             Ok(Some(route)) => (found, with) = (route, level),
             Ok(None) => without = level,
             Err(why) => return Ok(Err(why)),
@@ -343,15 +410,37 @@ pub fn solve(
         Some((_, _, true)) => (direct, 0.0),
         _ => (0.0, direct),
     };
-    let found = at_end(problem, start, goal, from_start, source)?;
-    if !found.is_empty() {
-        return Ok(Solved::NoRoute(NoRoute::StartNotClear(found)));
+    // An end that only land or a structure bars is joined to the water near it.
+    let found = [
+        at_end(problem, start, goal, from_start, source)?,
+        at_end(problem, goal, start, from_goal, source)?,
+    ];
+    let barred = |end: usize, found: Vec<Finding>| {
+        Solved::NoRoute(match end {
+            0 => NoRoute::StartNotClear(found),
+            _ => NoRoute::GoalNotClear(found),
+        })
+    };
+    for (end, found) in found.iter().enumerate() {
+        if !found.iter().all(on_it) {
+            return Ok(barred(end, found.clone()));
+        }
     }
-    let found = at_end(problem, goal, start, from_goal, source)?;
-    if !found.is_empty() {
-        return Ok(Solved::NoRoute(NoRoute::GoalNotClear(found)));
+    let mut on_water = *problem;
+    let mut joins: Joins = [None; 2];
+    let [at_start, at_goal] = &found;
+    if !at_start.is_empty() {
+        match water_near(problem, start, goal, from_start, source)? {
+            Some(at) => (on_water.start, joins[0]) = (at, Some(start)),
+            None => return Ok(barred(0, at_start.clone())),
+        }
     }
-
+    if !at_goal.is_empty() {
+        match water_near(problem, goal, start, from_goal, source)? {
+            Some(at) => (on_water.goal, joins[1]) = (at, Some(goal)),
+            None => return Ok(barred(1, at_goal.clone())),
+        }
+    }
     let mut searched = false;
     let mut largest = None;
     for times in [1.0, 2.0] {
@@ -364,8 +453,10 @@ pub fn solve(
             Err(_) if searched => break,
             Err(why) => return Ok(Solved::NoRoute(why)),
         };
-        water.ends = [start, goal].map(chart::pieces::Point::new).to_vec();
-        match attempt(problem, &mut water, 0, source)? {
+        water.ends = [on_water.start, on_water.goal]
+            .map(chart::pieces::Point::new)
+            .to_vec();
+        match attempt(&on_water, joins, &mut water, 0, source)? {
             Ok(Some(found)) => return Ok(found),
             Ok(None) => {}
             Err(_) if searched => break,
@@ -375,7 +466,7 @@ pub fn solve(
     }
     // No way keeps what is wanted, however long.
     if let Some(mut water) = largest {
-        match lower(problem, &mut water, source)? {
+        match lower(&on_water, joins, &mut water, source)? {
             Ok(Some(found)) => return Ok(found),
             Ok(None) => {}
             Err(why) => return Ok(Solved::NoRoute(why)),
