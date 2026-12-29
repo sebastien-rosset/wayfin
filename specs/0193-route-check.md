@@ -32,7 +32,7 @@ they are, and water is assumed not to rise above the datum of a clearance.
 | air draft | above 0 to 100 m |
 | clearance overhead | 0.1 to 50 m |
 | beam | above 0 to 40 m |
-| clearances from land, dangers, lit marks, unlit marks and structures | each 1 to 1,000 m |
+| clearances from land, dangers, lit marks, unlit marks and structures | each 1 to 3,704 m (2 NM, SPEC-0203) |
 | zone margin (SPEC-0194) | 50 to 500 m |
 | lane angle (SPEC-0194) | 5° to 45° |
 
@@ -153,7 +153,7 @@ Ordered by cost of changing later. Merging accepts them as written.
    profile (SPEC-0194), and the check itself knows no profile.
 4. **Numbers chosen here**, each a constant that is cheap to change. Floors of 1 m on clearances and
    0.1 m under keel and overhead: not zero, as ADR-0017 asks, and small enough to stop no real use.
-   Clearances up to 1,000 m: the work of the coverage test grows with the area looked at. 500 m as
+   Clearances up to 1,000 m, since 2 NM (SPEC-0203): the work of the coverage test grows with the area looked at. 500 m as
    near hazards, about a quarter of a mile, and usage 4 (approach) as detailed enough: ADR-0020 leaves
    both open. 500 m as the most that a stated accuracy counts: the widest zone margin, and it bounds
    the box read; a thing stated to be worse than that can be missed. 30° either side of a lane's
