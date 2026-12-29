@@ -68,6 +68,8 @@ pub struct Index {
     portals: Vec<Portal>,
     /// Where the charts state the quality of their data, with the cell and the zone.
     zones: Vec<(String, u8, hazards::Ring)>,
+    /// The dredged areas, with the cell of each.
+    dredged: Vec<(String, hazards::Ring)>,
     detail: hazards::Detail,
 }
 
@@ -120,7 +122,20 @@ impl Index {
             })
             .map(|(cell, zone, rings)| (cell, zone, hazards::Ring::new(&flat, rings)))
             .collect();
+        let dredged = features
+            .iter()
+            .filter(|f| f.class == Class::DredgedArea)
+            .flat_map(|f| {
+                f.pieces.iter().filter_map(|piece| match &piece.shape {
+                    Shape::Area(rings) => {
+                        Some((f.cell.to_owned(), hazards::Ring::new(&flat, rings)))
+                    }
+                    _ => None,
+                })
+            })
+            .collect();
         Ok(Self {
+            dredged,
             zones,
             detail,
             flat,
@@ -181,6 +196,65 @@ impl Index {
         })
         .max()
         .unwrap_or(UNASSESSED)
+    }
+
+    /// Whether the area holds a dredged area.
+    #[must_use]
+    pub fn has_dredged(&self) -> bool {
+        !self.dredged.is_empty()
+    }
+
+    /// How many metres of the straight leg are not inside a dredged area (SPEC-0204). A place is
+    /// inside where it and the places `beside` metres to each side of the leg are in dredged
+    /// areas of cells that decide there.
+    #[must_use]
+    pub fn outside_dredged(&self, from: Position, to: Position, beside: f64) -> f64 {
+        let (a, b) = (self.flat.xy(from), self.flat.xy(to));
+        let (east, north) = (b.x - a.x, b.y - a.y);
+        let length = east.hypot(north);
+        if length <= 0.0 {
+            return 0.0;
+        }
+        let near: Vec<_> = self
+            .dredged
+            .iter()
+            .filter(|(_, ring)| ring.meets(a, b, beside))
+            .collect();
+        if near.is_empty() {
+            return length;
+        }
+        // The leg and the two lines beside it.
+        let lines = [-beside, 0.0, beside].map(|off| {
+            let (x, y) = (-north / length * off, east / length * off);
+            let moved = |at: Xy| Xy {
+                x: at.x + x,
+                y: at.y + y,
+            };
+            (moved(a), moved(b))
+        });
+        let mut cuts = vec![0.0, 1.0];
+        for (_, ring) in &near {
+            for (start, end) in lines {
+                ring.crossings(start, end, &mut cuts);
+            }
+        }
+        cuts.sort_by(f64::total_cmp);
+        let held = |at: Xy| {
+            near.iter()
+                .any(|(cell, ring)| ring.holds(at) && self.detail.decides(cell, at))
+        };
+        cuts.windows(2)
+            .filter_map(|pair| match pair {
+                &[from, to] if to > from => Some((f64::midpoint(from, to), to - from)),
+                _ => None,
+            })
+            .filter(|&(middle, _)| {
+                !lines
+                    .iter()
+                    .all(|&(start, end)| held(crate::plane::between(start, end, middle)))
+            })
+            .map(|(_, part)| part * length)
+            .sum()
     }
 
     /// The triangles of the mesh.

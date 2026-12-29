@@ -71,12 +71,13 @@ macro_rules! settings {
         pub const STANDARD: ProfileSettings = ProfileSettings {
             $($field: $standard,)+
             cable_margin: None,
+            channel_preference: CHANNEL_PREFERENCE_STANDARD,
         };
 
         /// What a profile document is made of.
         pub const DOCUMENT: DocumentType = DocumentType {
             title: "routing profile",
-            fields: &[NAME, CABLE_MARGIN, $(Field {
+            fields: &[NAME, CABLE_MARGIN, CHANNEL_PREFERENCE, $(Field {
                 name: stringify!($field),
                 kind: Kind::Number { unit: $unit, min: $min, max: $max },
                 required: false,
@@ -108,6 +109,7 @@ macro_rules! settings {
         fn at_night(day: &ProfileSettings, table: Option<&Record>) -> ProfileSettings {
             ProfileSettings {
                 cable_margin: day.cable_margin,
+                channel_preference: day.channel_preference,
                 $($field: {
                     let stated = table.and_then(|t| t.number(stringify!($field)));
                     let night = stated.or(first([$($night)?]));
@@ -121,6 +123,9 @@ macro_rules! settings {
             ProfileSettings {
                 $($field: record.number(stringify!($field)).unwrap_or($standard),)+
                 cable_margin: record.number(CABLE_MARGIN.name),
+                channel_preference: record
+                    .number(CHANNEL_PREFERENCE.name)
+                    .unwrap_or(CHANNEL_PREFERENCE_STANDARD),
             }
         }
     };
@@ -167,6 +172,25 @@ const CABLE_MARGIN: Field = Field {
     default: None,
     description: "Pass under a cable that charts no safe clearance, keeping this far below its \
                   charted one. Not stated: such a cable is in the way.",
+};
+
+/// How much longer a way may be to stay in a dredged channel (SPEC-0204), as a part of its
+/// length, in Standard.
+const CHANNEL_PREFERENCE_STANDARD: f64 = 0.25;
+
+/// A preference and no margin, so not among the settings of the macro: it has no floor, and the
+/// night keeps the day's.
+const CHANNEL_PREFERENCE: Field = Field {
+    name: "channel_preference",
+    kind: Kind::Number {
+        unit: "",
+        min: 0.0,
+        max: 1.0,
+    },
+    required: false,
+    default: Some(Literal::Number(CHANNEL_PREFERENCE_STANDARD)),
+    description: "How much longer a way may be to stay in a dredged channel, as a part of its \
+                  length: 0 for no preference.",
 };
 
 /// The least, the greatest and the usual lane angle: 5°, 45° and 30°.
@@ -306,6 +330,7 @@ pub fn limits(boat: &BoatDimensions, settings: &ProfileSettings) -> CheckLimits 
         zone_margin,
         lane_angle,
         cable_margin,
+        channel_preference: _,
     } = *settings;
     CheckLimits {
         draft: boat.draft,

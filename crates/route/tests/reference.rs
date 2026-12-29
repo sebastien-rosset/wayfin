@@ -186,6 +186,7 @@ fn problem(start: Position, goal: Position) -> Problem {
     };
     let standard = route::profile::standard();
     Problem {
+        channel_preference: 0.25,
         start,
         goal,
         day: route::profile::limits(&boat, &standard.settings),
