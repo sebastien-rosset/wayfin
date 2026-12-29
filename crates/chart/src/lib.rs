@@ -11,3 +11,4 @@ pub mod pieces;
 pub mod plane;
 pub mod query;
 pub mod record;
+pub mod report;
