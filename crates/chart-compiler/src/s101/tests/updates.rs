@@ -325,7 +325,7 @@ fn each_reason_to_be_behind_stops_at_the_update_before_it() {
 #[test]
 fn a_damaged_update_changes_nothing() {
     // Criterion 6: a sound change first, then each way to be wrong.
-    let damage: [fn(&mut Change); 6] = [
+    let damage: [fn(&mut Change); 9] = [
         // A record that is not there.
         |c| c.feature(9, "DepthArea", 2, DELETE),
         // A changed class.
@@ -344,6 +344,18 @@ fn a_damaged_update_changes_nothing() {
         |c| c.spatial(1, "PRID", POINT, 1, 2, DELETE),
         // Fewer records than declared.
         |c| c.file.counts[6] += 1,
+        // Another datum for the soundings.
+        |c| c.file.datum = "12",
+        // A deletion that says more than the name.
+        |c| {
+            c.feature(3, "Pile", 2, DELETE);
+            c.add("FOID", F::default().u16(550).u32(3).u16(1));
+        },
+        // A new record that is not of the first version.
+        |c| {
+            c.spatial(1, "PRID", POINT, 9, 2, INSERT);
+            c.add("C2IT", F::default().i32(1).i32(1));
+        },
     ];
     for (which, wrong) in damage.iter().enumerate() {
         let mut change = Change::new(3);
@@ -487,7 +499,7 @@ fn cut_and_changed_updates_do_not_panic() {
             bytes: Some(bytes),
             checksum: None,
         };
-        assert!(read_cell(&base, None, &[update]).is_ok() || bytes.len() > 1);
+        assert!(read_cell(&base, None, &[update]).is_ok());
     };
     for end in 0..bytes.len() {
         read(&bytes[..end]);
@@ -501,7 +513,71 @@ fn cut_and_changed_updates_do_not_panic() {
                 bytes: Some(&changed),
                 checksum: None,
             };
-            let _ = read_cell(&base, None, &[update]);
+            assert!(read_cell(&base, None, &[update]).is_ok(), "{at} {value}");
         }
     }
+}
+
+#[test]
+fn entries_find_their_parent_among_all_of_its_name_until_the_field_is_done() {
+    // Criterion 2: the first of two loses its last part and gains another in one field.
+    let mut base = base();
+    base.feature(
+        4,
+        "Pile",
+        &[
+            ("featureName", 1, 0, ""),
+            ("name", 1, 1, "one"),
+            ("featureName", 2, 0, ""),
+            ("name", 1, 3, "two"),
+        ],
+        &[],
+    );
+    let mut change = Change::new(3);
+    change.feature(4, "Pile", 2, MODIFY);
+    change.attributes(&[
+        ("featureName", 1, 0, MODIFY, ""),
+        ("name", 1, 1, DELETE, ""),
+        ("language", 1, 1, INSERT, "fra"),
+    ]);
+    let read = read_with(&base, &[&change]).unwrap();
+    assert_eq!(read.cell.header().behind, None, "{:?}", read.warnings);
+    assert_eq!(attribute(&read, 3, "featureName.language"), Some("fra"));
+    assert_eq!(attribute(&read, 3, "featureName.name"), None);
+    assert_eq!(attribute(&read, 3, "featureName[2].name"), Some("two"));
+}
+
+#[test]
+fn an_association_changed_over_and_over_is_given_up() {
+    // Criterion 9: each change looks through all the links of the feature.
+    let mut base = base();
+    base.feature(4, "Pile", &[], &[]);
+    let link = |change: &mut Change, instruction: u8| {
+        let association = index_of(&mut change.file.associations, "StructureEquipment");
+        let role = index_of(&mut change.file.roles, "supports");
+        change.add(
+            "FASC",
+            F::default()
+                .u8(FEATURE)
+                .u32(4)
+                .u16(association)
+                .u16(role)
+                .u8(instruction),
+        );
+    };
+    let mut change = Change::new(3);
+    // Ten records add 8000 links, and ten more change them, as one record holds only so much.
+    for version in 0..20 {
+        change.feature(3, "Pile", version + 2, MODIFY);
+        let instruction = if version < 10 { INSERT } else { MODIFY };
+        for _ in 0..800 {
+            link(&mut change, instruction);
+        }
+    }
+    let read = read_with(&base, &[&change]).unwrap();
+    assert_eq!(read.cell.header().update, 2);
+    assert_eq!(
+        read.cell.header().behind.map(|b| b.why),
+        Some(Staleness::Damaged)
+    );
 }

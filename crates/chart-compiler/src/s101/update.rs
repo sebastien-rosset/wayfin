@@ -65,7 +65,7 @@ pub(super) fn apply(records: Records, read: Read, updates: &[Update<'_>]) -> Res
     let Some(base) = records.general.clone() else {
         return Ok(read);
     };
-    let (files, stop) = files(&base, updates)?;
+    let (files, stop) = files(&base, records.datum.as_ref(), updates)?;
     if files.is_empty() && stop.is_none() {
         return Ok(read);
     }
@@ -97,6 +97,7 @@ pub(super) fn apply(records: Records, read: Read, updates: &[Update<'_>]) -> Res
 #[allow(clippy::type_complexity)]
 fn files<'a>(
     base: &General,
+    datum: Option<&Datum>,
     updates: &[Update<'a>],
 ) -> Result<(Vec<File<'a>>, Option<(u32, Stop)>), Refusal> {
     let (edition, held) = stated(base);
@@ -152,6 +153,17 @@ fn files<'a>(
                 return Err(Refusal::Damaged {
                     record: Some(file.general.record),
                     damage: Damage::Factor,
+                }
+                .into());
+            }
+            // Every sounding of the cell is from one datum.
+            let sounding = |datum: Option<&Datum>| datum.and_then(|d| d.sounding);
+            if let Some(theirs) = &file.datum
+                && sounding(Some(theirs)) != sounding(datum)
+            {
+                return Err(Refusal::Damaged {
+                    record: Some(theirs.record),
+                    damage: Damage::Field,
                 }
                 .into());
             }
@@ -292,6 +304,9 @@ fn change(records: &mut Records, file: &File<'_>, rework: &mut usize) -> Result<
         let at = |bad| refusal(Some(change.record), bad);
         composites |= change.name.0 == COMPOSITE;
         if change.instruction == INSERT {
+            if change.version != 1 {
+                return Err(at(Damage::Version.into()));
+            }
             // A name deleted earlier in this file is free once its record is taken out.
             if records.versions.contains_key(&change.name) {
                 return Err(at(Damage::DuplicateName.into()));
@@ -313,6 +328,11 @@ fn change(records: &mut Records, file: &File<'_>, rework: &mut usize) -> Result<
             return Err(at(Damage::Version.into()));
         }
         if change.instruction == DELETE {
+            // Nothing but the name goes with a deletion.
+            let bare = |f: &Field<'_>| f.tag == b"0001" || f.tag == change.tag;
+            if !change.fields.iter().all(bare) {
+                return Err(at(Damage::Field.into()));
+            }
             records.versions.remove(&change.name);
             gone.insert(change.name);
         } else {
@@ -329,9 +349,6 @@ fn change(records: &mut Records, file: &File<'_>, rework: &mut usize) -> Result<
     if let Some(general) = &mut records.general {
         general.edition = file.general.edition;
         general.issued = file.general.issued;
-    }
-    if let Some(datum) = &file.datum {
-        records.datum = Some(datum.clone());
     }
     Ok(())
 }
@@ -533,6 +550,9 @@ fn attributes(
             apply_one(held, &path, &step, instruction, value, rework)?;
             steps.push((step, parent));
         }
+        // Only now, so that each entry found its parent among all those of the name.
+        spend(rework, held.len())?;
+        prune(held);
     }
     Ok(())
 }
@@ -558,9 +578,8 @@ fn apply_one(
     if let Some((first, rest)) = path.split_first() {
         let at = place(list, &first.name, first.index).ok_or(Damage::Control)?;
         apply_one(&mut list[at].parts, rest, step, instruction, value, rework)?;
-        // A complex attribute that lost its last part is gone.
-        if instruction == DELETE && list[at].parts.is_empty() && list[at].text.is_empty() {
-            list.remove(at);
+        if instruction == DELETE && list[at].parts.is_empty() {
+            list[at].emptied = true;
         }
         return Ok(());
     }
@@ -578,6 +597,7 @@ fn apply_one(
                 name: step.name.clone(),
                 text: value,
                 parts: Vec::new(),
+                emptied: false,
             };
             list.insert(at.ok_or(Damage::Control)?, node);
         }
@@ -588,6 +608,15 @@ fn apply_one(
         _ => return Err(Damage::Control.into()),
     }
     Ok(())
+}
+
+/// Drops each complex attribute that lost its last part, and each that this empties.
+fn prune(list: &mut Vec<Node>) {
+    list.retain_mut(|node| {
+        let had = !node.parts.is_empty();
+        prune(&mut node.parts);
+        !(node.parts.is_empty() && node.text.is_empty() && (had || node.emptied))
+    });
 }
 
 /// Applies a record that modifies.
@@ -628,7 +657,7 @@ fn modify(
                 let mut data = Subfields(data);
                 point.at = (short(data.i32())?, short(data.i32())?);
             }
-            point.update = number;
+            (point.update, point.record) = (number, change.record);
             information_associations(fields, &mut point.about, rework)
         }
         MULTI_POINT => {
@@ -643,7 +672,7 @@ fn modify(
                 None if new.is_empty() => {}
                 None => return Err(Damage::Control.into()),
             }
-            multi.update = number;
+            (multi.update, multi.record) = (number, change.record);
             information_associations(fields, &mut multi.about, rework)
         }
         CURVE => {
@@ -663,7 +692,7 @@ fn modify(
                 Ok(())
             })?;
             segments(&mut curve.segments, fields, rework)?;
-            curve.update = number;
+            (curve.update, curve.record) = (number, change.record);
             information_associations(fields, &mut curve.about, rework)
         }
         COMPOSITE => {
@@ -679,7 +708,7 @@ fn modify(
                 None if new.is_empty() => {}
                 None => return Err(Damage::Control.into()),
             }
-            composite.update = number;
+            (composite.update, composite.record) = (number, change.record);
             Ok(())
         }
         SURFACE => {
@@ -699,7 +728,7 @@ fn modify(
                     _ => Err(Damage::Control.into()),
                 }
             })?;
-            surface.update = number;
+            (surface.update, surface.record) = (number, change.record);
             Ok(())
         }
         _ => feature(records, at, codes, change, number, rework),
@@ -813,7 +842,12 @@ fn feature(
             INSERT => feature.links.push(link.clone()),
             DELETE => take_out(&mut feature.links, rework, same)?,
             // Only the association's own attributes change, which are not held.
-            MODIFY if feature.links.iter().any(same) => {}
+            MODIFY => {
+                spend(rework, feature.links.len())?;
+                if !feature.links.iter().any(same) {
+                    return Err(Damage::Control.into());
+                }
+            }
             _ => return Err(Damage::Control.into()),
         }
     }
@@ -831,6 +865,6 @@ fn feature(
             _ => Err(Damage::Control.into()),
         }
     })?;
-    feature.update = number;
+    (feature.update, feature.record) = (number, change.record);
     Ok(())
 }

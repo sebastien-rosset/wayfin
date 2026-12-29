@@ -10,7 +10,7 @@ use geodesy::Position;
 
 use crate::s57::{Damage, Refusal, Warning};
 
-use super::records::{COMPOSITE, CURVE, General, Name, Records, Use, flatten};
+use super::records::{COMPOSITE, CURVE, General, Name, Records, Use};
 use super::{Bad, MAX_USES, refusal};
 
 /// The information type that says how good a position is.
@@ -73,8 +73,21 @@ fn quality(
         if std::mem::replace(&mut stated, true) {
             return Err(Damage::Field.into());
         }
-        for attribute in &flatten(&information.attributes) {
-            let readable = match attribute.plain.as_str() {
+        // Read where they are: many records may share one information record.
+        let simple = information
+            .attributes
+            .iter()
+            .filter(|a| a.parts.is_empty())
+            .map(|a| (a.name.as_str(), a));
+        let parts = information
+            .attributes
+            .iter()
+            .filter(|a| a.name == "horizontalPositionUncertainty")
+            .flat_map(|a| &a.parts)
+            .filter(|p| p.parts.is_empty() && p.name == "uncertaintyFixed")
+            .map(|p| ("horizontalPositionUncertainty.uncertaintyFixed", p));
+        for (name, attribute) in simple.chain(parts) {
+            let readable = match name {
                 "qualityOfHorizontalMeasurement" => {
                     quality.position = match attribute.text.parse() {
                         Ok(code @ 1..=11) => Value::Given(code),
