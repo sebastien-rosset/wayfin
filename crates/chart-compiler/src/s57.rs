@@ -3,6 +3,7 @@
 mod catalogue;
 mod cell;
 mod codes;
+mod convert;
 pub(crate) mod crc;
 pub(crate) mod iso8211;
 pub(crate) mod subfields;

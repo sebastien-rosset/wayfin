@@ -16,16 +16,14 @@ S-101 is the one vocabulary of the feature model. The S-101 reader (SPEC-0201) a
 S-57 reader (SPEC-0185) **converts** to it as it reads. Every consumer (the store, the queries, the
 route check, the router and later portrayal) reads S-101 names only.
 
-Not implemented: #831
-
 ## Sources
 
 - IHO S-101 edition 2.0.0, Feature Catalogue and Data Classification and Encoding Guide
   ([repository](https://github.com/iho-ohi/S-101-Documentation-and-FC)). The catalogue gives S-57
   acronyms as aliases for many of its names, not for all.
-- IHO S-65 Annex B, S-57 to S-101 conversion guidance. The edition read so far is the
-  [draft 0.0.1](https://iho.int/uploads/user/Services%20and%20Standards/S-100WG/S-101PT6/S-101PT6_2021_INF02A_EN_S-57%20to%20S-101%20Conversion%20Guidance_Draft.pdf);
-  the implementation uses the current edition and names it here.
+- IHO S-65 Annex B, S-57 ENC to S-101 conversion guidance, edition 2.0.1 (October 2026). The IHO
+  publishes it on its standards pages; no copy is kept here. Clause numbers below and in the rules
+  are its own.
 - IHO S-57 Appendix A, for the classes and attributes converted from.
 - IHO [S-98 edition 3.0.0](https://iho.int/uploads/user/pubs/standards/S-98/S-98%20Ed%203.0.0_FINAL.pdf),
   for the transition. Section 4.1 quotes IMO MSC.530(106): an ECDIS keeps the chart data in a format
@@ -49,20 +47,32 @@ Changes to SPEC-0185; the rest of it stands.
 
 It runs after update files are applied (SPEC-0186), so updates still work on S-57 records.
 
-- **Names:** each S-57 class and attribute becomes the S-101 feature type or attribute that means the
-  same. The table is written in our code; no IHO file is copied into the repository.
-- **One to several:** where S-101 splits a class, the feature's own attributes and geometry choose
-  the type. `LIGHTS` becomes `LightAllAround`, `LightSectored` or `LightAirObstruction`; `BRIDGE`
-  becomes `SpanFixed` or `SpanOpening` where it states a clearance, and `Bridge` otherwise.
+- **Rules as data:** what each class and attribute becomes is in `data/s101/s57-conversion.json`,
+  written by hand from the guidance, each rule with its clause. `tools/gen_s101_tables.py` writes the
+  Rust tables from it. No IHO file is copied into the repository.
+- **Allowed values** are generated from the S-101 Feature Catalogue, which the person who runs the
+  generator downloads; the rules record its SHA-256. With the catalogue, the generator refuses a
+  feature type, attribute path or value in the rules that the catalogue does not have.
+- **One to several:** where S-101 splits a class, the feature's attributes and geometry choose the
+  type. Where S-101 has no feature for that case (a road at a point, an obscured light), the feature
+  keeps its S-57 acronym.
+- **Per feature type:** an attribute that the guidance does not convert for a type is left out of
+  the converted attributes, without a warning. A type's mandatory attribute that the guidance fills
+  (the category of a bridge drawn as a landmark) is added.
 - **Nesting:** `OBJNAM` and `NOBJNM` become `featureName`, one for each language. A `TOPMAR` that
-  stands on a mark becomes the mark's `topmark`; the `TOPMAR` feature is also kept, so that features
-  stay one for one with the cell's records.
+  stands on a mark becomes the mark's `topmark`, and on a light vessel, pile, dolphin, bollard or
+  mooring buoy it is a `Daymark`. The `TOPMAR` record stays a feature, so that features stay one for
+  one with the cell's records.
 - **Values:** a code is renumbered where S-101 renumbers it, and becomes true or false where S-101
   has a Boolean. A value that S-101 does not allow is left out of the converted attributes and gives
   a warning; it remains as written.
 - **No counterpart:** a class or attribute that S-101 lacks keeps its S-57 acronym as its name. No
-  feature is dropped. The table lists each one with the reason.
+  feature is dropped. The rules list each one with the reason.
 - **Derived attributes** that S-57 has no source for are not filled: #832.
+
+A new edition of the catalogue needs a new download, `--accept`, and mending what is reported. A new
+edition of the guidance needs its list of changes read into the rules. Only a new kind of rule needs
+code.
 
 ## Consumers
 
@@ -85,11 +95,14 @@ It runs after update files are applied (SPEC-0186), so updates still work on S-5
 5. **Given** a class or attribute with no counterpart, or a value that S-101 does not allow, **then**
    the feature is kept, the original is kept, and a disallowed value gives a warning.
 6. **Given** the base cells in `third-party-data/noaa/`, **then** class, typed values, geometry and
-   the number of features are what they were before the conversion, for every feature.
-7. **Given** the same area charted in S-57 and in S-101 (built cells), **then** `features` gives the
-   same names, and the route check the same findings, restrictions included.
+   the number of features are what they were before the conversion.
+7. **Given** the same mark charted in S-57 and in S-101 (built cells), **then** both readers give the
+   same feature type, attribute names and codes; and the route check finds a restriction written
+   either way.
 8. **Given** any bytes, **then** reading and converting does not panic, and what it builds is bounded
    by the input.
+9. **Given** the rules and the Feature Catalogue, **then** the generator writes the committed table
+   from the rules, and refuses a name, path or value that the catalogue does not have.
 
 ## Budgets
 
@@ -113,9 +126,10 @@ Ordered by cost of changing later. Merging accepts them as written.
 4. **One feature for each S-57 record.** S-101 conversion would also merge sector lights of one place
    into one feature and add bridge geometry. That changes identifiers and counts, and nothing needs it
    yet (#819, #818). Cost if wrong: portrayal of sector lights needs a merging step.
-5. **Our own table, not the Feature Catalogue file.** Alternative: read the catalogue's aliases at
-   build time. It does not cover every name, and whether its files may be in this repository is not
-   settled (#40).
+5. **Our own rules, and generated tables.** Alternative: read the catalogue's aliases at build time.
+   They do not cover every name, and whether its files may be in this repository is not settled
+   (#40). Cost: `values.rs` can be checked against the catalogue only by someone who has downloaded
+   it.
 
 ## Tests
 
@@ -123,12 +137,15 @@ Ordered by cost of changing later. Merging accepts them as written.
 | --- | --- | --- |
 | 1 to 5 | `chart-compiler`, on cells built in the test | unit |
 | 6 | `crates/chart-compiler/tests/noaa.rs` | integration |
-| 7 | `route` and `engine` tests | integration |
+| 7 | `chart-compiler` (both readers) and `route` tests | unit |
 | 8 | `crates/chart-compiler/fuzz` (`s57_cell`) | fuzz |
+| 9 | `tools/tests/test_gen_s101_tables.py` | unit |
 
 ## Out of scope
 
 - Derived depths: #832.
+- What the guidance takes from standard phrases in `INFORM`, and from `CATZOC` into position and
+  depth accuracy: #873.
 - Merging sector lights and reading their sectors: #819.
 - Bridge spans as separate geometry: #818.
 - Drawing instructions, and the choice between the IHO rules and our own: #712.
