@@ -178,6 +178,7 @@ fn a_cancelled_cell_is_removed_unless_the_stored_one_is_later() {
     let report = dir.compile(&[(BASE, good()), (FIRST, cancel(1))]);
     assert_eq!(outcomes(&report), one(Outcome::Cancelled));
     assert!(!report.failed());
+    let dir = Dir::new();
     dir.compile(&[(BASE, good())]);
     let report = dir.compile(&[(BASE, good()), (FIRST, cancel(1))]);
     assert_eq!(outcomes(&report), one(Outcome::Removed));
@@ -188,6 +189,7 @@ fn a_cancelled_cell_is_removed_unless_the_stored_one_is_later() {
         .cell;
     let mut header = cell.header().clone();
     header.edition = 9;
+    header.issued = (2026, 12, 20);
     let cell = chart::model::Cell::new(
         header,
         cell.nodes().to_vec(),
@@ -333,4 +335,29 @@ fn another_agency_cannot_cancel_a_cell() {
         dir.compile(&files);
         assert_eq!(dir.stored().map(|s| (s.0, s.1)), Some((3, 0)));
     }
+}
+
+/// Criterion 11: a set from before a cancellation does not bring the cell back.
+#[test]
+fn an_older_set_does_not_bring_a_cancelled_cell_back() {
+    for stored_first in [true, false] {
+        let dir = Dir::new();
+        if stored_first {
+            dir.compile(&[(BASE, good())]);
+        }
+        dir.compile(&[(BASE, good()), (FIRST, cancel(1))]);
+        let report = dir.compile(&[(BASE, good()), (FIRST, first())]);
+        assert_eq!(outcomes(&report), one(Outcome::Withdrawn), "{stored_first}");
+        assert!(!report.failed());
+        assert_eq!(dir.stored(), None);
+    }
+}
+
+#[test]
+fn a_cancellation_without_its_base_is_remembered_too() {
+    let dir = Dir::new();
+    dir.compile(&[(FIRST, cancel(1))]);
+    let report = dir.compile(&[(BASE, good())]);
+    assert_eq!(outcomes(&report), one(Outcome::Withdrawn));
+    assert_eq!(dir.stored(), None);
 }

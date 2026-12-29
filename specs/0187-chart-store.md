@@ -83,10 +83,12 @@ each cell with its updates, and adds it to `charts.db` in the data directory. A 
 not there is passed to the reader as absent. A file name that leads out of the folder is not read. Then:
 
 - A **cancelled** cell is removed from the store, unless the stored edition is higher than that of the
-  base cell beside the cancellation. Another agency cannot cancel it.
+  base cell beside the cancellation. Another agency cannot cancel it. The store keeps the day of the
+  cancelling file: a cell of that agency issued on or before it is not added again, and one issued
+  later is, which ends the cancellation. `remove` forgets the cancellation with the cell.
 - A **refused** cell leaves the stored cell of that name, marked behind as damaged.
 - Updates **without their base cell** in the set cannot be applied to a stored cell (#737). Their
-  headers are read: a cancellation removes the stored cell, a higher edition marks it behind with a
+  headers are read: a cancellation removes the stored cell and is kept, a higher edition marks it behind with a
   new edition, and a later update of its edition marks it behind. Those of another agency or an
   earlier edition do nothing.
 - Each cell is one transaction. The command reports what was added, replaced, removed, marked and
@@ -120,6 +122,8 @@ is left as it is and reported.
 9. **Given** the NOAA cells, **then** they compile to 183 cells, 143,671 features and 93,176 soundings,
    and at 1,000 places the areas containing the place are the same from the store as from the cells.
 10. **Given** the same files, **then** the same store content and the same results in the same order.
+11. **Given** a cancellation that was compiled, with or without the cell stored, **then** a set from
+    before it does not add the cell, a later issue does, and removing the name forgets it.
 
 ## Design
 
@@ -172,10 +176,10 @@ Ordered by cost of changing later. Merging accepts them as written.
 | 6 | `chart_compiler::compile::tests` | unit, on exchange sets built in the test |
 | 8 | fuzz targets for the geometry decoder and the cutting | fuzz |
 | 9 | `crates/chart-compiler/tests/noaa.rs` | integration |
+| 11 | `database::chart::tests`, `chart_compiler::compile::tests` | unit |
 
 ## Out of scope
 
 - Features and depth through `engine-api`, and telling a client that a cell is behind: #707.
-- Keeping a cancelled cell from coming back with an older set: #748.
 - Display tiles and drawing instructions: #712. The routing index: #710.
 - Where the engine keeps the store, and adding and removing charts through `engine-api`: #732.
