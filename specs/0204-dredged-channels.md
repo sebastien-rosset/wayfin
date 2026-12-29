@@ -57,7 +57,7 @@ a route and its times are the true ones.
 8. **Given** a profile document with `channel_preference`, **then** it has that value; without it,
    0.25; below 0 or above 1 refuses the document.
 
-Not implemented: #853
+Not implemented: #853, criteria 4 to 8
 
 ## Design
 
@@ -84,7 +84,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
-| 1 | `database` chart store tests | unit |
+| 1 | `database` `chart::tests` | unit |
 | 2 to 7 | `route::router::tests::channel` | unit |
 | 3 | `route::check::tests` | unit |
 | 8 | `route::profile::tests` | unit |

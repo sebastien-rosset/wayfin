@@ -9,7 +9,7 @@ mod values;
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use geodesy::Position;
 
@@ -317,6 +317,52 @@ impl Cell {
     #[must_use]
     pub fn features(&self) -> &[Feature] {
         &self.features
+    }
+
+    /// For each feature, the depth taken for it if it is a dredged area that charts none
+    /// (SPEC-0204): the shallowest of the depth areas and dredged areas of charted depth that
+    /// share an edge with it.
+    #[must_use]
+    pub fn depths_beside(&self) -> Vec<Option<f64>> {
+        let edges = |geometry: &Geometry| -> Vec<usize> {
+            match geometry {
+                Geometry::Area { outer, holes } => std::iter::once(outer)
+                    .chain(holes)
+                    .flatten()
+                    .map(|used| used.edge)
+                    .collect(),
+                _ => Vec::new(),
+            }
+        };
+        let mut charted: HashMap<usize, f64> = HashMap::new();
+        for feature in &self.features {
+            let Value::Given(depth) = feature.values.depth_from else {
+                continue;
+            };
+            if !matches!(feature.class, Class::DepthArea | Class::DredgedArea) {
+                continue;
+            }
+            for edge in edges(&feature.geometry) {
+                charted
+                    .entry(edge)
+                    .and_modify(|least| *least = least.min(depth))
+                    .or_insert(depth);
+            }
+        }
+        self.features
+            .iter()
+            .map(|feature| {
+                if feature.class != Class::DredgedArea
+                    || matches!(feature.values.depth_from, Value::Given(_))
+                {
+                    return None;
+                }
+                edges(&feature.geometry)
+                    .iter()
+                    .filter_map(|edge| charted.get(edge).copied())
+                    .min_by(f64::total_cmp)
+            })
+            .collect()
     }
 
     /// Every feature with this identifier.
