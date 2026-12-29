@@ -118,6 +118,10 @@ The same problem on the same store gives the same answer.
     margins are given up, or a departure or an arrival, **then** it does not.
 21. **Given** a search that is made again because the check blocked the way, **then** the graph of the
     water is not built again.
+22. **Given** a way that must first lead away from the goal, **then** the search takes what is left
+    from a place as the distance to the goal over the water, with no leg tested, and looks at no
+    place that is near the goal only in a straight line. It is never taken as more than a way that
+    keeps the margins sails, so criteria 2 and 20 hold as before.
 
 ## Design
 
@@ -136,6 +140,11 @@ the check blocked the way keeps the answers of the legs already tested (criterio
 58 s and from 32 s to 30 s, with the same routes (2026-12-29). Weighing
 what is left to the goal by 1.1 (criterion 20) took them to 36 s and 12.5 s: the 79 NM route is 0.04 %
 longer, 79.10 NM, and the 31 NM route 1.6 % longer, 32.33 NM. Making it faster: #809.
+
+On 2026-12-29, with the binding limits and traffic schemes in (same kind of machine), the 79 NM took
+51 s and the 32 NM 23 s. Keeping the graph (criterion 21) took them to 47 s and 16 s with the same
+routes; the estimate over the water (criterion 22) to 28 s and 11 s, with routes a little shorter
+(79.46 NM and 32.18 NM, from 79.55 and 32.56).
 
 ## Decisions
 
@@ -180,6 +189,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 | 19 | `route::router::water::bars::tests` | unit |
 | 20 | `route::router::search::tests` | unit |
 | 21 | `route::router::tests` | unit |
+| 22 | `route::router::search::tests` | unit |
 | 10 | `crates/engine/tests/charts/router.rs` | integration, on a compiled store |
 | 12, 16 | `crates/chart-compiler/tests/router.rs` | integration, on the NOAA cells; nightly, in release |
 | 18 | `crates/chart-compiler/tests/router_memory.rs` | the same, alone in its process |
