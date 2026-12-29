@@ -20,8 +20,8 @@ use super::{Kept, Problem, length};
 mod tests;
 
 use crate::check::{
-    Source, against, charted_cable, clearance_under, lane, margins, nearest, passes_charted,
-    restrictions,
+    Source, against, charted_cable, clearance_under, lane, nearest, passes_charted, restrictions,
+    zone_margins,
 };
 
 /// How far apart the places are that the zone of confidence is asked for along a leg, in metres.
@@ -324,12 +324,7 @@ impl Water {
             .map(|at| self.zone(at))
             .max()
             .unwrap_or(6);
-        let (position, fixed, part) = margins(zone);
-        let position = if zone >= 4 {
-            limits.zone_margin
-        } else {
-            position
-        };
+        let (position, fixed, part) = zone_margins(zone, limits);
         let needed = limits.draft + limits.under_keel;
         let required = needed + fixed + part * needed;
         let hull = limits.beam / 2.0;

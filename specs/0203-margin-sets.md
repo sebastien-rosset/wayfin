@@ -32,6 +32,8 @@ length = 1000.0
 | --- | --- | --- | --- |
 | 1 | `route::profile::tests` (`standard_has_the_three_sets_of_the_spec` and the three after it) | unit |
 | 2 to 4 | `route::router::tests` (`a_way_that_keeps_what_is_wanted_is_taken_without_a_warning`, `a_gap_narrower_than_wanted_is_taken_with_a_warning`, `a_gap_narrower_than_the_minimum_is_the_least_bad_way`, `the_depth_under_the_keel_is_given_up_in_steps`) | unit |
+| 5, 6 | `route::router::tests::close` | unit |
+| 13 | `route::router::tests::margins::the_depth_under_the_keel_is_given_up_in_steps` | unit |
 | `land` | 50 | 25 | 0.5 |
 | `dangers` | 50 | 25 | 0.5 |
 | `lit_marks` | 20 | 10 | 0.5 |
@@ -49,7 +51,7 @@ minima and the close-quarters values are the same day and night.
 
 ## Acceptance criteria
 
-Not implemented: #815, criteria 5 to 13
+Not implemented: #815, criteria 7 to 12
 
 1. **Given** a profile document with the two tables, **then** each set has the values stated and
    Standard's where it states none; a minimum above its wanted value, a value outside its limits or
@@ -64,7 +66,8 @@ Not implemented: #815, criteria 5 to 13
 5. **Given** a start from which no way keeps the minimum, **then** the legs from it to the first
    water from which the passage set holds are under the close-quarters set, and the same towards a
    goal. From and to open water, no leg is.
-6. **Given** close quarters longer than `length`, **then** there is no route and the answer says so.
+6. **Given** a place farther than `length` from both ends, **then** the close-quarters set does not
+   apply there: what passage keeps does, or the least bad way.
 7. **Given** a basin that even the close-quarters set does not keep (shallow, unsurveyed, unknown
    depth or too coarse a chart), **then** the deepest charted way is given with a warning at each
    place; **given** a way closed by something never given, **then** no route names it.
@@ -85,8 +88,10 @@ Not implemented: #815, criteria 5 to 13
 The router tries the wanted values first, over both areas it looks at. Only if neither holds a way
 does it lower the margins in the larger one: three steps between wanted and minimum (of which the
 last is the minimum), then half the minimum, a quarter and nothing, found by halving. In the way
-found, a metre below wanted counts as 1,000 and a metre below the minimum as 1,000,000, so that a
-leg keeps the wanted values wherever it can.
+found, a metre below wanted counts as 1,000, and a metre below the minimum or in close quarters as
+1,000,000, so that a leg keeps the wanted values wherever it can. Close quarters come between the
+minimum and half of it, and only for a leg within `length` of an end, as the crow flies. A zone
+margin of nothing asks no margin of any zone of confidence, of position or of depth.
 
 No UI. No new dependency. The work is in four pull requests, in this order: the profile (criterion
 1); wanted, minimum and the least bad way (2 to 4); close quarters and berths (5 to 8, 11); what a
