@@ -75,8 +75,9 @@ No UI. No new dependency.
 ## Budgets
 
 `coastal_route_s_max_pi5` is not met today (SPEC-0199). NOAA routes, release build, without and with
-the preference, on a cloud x86-64 machine: Brisbane Marina to Santa Cruz 194 and 195 s, across Puget
-Sound 72 and 93 s, Tacoma Narrows 42 and 42 s, the marina berth 17 and 17 s.
+the preference, on a cloud x86-64 machine: Brisbane Marina to Santa Cruz 80 and 102 s, across Puget
+Sound 54 and 78 s, Tacoma Narrows 40 and 41 s, the marina berth 15 and 15 s. Weighing a leg costs
+under 1 s of that; the rest is that the search looks further where a channel may be worth a detour.
 
 ## Decisions
 
@@ -87,7 +88,7 @@ Ordered by cost of changing later. Merging accepts them as written.
    legs of one channel. Cost if wrong: a cell has to be added again when the rule changes.
 2. **The preference weighs the search only.** Alternative: a bonus on a finished route, which the
    search would not find. A leg is weighed when it is put forward, before it is looked at; weighed
-   after, the Santa Cruz route took twice as long.
+   after, the Santa Cruz route took twice as long. Cost: the slower routes of "Budgets".
 3. **A route may run along the edge of a channel.** Keeping to the starboard side is #804.
 
 ## Tests
