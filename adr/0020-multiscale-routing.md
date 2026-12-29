@@ -44,7 +44,58 @@ Option 3. Safety rules come first in this record; the search design follows.
 - **Inputs from non-user sources only tighten.** Hard limits and settings in a routing problem
   that come from AI models, language models, plugins or CEL rules can only make the effective
   settings safer. The profile in a problem must come from a recorded user selection (ADR-0021).
-- **Hard limits are never relaxed by the router** (ADR-0018).
+- **Hard limits are never relaxed by the router** (ADR-0018). What it may do is choose between the
+  margins the user set for passage and for close quarters, and warn, as the next section says.
+
+### Two sets of margins: on passage and in close quarters
+
+A skipper leaves a marina or an anchorage slowly, very close to things and with little water under
+the keel, and takes responsibility for it. The same skipper may want a mile off the coast when
+gybing at night in a strong wind. One set of margins cannot serve both: the wide one finds no way
+out of a berth, and the narrow one is unsafe at sea. Both are the skipper's to choose, in the
+routing profile (ADR-0021), and the route says plainly where it could not keep them.
+
+- **On passage** each clearance has a **wanted** value and a **minimum**. The route keeps the
+  wanted value wherever a way exists that does, and comes nearer, never past the minimum, where the
+  way needs it (a strait narrower than twice the wanted value), with a warning that names the place
+  and the distance kept. There it keeps as far from things on every side as the water allows, so
+  in a narrow passage it runs near the middle and does not hug the side that shortens it.
+- **The least bad way.** Where no way keeps the minimum (a pass narrower than twice it), the route
+  is still given, with the warnings. It gives up as little as it can: first the way whose worst
+  place is farthest from things, then the least length below the minimum, and near the middle of
+  what it passes through. It may give up the clearances from land, structures, marks and dangers,
+  the depth wanted under the keel and the data-quality margin, never a charted depth down to the
+  draft, and nothing on the list of what is never given. A way that keeps the minimum is preferred
+  however much longer it is; a skipper who wants the pass lowers the minimum for that computation.
+  Activating a route below the minimum asks the user to accept it.
+- **In close quarters** the profile's close-quarters values apply: clearances, depth under the
+  keel and the data-quality margin, which there may be zero.
+- **Where close quarters are** is not guessed from a chart symbol. The router first looks for a
+  route that keeps the passage minimum everywhere. Only where none leaves the start, or reaches the
+  goal, does the close-quarters set apply, from that end to the first water from which the passage
+  set holds. A berth, a basin behind a narrow entrance and an anchorage are all found this way. It
+  has a length limit set in the profile.
+- **When even that is not enough** (a basin charted shallower than the draft in which the boat is
+  floating), the close-quarters leg may still be given, with a warning at each place: the clearances
+  from land, structures, marks and dangers; the depth under the keel and the charted depth of an
+  area, unknown depth and drying ground included; the minimum detail of chart; unsurveyed water; a
+  lock or gate that opens. The deepest charted way is taken. Activating a route with such a warning
+  asks the user to accept it.
+- **Never given, in any set.** A route does not cross charted land, coastline or the charted line
+  or area of a structure; does not pass over a rock, wreck, obstruction or pile shallower than the
+  draft or of unknown depth; does not pass a bridge or cable without the overhead clearance; does
+  not cross water that no chart covers; and does not enter a prohibited area, a user exclusion
+  zone, a race keep-out area or a new danger of a navigational warning. If no way remains, there is
+  no route, and the result says what closes it.
+- **Position off the water.** A position that charts as land or on a structure, from the error of
+  the position fix or of the chart, is joined to the nearest charted water by a straight piece,
+  marked as such, with its own length limit.
+- **Water levels.** Once they are predicted, close-quarters legs use them and may wait at the berth
+  for them, as any leg does.
+- **What the result says.** Each leg names the set it was searched under and each place where a
+  wanted value or a set was not kept. These are kept with the route when it is saved, activated or
+  exported. No course along a close-quarters leg,
+  or along a leg below a passage minimum, is sent to the autopilot.
 
 ### Chart features used in routing and in the route check
 
@@ -181,7 +232,8 @@ The router (`route`, a core crate) runs one time-dependent search from start to 
   and tack costs (ADR-0015), or by motoring where the problem allows it.
 - **Isochrone moves** in open water: fans of headings from the performance model.
 - **Wait moves:** holding position (motoring or hove-to where the problem allows it) or anchoring
-  where permitted, to wait for tide, current, a bridge opening or weather.
+  where permitted, to wait for tide, current, a bridge opening or weather. Staying moored at the
+  start until a later departure is always one of them, whatever the profile allows elsewhere.
 - **Portals** where constrained water opens up (harbour mouths, strait ends, a channel's last
   gate). The search chooses the portal and when it is reached; there is no fixed seam.
 
@@ -224,6 +276,8 @@ The router (`route`, a core crate) runs one time-dependent search from start to 
 - Every leg is tested as a whole segment against the chart hazards and the dynamic hazard index,
   never only at its end point. A leg that comes within a clearance is split and retried, so a
   large step can cost accuracy but cannot cross land, a shoal or an obstruction.
+- A passage that is wide and deep enough for the boat at the effective settings is found. Where the
+  mesh or a sector of the pruning would miss it, that is a fault of the router, not of the water.
 - After the search, local optimisation in a corridor removes grid artefacts, then the full engine
   route check runs.
 
