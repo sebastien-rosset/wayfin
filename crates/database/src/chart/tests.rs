@@ -738,3 +738,118 @@ fn the_revision_moves_with_every_change() {
     assert!(store.remove("C1").unwrap());
     assert_ne!(store.revision().unwrap(), second);
 }
+
+/// Three areas side by side, each a square of one degree from 20° E, 10° N, which share the edges
+/// between them: depth areas of 3 and 5 m at the ends and a dredged area of no charted depth.
+/// A second dredged area lies north of the first depth area's place, beside land only.
+fn channel_cell() -> Cell {
+    let node = |x, y| Node {
+        position: at(x, y),
+        quality: Quality::default(),
+    };
+    let nodes = vec![
+        node(20.0, 10.0),
+        node(21.0, 10.0),
+        node(22.0, 10.0),
+        node(23.0, 10.0),
+        node(20.0, 11.0),
+        node(21.0, 11.0),
+        node(22.0, 11.0),
+        node(23.0, 11.0),
+        node(21.0, 12.0),
+        node(22.0, 12.0),
+    ];
+    let edge = |start, end| Edge {
+        start,
+        end,
+        between: Vec::new(),
+        quality: Quality::default(),
+    };
+    let edges = vec![
+        edge(0, 1), // 0
+        edge(1, 2), // 1
+        edge(2, 3), // 2
+        edge(4, 5), // 3
+        edge(5, 6), // 4
+        edge(6, 7), // 5
+        edge(0, 4), // 6
+        edge(1, 5), // 7, between the first and the dredged
+        edge(2, 6), // 8, between the dredged and the last
+        edge(3, 7), // 9
+        edge(6, 9), // 10
+        edge(9, 8), // 11
+        edge(8, 5), // 12
+    ];
+    let ring = |uses: &[(usize, bool)]| Geometry::Area {
+        outer: uses
+            .iter()
+            .map(|&(edge, reversed)| EdgeUse {
+                edge,
+                reversed,
+                data_limit: false,
+                masked: false,
+            })
+            .collect(),
+        holes: Vec::new(),
+    };
+    let area = |number, class, depth: Option<f64>, geometry| {
+        let mut one = feature(number, class, geometry);
+        one.values.depth_from = depth.map_or(Value::Absent, Value::Given);
+        one
+    };
+    let features = vec![
+        area(
+            1,
+            Class::DepthArea,
+            Some(3.0),
+            ring(&[(0, false), (7, false), (3, true), (6, true)]),
+        ),
+        area(
+            2,
+            Class::DredgedArea,
+            None,
+            ring(&[(1, false), (8, false), (4, true), (7, true)]),
+        ),
+        area(
+            3,
+            Class::DepthArea,
+            Some(5.0),
+            ring(&[(2, false), (9, false), (5, true), (8, true)]),
+        ),
+        // Beside the dredged area above and land: the neighbour of unknown depth is not counted.
+        area(
+            4,
+            Class::DredgedArea,
+            None,
+            ring(&[(4, false), (10, false), (11, false), (12, false)]),
+        ),
+        area(
+            5,
+            Class::Land,
+            None,
+            ring(&[(4, false), (10, false), (11, false), (12, false)]),
+        ),
+        // One with a charted depth keeps it and takes none.
+        area(
+            6,
+            Class::DredgedArea,
+            Some(9.0),
+            ring(&[(0, false), (7, false), (3, true), (6, true)]),
+        ),
+    ];
+    Cell::new(header("C", 1, 0), nodes, edges, Vec::new(), features).unwrap()
+}
+
+/// SPEC-0204, criterion 1.
+#[test]
+fn a_dredged_area_with_no_depth_takes_the_shallowest_beside_it() {
+    let dir = Dir::new();
+    let mut charts = dir.open();
+    charts.add(&channel_cell(), &Sources::new()).unwrap();
+    let values = |place| charts.feature("C", place).unwrap().unwrap().record.values;
+    assert_eq!(values(1).depth_taken, Value::Given(3.0));
+    assert_eq!(values(1).depth_from, Value::Absent);
+    assert_eq!(values(3).depth_taken, Value::Absent);
+    assert_eq!(values(5).depth_taken, Value::Absent);
+    assert_eq!(values(0).depth_taken, Value::Absent);
+}

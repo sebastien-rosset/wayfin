@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use engine_api::{Area, ChartValue};
+use engine_api::Area;
 use geodesy::Position;
 use spade::{ConstrainedDelaunayTriangulation, Point2, Triangulation};
 
@@ -80,10 +80,7 @@ impl<'a> Says<'a> {
             size: (size(corner.x), size(corner.y)),
         };
         for feature in features {
-            let depth = match feature.record.values.depth_from {
-                ChartValue::Given(depth) => Some(depth),
-                ChartValue::Absent | ChartValue::Unknown => None,
-            };
+            let depth = feature.record.values.area_depth();
             if !matches!(
                 feature.class,
                 Class::Land | Class::UnsurveyedArea | Class::DepthArea | Class::DredgedArea
