@@ -372,7 +372,16 @@ impl Navigator {
             state.short,
             state.held,
         ));
+        // A leg to the same place may still be another leg to be off.
+        let line = |from: Position, stop: Option<&Stop>| {
+            stop.map(|stop| (from, stop.method, stop.cross_track_limit))
+        };
+        let same_line =
+            line(state.leg_start, state.stops.get(state.index)) == line(start, new.get(index));
         if kept.is_some() {
+            if !same_line {
+                alerts.end(&identity(OFF_COURSE), at);
+            }
             self.replace(route, reversed, index, start)?;
         } else {
             self.follow(route, reversed, index, Some(start), alerts, at)?;
@@ -588,10 +597,10 @@ impl Navigator {
             alerts.end(&identity(OFF_COURSE), now);
             return;
         }
-        // Off again, or a position again: what was unknown or over is said anew.
+        // Off again: what was unknown or over is said anew. Back within, it waits out its ten seconds.
         let said = condition == Some(Condition::Active);
         let unknown = condition == Some(Condition::Unknown);
-        if said || !(unknown || off && due) {
+        if said || !(off && (unknown || due)) {
             return;
         }
         let details = Details {

@@ -145,6 +145,35 @@ fn without_a_position_it_is_unknown_and_not_ended() {
     assert_eq!(condition(&alerts), Some(Condition::Ended));
 }
 
+// SPEC-0143, criterion 17.
+#[test]
+fn a_position_that_returns_within_the_limit_does_not_say_it_again() {
+    let (mut course, mut alerts) = limited(Some(100.0));
+    run(&mut course, &mut alerts, 0..=10, beside(150.0));
+    run(&mut course, &mut alerts, 11..=20, None);
+    run(&mut course, &mut alerts, 21..=21, beside(5.0));
+    assert_eq!(condition(&alerts), Some(Condition::Unknown));
+    // Off again when the position returns: it is said at once.
+    run(&mut course, &mut alerts, 22..=30, None);
+    run(&mut course, &mut alerts, 31..=31, beside(150.0));
+    assert_eq!(condition(&alerts), Some(Condition::Active));
+}
+
+// SPEC-0143, criterion 16.
+#[test]
+fn applying_a_changed_limit_ends_it_at_once() {
+    let (mut course, mut alerts) = limited(Some(100.0));
+    run(&mut course, &mut alerts, 0..=10, beside(150.0));
+    let mut wider = route();
+    wider.data.points[1].leg.cross_track_limit = Some(500.0);
+    wider.revision = 2;
+    let from = Some(here(48.0, -4.0));
+    course
+        .apply_changes(&wider, from, &mut alerts, secs(11))
+        .expect("applied");
+    assert_eq!(condition(&alerts), Some(Condition::Ended));
+}
+
 // SPEC-0143, criterion 18.
 #[test]
 fn no_limit_and_an_arrived_course_raise_nothing() {
