@@ -51,6 +51,7 @@ pull request. Full context for each is in `docs/plan.md`.
 | [0040](0040-documents-edited-through-toml-edit.md) | The engine edits saved documents through `toml_edit` |
 | [0041](0041-triangulation-through-spade.md) | The routing mesh is triangulated by the `spade` crate |
 | [0042](0042-routing-decisions-are-settings.md) | Every routing decision is a setting; one that is off runs no code |
+| [0043](0043-garmin-watch-app.md) | The Garmin watch app is in `garmin/`, built with the Connect IQ SDK |
 | [0044](0044-cryptography-through-aws-lc-rs.md) | Cryptography is done by `aws-lc-rs`, certificates read with `x509-cert` |
 
 Ideas that shaped these records are GitHub issues labelled `idea`; `arch-now` marks the ones that
