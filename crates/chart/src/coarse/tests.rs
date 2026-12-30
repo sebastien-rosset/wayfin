@@ -240,3 +240,148 @@ fn a_grid_of_no_area_or_too_many_squares_is_none() {
     assert!(Coarse::new(&area(50.0, 11.0), 100.0).is_none());
     assert!(Coarse::new(&area(53.0, 13.0), 10.0).is_none());
 }
+
+/// A grid of 0.01° squares, ten east and ten north, from 50° N 179.95° E.
+fn across_the_date_line() -> Coarse {
+    let area = Area {
+        south: 50.0,
+        west: 179.95,
+        north: 50.099_999,
+        east: -179.95,
+    };
+    let mut grid = Coarse::new(&area, 1_111.2).unwrap();
+    grid.east_step = 0.01;
+    grid
+}
+
+#[test]
+fn a_square_is_found_and_placed_across_the_date_line() {
+    let grid = across_the_date_line();
+    assert_eq!((grid.columns >= 7, grid.rows), (true, 10));
+    let place = Position::from_degrees(50.025, -179.985).unwrap();
+    assert_eq!(grid.holding(place), (6, 2));
+    let square = grid.square(6, 2).unwrap();
+    assert_eq!(square, 2 * grid.columns + 6);
+    let middle = grid.middle(square).unwrap();
+    assert!((middle.latitude_degrees() - 50.025).abs() < 1e-9);
+    assert!((middle.longitude_degrees() + 179.985).abs() < 1e-9);
+    assert_eq!(grid.square(grid.columns as isize, 0), None);
+    assert_eq!(grid.square(0, 10), None);
+    assert_eq!(grid.square(-1, 0), None);
+}
+
+/// The squares that the rings touch, as columns and rows, of a grid with squares of one unit.
+fn touched(corners: &[(f64, f64)]) -> Vec<(usize, usize)> {
+    let mut grid = across_the_date_line();
+    (grid.west, grid.south) = (10.0, 50.0);
+    (grid.columns, grid.rows) = (10, 10);
+    let ring = corners
+        .iter()
+        .map(|&(x, y)| {
+            Point::new(Position::from_degrees(50.0 + y * 0.01, 10.0 + x * grid.east_step).unwrap())
+        })
+        .collect();
+    let mut grid_step = grid.clone();
+    grid_step.north_step = 0.01;
+    let mut found: Vec<(usize, usize)> = grid_step
+        .drawn(&[ring])
+        .into_iter()
+        .map(|square| (square % 10, square / 10))
+        .collect();
+    found.sort_unstable();
+    found.dedup();
+    found
+}
+
+#[test]
+fn an_area_touches_the_squares_that_it_holds_and_that_its_edges_cross() {
+    let all = |columns: std::ops::Range<usize>, rows: std::ops::Range<usize>| {
+        let mut squares: Vec<(usize, usize)> = columns
+            .flat_map(|column| rows.clone().map(move |row| (column, row)))
+            .collect();
+        squares.sort_unstable();
+        squares
+    };
+    // A square of the grid and a half each way, from the middle of one.
+    assert_eq!(
+        touched(&[(2.5, 3.5), (5.5, 3.5), (5.5, 6.5), (2.5, 6.5)]),
+        all(2..6, 3..7)
+    );
+    // A thin sliver holds no middle and is drawn by its edges.
+    assert_eq!(
+        touched(&[(1.2, 2.1), (7.8, 2.1), (7.8, 2.2), (1.2, 2.2)]),
+        all(1..8, 2..3)
+    );
+    // A triangle leaves the far corner.
+    let triangle = touched(&[(0.1, 0.1), (8.9, 0.1), (0.1, 8.9)]);
+    assert!(triangle.contains(&(3, 3)) && triangle.contains(&(8, 0)));
+    assert!(!triangle.contains(&(6, 6)) && !triangle.contains(&(8, 8)));
+    // Beyond the grid there is nothing.
+    assert_eq!(
+        touched(&[(8.5, 8.5), (30.0, 8.5), (30.0, 30.0), (8.5, 30.0)]),
+        all(8..10, 8..10)
+    );
+}
+
+#[test]
+fn a_coverage_that_says_there_is_no_data_covers_nothing() {
+    let mut none = coverage(all());
+    none.record.values.coverage_category = ChartValue::Given(2);
+    let grid = grid(&[none, water(vec![all()], 10.0)]);
+    assert!(!open(&grid, 450.0, 450.0));
+}
+
+#[test]
+fn an_end_is_taken_to_the_nearest_open_square() {
+    let grid = grid(&[
+        coverage(all()),
+        water(vec![square(1_010.0, 1_010.0, 1_090.0, 1_090.0)], 10.0),
+        water(vec![square(1_510.0, 1_010.0, 1_590.0, 1_090.0)], 10.0),
+    ]);
+    let way = grid
+        .way(at(1_250.0, 1_050.0), at(1_150.0, 1_050.0))
+        .unwrap();
+    assert_eq!(way.len(), 1);
+    assert!(Plane::at(origin()).xy(Point::new(way[0])).x < 1_100.0);
+    // Ten squares off is within reach and eleven is not.
+    assert!(
+        grid.way(at(1_050.0, 2_050.0), at(1_050.0, 1_050.0))
+            .is_some()
+    );
+    assert!(
+        grid.way(at(1_050.0, 2_250.0), at(1_050.0, 1_050.0))
+            .is_none()
+    );
+}
+
+#[test]
+fn a_way_keeps_a_square_off_what_is_closed_where_that_costs_little() {
+    let grid = grid(&[
+        coverage(all()),
+        water(vec![square(10.0, 510.0, 1_990.0, 1_490.0)], 10.0),
+    ]);
+    let way = grid.way(at(50.0, 550.0), at(1_950.0, 550.0)).unwrap();
+    let plane = Plane::at(origin());
+    let middle = way
+        .iter()
+        .map(|&p| plane.xy(Point::new(p)))
+        .filter(|p| (600.0..1_400.0).contains(&p.x));
+    for place in middle {
+        assert!(place.y > 600.0, "{}", place.y);
+    }
+    // And it goes no farther round than it must.
+    assert!(way.len() <= 22, "{}", way.len());
+}
+
+#[test]
+fn closing_takes_the_squares_about_a_place_and_no_more() {
+    let mut grid = grid(&[coverage(all()), water(vec![all()], 10.0)]);
+    grid.close(at(1_050.0, 1_050.0), 1);
+    for (x, y) in [(950.0, 950.0), (1_150.0, 1_150.0), (1_050.0, 1_050.0)] {
+        assert!(!open(&grid, x, y));
+    }
+    for (x, y) in [(850.0, 1_050.0), (1_250.0, 1_050.0), (1_050.0, 1_250.0)] {
+        assert!(open(&grid, x, y));
+    }
+    assert_eq!(grid.room(at(1_050.0, 1_050.0)), 16);
+}
