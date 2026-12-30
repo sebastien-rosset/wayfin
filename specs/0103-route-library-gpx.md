@@ -3,7 +3,7 @@
 - **Charter job:** Plan
 - **Owner:** product owner
 - **Decision records:** ADR-0032, ADR-0033, ADR-0003, ADR-0014, ADR-0023, ADR-0030
-- **Issues:** #391, #396, #408
+- **Issues:** #391, #396, #397, #408
 - **Builds on:** SPEC-0086 (engine-api and the `cli` client)
 
 ## User story
@@ -19,7 +19,7 @@ blank, and names and notes hold only characters that XML allows.
 | Thing | Fields |
 | --- | --- |
 | Waypoint | id, revision, name (1 to 200 characters), position, note (to 10 000) |
-| Route | id, revision, name, note, 1 to 10 000 points in order |
+| Route | id, revision, name, note, the id of its routing profile (may be absent), 1 to 10 000 points in order |
 | Route point | position, name (may be empty), waypoint id (may be absent); the leg that ends here: `rhumb` (when not said) or `great-circle`, arrival radius (m, may be absent), cross-track limit (m, may be absent) |
 
 The first point has no leg. A route point has its own position and name, also when it came from a
@@ -58,7 +58,7 @@ on one line, without control characters.
 | `trk` with `name`, its `trkseg`, each `trkpt` with `lat`, `lon`, `time` | track (SPEC-0166): name, segments, points |
 | `rtept` with `lat`, `lon`, `name`, `desc` | route point: position, name, its note |
 | `ele`, `time`, `sym`, `type`, `cmt`, `link` | the fields kept for other tools; a `url` and `urlname` of 1.0 are a link |
-| `extensions`, namespace `urn:x-marine:gpx:1` | the ids, the link of a point to its waypoint, the leg settings |
+| `extensions`, namespace `urn:x-marine:gpx:1` | the ids, the link of a point to its waypoint, the leg settings, the profile of a route |
 
 Another tool may drop the extensions; what is lost then is the ids, the waypoint links and the leg
 settings. A kept field that is over its limit or cannot be read (an elevation that is no number, a
@@ -127,6 +127,18 @@ the elements of other tools inside `extensions`. A file written has positions as
 20. **Given** a track of more points than a file may hold waypoints and route points, **then** it is
     imported; **given** an export with tracks over 100 MB, **then** it is refused. **Given** a file of
     more than 1,000 tracks, **then** nothing of it is imported.
+21. **Given** a route, **when** it names a routing profile (SPEC-0194), another or none, **then** that
+    is saved, read back, and kept by an export and an import. **Given** a name that is not the id of a
+    profile, **then** saving is refused. **Given** the id of a profile that is not there or cannot be
+    used, **then** the route is saved and read as usual, and a check asked for that profile says why
+    it cannot be used (SPEC-0194, criterion 9).
+
+## A route's profile
+
+A saved route can name the routing profile it was planned for (ADR-0032). The library keeps the id
+and does not look for the profile: profiles are files the user can add, change and remove beside it.
+A client passes the id to a check or a routing problem. A checked simplification with no profile of
+its own uses the route's (SPEC-0175).
 
 ## Tracks in a file
 
@@ -197,6 +209,6 @@ Ordered by cost of changing later. Merging accepts them as written.
 ## Out of scope
 
 - The active route and *go to*: #392. Routes received from devices: #257.
-- IEC 61174 RTZ: #395. A route's routing profile: #397.
+- IEC 61174 RTZ: #395.
 - Undo and sync: #398. The library over the network and what a remote client may do: #311, #317.
 - Route check against the chart and a route editor on screen: they come with charts and a head.
