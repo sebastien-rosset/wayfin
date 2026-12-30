@@ -2,7 +2,10 @@
 
 use std::path::PathBuf;
 
+use engine_api::{CertificateError, ChartSigning};
+
 use super::*;
+use crate::certificate::{install_certificate, installed_certificate};
 use crate::s100::archive::tests::zipped;
 use crate::s100::signature::signing::{Holder, base64, certify, pem};
 use crate::s101::tests::Built;
@@ -56,6 +59,8 @@ struct Fault {
     compressed: bool,
     /// These are signed by a certificate that ran out in 2021.
     old: Option<&'static str>,
+    /// This file is not in the set.
+    without: Option<&'static str>,
 }
 
 fn set(dir: &Dir, scheme: &Scheme, fault: Fault) -> PathBuf {
@@ -81,6 +86,9 @@ fn set(dir: &Dir, scheme: &Scheme, fault: Fault) -> PathBuf {
         } else {
             &scheme.server.key
         };
+        if fault.without == Some(name) {
+            continue;
+        }
         let signature = base64(&key.sign(&bytes));
         let mut bytes = if fault.compressed {
             zipped("x", &bytes, 8)
@@ -408,4 +416,98 @@ fn a_file_over_the_size_is_refused_as_too_large_not_as_unsigned() {
         let refused = Outcome::Refused { why, marked: false };
         assert_eq!(report.cells[0].outcome, refused);
     }
+}
+
+/// Who the stored cell says signed it.
+fn signing(dir: &Dir) -> ChartSigning {
+    let charts = Charts::open(&dir.data()).unwrap();
+    charts.header(NAME).unwrap().unwrap().signing
+}
+
+#[test]
+fn the_certificate_is_installed_and_read() {
+    // Criterion 9.
+    let dir = Dir::new();
+    assert_eq!(installed_certificate(&dir.data()), Ok(None));
+    for (year, expired) in [(40, false), (21, true)] {
+        let root = certify("root", None, true, year);
+        for bytes in [pem(&root.der), root.der.clone()] {
+            let file = dir.0.join("given");
+            std::fs::write(&file, bytes).unwrap();
+            let read = install_certificate(&file, &dir.data()).unwrap();
+            assert!(read.subject.contains("root"), "{}", read.subject);
+            assert_eq!(
+                (read.expires.0, read.expired),
+                (2000 + u16::from(year), expired)
+            );
+            assert_eq!(installed_certificate(&dir.data()), Ok(Some(read)));
+        }
+    }
+}
+
+#[test]
+fn what_is_no_certificate_is_not_installed() {
+    // Criterion 10.
+    let dir = Dir::new();
+    let file = dir.0.join("given");
+    std::fs::write(&file, pem(&certify("root", None, true, 40).der)).unwrap();
+    let first = install_certificate(&file, &dir.data()).unwrap();
+    for bytes in [b"not one".to_vec(), vec![0x30; 1 << 20]] {
+        std::fs::write(&file, bytes).unwrap();
+        assert!(matches!(
+            install_certificate(&file, &dir.data()),
+            Err(CertificateError::NotACertificate(_))
+        ));
+    }
+    assert!(matches!(
+        install_certificate(&dir.0.join("none"), &dir.data()),
+        Err(CertificateError::NotACertificate(_))
+    ));
+    assert_eq!(installed_certificate(&dir.data()), Ok(Some(first)));
+    std::fs::write(dir.data().join("IHO.PEM"), b"not one").unwrap();
+    assert!(matches!(
+        installed_certificate(&dir.data()),
+        Err(CertificateError::NotACertificate(_))
+    ));
+}
+
+#[test]
+fn a_stored_cell_says_whether_its_signatures_were_established() {
+    // Criterion 11.
+    let dir = Dir::new();
+    let scheme = scheme(false, true, 40);
+    compiled(&dir, &scheme, Fault::default()).unwrap();
+    assert_eq!(signing(&dir), ChartSigning::Unverified);
+    install(&dir, &scheme.root);
+    compiled(&dir, &scheme, Fault::default()).unwrap();
+    assert_eq!(signing(&dir), ChartSigning::Verified);
+
+    let dir = Dir::new();
+    let bytes = crate::s57::tests::update::base().bytes();
+    let root = dir.set(&[("XX5TEST1/XX5TEST1.000", Some(bytes))]);
+    let report = compile(&root, &dir.data()).unwrap();
+    let charts = Charts::open(&dir.data()).unwrap();
+    let header = charts.header(&report.cells[0].name).unwrap().unwrap();
+    assert_eq!(header.signing, ChartSigning::NotSigned);
+}
+
+#[test]
+fn a_signed_update_does_not_make_an_unverified_cell_verified() {
+    // Criterion 12.
+    let dir = Dir::new();
+    let scheme = scheme(false, true, 40);
+    let base = Fault {
+        without: Some(UPDATE),
+        ..Fault::default()
+    };
+    compiled(&dir, &scheme, base).unwrap();
+    install(&dir, &scheme.root);
+    let update = Fault {
+        without: Some(BASE),
+        ..Fault::default()
+    };
+    let report = compile(&set(&dir, &scheme, update), &dir.data()).unwrap();
+    assert_eq!(report.cells[0].outcome, Outcome::Replaced);
+    assert_eq!(report.cells[0].warnings, vec![Warning::Unverified]);
+    assert_eq!(signing(&dir), ChartSigning::Unverified);
 }

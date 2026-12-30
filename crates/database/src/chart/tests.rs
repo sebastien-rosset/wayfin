@@ -11,6 +11,7 @@ use chart::pieces::{Point, Shape, pieces, qualities};
 use geodesy::Position;
 
 use super::*;
+use engine_api::ChartSigning;
 
 struct Dir(PathBuf);
 
@@ -61,6 +62,7 @@ fn header(name: &str, edition: u32, update: u32) -> Header {
         scale: Value::Unknown,
         vertical_datum: Value::Absent,
         sounding_datum: Value::Given(12),
+        signing: ChartSigning::NotSigned,
     }
 }
 
@@ -864,3 +866,23 @@ fn a_dredged_area_with_no_depth_takes_the_shallowest_beside_it() {
 }
 
 mod protected;
+
+#[test]
+fn a_cell_keeps_who_signed_it() {
+    // SPEC-0213, criterion 11.
+    let dir = Dir::new();
+    let mut charts = dir.open();
+    for signing in [
+        ChartSigning::Verified,
+        ChartSigning::Unverified,
+        ChartSigning::NotSigned,
+    ] {
+        let header = Header {
+            signing,
+            ..header("US5TEST", 1, 0)
+        };
+        charts.add(&cell_at(header, 0.0), &Sources::new()).unwrap();
+        assert_eq!(charts.header("US5TEST").unwrap().unwrap().signing, signing);
+        assert_eq!(charts.cells().unwrap()[0].signing, signing);
+    }
+}
