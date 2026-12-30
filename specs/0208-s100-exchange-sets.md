@@ -89,5 +89,5 @@ None in `goals/budgets.toml`.
 
 ## Out of scope
 
-- Digital signatures: #883. Encrypted datasets: #714.
+- Digital signatures: #883. ZIP64 archives: #909. Encrypted datasets: #714.
 - Other S-100 products.
