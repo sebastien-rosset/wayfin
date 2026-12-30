@@ -32,13 +32,22 @@ pub struct Dataset {
     pub issued: Option<(u16, u8, u8)>,
 }
 
+/// A support file as the catalogue lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Support {
+    /// Its path.
+    pub file: String,
+    /// Whether it is compressed.
+    pub compressed: bool,
+}
+
 /// What a catalogue lists.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Catalogue {
     /// The datasets.
     pub datasets: Vec<Dataset>,
-    /// The paths of the support files.
-    pub support: Vec<String>,
+    /// The support files.
+    pub support: Vec<Support>,
 }
 
 const DAMAGED: Refusal = Refusal::Damaged {
@@ -164,9 +173,12 @@ impl Walk {
             }
             (_, SUPPORT) => {
                 let support = std::mem::take(&mut self.dataset);
-                // What is scrambled or packed is not the file that features name.
-                if !(support.file.is_empty() || support.compressed || support.protected) {
-                    self.found.support.push(support.file);
+                // What is scrambled is not the file that features name.
+                if !(support.file.is_empty() || support.protected) {
+                    self.found.support.push(Support {
+                        file: support.file,
+                        compressed: support.compressed,
+                    });
                 }
             }
             _ => {}

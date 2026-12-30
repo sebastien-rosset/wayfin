@@ -73,6 +73,7 @@ dependencies = [
  "chart",
  "database",
  "engine-api",
+ "flate2",
  "geodesy",
  "quick-xml",
 ]

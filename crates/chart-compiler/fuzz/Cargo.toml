@@ -21,6 +21,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "s100_archive"
+path = "fuzz_targets/s100_archive.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "s101_cell"
 path = "fuzz_targets/s101_cell.rs"
 test = false
