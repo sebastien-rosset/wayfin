@@ -104,6 +104,8 @@ immutable list published like the store's snapshot, and the transitions in order
     raised, **then** the least urgent one goes, an acknowledged one first, then the oldest, and the new one is
     in the list; **when** none is less urgent, **then** it is refused.
 13. **Given** a refused alert, **then** a client of `engine-api` reads how many were refused.
+14. **Given** a lost source that was dropped from a key to make room for another (SPEC-0082), **when** it is
+    heard again, **then** it is still the lost one for that key, and its recovery is told as in criterion 11.
 
 ## Budgets
 
