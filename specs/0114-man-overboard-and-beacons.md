@@ -87,7 +87,6 @@ The decoders that feed this have their fuzz targets (SPEC-0049, SPEC-0066).
 - Guiding the boat back to the place (a route or bearing to it), and screens: #418.
 - Sending the alarm to other devices: #368. Keeping it over a restart: #403.
 - A man overboard raised by a wearable that is not on AIS or NMEA 2000: #443.
-- A full alert list refusing an emergency: #442.
 
 ## Decisions
 
