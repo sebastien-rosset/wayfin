@@ -19,7 +19,7 @@ use engine_api::{
 };
 use geodesy::magnetic::{Date, LegCourse, Variation};
 use geodesy::{Distance, Leg, Position};
-use navcore::alerts::AlertsCell;
+use navcore::alerts::{AlertsCell, RefusedCell};
 use navcore::anchor::{Watch, ahead, radius_in_range};
 use navcore::collision::Limits;
 use navcore::date::DateKeeper;
@@ -118,6 +118,7 @@ pub fn start(data: &Path) -> Result<Handle, String> {
 
     let cell = inputs.pipeline().cell();
     let alerts = inputs.pipeline().alerts();
+    let alerts_refused = inputs.pipeline().alerts_refused();
     let receivers = inputs.pipeline().receivers();
     let radar = inputs.pipeline().radar();
     let (asks, asked) = mpsc::channel();
@@ -171,6 +172,7 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         copies: Some(copies),
         cell,
         alerts,
+        alerts_refused,
         receivers,
         radar,
         asks,
@@ -190,6 +192,7 @@ pub struct Handle {
     signal_k: Option<SignalKServer>,
     cell: SnapshotCell,
     alerts: AlertsCell,
+    alerts_refused: RefusedCell,
     receivers: ReceiversCell,
     radar: RadarCell,
     asks: Sender<Ask>,
@@ -524,6 +527,7 @@ impl Engine for Handle {
         View::new(data, now)
             .with_date(date)
             .with_alerts(alerts)
+            .with_alerts_refused(*self.alerts_refused.load())
             .with_receivers(receivers)
             .with_radar_targets(radar)
             .with_anchor(anchor)

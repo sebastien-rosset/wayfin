@@ -1199,7 +1199,7 @@ fn an_emergency_takes_the_room_of_a_caution_nobody_has_taken() {
     }
     assert!(
         alerts
-            .raise(call(1000, Priority::Warning), secs(2))
+            .raise(call(1000, Priority::Caution), secs(2))
             .is_none()
     );
     assert!(

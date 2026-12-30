@@ -201,17 +201,20 @@ fn a_connection_says_which_values_were_refused() {
 #[test]
 fn a_client_reads_how_many_alerts_were_refused() {
     let data = data("alerts-refused");
-    let text: String = (0..260)
+    let (listener, address) = listener();
+    connect(&data, "vhf", &tcp(&address));
+    let engine = engine::start(&data).expect("it starts");
+    let mut stream = accept(&listener);
+    let text: String = (0..260_u64)
         .map(|n| {
-            let call = format!(
-                "CDDSC,12,{:010},12,06,00,1423108312,2019,,,S,",
-                3_380_400_000_u64 + n * 10
-            );
-            sentence('$', &call)
+            let mmsi = 3_380_400_000 + n * 10;
+            sentence(
+                '$',
+                &format!("CDDSC,12,{mmsi:010},12,06,00,1423108312,2019,,,S,"),
+            )
         })
         .collect();
-    log(&data, "vhf", &text);
-    let engine = engine::start(&data).expect("it starts");
+    stream.write_all(text.as_bytes()).expect("write");
     let view = wait("a refusal", Duration::from_secs(10), || {
         Some(engine.read()).filter(|view| view.alerts_refused() > 0)
     });

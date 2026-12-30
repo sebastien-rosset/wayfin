@@ -7,6 +7,7 @@
 //! Time is passed in, so a replayed session gives the same alerts.
 
 use std::borrow::Cow;
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
@@ -81,6 +82,7 @@ pub struct Alerts {
     sequence: u64,
     transitions: VecDeque<Transition>,
     refused: u64,
+    refused_cell: RefusedCell,
     dropped_transitions: u64,
     cell: AlertsCell,
     /// Whether the list changed since it was published.
@@ -96,6 +98,7 @@ impl Default for Alerts {
             sequence: 0,
             transitions: VecDeque::new(),
             refused: 0,
+            refused_cell: SnapshotCell::new(Arc::new(0)),
             dropped_transitions: 0,
             cell: SnapshotCell::new(Arc::new(Vec::new())),
             dirty: false,
@@ -313,7 +316,7 @@ impl Alerts {
 
     /// Where readers load [`Alerts::refused`].
     pub fn refused_cell(&self) -> RefusedCell {
-        SnapshotCell::new(Arc::new(0))
+        self.refused_cell.clone()
     }
 
     /// Transitions dropped because nobody took them.
@@ -398,6 +401,7 @@ impl Alerts {
         }
         if self.list.len() >= MAX_ALERTS && !self.make_room(raise.priority) {
             self.refused = self.refused.saturating_add(1);
+            self.refused_cell.store(Arc::new(self.refused));
             return None;
         }
         self.last_id = self.last_id.saturating_add(1);
@@ -502,8 +506,9 @@ impl Alerts {
         }
     }
 
-    /// Removes the oldest ended alert, else the oldest acknowledged caution, else, for an emergency,
-    /// the oldest caution. Says whether it did.
+    /// Removes the oldest ended alert, else the oldest acknowledged caution, else the one that is
+    /// least urgent of those less urgent than `wanted`: an acknowledged one first, then the oldest.
+    /// Says whether it did.
     fn make_room(&mut self, wanted: Priority) -> bool {
         let goes = self
             .list
@@ -515,9 +520,13 @@ impl Alerts {
                     .position(|a| a.priority == Priority::Caution && a.acknowledged.is_some())
             })
             .or_else(|| {
+                // The most urgent is the smallest, so the least urgent comes first reversed.
                 self.list
                     .iter()
-                    .position(|a| wanted == Priority::Emergency && a.priority == Priority::Caution)
+                    .enumerate()
+                    .filter(|(_, a)| a.priority > wanted)
+                    .min_by_key(|(_, a)| (Reverse(a.priority), a.acknowledged.is_none()))
+                    .map(|(index, _)| index)
             });
         if let Some(index) = goes {
             self.remove(index);
