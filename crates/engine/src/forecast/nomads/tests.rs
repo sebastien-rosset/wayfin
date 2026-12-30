@@ -378,6 +378,22 @@ fn a_request_out_of_range_asks_nothing() {
             ..good
         },
         Download {
+            area: Area {
+                west: 10.0,
+                east: 10.0,
+                ..good.area
+            },
+            ..good
+        },
+        Download {
+            area: Area {
+                west: 180.0,
+                east: -180.0,
+                ..good.area
+            },
+            ..good
+        },
+        Download {
             wind: false,
             waves: false,
             ..good
@@ -430,10 +446,67 @@ fn the_caller_follows_and_stops_a_download() {
         .expect("download");
 
     assert!(done.stopped);
-    assert_eq!(told, [(1, 6, 0), (2, 6, 1)]);
+    // The run of 18 UTC is not there: the caller hears of it before the next is tried.
+    assert_eq!(told, [(0, 6, 0), (1, 6, 0), (2, 6, 1)]);
     assert_eq!(done.products[0].hours, [0]);
     assert_eq!(paths(&asked).len(), 3);
     assert_eq!(forecasts.datasets().expect("list").len(), 1);
+}
+
+/// SPEC-0221, criterion 8: a stop when all of a model is in loses none of it.
+#[test]
+fn a_stop_after_the_last_answer_of_a_model_keeps_all_of_it() {
+    let (source, _) = serve(published);
+    let directory = Directory::new();
+    let mut forecasts = directory.open(&source);
+    let done = forecasts
+        .download(&request(), &mut |done, _| done < 3)
+        .expect("download");
+    assert!(done.stopped);
+    assert_eq!(done.products[0].hours, [0, 3, 6]);
+    assert!(done.products[1].hours.is_empty());
+}
+
+/// SPEC-0221, criteria 4 and 8: after a model fails the count goes on to its end, and a model whose
+/// last hour fails keeps nothing.
+#[test]
+fn a_failed_last_hour_keeps_nothing_of_its_model() {
+    let (source, _) = serve(|path| {
+        if path.contains("filter_gfs_0p25") {
+            Answer::Body(500, Vec::new())
+        } else {
+            published(path)
+        }
+    });
+    let directory = Directory::new();
+    let mut forecasts = directory.open(&source);
+    let mut told = Vec::new();
+    let done = forecasts
+        .download(&request(), &mut |done, total| {
+            told.push((done, total));
+            true
+        })
+        .expect("download");
+    assert!(done.products[0].hours.is_empty());
+    assert_eq!(done.products[1].hours, [0, 3, 6]);
+    assert_eq!(told.first(), Some(&(3, 6)));
+    assert_eq!(told.last(), Some(&(6, 6)));
+    assert_eq!(forecasts.datasets().expect("list").len(), 1);
+}
+
+/// SPEC-0221, criterion 3: a file that is not found is a run that is not there.
+#[test]
+fn a_run_answered_with_not_found_is_passed_over() {
+    let (source, _) = serve(|path| {
+        if path.contains("t12z") {
+            published(path)
+        } else {
+            Answer::Body(404, Vec::new())
+        }
+    });
+    let directory = Directory::new();
+    let done = run(&mut directory.open(&source), &request());
+    assert_eq!(done.products[0].run, Some(twelve()));
 }
 
 /// SPEC-0221, criterion 9: the same again changes nothing.

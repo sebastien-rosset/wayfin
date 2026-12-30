@@ -47,21 +47,23 @@ area across the antimeridian or across Greenwich is one request.
    fails and says so.
 4. **Given** an answer that fails, is cut off, is not GRIB2, is not of the run and hour asked for, or is
    larger than 20 MB, **then** none of it is kept, no later hour of that model is asked for, and the
-   report says which hour failed and why. The hours before it stay, so the dataset ends where the data
+   report says which hour failed and why. When it is the last hour, asked first, nothing of that model
+   is kept. The hours before it stay, so the dataset ends where the data
    ends. The other model is still asked for.
 5. **Given** a request out of range (south not below north, neither wind nor waves, hours over 384 or
    not a multiple of the step, a step not allowed), **then** it is refused before anything is asked.
 6. **Given** no request, **then** nothing is downloaded (ADR-0038).
-7. **Given** any download, **then** requests are at least one second apart, one at a time.
+7. **Given** one download, **then** its requests are at least one second apart, one at a time.
 8. **Given** a download in progress, **then** the caller is told after each answer how many are done of
-   how many, and can stop it. What has arrived stays.
+   how many, and can stop it. What has arrived stays, and the report says it was stopped. A model
+   stopped before all its hours arrived keeps those up to there, without the last hour.
 9. **Given** the same request again with the same run published, **then** the store is as before.
 10. **Given** a download in progress, **then** the forecasts already kept can still be listed and sampled.
 
 ## Budgets
 
-The bytes and time of one reference download (a 10° by 10° area, wind and waves, 120 hours in steps of
-3) are measured and written here when implemented.
+The reference download (a 10° by 10° area, wind and waves, 120 hours in steps of 3) is 82 requests,
+620 KB received and 137 s, measured on 2026-12-30 from a cloud container. The store then takes 1.3 MB.
 
 ## Tests
 
@@ -70,11 +72,11 @@ Answers recorded from NOMADS, served by a local server: complete, failed, cut of
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
 | 1 | `engine/src/forecast/nomads/tests.rs::the_newest_published_run_is_downloaded_and_kept`, `engine/src/forecast/nomads/tests.rs::longitudes_are_sent_from_0_to_360` | integration |
-| 2 and 3 | `engine/src/forecast/nomads/tests.rs::the_newest_published_run_is_downloaded_and_kept`, `engine/src/forecast/nomads/tests.rs::no_run_with_the_last_hour_is_said` | integration |
-| 4 | `engine/src/forecast/nomads/tests.rs::a_failed_answer_ends_its_model_there`, `engine/src/forecast/nomads/tests.rs::an_answer_that_is_not_what_was_asked_for_is_not_kept` | integration |
+| 2 and 3 | `engine/src/forecast/nomads/tests.rs::the_newest_published_run_is_downloaded_and_kept`, `engine/src/forecast/nomads/tests.rs::no_run_with_the_last_hour_is_said`, `engine/src/forecast/nomads/tests.rs::a_run_answered_with_not_found_is_passed_over` | integration |
+| 4 | `engine/src/forecast/nomads/tests.rs::a_failed_answer_ends_its_model_there`, `engine/src/forecast/nomads/tests.rs::an_answer_that_is_not_what_was_asked_for_is_not_kept`, `engine/src/forecast/nomads/tests.rs::a_failed_last_hour_keeps_nothing_of_its_model` | integration |
 | 5 | `engine/src/forecast/nomads/tests.rs::a_request_out_of_range_asks_nothing`, `cli/tests/forecast.rs::a_download_out_of_range_is_refused` | integration |
 | 6 and 7 | `engine/src/forecast/nomads/tests.rs::requests_are_apart` | integration |
-| 8 and 10 | `engine/src/forecast/nomads/tests.rs::the_caller_follows_and_stops_a_download` | integration |
+| 8 and 10 | `engine/src/forecast/nomads/tests.rs::the_caller_follows_and_stops_a_download`, `engine/src/forecast/nomads/tests.rs::a_stop_after_the_last_answer_of_a_model_keeps_all_of_it` | integration |
 | 9 | `engine/src/forecast/nomads/tests.rs::the_same_download_again_leaves_the_store_as_it_was` | integration |
 
 ## Out of scope
