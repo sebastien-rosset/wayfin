@@ -115,7 +115,9 @@ pub(super) fn decode(fields: &[&str]) -> Result<Sentence, ParseError> {
     match command {
         0x00 => {
             read.depth_void = d(0).is_some_and(|flags| flags & 0x04 != 0);
+            // The reference reads fifteen bits; the top one would make a depth of a kilometre.
             let feet = d(0).and(le(1)).filter(|_| !read.depth_void);
+            let feet = feet.map(|tenths| tenths & 0x7FFF);
             read.depth = feet.map(|tenths| f64::from(tenths) / 10.0 * FOOT);
         }
         0x10 => {

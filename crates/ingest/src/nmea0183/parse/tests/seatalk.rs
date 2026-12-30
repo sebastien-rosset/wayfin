@@ -27,6 +27,8 @@ fn near(value: Option<f64>, want: f64) {
 fn each_command_of_the_table() {
     // 0x0064 tenths of feet.
     near(read("00,02,00,64,00").depth, 10.0 * 0.3048);
+    // The top bit is no part of the depth.
+    near(read("00,02,00,64,80").depth, 10.0 * 0.3048);
     // 0x0050 halves is 40 degrees, 0x0290 is 328, which is to port.
     near(read("10,01,00,50").wind_angle, 40.0 * DEG);
     near(read("10,01,02,90").wind_angle, -32.0 * DEG);
