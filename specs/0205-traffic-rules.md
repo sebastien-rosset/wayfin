@@ -72,7 +72,7 @@ The switch (ADR-0042).
 18. **Given** a profile that does not say, **then** the rules are on; one that says off is listed as
     less safe than Standard.
 
-Not implemented: #804, criteria 4, 7 to 10, 15
+Not implemented: #804, criteria 4, 8, 9, 15
 
 ## Design
 
