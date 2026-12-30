@@ -63,7 +63,7 @@ The **method** is great circle for BWC (`courseGreatCircle`), rhumb line for BWR
 
 | Sentence | Where | Why |
 | --- | --- | --- |
-| RTE, R00, WPL | the route library, as an import the user accepts: #257 | they describe a plan, not what the boat does now |
+| RTE, R00, WPL | received routes, which the user may take into the route library | they describe a plan, not what the boat does now |
 | BWW, WNC | nowhere | bearing and distance between any two named waypoints, not said to be the active leg; APB and BOD have the bearing of the track |
 | WDC, WDR | nowhere | distance to any named waypoint; RMB, BWC and BWR have it with the bearing |
 | Time of BWC, BWR and ZTG | nowhere | the time of receipt is used (SPEC-0031, Decision 4) |
@@ -92,6 +92,22 @@ The **method** is great circle for BWC (`courseGreatCircle`), rhumb line for BWR
     as its input: it is a type of its own.
 15. **Given** the recordings, **then** none of their sentences about a course gives one: they are empty (147 each of RMB, APB and AAM), void, or have only a
     status and an arrival flag (45 RMB).
+16. **Given** a route sent in one or more RTE sentences, or an R00, and WPL sentences from the same talker on
+    the same connection, **then** `engine-api` lists the route with its points in order, each with its
+    position, and offers it as a route for the library.
+17. **Given** a point of a received route whose position has not been said, or was said more than 10 minutes
+    before or after the route, **then** the route is listed and not offered.
+18. **Given** any received route, **then** the active course and the alerts are as before, and nothing is
+    saved until a client creates the route in the library.
+19. **Given** a connection that is removed, **then** its routes and positions go with it.
+
+## Received routes
+
+RTE, R00 and WPL describe a plan of another device, not what the boat does. They are kept for the user
+to take into the route library. A sender is a connection and a talker. A route with a `w` (working) mode,
+and the R00 list, are the one the sender is following; the mark changes nothing here. A route is offered
+(`route()`) only when every point has a position. At most 32 routes and 1024 positions are kept, the one
+heard longest ago making room. Nothing is saved across a restart.
 
 ## Design
 
@@ -139,10 +155,11 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
 | 12 | `engine::inputs::tests` | unit |
 | 14 | `crates/engine/tests/binary.rs` | integration |
 | 15 | `crates/ingest/tests/recordings.rs` | recorded data |
+| 16 to 19 | `engine` `inputs::tests::received_routes` | unit |
 
 ## Out of scope
 
-- Routes and waypoints: #257. The same data from NMEA 2000: SPEC-0085.
+- Routes from NMEA 2000 (129285): SPEC-0085. A screen that offers a received route: #951.
 - Alarms from the arrival: #127. Sending the engine's own course: #74.
 
 ## Sources
