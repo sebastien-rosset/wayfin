@@ -15,7 +15,7 @@ copies anything and no phone is needed offshore.
 
 A Connect IQ app can only connect out over Bluetooth, and one write holds at most 20 bytes. Measured
 on a fēnix 8 with a Mac: about 2 writes a second when the watch waits for an answer to each, and
-about 40 when it does not. So the watch writes without a response, and the boat confirms what it has
+about 35 when it does not. So the watch writes without a response, and the boat confirms what it has
 in a notification. The raw samples of both sensors at 100 Hz are about 1,200 bytes a second, more
 than that carries, so the watch sends averages: one record every 0.5 s, the window SPEC-0212 already
 averages turning over.
@@ -78,7 +78,7 @@ On a fēnix 8, with a Mac as the boat's computer:
 | What | Result |
 | --- | --- |
 | Writes a second with a response, one watch | 2 (2026-12-30) |
-| Writes a second without a response, one watch | about 40, none lost of 231 (2026-12-30, watch beside the Mac) |
+| Writes a second without a response, one watch | 21 to 40, about 35 on average, none lost of about 1,050 (2026-12-30) |
 | Writes a second without a response, three watches | not measured |
 | Confirmations reach the watch as notifications | not measured |
 | Range, computer below deck, wrist at the helm and at the bow | not measured |
