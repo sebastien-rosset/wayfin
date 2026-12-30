@@ -1005,3 +1005,68 @@ fn a_leg_that_passes_outside_a_lateral_mark_is_noted() {
     // With no other mark and no direction, no side is told.
     assert_eq!(outside(&run(with([mark("1", -100.0)]))), 0);
 }
+
+// SPEC-0205, criterion 12: a pair set aslant tells a side aslant, which reaches 300 m from the
+// mark and no farther.
+#[test]
+fn the_side_of_a_pair_set_aslant_runs_on_from_each_mark_away_from_the_other() {
+    let mark = |category: &str, x: f64, y: f64| {
+        thing("B", Class::LateralBuoy, point(x, y)).attribute(36, category)
+    };
+    // 200 m apart, the port-hand one to the north-east.
+    let pair = |y: f64| {
+        let part = 100.0 * std::f64::consts::FRAC_1_SQRT_2;
+        run(with([
+            // A mark with no pair, far off, so that the pair is not measured from one of its own.
+            mark("1", 100.0, -700.0),
+            mark("1", 1000.0 + part, y + part),
+            mark("2", 1000.0 - part, y - part),
+        ]))
+    };
+    let east = |checked: &RouteCheck| {
+        let plane = Plane::at(origin());
+        checked
+            .findings
+            .iter()
+            .filter(|f| f.kind == FindingKind::OutsideChannel)
+            .map(|f| plane.xy(Point::new(f.position)).x.round())
+            .collect::<Vec<_>>()
+    };
+    // Past the port-hand mark, then past the starboard-hand one.
+    assert_eq!(east(&pair(-150.0)), [1150.0]);
+    assert_eq!(east(&pair(150.0)), [850.0]);
+    assert_eq!(east(&pair(-270.0)), [1270.0]);
+    assert_eq!(east(&pair(-300.0)), [] as [f64; 0]);
+}
+
+// SPEC-0205, criteria 12 to 14: only a stated direction of buoyage gives a single mark a side,
+// only a mark of a cell that decides has one, and the answer names the mark's cell.
+#[test]
+fn only_what_tells_of_buoyage_gives_a_mark_a_side() {
+    let mark = |cell: &'static str| {
+        thing(cell, Class::LateralBuoy, point(1000.0, -150.0)).attribute(36, "1")
+    };
+    let around = |class: Class| {
+        let all = square(-500.0, -500.0, 2500.0, 500.0);
+        thing("B", class, all).attribute(117, "90")
+    };
+    let outside = |checked: &RouteCheck| {
+        checked
+            .findings
+            .iter()
+            .any(|f| f.kind == FindingKind::OutsideChannel)
+    };
+    let stated = || around(Class::LocalDirectionOfBuoyage);
+    assert!(outside(&run(with([mark("B"), stated()]))));
+    // Another thing that says which way it goes says nothing of buoyage.
+    assert!(!outside(&run(with([
+        mark("B"),
+        around(Class::CautionArea)
+    ]))));
+    // A mark of a less detailed cell, where a detailed one covers.
+    assert!(!outside(&run(with([mark("A"), stated()]))));
+    // A cell that the leg has nothing else of is named for the mark.
+    let checked = run(with([mark("C"), stated()]));
+    assert!(outside(&checked));
+    assert!(checked.cells.iter().any(|cell| cell.name == "C"));
+}
