@@ -25,7 +25,7 @@ Part 17 (the exchange catalogue), and the IHO S-101 test exchange sets.
 ## Reading the catalogue
 
 Of each dataset: its file, product, issue date, whether it is compressed or protected, and whether
-its purpose is cancellation. Of each support file: its file. Signatures are not read. A flag that is
+its purpose is cancellation. Of each support file: its file. Signatures are read as SPEC-0213 says. A flag that is
 not plainly false is true. A document type declaration refuses the catalogue.
 
 ## Cells
@@ -70,9 +70,7 @@ None in `goals/budgets.toml`.
 
 1. **One operation for both kinds of set.** Alternative: a separate `add` for S-100. A client would
    have to know which it has. Recommended; if wrong, an operation is added to `engine-api`.
-2. **Signatures are not checked** (#883). Alternative: refuse all sets until they are. S-57 has a
-   checksum and S-101 none, so a changed file that still reads is taken. Recommended while the
-   project is pre-alpha; if wrong, a damaged or forged file is shown as a chart.
+2. **Signatures** are checked as SPEC-0213 says.
 3. **Other products are reported as refused**, not passed over, so that nothing is left out silently.
    A set that mixes products is reported as partly failed. Recommended; if wrong, the other
    products get their own outcome.
@@ -89,5 +87,5 @@ None in `goals/budgets.toml`.
 
 ## Out of scope
 
-- Digital signatures: #883. ZIP64 archives: #909. Encrypted datasets: #714.
+- Digital signatures: SPEC-0213. ZIP64 archives: #909. Encrypted datasets: #714.
 - Other S-100 products.

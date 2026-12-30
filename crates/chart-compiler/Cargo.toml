@@ -18,6 +18,8 @@ database.workspace = true
 geodesy.workspace = true
 flate2.workspace = true
 quick-xml.workspace = true
+ring.workspace = true
+x509-cert.workspace = true
 
 [dev-dependencies]
 criterion.workspace = true

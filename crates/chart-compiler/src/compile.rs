@@ -31,6 +31,8 @@ pub enum Why {
     Protected,
     /// It is compressed and does not unpack.
     Compressed,
+    /// It is not signed as it has to be (SPEC-0213).
+    Signature,
     /// It is withdrawn without a day, so what is withdrawn cannot be told.
     Undated,
 }
@@ -112,6 +114,10 @@ pub enum CompileError {
     Catalogue(Refusal),
     /// The store did not take a cell.
     Store(ChartError),
+    /// The catalogue is not signed as it has to be (SPEC-0213).
+    Signature,
+    /// The installed certificate cannot be read (SPEC-0213).
+    Certificate,
 }
 
 impl From<ChartError> for CompileError {

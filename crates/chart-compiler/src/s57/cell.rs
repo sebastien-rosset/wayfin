@@ -41,6 +41,10 @@ const REVISION: u8 = 2;
 /// Something in a cell that was read around. The cell is kept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Warning {
+    /// Who signed the cell's files is not established (SPEC-0213).
+    Unverified,
+    /// A certificate that the cell's files are signed under is past its date (SPEC-0213).
+    CertificateExpired,
     /// A typed attribute holds what it cannot. Its value is unknown.
     Unreadable {
         /// The number of the update that wrote the record; 0 is the base file.

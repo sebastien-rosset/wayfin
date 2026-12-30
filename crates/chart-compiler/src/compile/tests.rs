@@ -11,6 +11,7 @@ use crate::s57::tests::build::{catd, file};
 use crate::s57::tests::update::{Change, base, change, rename};
 
 mod s100;
+mod signatures;
 
 struct Dir(PathBuf);
 
