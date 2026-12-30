@@ -45,6 +45,7 @@ fn graph() -> Graph {
         around: vec![vec![(0, 3), (2, 0), (3, 1)], vec![(2, 0), (3, 1), (1, 3)]],
         ends: [vec![0], vec![1]],
         borders: vec![[0, 1], [0, 1]],
+        linked: Default::default(),
     }
 }
 
@@ -170,6 +171,7 @@ fn beside_the_start(longitude: f64) -> Graph {
         around: vec![vec![(0, 3), (2, 0)]],
         ends: [vec![0], Vec::new()],
         borders: vec![[0, 0]],
+        linked: Default::default(),
     }
 }
 
@@ -359,6 +361,7 @@ fn joined(places: Vec<Position>) -> Graph {
         around: vec![around],
         ends: [vec![0], vec![0]],
         borders,
+        linked: Default::default(),
     }
 }
 
@@ -452,6 +455,7 @@ fn round_about() -> Graph {
         ],
         ends: [vec![0], vec![2]],
         borders: vec![[0, 1], [1, 2], [0, 0]],
+        linked: Default::default(),
     }
 }
 

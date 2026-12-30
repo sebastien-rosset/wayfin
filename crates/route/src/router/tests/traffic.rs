@@ -1,5 +1,6 @@
 //! SPEC-0205, criteria 1 to 3 and 6: traffic separation schemes.
 
+use super::super::water::Heeded;
 use super::*;
 
 fn lane(west: f64, south: f64, east: f64, north: f64, direction: &str) -> Thing {
@@ -158,7 +159,12 @@ fn with_the_rules_off_a_scheme_shapes_no_route() {
 fn with_the_rules_off_nothing_is_built_for_them() {
     let area = area(origin(), at(2000.0, 0.0), 1.0).unwrap();
     let built = |chart: &Chart, traffic: bool| {
-        let water = Water::read(&area, chart, &Kept::default(), traffic, &|| None)
+        let heeded = Heeded {
+            traffic,
+            avoid_channels: false,
+            scheme_distance: None,
+        };
+        let water = Water::read(&area, chart, &Kept::default(), heeded, &|| None)
             .unwrap()
             .unwrap();
         (water.triangles().len(), water.barring())

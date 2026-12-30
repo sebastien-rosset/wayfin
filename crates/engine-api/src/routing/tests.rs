@@ -19,6 +19,9 @@ fn profile() -> RoutingProfile {
         cable_margin: None,
         channel_preference: 0.25,
         traffic_rules: true,
+        avoid_ship_channels: false,
+        avoid_schemes: false,
+        scheme_distance: 200.0,
     };
     let margins = Margins {
         under_keel: 0.3,

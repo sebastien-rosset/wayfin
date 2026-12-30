@@ -98,6 +98,7 @@ fn westbound_lane() -> Water {
             coverage: Vec::new(),
             sides: Sides::new(Vec::new()),
             fairways: Vec::new(),
+            avoided: Vec::new(),
             bytes: 0,
         }),
         zones: RefCell::default(),
@@ -381,6 +382,7 @@ fn covered() -> Arc<Built> {
         coverage: vec![Covered::new(rings)],
         sides: Sides::new(Vec::new()),
         fairways: Vec::new(),
+        avoided: Vec::new(),
         bytes: 0,
     })
 }

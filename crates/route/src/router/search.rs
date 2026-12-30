@@ -8,6 +8,7 @@ use estimate::Estimate;
 
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
+use std::collections::HashMap;
 
 use chart::index::Triangle;
 use engine_api::{CheckLimits, NoRoute};
@@ -128,7 +129,13 @@ struct Graph {
     /// The two triangles that each place after the ends borders. There are millions of places, and
     /// a list for each would take most of the memory of the search.
     borders: Vec<[u32; 2]>,
+    /// For each place beside what is kept to or kept off, the others of them near it: the
+    /// triangles of open water are too large to lead from one to the next.
+    linked: HashMap<usize, Vec<usize>>,
 }
+
+/// The farthest apart that two such places are linked, in metres.
+const LINKED: f64 = 500.0;
 
 /// The place a part `t` of the way from one to the other.
 fn part(from: Position, to: Position, t: f64) -> Position {
@@ -171,6 +178,7 @@ impl Graph {
             around: vec![Vec::new(); triangles.len()],
             ends: Default::default(),
             borders: Vec::new(),
+            linked: HashMap::new(),
         };
         for (number, triangle) in triangles.iter().enumerate() {
             // Asked here too: on a wide area the graph takes seconds.
@@ -248,11 +256,12 @@ impl Graph {
         floor: Option<f64>,
         most: usize,
     ) -> Option<()> {
-        let mut waiting = water.fairway_places();
+        let mut waiting = water.side_places();
         if waiting.is_empty() {
             return Some(());
         }
         waiting.sort_by(|a, b| a.longitude_degrees().total_cmp(&b.longitude_degrees()));
+        let first_added = self.places.len();
         for (number, triangle) in water.triangles().iter().enumerate() {
             if !Water::navigable(triangle, floats, floor) {
                 continue;
@@ -281,7 +290,46 @@ impl Graph {
                 }
             }
         }
+        self.link(first_added);
         Some(())
+    }
+
+    /// Links the places from `first` on with those of them that are near.
+    fn link(&mut self, first: usize) {
+        let mut added: Vec<usize> = (first..self.places.len()).collect();
+        let north = |node: usize| {
+            let place = self.places.get(node);
+            place.map_or(0.0, |place| place.latitude_degrees())
+        };
+        added.sort_by(|&a, &b| north(a).total_cmp(&north(b)));
+        // A degree of latitude is at least 110 km.
+        let reach = LINKED / 110_000.0;
+        let mut pairs = Vec::new();
+        for (number, &one) in added.iter().enumerate() {
+            let Some(&from) = self.places.get(one) else {
+                continue;
+            };
+            let near = added
+                .iter()
+                .skip(number + 1)
+                .take_while(|&&other| north(other) - north(one) <= reach);
+            for &other in near {
+                if let Some(&to) = self.places.get(other)
+                    && length(from, to) <= LINKED
+                {
+                    pairs.push((one, other));
+                }
+            }
+        }
+        for (one, other) in pairs {
+            self.linked.entry(one).or_default().push(other);
+            self.linked.entry(other).or_default().push(one);
+        }
+    }
+
+    /// The places linked with this one.
+    fn linked(&self, node: usize) -> impl Iterator<Item = usize> + '_ {
+        self.linked.get(&node).into_iter().flatten().copied()
     }
 
     /// The triangles that the place borders.
@@ -427,6 +475,9 @@ fn shortest(
                 }
             }
         }
+        for next in graph.linked(node) {
+            reach(next);
+        }
     }
     Err(nearest.map(|(_, at, sailed)| (at, sailed)))
 }
@@ -453,6 +504,7 @@ fn shut(graph: &Graph, end: usize, reach: f64, level: Level<'_>) -> bool {
             .iter()
             .flat_map(|&triangle| graph.around(triangle))
             .map(|(next, _)| next)
+            .chain(graph.linked(node))
             .chain((node == end).then_some(other));
         for next in next {
             let (Some(&false), Some(&place)) = (seen.get(next), graph.places.get(next)) else {

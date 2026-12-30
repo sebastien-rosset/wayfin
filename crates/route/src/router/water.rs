@@ -14,6 +14,7 @@ use chart::query::{Stored, marks};
 
 use crate::buoyage::{Side, sides};
 use crate::fairway::{Fairway, fairways, port_side};
+use crate::keep_off::{self, KeepOff, keep_off, within};
 use engine_api::{Area, ChartQueryError, CheckLimits, Finding, NoRoute};
 use geodesy::{Position, rhumb_line};
 
@@ -73,6 +74,21 @@ impl Barrier {
 /// How much longer a way may be to stay to starboard along a fairway, as a share of the length
 /// that it would run on the port side.
 const FAIRWAY_PORT: f64 = 0.1;
+
+/// What of the traffic rules a solve heeds: what is built of an area depends on it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Heeded {
+    /// The traffic rules at all.
+    pub(crate) traffic: bool,
+    /// Ship channels are kept out of.
+    pub(crate) avoid_channels: bool,
+    /// The distance to keep from schemes that are kept clear of.
+    pub(crate) scheme_distance: Option<f64>,
+}
+
+/// How much longer a way may be to keep out of what is avoided, as a share of the length that it
+/// would run in it.
+const AVOIDED: f64 = 1.0;
 
 /// The sides of the lateral marks, in the order of their west ends.
 #[derive(Debug)]
@@ -194,6 +210,8 @@ pub(super) struct Built {
     sides: Sides,
     /// The fairways, along which a side is kept to.
     fairways: Vec<Fairway>,
+    /// What the profile has a route keep out of or clear of.
+    avoided: Vec<KeepOff>,
     /// About the memory that all of this takes.
     bytes: usize,
 }
@@ -379,27 +397,27 @@ impl Water {
         area: &Area,
         source: &dyn Source,
         kept: &Kept,
-        traffic: bool,
+        heeded: Heeded,
         halted: &Halted<'_>,
     ) -> Result<Result<Self, NoRoute>, ChartQueryError> {
         // Taken before the features, so that a change between the two is seen the next time.
         let revision = source.revision()?;
-        let built = if let Some(built) = kept.get(area, revision, traffic) {
+        let built = if let Some(built) = kept.get(area, revision, heeded) {
             built
         } else {
             let mut read = Err(NoRoute::NoWay(Vec::new()));
             source.near(area, &mut |features, cells| {
                 // What only the traffic rules use is left out before anything is built of it.
-                let heeded: Vec<Stored<'_>>;
-                let features = if traffic {
+                let ruled: Vec<Stored<'_>>;
+                let features = if heeded.traffic {
                     features
                 } else {
-                    heeded = features
+                    ruled = features
                         .iter()
                         .filter(|feature| !only_of_traffic(feature))
                         .copied()
                         .collect();
-                    &heeded
+                    &ruled
                 };
                 let halted = || halted().is_some();
                 read = match Index::build_within(area, features, cells, &halted) {
@@ -412,13 +430,23 @@ impl Water {
                                 + PER_POSITION * (read + spans),
                             index,
                             bars: Bars::new(bars),
-                            sides: Sides::new(if traffic {
+                            sides: Sides::new(if heeded.traffic {
                                 sides(features, &|_| true)
                             } else {
                                 Vec::new()
                             }),
                             coverage: coverage(features),
-                            fairways: if traffic {
+                            avoided: if heeded.traffic {
+                                keep_off(
+                                    features,
+                                    &|_| true,
+                                    heeded.avoid_channels,
+                                    heeded.scheme_distance,
+                                )
+                            } else {
+                                Vec::new()
+                            },
+                            fairways: if heeded.traffic {
                                 fairways(features, &|_| true)
                             } else {
                                 Vec::new()
@@ -435,7 +463,7 @@ impl Water {
                 Ok(built) => Arc::new(built),
                 Err(why) => return Ok(Err(why)),
             };
-            kept.put(*area, revision, traffic, Arc::clone(&built));
+            kept.put(*area, revision, heeded, Arc::clone(&built));
             built
         };
         Ok(Ok(Self {
@@ -465,13 +493,16 @@ impl Water {
         })
     }
 
-    /// The places that let a search keep to a side of the fairways.
-    pub(super) fn fairway_places(&self) -> Vec<Position> {
-        self.built
+    /// The places that let a search keep to a side of the fairways, and go round what it avoids.
+    pub(super) fn side_places(&self) -> Vec<Position> {
+        let mut places: Vec<Position> = self
+            .built
             .fairways
             .iter()
             .flat_map(Fairway::places)
-            .collect()
+            .collect();
+        places.extend(keep_off::places(&self.built.avoided));
+        places
     }
 
     /// How many lanes, separation zones and lines are held to bar a leg.
@@ -756,6 +787,11 @@ impl Water {
         (wrong_side, margin): (f64, f64),
     ) -> f64 {
         let mut marks = self.built.sides.outside(from, to) as f64 * wrong_side;
+        if !self.built.avoided.is_empty() {
+            let plane = Plane::at(from);
+            let to = plane.xy(point(to));
+            marks += AVOIDED * within(&self.built.avoided, &plane, to, 0.0).metres;
+        }
         if !self.built.fairways.is_empty() {
             let plane = Plane::at(from);
             let to = plane.xy(point(to));
