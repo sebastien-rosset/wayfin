@@ -73,3 +73,5 @@ pub use radio::offer;
 mod radio;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod serve;
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+mod tests;

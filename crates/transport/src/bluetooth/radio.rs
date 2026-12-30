@@ -24,7 +24,7 @@ use super::{Heard, Offer, Peripheral, WAITING};
 const PATIENCE: Duration = Duration::from_secs(10);
 
 /// Stops the thread when dropped.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(super) struct Stop {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
