@@ -98,6 +98,8 @@ struct Watched {
     seen: Monotonic,
     /// The numbers are new: the next value is assessed with no delay.
     changed: bool,
+    /// When this limit began to be watched.
+    began: Monotonic,
     not_a_number: bool,
     /// The alerts that may be live.
     raised: bool,
@@ -140,6 +142,7 @@ impl Watched {
             back: None,
             seen: now,
             changed: false,
+            began: now,
             not_a_number: false,
             raised: false,
             blind: false,
@@ -236,7 +239,15 @@ impl Watched {
         if self.raised && (lasted(self.back) || at_once && !past) {
             self.end(alerts, now);
         } else if self.raised || lasted(self.past) {
-            self.raise(values, alerts, now);
+            // Restored and not past it, it is not said again while it is still being judged.
+            let restored = alerts.restored(&identity(LIMIT, &self.limit.name));
+            let too_early = matches!(self.limit.bound, Bound::Falls { over, .. }
+                | Bound::Rises { over, .. } if now.since(self.began) < over);
+            if !(restored && !past && (self.back.is_some() || too_early)) {
+                self.raise(values, alerts, now);
+            } else if too_early {
+                self.back = None;
+            }
         }
     }
 
@@ -321,7 +332,9 @@ impl Monitor {
                     watched.told = None;
                 }
                 None => {
-                    let watched = Watched::new(limit.clone(), now);
+                    let mut watched = Watched::new(limit.clone(), now);
+                    watched.raised = alerts.restored(&identity(LIMIT, &limit.name));
+                    watched.blind = alerts.restored(&identity(BLIND, &limit.name));
                     self.watched.insert(limit.name.clone(), watched);
                 }
             }
@@ -350,6 +363,25 @@ impl Monitor {
         };
         for gone in self.unread.iter().filter(|s| !unread.contains(s)) {
             alerts.end(&of(gone), now);
+        }
+        // A restored alert of a limit that is no longer there is over.
+        if !folder {
+            let gone: Vec<Identity> = alerts
+                .cell()
+                .load()
+                .iter()
+                .map(|alert| &alert.identity)
+                .filter(|identity| identity.origin == ORIGIN && alerts.restored(identity))
+                .filter(|identity| {
+                    let known = matches!(&identity.subject, Subject::Instance(name)
+                        if self.watched.contains_key(&**name));
+                    !known && !unread.contains(&identity.subject)
+                })
+                .cloned()
+                .collect();
+            for identity in gone {
+                alerts.end(&identity, now);
+            }
         }
         for new in unread.iter().filter(|s| !self.unread.contains(s)) {
             let raise = Raise {

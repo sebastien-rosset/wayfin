@@ -51,7 +51,7 @@ fn history(data: &Path) -> Vec<(Change, String, Option<String>)> {
         .collect()
 }
 
-// Criteria 1, 3, 4 and 10.
+// Criteria 1, 3, 4, 10 and 12.
 #[test]
 fn a_man_overboard_is_there_after_a_restart_with_what_was_done_about_it() {
     let data = data("mob");
@@ -93,11 +93,9 @@ fn a_drag_alarm_is_unknown_until_the_watch_can_tell() {
         "schema = 1\nlatitude = 47.0\nlongitude = 11.0\nradius = 40\n",
     )
     .expect("written");
-    let log = data.join("trip.log");
     let body = "GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W";
     let sum = body.bytes().fold(0u8, |sum, byte| sum ^ byte);
     let line = format!("${body}*{sum:02X}\r\n");
-    std::fs::write(&log, line.repeat(1)).expect("written");
     let (server, address) = {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
         let address = listener.local_addr().expect("address");

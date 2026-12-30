@@ -7,8 +7,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use engine_api::{
-    Approach, Condition, Details, Identity, Kind, Monotonic, Motion, Origin, Priority, Subject,
-    Target,
+    Alert, Approach, Condition, Details, Identity, Kind, Monotonic, Motion, Origin, Priority,
+    Subject, Target,
 };
 use geodesy::cpa::{self, Velocity};
 use geodesy::{Angle, Position, geodesic};
@@ -217,6 +217,28 @@ impl Assessor {
         self.approaches.clone()
     }
 
+    /// Takes up the restored alerts (SPEC-0214): each waits for its target to be heard.
+    pub fn take_up(&mut self, alerts: &[Alert], _now: Monotonic) {
+        for alert in alerts {
+            if alert.identity.origin != ORIGIN || alert.condition == Condition::Ended {
+                continue;
+            }
+            if alert.identity.kind == NOT_WATCHING {
+                self.blind = true;
+                continue;
+            }
+            let Subject::Target(mmsi) = alert.identity.subject else {
+                continue;
+            };
+            let Some(at) = KINDS.iter().position(|kind| alert.identity.kind == *kind) else {
+                continue;
+            };
+            if let Some(flag) = self.followed.entry(mmsi).or_default().raised.get_mut(at) {
+                *flag = true;
+            }
+        }
+    }
+
     /// Raises and ends what is due, at most once in [`EVERY`].
     pub fn step<'a>(
         &mut self,
@@ -278,7 +300,7 @@ impl Assessor {
         }
         self.approaches.store(Arc::new(approaches));
         self.forget(unheard, alerts, now);
-        self.watching(any && way.is_none(), any, alerts, now);
+        self.watching(any && way.is_none(), any, way.is_some(), alerts, now);
     }
 
     fn keep(&mut self, position: Position, now: Monotonic) {
@@ -427,7 +449,8 @@ impl Assessor {
         now: Monotonic,
     ) {
         if followed.heard != Some(target.last_heard) {
-            if followed.heard.is_some() {
+            let restored = alerts.restored(&of_target(AT_LOST, target.mmsi));
+            if followed.heard.is_some() || restored {
                 end(followed, AT_LOST, target.mmsi, alerts, now);
             }
             followed.heard = Some(target.last_heard);
@@ -482,6 +505,10 @@ impl Assessor {
                     continue;
                 }
                 let wanted = of_target(at, mmsi);
+                // Restored and not heard since: it cannot be told yet.
+                if alerts.restored(&wanted) {
+                    continue;
+                }
                 let live = listed
                     .iter()
                     .find(|a| a.identity == wanted && a.condition != Condition::Ended);
@@ -501,12 +528,13 @@ impl Assessor {
     }
 
     /// Says when collision is not being assessed.
-    fn watching(&mut self, blind: bool, any: bool, alerts: &mut Alerts, now: Monotonic) {
+    fn watching(&mut self, blind: bool, any: bool, way: bool, alerts: &mut Alerts, now: Monotonic) {
         let wanted = identity(NOT_WATCHING, Subject::OwnVessel);
         if !blind {
             self.blind_since = None;
             // What is over when there is nothing to watch, or it can be watched.
-            if self.blind {
+            // Restored, it is over only once our own way is known.
+            if self.blind && (way || !alerts.restored(&wanted)) {
                 alerts.end(&wanted, now);
                 self.blind = false;
             }
@@ -567,7 +595,8 @@ fn follow(
     alerts: &mut Alerts,
     now: Monotonic,
 ) {
-    if followed.raised.get(at).copied().unwrap_or(false) {
+    // Restored and found clear, it is not said again: it ends after the time it takes.
+    if followed.raised.get(at).copied().unwrap_or(false) && !alerts.restored(&of_target(at, mmsi)) {
         raise(followed, at, mmsi, details, alerts, now);
     }
 }

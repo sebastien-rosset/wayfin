@@ -134,7 +134,9 @@ impl Service {
         let failed: BTreeSet<&str> = self.actions.failed().collect();
         for alert in alerts.iter().filter(|a| a.condition != Condition::Ended) {
             if alert.identity.kind == ACTION_FAILED
-                && matches!(&alert.identity.subject, Subject::Output(id) if !failed.contains(&**id))
+                && matches!(&alert.identity.subject, Subject::Output(id) if !failed.contains(&**id)
+                    // Restored, it is over only once the rule has been tried again (SPEC-0214).
+                    && !(pipeline.alert_restored(&alert.identity) && self.actions.untried(id)))
             {
                 pipeline.end(&alert.identity, now);
             }
@@ -144,7 +146,10 @@ impl Service {
         }
         if self.actions.undelivered(&pipeline.alerts().load()) {
             pipeline.raise(undelivered_alert(), now);
-        } else if alerts.iter().any(|a| a.identity.kind == UNDELIVERED) {
+        } else if alerts.iter().any(|a| a.identity.kind == UNDELIVERED)
+            && !(pipeline.alert_restored(&undelivered_alert().identity)
+                && self.actions.undelivered_untold(&pipeline.alerts().load()))
+        {
             pipeline.end(&undelivered_alert().identity, now);
         }
     }

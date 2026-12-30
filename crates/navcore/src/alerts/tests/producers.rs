@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use engine_api::{
     Alert, Call, CallCategory, CallFormat, Condition, CoursePoint, DatumReport, DeviceReport,
-    DeviceSays, EnginePart, Expansion, Group, Kind, Monotonic, Motion, Priority, Quality,
-    StatusReport, TargetDetails,
+    DeviceSays, EnginePart, Expansion, Group, Kind, Motion, Priority, Quality, StatusReport,
+    Target, TargetDetails,
 };
 use geodesy::{Angle, Position};
 
@@ -22,7 +22,6 @@ use crate::dsc_calls::DscCalls;
 use crate::engine_warnings::EngineWarnings;
 use crate::limits::{Bound, Limit, Monitor, Sample};
 use crate::own_mmsi::Check;
-use crate::targets::Target;
 
 /// When the engine is started again.
 const AGAIN: u64 = 10_000;
@@ -470,5 +469,62 @@ fn a_course_alert_ends_when_there_is_no_course() {
     assert_eq!(
         condition(&alerts, crate::active_course::OFF_COURSE),
         Condition::Ended
+    );
+}
+
+#[test]
+fn an_arrival_stands_as_long_as_its_course() {
+    let mut navigator = crate::active_course::Navigator::default();
+    let mut before = Alerts::default();
+    let point = CoursePoint {
+        position: north(5000.0),
+        name: "Mark".to_owned(),
+    };
+    navigator
+        .go_to(point, Some(north(0.0)), &mut before, secs(0))
+        .expect("a course");
+    let fix = |metres| {
+        Some(crate::active_course::Fix {
+            position: north(metres),
+            speed: None,
+            course: None,
+            variation: None,
+        })
+    };
+    navigator.tick(fix(4990.0), 100.0, &mut before, secs(1));
+    let was = of(&before, crate::active_course::ARRIVAL);
+    let saved = navigator.saved();
+
+    let mut alerts = restart(&before);
+    let mut navigator = crate::active_course::Navigator::default();
+    navigator.restore(saved);
+    navigator.tick(None, 100.0, &mut alerts, secs(AGAIN + 1));
+    let is = of(&alerts, crate::active_course::ARRIVAL);
+    assert_eq!((is.condition, is.id), (Condition::Active, was.id));
+}
+
+#[test]
+fn a_compass_caution_waits_for_a_position_and_a_date() {
+    let identity = Identity {
+        kind: crate::variation::UNRELIABLE.into(),
+        subject: Subject::OwnVessel,
+        origin: crate::variation::ORIGIN,
+    };
+    let mut before = Alerts::default();
+    before.raise(
+        Raise {
+            identity,
+            priority: Priority::Caution,
+            details: Details::default(),
+        },
+        secs(1),
+    );
+    let mut alerts = restart(&before);
+    let mut store = crate::store::Store::new(crate::store::Config::new());
+    let mut variation = crate::variation::MagneticVariation::default();
+    variation.update(&mut store, &mut alerts, secs(AGAIN + 1), None);
+    assert_eq!(
+        condition(&alerts, crate::variation::UNRELIABLE),
+        Condition::Unknown
     );
 }

@@ -44,8 +44,6 @@ same way; the engine starts with no alerts and saves nothing until it is moved a
 
 ## Acceptance criteria
 
-Not implemented: #955
-
 1. **Given** a live alert, acknowledged or not, **when** the engine restarts, **then** it is listed with
    the same id, priority, times and acknowledgement, and a new alert gets an id never used before.
 2. **Given** an alert that was active, **then** after the restart it is unknown until its producer says it
@@ -63,6 +61,9 @@ Not implemented: #955
 10. **Given** transitions, **then** they can be read back newest first, filtered by time, kind and id, with
     who acknowledged or silenced.
 11. **Given** more than 100 000 transitions, **then** the oldest are gone and the newest 100 000 are there.
+12. **Given** a restored alert, **then** the engine's clock goes on from where it was, plus the time that
+    the computer's clock says the engine was off and never less, so the alert's times are as long ago
+    as they were.
 
 ## Budgets
 
@@ -72,9 +73,11 @@ No new entry.
 
 | Criterion | Test | Kind |
 | --- | --- | --- |
-| 1 to 5 | `navcore::alerts::tests` | unit, manual clock |
-| 6 | the tests of each producer | unit |
-| 7 to 11 | `engine` `tests/api.rs` | integration |
+| 1 to 5 | `navcore::alerts::tests::restore` | unit, manual clock |
+| 6 | `navcore::alerts::tests::producers`, `engine` `inputs/tests/restart.rs` | unit |
+| 7 to 9 | `engine` `tests/alerts_restart.rs` | integration |
+| 10, 11 | `database` `tests/alerts.rs`, `engine` `tests/alerts_restart.rs` | integration |
+| 12 | `engine` `tests/alerts_restart.rs` | integration |
 
 ## Out of scope
 

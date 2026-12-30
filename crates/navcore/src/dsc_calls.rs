@@ -188,6 +188,27 @@ fn raise(identity: Identity, priority: Priority, call: Call, alerts: &mut Alerts
 }
 
 impl DscCalls {
+    /// Takes up the restored alerts (SPEC-0214): a distress that a person ended stays quiet.
+    pub fn take_up(&mut self, alerts: &[Alert], now: Monotonic) {
+        for alert in alerts {
+            let ended = alert.identity.origin == ORIGIN
+                && alert.identity.kind == DISTRESS
+                && alert.condition == Condition::Ended
+                && alert.details.by.is_some();
+            if let Some(call) = alert.details.call.as_deref().filter(|_| ended) {
+                self.remember(
+                    alert.identity.clone(),
+                    Followed {
+                        heard: now,
+                        said: Said::of(call),
+                        call: call.clone(),
+                        ended: Some(now),
+                    },
+                );
+            }
+        }
+    }
+
     /// Takes one piece of news.
     pub fn take(&mut self, news: CallNews, alerts: &mut Alerts, at: Monotonic) {
         let (call, received) = match news {

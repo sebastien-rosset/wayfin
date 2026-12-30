@@ -17,9 +17,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use engine_api::Monotonic;
 use engine_api::{
-    AlertId, Bearings, Content, Identity, Kind as Station, NotAcknowledged, NotEnded, NotRaised,
-    NotSilenced, Output, OutputState, Record, SavedCourse, SourceId, Statement, Switched,
-    Transition,
+    Alert, AlertId, Bearings, Content, Details, Identity, Kind as Station, NotAcknowledged,
+    NotEnded, NotRaised, NotSilenced, Output, OutputState, Priority, Record, SavedCourse, SourceId,
+    Statement, Subject, Switched, Transition,
 };
 use engine_api::{
     DateSource, EngineDate, Freshness, Key, Quality, Reading, RefusedValue, SourceHealth, Value,
@@ -37,7 +37,7 @@ use ingest::receive::{Gateway, Received, Rejection, Sentences};
 use ingest::stream::frame::Framing;
 use ingest::stream::replay::Speed;
 use navcore::active_course::{DEFAULT_ARRIVAL_RADIUS, Fix, Navigator};
-use navcore::alerts::{Alerts, AlertsCell, Raise, RefusedCell, Times};
+use navcore::alerts::{Alerts, AlertsCell, NOT_SAVED, Raise, RefusedCell, Times};
 use navcore::anchor::{Watch, Watcher};
 use navcore::beacons::{Beacons, SILENT_AFTER, Sighting};
 use navcore::collision::{ApproachCell, Assessor, Limits, Own};
@@ -1291,6 +1291,28 @@ impl Pipeline {
         self.arrival_radius = metres;
     }
 
+    /// Puts back the alerts that were saved and tells the producers of theirs (SPEC-0214).
+    pub fn restore_alerts(&mut self, saved: Vec<Alert>, last_id: u64, now: Monotonic) {
+        self.alerts.restore(saved, last_id, now);
+        let restored = self.alerts.cell().load();
+        self.engine_warnings.take_up(&restored, now);
+        self.device_alerts.take_up(&restored, now);
+        self.datums.take_up(&restored, now);
+        self.beacons.take_up(&restored, now);
+        self.dsc_calls.take_up(&restored, now);
+        self.collision.take_up(&restored, now);
+    }
+
+    /// Whether an alert was restored and its producer has not spoken of it since.
+    pub fn alert_restored(&self, identity: &Identity) -> bool {
+        self.alerts.restored(identity)
+    }
+
+    /// The last id that was given to an alert.
+    pub fn last_alert_id(&self) -> u64 {
+        self.alerts.last_id()
+    }
+
     /// Where readers load how many alerts found no room (SPEC-0099).
     pub fn alerts_refused(&self) -> RefusedCell {
         self.alerts.refused_cell()
@@ -1538,6 +1560,9 @@ pub struct Inputs {
     sender: SyncSender<Event>,
     events: Receiver<Event>,
     origin: Instant,
+    /// What the engine's clock showed at `origin`: it goes on from where it was before a restart,
+    /// so that restored times keep their meaning (SPEC-0214).
+    base: Duration,
     /// For `line_clock`.
     satellite: Arc<AtomicI64>,
     finished: bool,
@@ -1569,6 +1594,7 @@ impl Inputs {
             sender,
             events,
             origin: Instant::now(),
+            base: Duration::ZERO,
             satellite: Arc::new(AtomicI64::new(NO_OFFSET)),
             finished: false,
             recorder: None,
@@ -1834,11 +1860,20 @@ impl Inputs {
         self.pipeline.set_computer_clock(computer_clock(), now);
         let date = self.pipeline.date(now);
         self.satellite
-            .store(satellite_offset(&date, now), Ordering::Relaxed);
+            // Lines are stamped from `origin`, not on the engine's clock, which began before it.
+            .store(
+                satellite_offset(&date, monotonic(self.origin.elapsed())),
+                Ordering::Relaxed,
+            );
     }
 
-    /// Takes one event, for the store and for the recorder.
-    fn take(&mut self, event: &Event) {
+    /// Takes one event, for the store and for the recorder. Its time is put on the engine's clock.
+    fn take(&mut self, mut event: Event) {
+        if let Event::Line { at, .. } = &mut event {
+            *at = at.saturating_add(self.base);
+        }
+        let event = &event;
+        let since_start = self.since_start();
         if let (
             Some(recorder),
             Event::Line {
@@ -1857,7 +1892,7 @@ impl Inputs {
                 ))
             });
             if let Some((source, name)) = found {
-                let age = self.origin.elapsed().saturating_sub(*at);
+                let age = since_start.saturating_sub(*at);
                 let wall = dated(
                     wall_clock().saturating_sub(age),
                     &self.pipeline.date(monotonic(*at)),
@@ -1904,13 +1939,13 @@ impl Inputs {
         self.look_at_clock();
         match received {
             Ok(event) => {
-                self.take(&event);
+                self.take(event);
                 // Bounded, so that a fast sender cannot keep the store from being ticked.
                 for _ in 0..QUEUE {
                     let Ok(event) = self.events.try_recv() else {
                         break;
                     };
-                    self.take(&event);
+                    self.take(event);
                 }
             }
             Err(RecvTimeoutError::Timeout) => idle = true,
@@ -1949,6 +1984,42 @@ impl Inputs {
     /// What happened to the alerts in the last [`Inputs::run_once`], in order.
     pub fn take_transitions(&mut self) -> Vec<Transition> {
         std::mem::take(&mut self.transitions)
+    }
+
+    /// Puts back the alerts that were saved, and sets the clock to go on from when they were
+    /// (SPEC-0214). Nothing may have read the clock or raised an alert before.
+    pub fn restore_alerts(&mut self, saved: database::alerts::Saved) {
+        // A computer's clock that is behind makes no time pass backwards.
+        let off = u64::try_from(computer_clock().saturating_sub(saved.time)).unwrap_or(0);
+        let then = Duration::from_nanos(saved.clock.as_nanos());
+        self.continue_clock(then.saturating_add(Duration::from_millis(off)));
+        let now = self.now();
+        self.pipeline
+            .restore_alerts(saved.alerts, saved.last_id, now);
+    }
+
+    /// Raises the caution that the alerts are not saved, with why, or ends it (SPEC-0214).
+    pub fn alerts_saved(&mut self, why_not: Option<&str>) {
+        let now = self.now();
+        let identity = Identity {
+            kind: NOT_SAVED.into(),
+            subject: Subject::OwnVessel,
+            origin: engine_api::Origin::Engine("alerts".into()),
+        };
+        match why_not {
+            None => self.pipeline.end(&identity, now),
+            Some(why) => self.pipeline.raise(
+                Raise {
+                    identity,
+                    priority: Priority::Caution,
+                    details: Details {
+                        text: Some(why.to_owned()),
+                        ..Details::default()
+                    },
+                },
+                now,
+            ),
+        }
     }
 
     /// Acknowledges an alert now, for this client.
@@ -2067,7 +2138,21 @@ impl Inputs {
 
     /// The time on the clock of the store and the events.
     pub fn now(&self) -> Monotonic {
-        monotonic(self.origin.elapsed())
+        monotonic(self.since_start())
+    }
+
+    fn since_start(&self) -> Duration {
+        self.base.saturating_add(self.origin.elapsed())
+    }
+
+    /// Where the engine's clock is to go on from. To be said before anything is read from it.
+    pub fn continue_clock(&mut self, base: Duration) {
+        self.base = base;
+    }
+
+    /// What the engine's clock showed at [`Inputs::origin`].
+    pub fn base(&self) -> Duration {
+        self.base
     }
 
     /// Chooses where the active course is sent (SPEC-0145).

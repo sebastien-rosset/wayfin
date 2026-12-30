@@ -249,13 +249,12 @@ fn only_the_newest_hundred_thousand_are_kept() {
 // Criterion 9.
 #[test]
 fn a_file_that_cannot_be_read_is_left_as_it_is() {
-    for (name, content) in [("junk", &b"not a database at all, but long enough"[..])] {
-        let data = data(name);
-        std::fs::write(data.join(FILE), content).unwrap();
-        let refused = AlertStore::open(&data);
-        assert!(matches!(refused, Err(AlertHistoryError::Unreadable(_))));
-        assert_eq!(std::fs::read(data.join(FILE)).unwrap(), content);
-    }
+    let junk = b"not a database at all, but long enough";
+    let folder = data("junk");
+    std::fs::write(folder.join(FILE), junk).unwrap();
+    let refused = AlertStore::open(&folder);
+    assert!(matches!(refused, Err(AlertHistoryError::Unreadable(_))));
+    assert_eq!(std::fs::read(folder.join(FILE)).unwrap(), junk);
     let data = data("version");
     let other = rusqlite::Connection::open(data.join(FILE)).unwrap();
     other

@@ -1,6 +1,6 @@
 //! SPEC-0214, criteria 1 to 5: the manager takes back the alerts that were saved.
 
-use engine_api::{Alert, AlertId, Condition, Monotonic, Priority};
+use engine_api::{Alert, AlertId, Condition, Priority};
 
 use super::*;
 
