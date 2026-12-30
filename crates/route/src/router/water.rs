@@ -264,6 +264,9 @@ pub(super) struct Water {
     tested: Cell<usize>,
 }
 
+/// The zone of confidence of a place that nothing assesses.
+const UNASSESSED: u8 = 6;
+
 /// The most legs whose answer is kept from one search to the next, in under 50 MB: twice what
 /// 80 NM of coast asks about. Legs beyond it are tested again.
 const MOST_ANSWERS: usize = 1_800_000;
@@ -584,6 +587,10 @@ impl Water {
         let (position, fixed, part) = zone_margins(zone, limits);
         let needed = limits.draft + limits.under_keel;
         let required = needed + fixed + part * needed;
+        // A rock of a chart that surveys it poorly keeps that chart's margins, however well
+        // another surveys the water the leg is in, as the check has it.
+        let (poor_position, poor_fixed, poor_part) = zone_margins(UNASSESSED, limits);
+        let poor_required = needed + poor_fixed + poor_part * needed;
         let hull = limits.beam / 2.0;
         let marks = limits.lit_marks.max(limits.unlit_marks);
         let widest = [
@@ -598,25 +605,33 @@ impl Water {
         let plane = Plane::at(from);
         let (a, b) = (Xy { x: 0.0, y: 0.0 }, plane.xy(point(to)));
         [
-            (Hazard::Land, limits.land),
+            (Hazard::Land, limits.land, position),
             (
                 Hazard::Shallow {
                     required: floor.unwrap_or(required),
                 },
                 limits.dangers,
+                position,
             ),
             // A rock is no part of the depth of the area around it.
-            (Hazard::Danger { required }, limits.dangers),
-            (Hazard::Unsurveyed, limits.dangers),
-            (Hazard::Structure, limits.structures),
-            (Hazard::LitMark, limits.lit_marks),
-            (Hazard::UnlitMark, marks),
+            (Hazard::Danger { required }, limits.dangers, position),
+            (
+                Hazard::PoorDanger {
+                    required: poor_required,
+                },
+                limits.dangers,
+                poor_position,
+            ),
+            (Hazard::Unsurveyed, limits.dangers, position),
+            (Hazard::Structure, limits.structures, position),
+            (Hazard::LitMark, limits.lit_marks, position),
+            (Hazard::UnlitMark, marks, position),
         ]
         .into_iter()
-        .filter(|(hazard, _)| {
+        .filter(|(hazard, ..)| {
             !matches!(hazard, Hazard::Unsurveyed) || floor != Some(f64::NEG_INFINITY)
         })
-        .all(|(hazard, clearance)| {
+        .all(|(hazard, clearance, position)| {
             let within = hull + clearance + position + SLACK;
             self.built
                 .index

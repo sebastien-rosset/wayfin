@@ -623,3 +623,44 @@ fn s101(number: u16) -> Code {
         .into(),
     )
 }
+
+#[test]
+fn a_danger_is_poorly_surveyed_by_the_zones_of_its_own_cell_where_it_lies() {
+    let rock =
+        |east: f64| thing("A", Class::UnderwaterRock, Shape::Point(p(east, 41.0))).depth(1.0);
+    let quality = |cell, west: f64, zone: Option<u8>| {
+        thing(
+            cell,
+            Class::DataQuality,
+            square(west, 0.0, west + 20.0, 80.0),
+        )
+        .values(|v| {
+            v.zone_of_confidence = zone.map_or(Value::Unknown, Value::Given);
+        })
+    };
+    let index = build(&[
+        covered("A"),
+        sea("A", 20.0),
+        covered("B"),
+        rock(10.0),
+        quality("A", 0.0, Some(3)),
+        rock(30.0),
+        quality("A", 20.0, Some(4)),
+        rock(50.0),
+        quality("A", 40.0, None),
+        // No area of its own cell holds this one, though another cell's does.
+        rock(70.0),
+        quality("B", 60.0, Some(1)),
+    ]);
+    for (east, poor) in [(10.0, false), (30.0, true), (50.0, true), (70.0, true)] {
+        let here = at(east, 41.0);
+        let found = index.distance(here, here, Hazard::PoorDanger { required: 2.0 }, 1.0);
+        assert_eq!(found.is_some(), poor, "{east}");
+        let danger = index.distance(here, here, Hazard::Danger { required: 2.0 }, 1.0);
+        assert_eq!(danger, Some(0.0), "{east}");
+    }
+    // A rock just as deep as is needed is no danger.
+    let here = at(30.0, 41.0);
+    let just = index.distance(here, here, Hazard::PoorDanger { required: 1.0 }, 1.0);
+    assert_eq!(just, None);
+}
