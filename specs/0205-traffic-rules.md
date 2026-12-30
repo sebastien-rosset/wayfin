@@ -72,7 +72,7 @@ The switch (ADR-0042).
 18. **Given** a profile that does not say, **then** the rules are on; one that says off is listed as
     less safe than Standard.
 
-Not implemented: #804, criteria 4, 8, 9, 15
+Not implemented: #804, criteria 4, 9, 15
 
 ## Design
 
@@ -92,6 +92,12 @@ Backend only; the client reads the rules on each leg from the route answer.
   passes outside where it crosses the line that runs 300 m from the mark away from that side. In a
   search it then counts the mark's wanted margin longer, which only decides between ways about as
   long; the check notes it.
+- A fairway's middle line at a place is half way between its edges, square to the course. A leg
+  runs along it within 45° of its charted direction, or, with none charted, where it goes on twice
+  as far inside as the fairway is wide. A boat is to starboard when all of its beam is. A fairway
+  with less than the margin from dangers and half the beam each side has no side. In a search each
+  metre on the port side counts a tenth longer. The check notes a leg that stays there for longer
+  than the fairway is wide.
 - A buoyed navigation channel does not hold a small boat: depth and margins do. Traffic schemes
   are another matter, and criteria 1 to 6 apply to every boat.
 - Dredged channel depth and the preference for dredged channels are SPEC-0204's.

@@ -45,12 +45,12 @@ fn north_half_way(places: &[Position]) -> f64 {
 fn a_route_along_a_fairway_keeps_to_its_starboard_side() {
     let (places, _) = route(&by_day(), &across(200.0));
     let north = north_half_way(&places);
-    assert!(north <= -2.0 && north > -200.0, "{north} {places:?}");
+    assert!((-200.0..=-2.0).contains(&north), "{north} {places:?}");
     let mut back = by_day();
     (back.start, back.goal) = (back.goal, back.start);
     let (places, _) = route(&back, &across(200.0));
     let north = north_half_way(&places);
-    assert!(north >= 2.0 && north < 200.0, "{north} {places:?}");
+    assert!((2.0..200.0).contains(&north), "{north} {places:?}");
 }
 
 // Criterion 8: one too narrow for the margins on both sides of its middle has no side.
