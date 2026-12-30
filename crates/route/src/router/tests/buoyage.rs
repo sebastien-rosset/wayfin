@@ -122,3 +122,16 @@ fn with_the_traffic_rules_off_a_mark_has_no_side() {
     assert!(north > 25.0, "{north} {places:?}");
     assert!(!noted);
 }
+
+// Criterion 13: a junction mark, of a preferred channel (CATLAM 3 and 4), has a channel on each
+// side of it, so neither is preferred or noted.
+#[test]
+fn a_junction_mark_has_no_side() {
+    for category in ["3", "4"] {
+        let chart = with([direction("90"), mark(category, 1000.0, -5.0)]);
+        let (places, noted) = outside_noted(&by_day(), &chart);
+        let north = north_at(&places, 1000.0);
+        assert!(north > 25.0, "{category}: {north} {places:?}");
+        assert!(!noted, "{category}");
+    }
+}

@@ -1,8 +1,9 @@
 //! The side of each lateral mark that is outside its buoyed channel (SPEC-0205). A pair of marks
 //! says where the channel is; a single mark needs the direction of buoyage, and without it has no
-//! side.
+//! side. A junction mark has a channel on each side, so it has none either; it still tells the side
+//! of the mark it pairs with.
 
-use chart::buoyage::{GATE, pairs, port_hand};
+use chart::buoyage::{GATE, junction, pairs, port_hand};
 use chart::model::{Class, Value};
 use chart::pieces::{Point, Shape};
 use chart::plane::{Plane, Xy, crossing};
@@ -84,6 +85,12 @@ pub(crate) fn sides(features: &[Stored<'_>], keep: &dyn Fn(&Stored<'_>) -> bool)
         .iter()
         .zip(outward)
         .filter_map(|(&(port, mark, feature), out)| {
+            if features
+                .get(feature)
+                .is_some_and(|f| junction(f.record.told()))
+            {
+                return None;
+            }
             let out = out.or_else(|| {
                 let at = plane.xy(mark);
                 let &(_, direction) = stated.iter().find(

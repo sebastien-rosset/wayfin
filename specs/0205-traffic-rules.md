@@ -50,8 +50,9 @@ Buoyage. SPEC-0003 criterion 4, case S3.
     margins, **then** the route may pass there, and the leg says that it passes outside the buoyed
     channel; where the two ways are as long, it leaves the mark on the side that its category and
     the direction of buoyage give.
-13. **Given** a direction of buoyage that cannot be told, **then** no side is preferred, and the
-    mark is still kept off by its margin.
+13. **Given** a direction of buoyage that cannot be told, or a junction mark, which has a channel
+    on each side, **then** no side is preferred or noted, and the mark is still kept off by its
+    margin.
 
 Every rule.
 
@@ -86,7 +87,8 @@ Backend only; the client reads the rules on each leg from the route answer.
   route impossible.
 - The route check reports the same, so a drawn route and a planned one are judged alike.
 - A lateral mark's channel side is told by the mark it pairs with (each the other's nearest of
-  the opposite hand, within 300 m), or else by a charted direction of buoyage around it. A leg
+  the opposite hand, within 300 m), or else by a charted direction of buoyage around it. A junction
+  mark (preferred channel) has a channel on each side and so no side of its own. A leg
   passes outside where it crosses the line that runs 300 m from the mark away from that side. In a
   search it then counts the mark's wanted margin longer, which only decides between ways about as
   long; the check notes it.

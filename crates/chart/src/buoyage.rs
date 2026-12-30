@@ -20,6 +20,13 @@ pub fn port_hand(attributes: &[Attribute]) -> Option<bool> {
     }
 }
 
+/// Whether the mark is of a preferred channel (CATLAM 3 and 4), where channels divide: it has one
+/// on each side of it.
+#[must_use]
+pub fn junction(attributes: &[Attribute]) -> bool {
+    matches!(marks(attributes).lateral, ChartValue::Given(3 | 4))
+}
+
 /// The pairs of a port-hand and a starboard-hand mark that are each the other's nearest of the
 /// opposite hand, within [`GATE`]. Each mark is its hand, true for port, and its place; a pair is
 /// the port-hand mark's number, then the other's.
