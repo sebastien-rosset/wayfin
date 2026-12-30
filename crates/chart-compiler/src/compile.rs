@@ -16,7 +16,7 @@ use engine_api::{ChartImported, ChartOutcome};
 use crate::s57::crc::crc32;
 use crate::s57::{CatalogueEntry, Identity, MAX_BYTES, Read, Refusal, Update, Warning};
 use crate::s100::catalogue::read_standalone;
-use crate::s100::signature::{self, Certificate, Check, Judged, Signers};
+use crate::s100::signature::{self, Certificate, Judged, Signers};
 use crate::{s57, s100, s101};
 
 /// Why a cell of the set was not taken.
@@ -267,6 +267,8 @@ struct Files {
     withdrawn: Option<(u16, u8, u8)>,
     /// Why nothing of the cell can be read.
     barred: Option<Why>,
+    /// What the set rests on is signed by a certificate that is past its date.
+    expired: bool,
 }
 
 /// The cells of a catalogue: files with the same name and a number of three digits.
@@ -604,6 +606,9 @@ fn compile_cell(
     name: String,
     files: &Files,
 ) -> Result<Entry, ChartError> {
+    if files.product == Product::S57 && named_as_s101(&name) {
+        return Ok(entry(name, NOT_THIS_PRODUCT));
+    }
     // A withdrawal holds whatever else the set says of the cell.
     let removed = match files.withdrawn {
         Some(on) => charts.cancel(&name, 0, on)?,
@@ -632,6 +637,19 @@ fn compile_cell(
     )
 }
 
+/// The refusal of an S-57 cell that is named as an S-101 one. The stored cell is not marked: the
+/// file says nothing of it.
+const NOT_THIS_PRODUCT: Outcome = Outcome::Refused {
+    why: Why::Product,
+    marked: false,
+};
+
+/// Whether the name is that of an S-101 dataset: `101` and the producer's two letters. An S-57
+/// cell's begins with the letters. An S-57 set is not signed, so it must not take such a name.
+fn named_as_s101(name: &str) -> bool {
+    name.starts_with("101")
+}
+
 /// What is to be said of who signed a cell's files.
 fn signed(files: &Files) -> impl Iterator<Item = Warning> {
     let any = |holds: fn(&Judged) -> bool| {
@@ -639,7 +657,8 @@ fn signed(files: &Files) -> impl Iterator<Item = Warning> {
         listed.any(|one| holds(&one.judged))
     };
     let unverified = any(|judged| judged.unverified).then_some(Warning::Unverified);
-    let expired = any(|judged| judged.expired).then_some(Warning::CertificateExpired);
+    let expired =
+        (files.expired || any(|judged| judged.expired)).then_some(Warning::CertificateExpired);
     unverified.into_iter().chain(expired)
 }
 
@@ -661,24 +680,29 @@ fn signers(
     catalogue: &[u8],
     listed: &s100::catalogue::Catalogue,
     data: &Path,
-) -> Result<Signers, CompileError> {
+) -> Result<(Signers, bool), CompileError> {
     let installed = anchor(data)?;
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_secs());
     let standalone = read(root, CATALOGUE_SIGNATURE).and_then(|bytes| read_standalone(&bytes).ok());
-    let check = match &standalone {
+    let own = match &standalone {
         Some(found) => {
-            let own = Signers::new(installed.as_ref(), &found.certificates, now);
-            own.judge(Some(&found.signature)).check
+            Signers::new(installed.as_ref(), &found.certificates, now).judge(Some(&found.signature))
         }
-        None if installed.is_some() => Check::Refuse,
-        None => Check::Accept,
+        None => Signers::new(installed.as_ref(), &[], now).judge(None),
     };
-    if !check.passes(catalogue) {
+    if !own.check.passes(catalogue) {
         return Err(CompileError::Signature);
     }
-    Ok(Signers::new(installed.as_ref(), &listed.certificates, now))
+    let signers = Signers::new(installed.as_ref(), &listed.certificates, now);
+    // What the whole set rests on: its catalogue, and the files that any of its cells may name.
+    let expired = own.expired
+        || listed
+            .support
+            .iter()
+            .any(|file| signers.judge(file.signature.as_ref()).expired);
+    Ok((signers, expired))
 }
 
 /// What becomes of a cell from the files the set has of it.
@@ -695,12 +719,12 @@ fn compile_listed(
         return updates_only(charts, root, name, files);
     };
     let Some(bytes) = read_listed(root, base, MAX_BYTES) else {
-        let why = if read_unchecked(root, base, MAX_BYTES).is_some() {
-            Why::Signature
-        } else if base.compressed && read(root, &base.file).is_some() {
-            Why::Compressed
-        } else {
-            Why::NoFile
+        let why = match read_unchecked(root, base, MAX_BYTES) {
+            // Over the size, of which only the start was read.
+            Some(bytes) if bytes.len() > MAX_BYTES => Why::Read(Refusal::TooLarge),
+            Some(_) => Why::Signature,
+            None if base.compressed && read(root, &base.file).is_some() => Why::Compressed,
+            None => Why::NoFile,
         };
         return refused(charts, name, why);
     };
@@ -724,6 +748,9 @@ fn compile_listed(
         Ok(Read { cell, warnings }) => {
             let header = cell.header();
             let (name, mut behind) = (header.name.clone(), header.behind);
+            if files.product == Product::S57 && named_as_s101(&name) {
+                return Ok(entry(name, NOT_THIS_PRODUCT));
+            }
             let update = header.update;
             let held = held.into_iter().map(|(number, bytes, _)| (number, bytes));
             let outcome = match charts.add(&cell, &kept(bytes, held.collect(), update)) {
@@ -853,7 +880,7 @@ impl Set {
                 let bytes = read(&root, S100_CATALOGUE).ok_or(CompileError::NoCatalogue)?;
                 let catalogue =
                     s100::catalogue::read_catalogue(&bytes).map_err(CompileError::Catalogue)?;
-                let signers = signers(&root, &bytes, &catalogue, data)?;
+                let (signers, expired) = signers(&root, &bytes, &catalogue, data)?;
                 let others = catalogue
                     .support
                     .into_iter()
@@ -868,7 +895,11 @@ impl Set {
                         ((String::new(), name), listed)
                     })
                     .collect();
-                (datasets(catalogue.datasets, &signers), others)
+                let mut cells = datasets(catalogue.datasets, &signers);
+                for files in cells.values_mut() {
+                    files.expired = expired;
+                }
+                (cells, others)
             }
         };
         Ok(Self {

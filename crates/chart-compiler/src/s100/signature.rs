@@ -12,7 +12,8 @@ use ring::signature::{ECDSA_P384_SHA384_ASN1, UnparsedPublicKey};
 use x509_cert::der::{Decode, Encode};
 use x509_cert::ext::pkix::BasicConstraints;
 
-/// The most certificates of a set that are read: each is checked against each.
+/// The most certificates of a set that are read, as each is checked against each. A set has one
+/// for each producer and coordinator, so a handful; one that is over it leaves its files unsigned.
 const MOST: usize = 64;
 /// The most bytes of an installed certificate or of a listed one.
 const LONGEST: usize = 1 << 14;
