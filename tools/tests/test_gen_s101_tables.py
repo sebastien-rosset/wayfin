@@ -83,6 +83,15 @@ class Catalogue(unittest.TestCase):
             ],
         )
 
+    # SPEC-0211, criteria 1 and 4.
+    def test_what_phrases_and_zones_name_is_checked_too(self):
+        phrases = {"INFORM": {"Wave farm": [["nothing", "1"]]}}
+        found = self.faults(
+            features=[{"clause": "1", "features": ["Buoy"], "phrases": phrases}],
+            zones={"feature": "Barge", "codes": {}},
+        )
+        self.assertEqual(found, ["nothing: no attribute nothing", "no feature type Barge"])
+
     def test_the_values_a_type_permits_are_written_as_bits(self):
         text = gen.render_values(gen.Catalogue(CATALOGUE), "0")
         self.assertIn('("colour", 0x6),', text)
