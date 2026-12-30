@@ -1,6 +1,7 @@
 //! The boxes that spare looking at charted things far from a leg.
 
 use chart::model::Attribute;
+use chart::model::Header;
 use chart::model::{Code, FeatureId, Values};
 use chart::pieces::Piece;
 use chart::record::Record;
@@ -537,5 +538,123 @@ fn a_covered_bridge_bars_no_way() {
             barred,
             "{linked} {part}"
         );
+    }
+}
+
+/// Charts given as they are.
+struct Charted(Vec<(&'static str, Class, Record, Vec<Piece>)>);
+
+impl Source for Charted {
+    fn revision(&self) -> Result<(i64, i64), ChartQueryError> {
+        Ok((0, 0))
+    }
+
+    fn near(
+        &self,
+        _: &Area,
+        then: &mut dyn FnMut(&[Stored<'_>], &[Header]),
+    ) -> Result<(), ChartQueryError> {
+        let stored: Vec<Stored<'_>> = (0..)
+            .zip(&self.0)
+            .map(|(place, (cell, class, record, pieces))| Stored {
+                cell,
+                place,
+                class: *class,
+                record,
+                pieces,
+            })
+            .collect();
+        then(&stored, &[]);
+        Ok(())
+    }
+}
+
+/// SPEC-0199, criterion 2: a rock keeps the margin of position of its own chart, also where
+/// another chart surveys the water of the leg better.
+#[test]
+fn a_leg_keeps_off_a_rock_by_the_zone_of_the_rocks_chart() {
+    let origin = Position::from_degrees(50.0, 10.0).unwrap();
+    let plane = Plane::at(origin);
+    let at = |x, y| plane.point(Xy { x, y });
+    let all = vec![
+        at(-3000.0, -3000.0),
+        at(3000.0, -3000.0),
+        at(3000.0, 3000.0),
+        at(-3000.0, 3000.0),
+    ];
+    let piece = |shape| {
+        vec![Piece {
+            shape,
+            quality: Default::default(),
+        }]
+    };
+    let chart = |rock_zone: Option<u8>| {
+        let area = || piece(Shape::Area(vec![all.clone()]));
+        let mut coverage = record("0");
+        coverage.values.coverage_category = Value::Given(1);
+        let mut deep = record("0");
+        deep.values.depth_from = Value::Given(20.0);
+        let zone = |zone| {
+            let mut one = record("0");
+            one.values.zone_of_confidence = Value::Given(zone);
+            one
+        };
+        let mut rock = record("0");
+        rock.values.sounding_depth = Value::Given(0.5);
+        let mut things = vec![
+            ("B", Class::Coverage, coverage, area()),
+            ("B", Class::DepthArea, deep, area()),
+            ("B", Class::DataQuality, zone(1), area()),
+            (
+                "A",
+                Class::UnderwaterRock,
+                rock,
+                piece(Shape::Point(at(500.0, 300.0))),
+            ),
+        ];
+        if let Some(of) = rock_zone {
+            things.push(("A", Class::DataQuality, zone(of), area()));
+        }
+        Charted(things)
+    };
+    let area = Area {
+        south: 49.98,
+        west: 9.97,
+        north: 50.02,
+        east: 10.04,
+    };
+    let limits = CheckLimits {
+        draft: 2.0,
+        under_keel: 0.5,
+        air_draft: 18.0,
+        overhead: 1.0,
+        beam: 4.0,
+        land: 50.0,
+        dangers: 50.0,
+        lit_marks: 20.0,
+        unlit_marks: 30.0,
+        structures: 20.0,
+        zone_margin: 500.0,
+        lane_angle: 0.5,
+        cable_margin: None,
+        traffic_rules: true,
+        avoid_ship_channels: false,
+        scheme_distance: None,
+    };
+    let [from, to] = [0.0, 1000.0].map(|x| {
+        let (longitude, latitude) = at(x, 0.0).degrees();
+        Position::from_degrees(latitude, longitude).unwrap()
+    });
+    // Unassessed, zone C and zone B: 500 m of margin, 500 m, and 50 m.
+    for (rock_zone, kept) in [(None, false), (Some(4), false), (Some(3), true)] {
+        let heeded = Heeded {
+            traffic: true,
+            avoid_channels: false,
+            scheme_distance: None,
+        };
+        let water = Water::read(&area, &chart(rock_zone), &Kept::default(), heeded, &|| None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(water.keeps(from, to, &limits, None), kept, "{rock_zone:?}");
     }
 }
