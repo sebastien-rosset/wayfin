@@ -48,7 +48,13 @@ fn the_listed_datasets_and_support_files_are_read() {
     let second = &read.datasets[1];
     assert_eq!(second.file, "S-101/DATASET_FILES/101AA00B.000");
     assert!(second.cancellation && second.protected && !second.compressed);
-    assert_eq!(read.support, ["S-101/SUPPORT_FILES/A&B.TXT"]);
+    assert_eq!(
+        read.support,
+        [Support {
+            file: "S-101/SUPPORT_FILES/A&B.TXT".to_owned(),
+            compressed: false,
+        }]
+    );
 }
 
 #[test]

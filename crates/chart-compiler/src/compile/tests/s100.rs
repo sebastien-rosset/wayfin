@@ -253,11 +253,25 @@ fn a_support_file_named_by_uri_is_kept() {
         );
     std::fs::write(root.join("CATALOG.XML"), catalogue).unwrap();
     compile(&root, &dir.data()).unwrap();
-    let kept = Charts::open(&dir.data())
+    let kept = || {
+        Charts::open(&dir.data())
+            .unwrap()
+            .file(NAME, "file::NOTE.TXT")
+            .unwrap()
+    };
+    assert_eq!(kept().as_deref(), Some(&b"note"[..]));
+    // Criterion 8: and compressed.
+    let catalogue = std::fs::read_to_string(root.join("CATALOG.XML"))
         .unwrap()
-        .file(NAME, "file::NOTE.TXT")
-        .unwrap();
-    assert_eq!(kept.as_deref(), Some(&b"note"[..]));
+        .replace(
+            "NOTE.TXT</fileName>",
+            "NOTE.TXT</fileName><compressionFlag>true</compressionFlag>",
+        );
+    std::fs::write(root.join("CATALOG.XML"), catalogue).unwrap();
+    let packed = crate::s100::archive::tests::zipped("NOTE.TXT", b"new note", 8);
+    std::fs::write(root.join("S-101/SUPPORT_FILES/NOTE.TXT"), packed).unwrap();
+    compile(&root, &dir.data()).unwrap();
+    assert_eq!(kept().as_deref(), Some(&b"new note"[..]));
 }
 
 #[test]

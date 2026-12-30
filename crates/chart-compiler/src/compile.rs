@@ -29,7 +29,7 @@ pub enum Why {
     Product,
     /// It is encrypted.
     Protected,
-    /// It is compressed.
+    /// It is compressed and does not unpack.
     Compressed,
     /// It is withdrawn without a day, so what is withdrawn cannot be told.
     Undated,
@@ -191,11 +191,27 @@ fn read_most(root: &Path, name: &str, most: usize) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
+/// The most that the records of an archive add to its file: two names and two comments.
+const ARCHIVE: usize = 1 << 18;
+
 /// A file of a cell as the catalogue lists it.
 struct Listed {
     /// Its name from the root of the set, with `/`.
     file: String,
     checksum: Option<u32>,
+    /// Whether the file is a ZIP archive of it (S-100 Part 15).
+    compressed: bool,
+}
+
+/// The bytes of a listed file, unpacked if it is compressed; as [`read_most`] says of one that is
+/// not. An archive of more than `most` bytes does not unpack.
+fn read_listed(root: &Path, listed: &Listed, most: usize) -> Option<Vec<u8>> {
+    if !listed.compressed {
+        return read_most(root, &listed.file, most);
+    }
+    // What a stored file of the largest size takes, with the archive's records around it.
+    let packed = read_most(root, &listed.file, most.saturating_add(ARCHIVE))?;
+    s100::archive::unpack(&packed, most)
 }
 
 /// The files of one cell.
@@ -227,6 +243,7 @@ fn cells(catalogue: Vec<CatalogueEntry>) -> BTreeMap<String, Files> {
         let listed = Listed {
             file,
             checksum: entry.checksum,
+            compressed: false,
         };
         let cell = cells.entry(name).or_default();
         if number == 0 {
@@ -270,11 +287,7 @@ fn datasets(listed: Vec<s100::catalogue::Dataset>) -> BTreeMap<String, Files> {
             }
             continue;
         }
-        let why = if dataset.protected {
-            Some(Why::Protected)
-        } else {
-            dataset.compressed.then_some(Why::Compressed)
-        };
+        let why = dataset.protected.then_some(Why::Protected);
         // An update that cannot be read is as one that is not there.
         let file = match why {
             Some(_) => String::new(),
@@ -283,6 +296,7 @@ fn datasets(listed: Vec<s100::catalogue::Dataset>) -> BTreeMap<String, Files> {
         let listed = Listed {
             file,
             checksum: None,
+            compressed: dataset.compressed,
         };
         if number == 0 {
             cell.barred = why.or(cell.barred);
@@ -310,7 +324,12 @@ fn others(catalogue: &[CatalogueEntry]) -> Others {
         .map(|entry| {
             let file = entry.file.replace('\\', "/");
             let checksum = entry.checksum;
-            (split(&file), Listed { file, checksum })
+            let listed = Listed {
+                file,
+                checksum,
+                compressed: false,
+            };
+            (split(&listed.file), listed)
         })
         .collect()
 }
@@ -334,7 +353,7 @@ fn keep_files(
                 _ => name.to_lowercase(),
             };
             let listed = others.get(&(folder.to_owned(), key))?;
-            let bytes = read_most(root, &listed.file, MAX_FILE)?;
+            let bytes = read_listed(root, listed, MAX_FILE)?;
             let sound =
                 bytes.len() <= MAX_FILE && listed.checksum.is_none_or(|sum| sum == crc32(&bytes));
             sound.then(|| (name.clone(), bytes))
@@ -404,7 +423,13 @@ fn applied(
     };
     let new: Vec<(u32, Option<Vec<u8>>, Option<u32>)> = later
         .iter()
-        .map(|&(number, listed)| (number, read(root, &listed.file), listed.checksum))
+        .map(|&(number, listed)| {
+            (
+                number,
+                read_listed(root, listed, MAX_BYTES),
+                listed.checksum,
+            )
+        })
         .collect();
     let held = sources
         .range(..=stored.update)
@@ -464,7 +489,7 @@ fn updates_only(
         .updates
         .iter()
         .map(|(&number, listed)| {
-            let identity = read(root, &listed.file)
+            let identity = read_listed(root, listed, MAX_BYTES)
                 .and_then(|b| files.product.identity(&b, listed.checksum, &name));
             (number, identity)
         })
@@ -580,13 +605,21 @@ fn compile_listed(
     let Some(base) = &files.base else {
         return updates_only(charts, root, name, files);
     };
-    let Some(bytes) = read(root, &base.file) else {
-        return refused(charts, name, Why::NoFile);
+    let Some(bytes) = read_listed(root, base, MAX_BYTES) else {
+        let there = base.compressed && read(root, &base.file).is_some();
+        let why = if there { Why::Compressed } else { Why::NoFile };
+        return refused(charts, name, why);
     };
     let held: Vec<(u32, Option<Vec<u8>>, Option<u32>)> = files
         .updates
         .iter()
-        .map(|(&number, listed)| (number, read(root, &listed.file), listed.checksum))
+        .map(|(&number, listed)| {
+            (
+                number,
+                read_listed(root, listed, MAX_BYTES),
+                listed.checksum,
+            )
+        })
         .collect();
     let updates: Vec<Update<'_>> = held
         .iter()
@@ -648,7 +681,7 @@ fn compile_listed(
             }
             // The day of the cancelling file, else of the base that it withdraws.
             let cancelled = files.updates.values().find_map(|listed| {
-                read(root, &listed.file)
+                read_listed(root, listed, MAX_BYTES)
                     .and_then(|b| files.product.identity(&b, listed.checksum, &name))
                     .filter(|identity| identity.edition == 0)
             });
@@ -732,11 +765,12 @@ impl Set {
                 let others = catalogue
                     .support
                     .into_iter()
-                    .map(|file| {
-                        let (_, name) = split(&file);
+                    .map(|support| {
+                        let (_, name) = split(&support.file);
                         let listed = Listed {
-                            file,
+                            file: support.file,
                             checksum: None,
+                            compressed: support.compressed,
                         };
                         ((String::new(), name), listed)
                     })

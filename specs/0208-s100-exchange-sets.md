@@ -82,6 +82,8 @@ None in `goals/budgets.toml`.
 | 1, 2 | `chart-compiler::s100::catalogue::tests`; fuzz `s100_catalogue` | unit, fuzz |
 | 3 to 6 | `chart-compiler::compile::tests::s100` | unit, on sets built in the test |
 | 7 | `crates/chart-compiler/tests/s101.rs` | integration |
+| 8 | `chart-compiler::compile::tests::s100` | unit, on sets built in the test |
+| 9 | `chart-compiler::s100::archive::tests`; fuzz `s100_archive` | unit, fuzz |
 
 ## Out of scope
 
