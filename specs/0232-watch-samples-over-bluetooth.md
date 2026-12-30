@@ -78,7 +78,7 @@ On a fēnix 8, with a Mac as the boat's computer:
 | What | Result |
 | --- | --- |
 | Writes a second with a response, one watch | 2 (2026-12-30) |
-| Writes a second without a response, one watch | 21 to 40, about 35 on average, none lost of about 1,050 (2026-12-30) |
+| Writes a second without a response, one watch | 21 to 40, about 35 on average; none lost in range, 9 lost around one 20 s silence (2026-12-30) |
 | Writes a second without a response, three watches | not measured |
 | Confirmations reach the watch as notifications | not measured |
 | Range, computer below deck, wrist at the helm and at the bow | not measured |
