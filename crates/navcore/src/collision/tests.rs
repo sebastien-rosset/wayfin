@@ -370,3 +370,42 @@ fn values_follow_every_ten_seconds_also_while_it_clears() {
     watch.at(12, own(0.0), &[ship(-500.0, 5.0, 12)]);
     assert!((value(&watch.of(CPA).unwrap(), "distance") - 500.0).abs() < 10.0);
 }
+
+// SPEC-0108, criterion 14.
+#[test]
+fn every_assessed_target_has_its_approach_dangerous_or_not() {
+    let mut watch = Watch::default();
+    // 20 km ahead, 2000 s from the closest approach: no danger.
+    watch.at(1, own(5.0), &[ship(20_000.0, 5.0, 1)]);
+    assert_eq!(watch.live(), []);
+    let approaches = watch.assessor.approaches().load();
+    let approach = approaches.get(&SHIP).expect("assessed");
+    assert!((approach.distance - 20_000.0).abs() < 100.0);
+    assert!(approach.cpa < 50.0);
+    assert!((approach.tcpa.expect("closing") - 2000.0).abs() < 20.0);
+    assert_eq!(approach.at, secs(1));
+    // Alongside at the same speed there is no time to the closest approach.
+    watch.at(2, own(-5.0), &[ship(500.0, 5.0, 2)]);
+    let approaches = watch.assessor.approaches().load();
+    assert_eq!(approaches.get(&SHIP).expect("assessed").tcpa, None);
+}
+
+// SPEC-0108, criterion 14.
+#[test]
+fn what_cannot_be_assessed_has_no_approach() {
+    let mut watch = Watch::default();
+    watch.at(1, own(5.0), &[ship(4000.0, 5.0, 1)]);
+    assert!(watch.assessor.approaches().load().contains_key(&SHIP));
+    // No own position.
+    watch.at(2, None, &[ship(4000.0, 5.0, 2)]);
+    assert!(watch.assessor.approaches().load().is_empty());
+    // The target fell silent.
+    watch.at(3, own(5.0), &[ship(4000.0, 5.0, 3)]);
+    watch.at(300, own(5.0), &[ship(4000.0, 5.0, 3)]);
+    assert!(watch.assessor.approaches().load().is_empty());
+    // A base station does not move and is no vessel.
+    let mut station = ship(4000.0, 0.0, 301);
+    station.kind = Kind::BaseStation;
+    watch.at(301, own(5.0), &[station]);
+    assert!(watch.assessor.approaches().load().is_empty());
+}

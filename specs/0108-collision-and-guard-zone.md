@@ -50,6 +50,12 @@ acknowledged is removed; one that nobody has acknowledged stays.
 under 0.25 m/s needs no course) for 30 s, one `ais.not-watching`
 caution says that collision is not being assessed.
 
+**What a client reads.** `engine-api` gives, for every target assessed for CPA, the distance to it now,
+the distance at the closest point of approach and the time until it (none when the two do not move
+relative to each other; negative once it has passed), and when it was worked out. A target that cannot be
+assessed has none: no last value is kept for one whose position, or the own vessel's, is no longer fresh.
+The values are of the last assessment, at most a second old, and there are none once the engine has failed.
+
 Own vessel, aids to navigation and base stations are not assessed for CPA or lost. Distress beacons are
 SPEC-0114's, the ring included.
 
@@ -70,6 +76,9 @@ SPEC-0114's, the ring included.
 11. A property test: no target values make the calculation panic or give a NaN.
 12. **Given** an own position and no own speed or course, **then** `ais.not-watching` as with no position.
 13. **Given** an acknowledged alert of a target that the store drops, **then** it is removed.
+14. **Given** an assessable target, dangerous or not, **then** a client of `engine-api` reads its distance,
+    CPA and TCPA; **when** it or the own vessel can no longer be assessed, or it is no vessel, **then** it
+    has none.
 
 ## Budgets
 
@@ -91,7 +100,6 @@ Assessment runs once a second. Proposed limit, checked by a benchmark: under 5 m
 - Condition sets that widen the limits at night or in fog: #20.
 - Drawn guard sectors and zones: #413. Screens and the target list: their specs.
 - The COLREGs duty of each vessel, and advice on what to do.
-- CPA and TCPA of every target as values a client can read: #419.
 
 ## Decisions
 

@@ -221,6 +221,24 @@ fn a_client_reads_how_many_alerts_were_refused() {
     assert_eq!(view.alerts().len(), 256);
 }
 
+// SPEC-0108, criterion 14.
+#[test]
+fn a_client_reads_the_approach_of_a_target_that_is_no_danger() {
+    let data = data("approach");
+    let (listener, address) = listener();
+    connect(&data, "ais", &tcp(&address));
+    let engine = engine::start(&data).expect("it starts");
+    let mut stream = accept(&listener);
+    let text = sentence('$', RMC) + &ais(211_000_001);
+    stream.write_all(text.as_bytes()).expect("write");
+    let view = wait("the approach", Duration::from_secs(5), || {
+        Some(engine.read()).filter(|view| view.approach(211_000_001).is_some())
+    });
+    let approach = view.approach(211_000_001).expect("assessed");
+    assert!(approach.distance > 0.0 && approach.cpa <= approach.distance + 1.0);
+    assert_eq!(view.approach(211_000_002), None);
+}
+
 // SPEC-0142: what is read from a connection says so, and one sentence's values are one observation.
 #[test]
 fn what_an_input_gives_says_so_and_one_sentence_is_one_observation() {

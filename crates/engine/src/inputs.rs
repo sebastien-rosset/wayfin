@@ -39,7 +39,7 @@ use navcore::active_course::{DEFAULT_ARRIVAL_RADIUS, Fix, Navigator};
 use navcore::alerts::{Alerts, AlertsCell, Raise, RefusedCell};
 use navcore::anchor::{Watch, Watcher};
 use navcore::beacons::{Beacons, SILENT_AFTER, Sighting};
-use navcore::collision::{Assessor, Limits, Own};
+use navcore::collision::{ApproachCell, Assessor, Limits, Own};
 use navcore::date::DateKeeper;
 use navcore::datum::Datums;
 use navcore::device_alerts::{DeviceAlerts, Refused};
@@ -1274,6 +1274,11 @@ impl Pipeline {
     /// Where readers load the alerts (SPEC-0099).
     pub fn alerts(&self) -> AlertsCell {
         self.alerts.cell()
+    }
+
+    /// Where readers load how close each target will come (SPEC-0108).
+    pub fn approaches(&self) -> ApproachCell {
+        self.collision.approaches()
     }
 
     /// Where readers load the radar targets (SPEC-0182).
