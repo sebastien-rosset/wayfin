@@ -83,6 +83,11 @@ impl View {
         self
     }
 
+    /// How many times a new alert found no room in the list (SPEC-0099).
+    pub fn alerts_refused(&self) -> u64 {
+        0
+    }
+
     /// The same view with this anchor watch.
     #[must_use]
     pub fn with_anchor(mut self, anchor: Option<AnchorWatch>) -> Self {

@@ -67,6 +67,9 @@ struct Timing {
 /// The alerts, as readers see them, in the order they were raised.
 pub type AlertsCell = SnapshotCell<Vec<Alert>>;
 
+/// How many alerts there was no room for, as readers see it.
+pub type RefusedCell = SnapshotCell<u64>;
+
 /// The alert manager.
 #[derive(Debug)]
 pub struct Alerts {
@@ -306,6 +309,11 @@ impl Alerts {
     /// Alerts that there was no room for.
     pub fn refused(&self) -> u64 {
         self.refused
+    }
+
+    /// Where readers load [`Alerts::refused`].
+    pub fn refused_cell(&self) -> RefusedCell {
+        SnapshotCell::new(Arc::new(0))
     }
 
     /// Transitions dropped because nobody took them.
