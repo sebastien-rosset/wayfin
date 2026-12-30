@@ -323,13 +323,13 @@ fn seen(row: &Row<'_>, today: (u16, u8, u8)) -> Result<Header, ChartError> {
     Ok(header)
 }
 
-/// The day it is, by the system's clock, as year, month and day.
+/// The day that many days from now, by the system's clock, as year, month and day.
 #[must_use]
-pub fn today() -> (u16, u8, u8) {
+pub fn day_after(days: u64) -> (u16, u8, u8) {
     let seconds = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_secs());
-    civil(seconds / 86_400)
+    civil(seconds / 86_400 + days)
 }
 
 /// The date of the day that many days after 1970-01-01 (Howard Hinnant's `civil_from_days`).
@@ -999,7 +999,7 @@ impl Charts {
     ///
     /// A stored value is damaged, or the database failed.
     pub fn cells(&self) -> Result<Vec<Header>, ChartError> {
-        let today = today();
+        let today = day_after(0);
         let mut statement = self.connection.prepare(&format!("{CELLS} ORDER BY name"))?;
         let mut rows = statement.query([])?;
         let mut cells = Vec::new();
@@ -1036,7 +1036,7 @@ impl Charts {
     ) -> Result<(Vec<Found>, Vec<Header>), ChartError> {
         let view = self.connection.unchecked_transaction()?;
         let found = find_in(&view, area, classes, also, limit)?;
-        let today = today();
+        let today = day_after(0);
         let mut cells: Vec<Header> = Vec::new();
         for one in &found {
             // They come in the order of their cells.

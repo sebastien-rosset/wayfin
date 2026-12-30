@@ -1,14 +1,19 @@
 //! Chart compiler.
 
+use std::ffi::OsString;
 use std::io::Write as _;
 use std::path::Path;
 use std::process::ExitCode;
 
 use chart::report::{Line, write};
 use chart_compiler::compile::{CompileError, Report, compile, compile_each, imported};
+use chart_compiler::s63::{add_permits, permits, user_permit};
+use engine_api::PermitError;
 
-const USAGE: &str =
-    "usage: chart-compiler compile [--report] <exchange set folder> <data directory>";
+const USAGE: &str = "usage: chart-compiler compile [--report] <exchange set folder> <data directory>
+       chart-compiler user-permit <data directory>
+       chart-compiler add-permits <PERMIT.TXT> <data directory>
+       chart-compiler permits <data directory>";
 
 #[allow(clippy::print_stderr)]
 fn main() -> ExitCode {
@@ -16,6 +21,9 @@ fn main() -> ExitCode {
     let report = args.get(1).is_some_and(|arg| arg == "--report");
     if report {
         args.remove(1);
+    }
+    if let Some(done) = permit_command(&args) {
+        return done;
     }
     let [command, folder, data] = args.as_slice() else {
         eprintln!("{USAGE}");
@@ -47,6 +55,34 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// The commands about S-63 permits (SPEC-0218), answered in the lines of a report; none if the
+/// arguments are not one.
+fn permit_command(args: &[OsString]) -> Option<ExitCode> {
+    let lines = match args {
+        [command, data] if command == "user-permit" => user_permit(Path::new(data))
+            .map(|permit| permit.into_iter().map(Line::UserPermit).collect::<Vec<_>>()),
+        [command, data] if command == "permits" => permits(Path::new(data))
+            .map(|all| all.into_iter().map(Line::Permit).collect()),
+        [command, file, data] if command == "add-permits" => {
+            add_permits(Path::new(file), Path::new(data))
+                .map(|all| all.into_iter().map(Line::Record).collect())
+        }
+        _ => return None,
+    };
+    match lines {
+        Ok(lines) => {
+            for line in &lines {
+                say(line);
+            }
+            say(&Line::Done);
+        }
+        Err(PermitError::Credentials(why)) => say(&Line::Credentials(why)),
+        Err(PermitError::NotAPermitFile(why)) => say(&Line::NotAPermitFile(why)),
+        Err(error) => say(&Line::Store(error.to_string())),
+    }
+    Some(ExitCode::SUCCESS)
 }
 
 /// Writes one line of the report and sends it on at once.

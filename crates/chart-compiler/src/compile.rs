@@ -1,5 +1,6 @@
 //! Compiling an exchange set into the chart store (SPEC-0187), of S-57 or S-100 (SPEC-0208).
 
+mod protected;
 #[cfg(test)]
 mod tests;
 
@@ -10,13 +11,14 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use chart::model::{Behind, Header, Staleness};
-use database::chart::{Added, ChartError, Charts, MAX_FILE, Sources};
+use database::chart::{Added, ChartError, Charts, MAX_FILE, Protection, Sources};
 use engine_api::{ChartImported, ChartOutcome};
 
 use crate::s57::crc::crc32;
 use crate::s57::{CatalogueEntry, Identity, MAX_BYTES, Read, Refusal, Update, Warning};
 use crate::s100::catalogue::read_standalone;
 use crate::s100::signature::{self, Certificate, Judged, Signers};
+use crate::s63::Keys;
 use crate::{s57, s100, s101};
 
 /// Why a cell of the set was not taken.
@@ -225,6 +227,8 @@ struct Listed {
     compressed: bool,
     /// What the file, unpacked, has to pass, and who signed it (SPEC-0213).
     judged: Judged,
+    /// Set for a file of a protected cell (SPEC-0218).
+    opened: Option<protected::Held>,
 }
 
 /// The bytes of a listed file, unpacked if it is compressed; as [`read_most`] says of one that is
@@ -235,6 +239,9 @@ fn read_listed(root: &Path, listed: &Listed, most: usize) -> Option<Vec<u8>> {
 
 /// As [`read_listed`], whatever the file's signature says.
 fn read_unchecked(root: &Path, listed: &Listed, most: usize) -> Option<Vec<u8>> {
+    if let Some(held) = &listed.opened {
+        return held.plain.clone();
+    }
     if !listed.compressed {
         return read_most(root, &listed.file, most);
     }
@@ -298,6 +305,7 @@ fn cells(catalogue: Vec<CatalogueEntry>) -> BTreeMap<String, Files> {
             checksum: entry.checksum,
             compressed: false,
             judged: Judged::default(),
+            opened: None,
         };
         let cell = cells.entry(name).or_default();
         if number == 0 {
@@ -306,6 +314,7 @@ fn cells(catalogue: Vec<CatalogueEntry>) -> BTreeMap<String, Files> {
             cell.updates.insert(number, listed);
         }
     }
+    protected::without_signature_files(&mut cells);
     cells
 }
 
@@ -352,6 +361,7 @@ fn datasets(listed: Vec<s100::catalogue::Dataset>, signers: &Signers) -> BTreeMa
             checksum: None,
             compressed: dataset.compressed,
             judged: signers.judge(dataset.signature.as_ref()),
+            opened: None,
         };
         if number == 0 {
             cell.barred = why.or(cell.barred);
@@ -384,6 +394,7 @@ fn others(catalogue: &[CatalogueEntry]) -> Others {
                 checksum,
                 compressed: false,
                 judged: Judged::default(),
+                opened: None,
             };
             (split(&listed.file), listed)
         })
@@ -463,6 +474,7 @@ fn applied(
     stored: &Header,
     product: Product,
     later: &[(u32, &Listed)],
+    keys: Option<&Keys>,
 ) -> Result<Applied, ChartError> {
     let mut sources = match charts.sources(&stored.name) {
         Ok(sources) => sources,
@@ -478,7 +490,25 @@ fn applied(
         return Ok(damaged);
     };
     let new = read_updates(root, later.iter().copied(), MAX_BYTES);
-    let held = sources
+    // The files kept of a protected cell are as they were received.
+    let mut protection = charts.protection(&stored.name)?;
+    let (base_plain, plain) = match &protection {
+        Some(_) => {
+            let keys = keys.as_ref();
+            let Some(base_plain) = keys.and_then(|keys| keys.kept(&stored.name, &base)) else {
+                return Ok(damaged);
+            };
+            let plain: Sources = sources
+                .iter()
+                .filter_map(|(&number, bytes)| {
+                    Some((number, keys?.kept(&stored.name, bytes)?))
+                })
+                .collect();
+            (base_plain, plain)
+        }
+        None => (base.clone(), sources.clone()),
+    };
+    let held = plain
         .range(..=stored.update)
         .map(|(&number, bytes)| Update {
             number,
@@ -493,7 +523,7 @@ fn applied(
         }))
         .collect();
     // A base that no longer reads cannot take updates.
-    let Ok(Read { cell, warnings }) = product.read_cell(&base, None, &updates) else {
+    let Ok(Read { cell, warnings }) = product.read_cell(&base_plain, None, &updates) else {
         return Ok(damaged);
     };
     let why = cell.header().behind.map(|behind| behind.why);
@@ -505,13 +535,23 @@ fn applied(
             warnings,
         });
     }
-    sources.extend(
-        new.into_iter()
-            .filter_map(|(number, bytes, _)| Some((number, bytes?))),
-    );
+    for (number, bytes, _) in new {
+        let listed = later.iter().find(|(one, _)| *one == number);
+        let held = listed.and_then(|(_, listed)| listed.opened.as_ref());
+        if let Some(held) = held.filter(|_| bytes.is_some()) {
+            protection = protected::later_of(protection, held.permit.clone());
+        }
+        if let Some(bytes) = protected::kept_as(held, bytes) {
+            sources.insert(number, bytes);
+        }
+    }
     sources.retain(|&number, _| number <= to);
     sources.insert(0, base);
-    let outcome = match charts.add(&cell, &sources)? {
+    let added = match &protection {
+        Some(permit) => charts.add_protected(&cell, &sources, permit)?,
+        None => charts.add(&cell, &sources)?,
+    };
+    let outcome = match added {
         Added::Replaced => Outcome::Replaced,
         Added::New => Outcome::Added,
         Added::Older { marked } => Outcome::Older { marked },
@@ -531,6 +571,7 @@ fn updates_only(
     root: &Path,
     name: String,
     files: &Files,
+    keys: Option<&Keys>,
 ) -> Result<Entry, ChartError> {
     let identities: Vec<(u32, Option<Identity>)> = files
         .updates
@@ -574,7 +615,7 @@ fn updates_only(
     let done = if later.is_empty() {
         Applied::default()
     } else {
-        applied(charts, root, &stored, files.product, &later)?
+        applied(charts, root, &stored, files.product, &later, keys)?
     };
     // What the cell still lacks of this set.
     let reached = charts.header(&name)?.map_or(0, |header| header.update);
@@ -613,6 +654,7 @@ fn compile_cell(
     root: &Path,
     name: String,
     files: &Files,
+    keys: Option<&Keys>,
 ) -> Result<Entry, ChartError> {
     if files.product == Product::S57 && named_as_s101(&name) {
         return Ok(entry(name, NOT_THIS_PRODUCT));
@@ -631,7 +673,7 @@ fn compile_cell(
         };
         return Ok(entry(name, outcome));
     }
-    let mut done = compile_listed(charts, root, name, files)?;
+    let mut done = compile_listed(charts, root, name, files, keys)?;
     if matches!(done.outcome, Outcome::Added | Outcome::Replaced) {
         done.warnings.extend(signed(files));
     }
@@ -719,12 +761,13 @@ fn compile_listed(
     root: &Path,
     name: String,
     files: &Files,
+    keys: Option<&Keys>,
 ) -> Result<Entry, ChartError> {
     if let Some(why) = files.barred {
         return refused(charts, name, why);
     }
     let Some(base) = &files.base else {
-        return updates_only(charts, root, name, files);
+        return updates_only(charts, root, name, files, keys);
     };
     let Some(bytes) = read_listed(root, base, MAX_BYTES) else {
         let why = match read_unchecked(root, base, MAX_BYTES) {
@@ -760,8 +803,21 @@ fn compile_listed(
                 return Ok(entry(name, NOT_THIS_PRODUCT));
             }
             let update = header.update;
-            let held = held.into_iter().map(|(number, bytes, _)| (number, bytes));
-            let outcome = match charts.add(&cell, &kept(bytes, held.collect(), update)) {
+            let held: Vec<(u32, Option<Vec<u8>>)> = held
+                .into_iter()
+                .map(|(number, bytes, _)| {
+                    let as_held = files.updates.get(&number).and_then(|l| l.opened.as_ref());
+                    (number, protected::kept_as(as_held, bytes))
+                })
+                .collect();
+            let as_held = base.opened.as_ref();
+            let bytes = protected::kept_as(as_held, Some(bytes)).unwrap_or_default();
+            let sources = kept(bytes, held, update);
+            let added = match as_held.and_then(|held| held.permit.as_ref()) {
+                Some(permit) => charts.add_protected(&cell, &sources, permit),
+                None => charts.add(&cell, &sources),
+            };
+            let outcome = match added {
                 Ok(Added::New) => Outcome::Added,
                 Ok(Added::Replaced) => Outcome::Replaced,
                 Ok(Added::Older { marked }) => Outcome::Older { marked },
@@ -861,7 +917,7 @@ pub fn compile_each(
         .collect::<Result<Vec<_>, _>>()?;
     let mut charts = Charts::open(data)?;
     for set in sets {
-        set.compile(&mut charts, then)?;
+        set.compile(&mut charts, data, then)?;
     }
     Ok(())
 }
@@ -899,6 +955,7 @@ impl Set {
                             checksum: None,
                             compressed: support.compressed,
                             judged: signers.judge(support.signature.as_ref()),
+                            opened: None,
                         };
                         ((String::new(), name), listed)
                     })
@@ -918,8 +975,15 @@ impl Set {
         })
     }
 
-    fn compile(self, charts: &mut Charts, then: &mut dyn FnMut(Entry)) -> Result<(), CompileError> {
-        for (name, files) in self.cells {
+    fn compile(
+        self,
+        charts: &mut Charts,
+        data: &Path,
+        then: &mut dyn FnMut(Entry),
+    ) -> Result<(), CompileError> {
+        // Read when the first protected cell is met.
+        let mut keys: Option<Keys> = None;
+        for (name, mut files) in self.cells {
             let folder = files
                 .base
                 .iter()
@@ -928,7 +992,18 @@ impl Set {
                 .map(|listed| split(&listed.file).0)
                 .next()
                 .unwrap_or_default();
-            let entry = compile_cell(charts, &self.root, name, &files)?;
+            let protected = files.product == Product::S57
+                && protected::is_protected(charts, &self.root, &name, &files)?;
+            let refusal = if protected {
+                let keys = keys.get_or_insert_with(|| Keys::read(data));
+                protected::open(&self.root, &name, &mut files, keys)
+            } else {
+                None
+            };
+            if let Some(why) = refusal {
+                files.barred = Some(why);
+            }
+            let entry = compile_cell(charts, &self.root, name, &files, keys.as_ref())?;
             if matches!(entry.outcome, Outcome::Added | Outcome::Replaced) {
                 keep_files(charts, &self.root, &entry.name, &folder, &self.others)?;
             }

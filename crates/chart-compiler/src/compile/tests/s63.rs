@@ -41,7 +41,7 @@ const HW_ID: &str = "12345";
 
 const CELL_KEY: [u8; 5] = [0xC1, 0xCB, 0x51, 0x8E, 0x9C];
 const NEXT_KEY: [u8; 5] = [0x42, 0x15, 0x71, 0xCC, 0x66];
-const SIGNATURE_BASE: &str = "XX5TEST1/XXM5TEST1";
+const SIGNATURE_BASE: &str = "XX5TEST1/XXMTEST1";
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02X}")).collect()
@@ -76,9 +76,11 @@ fn signed(key: (&str, &str), bytes: &[u8]) -> (String, String) {
     let private = SigningKey::from_components(public, number(key.0)).unwrap();
     let hash = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA1_FOR_LEGACY_USE_ONLY, bytes);
     let signature = private.sign_prehash(hash.as_ref()).unwrap();
+    // Twenty bytes, as S-63 writes them; the numbers are held in whole words.
+    let digits = |bytes: &[u8]| hex(&bytes[bytes.len() - 20..]);
     (
-        hex(&signature.r().to_be_bytes()),
-        hex(&signature.s().to_be_bytes()),
+        digits(&signature.r().to_be_bytes()),
+        digits(&signature.s().to_be_bytes()),
     )
 }
 
@@ -354,8 +356,11 @@ fn an_expired_permit_takes_what_was_issued_in_time_and_says_so() {
     let report = dir.add(&[base_file(), update_file(), second]);
     assert_eq!(outcomes(&report), one(Outcome::Added));
     assert_eq!(dir.stored(), Some((3, 1, Some(Staleness::Missing))));
+    // The store goes on knowing of update 2. A boat that never met it has only the permit to say.
+    let dir = Dir::new();
+    dir.permitted("20261202");
     let report = dir.add(&[base_file(), update_file()]);
-    assert_eq!(outcomes(&report), one(Outcome::Replaced));
+    assert_eq!(outcomes(&report), one(Outcome::Added));
     assert_eq!(installed(&dir), Some(Staleness::PermitExpired));
     dir.permitted("99991231");
     assert_eq!(installed(&dir), None);

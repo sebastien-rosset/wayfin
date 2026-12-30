@@ -1,6 +1,7 @@
-//! SPEC-0198, criterion 6.
+//! SPEC-0198, criterion 6, and the lines about the permits of SPEC-0218, criterion 2.
 
 use engine_api::ChartOutcome as O;
+use engine_api::{ChartPermit, PermitImported, PermitState};
 use proptest::prelude::*;
 
 use super::*;
@@ -35,6 +36,7 @@ fn every_line_reads_back() {
         Staleness::Damaged,
         Staleness::OtherCell,
         Staleness::NewEdition,
+        Staleness::PermitExpired,
     ];
     let mut lines = vec![
         Line::Done,
@@ -50,6 +52,27 @@ fn every_line_reads_back() {
                 .into_iter()
                 .take(index % 3)
                 .collect(),
+        }));
+    }
+    lines.extend([
+        Line::UserPermit("66B5CBFD".into()),
+        Line::Credentials("s63.toml:\tnot TOML".into()),
+        Line::NotAPermitFile("no list".into()),
+        Line::Record(PermitImported {
+            cell: "XX\n5".into(),
+            refused: None,
+        }),
+        Line::Record(PermitImported {
+            cell: String::new(),
+            refused: Some("its checksum is not this system's".into()),
+        }),
+    ]);
+    for state in [PermitState::Valid, PermitState::Expiring, PermitState::Expired] {
+        lines.push(Line::Permit(ChartPermit {
+            cell: "XX5TEST1".into(),
+            server: String::new(),
+            expires: (2026, 12, 31),
+            state,
         }));
     }
     for line in lines {

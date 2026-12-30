@@ -7,6 +7,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use chart::model::{Behind, Cell, Header, Staleness, Value};
 use database::chart::{Charts, Sources};
+#[cfg(unix)]
+use engine_api::{ChartPermit, PermitError, PermitImported, PermitState};
 use engine_api::{
     ChartChange, ChartImportError, ChartImported, ChartOutcome, ChartQueryError, ChartRead,
 };
@@ -152,6 +154,47 @@ mod with_a_stand_in {
             "{stopped:?}"
         );
         assert!(began.elapsed() < std::time::Duration::from_secs(20));
+    }
+
+    #[test]
+    fn permits_are_asked_of_the_compiler() {
+        // SPEC-0218, criteria 1 and 2.
+        let dir = Dir::new();
+        let compiler = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/stand-in-compiler.sh");
+        let mut library = engine::chart_library(&dir.0, Some(&compiler));
+        assert_eq!(library.user_permit(), Ok(Some("ABC".into())));
+        let permit = ChartPermit {
+            cell: "A".into(),
+            server: "PM".into(),
+            expires: (2026, 1, 2),
+            state: PermitState::Expired,
+        };
+        assert_eq!(library.permits(), Ok(vec![permit]));
+        let record = |cell: &str, refused: Option<&str>| PermitImported {
+            cell: cell.into(),
+            refused: refused.map(str::to_owned),
+        };
+        assert_eq!(
+            library.add_permits(Path::new("good")),
+            Ok(vec![record("A", None), record("B", Some("no good"))])
+        );
+        assert_eq!(
+            library.add_permits(Path::new("notes")),
+            Err(PermitError::NotAPermitFile("no list".into()))
+        );
+        assert_eq!(
+            library.add_permits(Path::new("unknown")),
+            Err(PermitError::Credentials("none".into()))
+        );
+        assert_eq!(
+            library.add_permits(Path::new("no-store")),
+            Err(PermitError::Store("damaged".into()))
+        );
+        // One that is cut short is not taken for a whole answer.
+        assert!(matches!(
+            library.add_permits(Path::new("cut")),
+            Err(PermitError::Stopped(_))
+        ));
     }
 
     #[test]
