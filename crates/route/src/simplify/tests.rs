@@ -1151,3 +1151,96 @@ fn how_long_a_new_leg_is_does_not_depend_on_the_flat_map() {
         assert_eq!(cut.too_long(LegMethod::Rhumb, 0, 1), long);
     }
 }
+
+// --- SPEC-0175, criteria 12 and 13: above 75 degrees ------------------------------------------------
+
+/// How many new legs a search measured.
+fn legs_measured(line: &Line<'_>, tolerance: f64) -> usize {
+    let cut = Cut::new(line);
+    let forced = cut.forced(&[]);
+    let mut known = HashMap::new();
+    fewest(&cut, &forced, tolerance, &[], &mut all, Some(&mut known));
+    known.len()
+}
+
+// SPEC-0175, criterion 12.
+#[test]
+fn a_line_far_north_is_not_tried_leg_by_leg() {
+    // A coastal route of 400 points some 450 m apart, at 76 and at 83 degrees.
+    for latitude in [76.0, 83.0] {
+        let points: Vec<Point> = (0..400)
+            .map(|i| {
+                let i = f64::from(i);
+                let north = 0.004 * i + 0.001 * (i * 0.9).sin();
+                point(latitude + north / 4.0, 10.0 + 0.01 * i + 0.05 * (i / 20.0).sin())
+            })
+            .collect();
+        let legs = vec![LegMethod::Rhumb; points.len() - 1];
+        for legs in [Some(&legs[..]), None] {
+            let line = Line {
+                points: &points,
+                legs,
+            };
+            // Without the early stop every one of the 79 000 pairs is measured.
+            let measured = legs_measured(&line, 100.0);
+            assert!(measured < 30_000, "{latitude}: {measured}");
+        }
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(128))]
+
+    // SPEC-0175, criterion 13.
+    #[test]
+    fn stopping_early_changes_no_result_far_north_and_south(
+        points in walk(2..50),
+        latitude in 74.0..83.9f64,
+        south in any::<bool>(),
+        scale in 0.05..10.0f64,
+        kind in 0..3u8,
+        tolerance in 1.0..5_000.0f64,
+    ) {
+        let latitude = if south { -latitude } else { latitude };
+        let points = scaled(&points, latitude, scale);
+        if points.iter().all(|p| p.position.latitude_degrees().abs() < 84.0) {
+            let method = if kind == 1 { LegMethod::GreatCircle } else { LegMethod::Rhumb };
+            let legs = vec![method; points.len() - 1];
+            let line = Line { points: &points, legs: (kind > 0).then_some(&legs[..]) };
+            let kept = simplify(&line, tolerance, &[], &[], &mut all);
+            prop_assert_eq!(&kept, &exhaustive(&line, tolerance, &[], &[], &mut all));
+        }
+    }
+
+    // SPEC-0175, criterion 13: long legs that turn, where how legs bend counts most.
+    #[test]
+    fn stopping_early_changes_no_result_on_long_curves_far_north(
+        latitude in 75.0..82.0f64,
+        longitude in -180.0..180.0f64,
+        start in 0.0..360.0f64,
+        steps in prop::collection::vec((2_000.0..40_000.0f64, -0.3..0.3f64), 2..24),
+        circle in any::<bool>(),
+        tolerance in 1.0..3_000.0f64,
+    ) {
+        let mut here = at(latitude, longitude);
+        let mut course = start;
+        let mut points = vec![Point { position: here, time: None }];
+        for (length, wobble) in steps {
+            course += wobble;
+            let along = geodesy::Distance::from_metres(length);
+            let next = geodesic::direct(here, geodesy::Angle::from_degrees(course), along)
+                .expect("direct")
+                .end;
+            if next.latitude_degrees().abs() > 83.5 {
+                break;
+            }
+            here = next;
+            points.push(Point { position: here, time: None });
+        }
+        let method = if circle { LegMethod::GreatCircle } else { LegMethod::Rhumb };
+        let legs = vec![method; points.len().saturating_sub(1)];
+        let line = Line { points: &points, legs: Some(&legs) };
+        let kept = simplify(&line, tolerance, &[], &[], &mut all);
+        prop_assert_eq!(&kept, &exhaustive(&line, tolerance, &[], &[], &mut all));
+    }
+}
