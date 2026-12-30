@@ -25,6 +25,8 @@ The names are the SDK's devices. A quatix takes the build of the watch it shares
 | fēnix 7X, quatix 7X Solar | `fenix7x` |
 | epix (Gen 2), quatix 7 Sapphire | `epix2` |
 | epix Pro 47 mm, quatix 7 Pro | `epix2pro47mm` |
+| fēnix 6 Pro, quatix 6 | `fenix6pro` |
+| fēnix 6X Pro, quatix 6X | `fenix6xpro` |
 
 ## Set up once
 
