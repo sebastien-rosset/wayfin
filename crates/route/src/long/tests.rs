@@ -1,4 +1,4 @@
-//! SPEC-0232: a passage of a few kilometres, cut into pieces of one.
+//! SPEC-0233: a passage of a few kilometres, cut into pieces of one.
 
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 

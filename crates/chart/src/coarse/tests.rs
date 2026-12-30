@@ -1,4 +1,4 @@
-//! SPEC-0232, criteria 3 to 5: the coarse grid, in metres east and north of 50° N 10° E.
+//! SPEC-0233, criteria 3 to 5: the coarse grid, in metres east and north of 50° N 10° E.
 
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 

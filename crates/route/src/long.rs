@@ -1,4 +1,4 @@
-//! A passage too long to index whole (SPEC-0232): a coarse pass picks places on the way, and the
+//! A passage too long to index whole (SPEC-0233): a coarse pass picks places on the way, and the
 //! router solves the passage piece by piece.
 
 use chart::coarse::Coarse;
