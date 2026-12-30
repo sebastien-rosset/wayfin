@@ -1,8 +1,10 @@
 name: Garmin
 
 # Compiles the watch app for every device in its manifest (ADR-0043, #911). The SDK and device files
-# are behind a Garmin sign-in, so this needs an account kept for CI:
-#   secrets    GARMIN_USERNAME, GARMIN_PASSWORD
+# are behind a Garmin sign-in, so this needs an account kept for CI. The download tool cannot fill
+# in Garmin's sign-in form, so a person signs that account in through a browser
+# (`connect-iq-sdk-manager login`) and stores the file it saves:
+#   secret     GARMIN_TOKEN, the contents of ConnectIQ/token.json
 #   variable   GARMIN_AGREEMENT_HASH, of the licence a person read and accepts
 #              (`connect-iq-sdk-manager agreement view`)
 # Until the variable is set the job is skipped. Forks and Dependabot get no secrets, so it skips them.
@@ -37,14 +39,15 @@ jobs:
       - uses: jdx/mise-action@v5
         with:
           version: 2026.12.14
-      - name: Accept the licence and sign in
+      - name: Accept the licence and restore the sign-in
         env:
-          GARMIN_USERNAME: ${{ secrets.GARMIN_USERNAME }}
-          GARMIN_PASSWORD: ${{ secrets.GARMIN_PASSWORD }}
+          GARMIN_TOKEN: ${{ secrets.GARMIN_TOKEN }}
           HASH: ${{ vars.GARMIN_AGREEMENT_HASH }}
         run: |
           connect-iq-sdk-manager agreement accept -H "$HASH"
-          connect-iq-sdk-manager login
+          umask 077
+          mkdir -p "$HOME/.Garmin/ConnectIQ"
+          printf '%s' "$GARMIN_TOKEN" > "$HOME/.Garmin/ConnectIQ/token.json"
       - name: Download the SDK and the devices
         run: mise run sdk:garmin
       # Only proves that the app compiles, so a key made for this run is enough.
