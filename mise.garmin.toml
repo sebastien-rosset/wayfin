@@ -20,7 +20,7 @@ usage = 'arg "[device]"'
 run = "python3 tools/garmin.py build ${usage_device:-}"
 
 [tasks."test:garmin"]
-description = "The watch app's unit tests in the Connect IQ simulator, which must be running"
+description = "Watch app unit tests, in the simulator"
 usage = 'arg "[device]"'
 run = "python3 tools/garmin.py test ${usage_device:-}"
 

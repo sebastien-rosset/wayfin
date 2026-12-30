@@ -10,10 +10,13 @@ import os
 import pathlib
 import subprocess
 import sys
+import time
 import xml.etree.ElementTree
 
 APP = pathlib.Path(__file__).resolve().parent.parent / "garmin"
 DEVICE = "fenix847mm"
+# How often the tests are tried, two seconds apart, while a simulator just started gets ready.
+TRIES = 15
 MANAGER = {
     "darwin": "Library/Application Support/Garmin/ConnectIQ",
     "win32": "AppData/Roaming/Garmin/ConnectIQ",
@@ -81,7 +84,26 @@ def passed(output: str) -> bool:
     )
 
 
-def run(kind: str, device: str, env, home, platform, execute=subprocess.run) -> None:
+def simulate(sdk, program: str, device: str, platform, execute, start, wait) -> None:
+    """Runs the unit tests, starting the simulator when none answers.
+
+    `monkeydo` gives a report only when it reaches a simulator, so a run with a report is final.
+    """
+    command = [tool(sdk, "monkeydo", platform), program, device, "-t"]
+    for attempt in range(TRIES):
+        done = execute(command, capture_output=True, text=True)
+        reported = any(line.strip().startswith(("PASSED", "FAILED")) for line in done.stdout.splitlines())
+        if reported:
+            break
+        if attempt == 0:
+            start([tool(sdk, "connectiq", platform)])
+        wait(2)
+    print(done.stdout, done.stderr, sep="")
+    if done.returncode != 0 or not passed(done.stdout):
+        raise Problem("the tests did not pass")
+
+
+def run(kind: str, device: str, env, home, platform, execute=subprocess.run, start=subprocess.Popen, wait=time.sleep) -> None:
     sdk = find_sdk(env, home, platform)
     key = find_key(env, home)
     known = products(APP / "manifest.xml")
@@ -92,10 +114,7 @@ def run(kind: str, device: str, env, home, platform, execute=subprocess.run) -> 
         raise Problem("the compiler failed")
     if kind == "test":
         program = str(APP / "bin" / f"{device}-test.prg")
-        done = execute([tool(sdk, "monkeydo", platform), program, device, "-t"], capture_output=True, text=True)
-        print(done.stdout, done.stderr, sep="")
-        if done.returncode != 0 or not passed(done.stdout):
-            raise Problem("the tests did not pass (is the simulator running? start `connectiq` first)")
+        simulate(sdk, program, device, platform, execute, start, wait)
 
 
 def main(argv=None) -> int:
