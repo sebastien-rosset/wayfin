@@ -19,6 +19,11 @@ description = "Compile the watch app for a device"
 usage = 'arg "[device]"'
 run = "python3 tools/garmin.py build ${usage_device:-}"
 
+[tasks."run:garmin"]
+description = "Open the watch app in the simulator (Ctrl-C ends)"
+usage = 'arg "[device]"'
+run = "python3 tools/garmin.py run ${usage_device:-}"
+
 [tasks."test:garmin"]
 description = "Watch app unit tests, in the simulator"
 usage = 'arg "[device]"'

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds and tests the Garmin watch app in garmin/ with the Connect IQ SDK (ADR-0043).
+"""Builds, runs and tests the Garmin watch app in garmin/ with the Connect IQ SDK (ADR-0043).
 
 The SDK is found from CONNECTIQ_SDK, or from the SDK the SDK Manager has as current. The signing
 key is CONNECTIQ_KEY, or ~/.Garmin/developer_key.der.
@@ -15,7 +15,7 @@ import xml.etree.ElementTree
 
 APP = pathlib.Path(__file__).resolve().parent.parent / "garmin"
 DEVICE = "fenix847mm"
-# How often the tests are tried, two seconds apart, while a simulator just started gets ready.
+# How often the simulator is tried, two seconds apart, while a simulator just started gets ready.
 TRIES = 15
 MANAGER = {
     "darwin": "Library/Application Support/Garmin/ConnectIQ",
@@ -79,8 +79,8 @@ def tool(sdk: pathlib.Path, name: str, platform: str) -> str:
 
 
 def compile_command(sdk, key, kind: str, device: str, platform: str) -> list[str]:
-    """monkeyc for one of: build (for a device), test, package (for the store)."""
-    name = {"build": f"{device}.prg", "test": f"{device}-test.prg", "package": "app.iq"}[kind]
+    """monkeyc for one of: build or run (for a device), test, package (for the store)."""
+    name = {"build": f"{device}.prg", "run": f"{device}.prg", "test": f"{device}-test.prg", "package": "app.iq"}[kind]
     command = [
         tool(sdk, "monkeyc", platform),
         "-f", str(APP / "monkey.jungle"),
@@ -123,6 +123,23 @@ def simulate(sdk, program: str, device: str, platform, execute, start, wait) -> 
         raise Problem("the tests did not pass")
 
 
+def show(sdk, program: str, device: str, platform, execute, start, wait) -> None:
+    """Loads the app into the simulator, starting it when none answers.
+
+    `monkeydo` stays attached while the app runs, so this returns when the app or simulator closes.
+    """
+    command = [tool(sdk, "monkeydo", platform), program, device]
+    for attempt in range(TRIES):
+        done = execute(command, capture_output=True, text=True)
+        if "Unable to connect" not in done.stdout + done.stderr:
+            print(done.stdout, done.stderr, sep="")
+            return
+        if attempt == 0:
+            start([tool(sdk, "connectiq", platform)])
+        wait(2)
+    raise Problem("the simulator did not answer")
+
+
 def run(kind: str, device: str, env, home, platform, execute=subprocess.run, start=subprocess.Popen, wait=time.sleep) -> None:
     sdk = find_sdk(env, home, platform)
     link_devices(home, platform)
@@ -136,15 +153,20 @@ def run(kind: str, device: str, env, home, platform, execute=subprocess.run, sta
     if kind == "test":
         program = str(APP / "bin" / f"{device}-test.prg")
         simulate(sdk, program, device, platform, execute, start, wait)
+    elif kind == "run":
+        program = str(APP / "bin" / f"{device}.prg")
+        show(sdk, program, device, platform, execute, start, wait)
 
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("kind", choices=["build", "test", "package"])
+    parser.add_argument("kind", choices=["build", "run", "test", "package"])
     parser.add_argument("device", nargs="?", default=DEVICE, help=f"a product of the manifest ({DEVICE})")
     args = parser.parse_args(argv)
     try:
         run(args.kind, args.device, os.environ, pathlib.Path.home(), sys.platform)
+    except KeyboardInterrupt:  # how a run in the simulator is ended
+        return 0
     except Problem as problem:
         print(problem, file=sys.stderr)
         return 1
