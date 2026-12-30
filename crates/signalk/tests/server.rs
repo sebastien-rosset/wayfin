@@ -131,6 +131,7 @@ fn route() -> Saved<Route> {
         id: Id::parse(ID).expect("an id"),
         revision: 1,
         data: Route {
+            profile: None,
             extras: Default::default(),
             name: "Home".to_owned(),
             note: "by the reef".to_owned(),

@@ -152,6 +152,7 @@ fn document() -> (Vec<Item<Waypoint>>, Vec<Item<Route>>) {
     let routes = vec![Item {
         id: Some(id('2')),
         data: Route {
+            profile: None,
             extras: Default::default(),
             name: "Home".to_owned(),
             note: String::new(),
@@ -419,4 +420,35 @@ fn only_an_id_of_our_own_namespace_is_taken_and_a_refusal_says_why() {
         Refused::TooManyTracks.to_string(),
         "the file holds more than 1000 tracks"
     );
+}
+
+#[test]
+fn a_routes_profile_comes_back_from_a_file_that_is_written() {
+    // SPEC-0103, criterion 21.
+    let file = read_body(r#"<rte><name>r</name><rtept lat="1" lon="2"/></rte>"#);
+    let mut routes = file.routes.clone();
+    assert_eq!(routes[0].data.profile, None);
+    routes[0].data.profile = Some("cruise-2".to_owned());
+    let again = read(write(&[], &routes).as_bytes()).expect("read");
+    assert_eq!(again.routes, routes);
+    routes[0].data.profile = Some("no such thing".to_owned());
+    let refused = read(write(&[], &routes).as_bytes()).expect("read");
+    assert_eq!((refused.routes.len(), refused.skipped.len()), (0, 1));
+}
+
+#[test]
+fn a_profile_is_taken_only_from_our_own_namespace_and_from_the_route_itself() {
+    // SPEC-0103, criterion 21.
+    let body = |namespace: &str, of_route: &str, of_point: &str| {
+        format!(r#"<rte><name>r</name>{of_route}<rtept lat="1" lon="2">{of_point}</rtept></rte>"#)
+            .replace("NS", namespace)
+    };
+    let element = r#"<extensions><o:profile xmlns:o="NS">cruise</o:profile></extensions>"#;
+    let profile = |body: String| read_body(&body).routes[0].data.profile.clone();
+    assert_eq!(
+        profile(body(NAMESPACE, element, "")).as_deref(),
+        Some("cruise")
+    );
+    assert_eq!(profile(body("urn:other", element, "")), None);
+    assert_eq!(profile(body(NAMESPACE, "", element)), None);
 }

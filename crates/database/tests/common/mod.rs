@@ -27,6 +27,7 @@ pub fn waypoint(name: &str, latitude: f64, longitude: f64) -> Waypoint {
 
 pub fn route(name: &str, points: &[(f64, f64)]) -> Route {
     Route {
+        profile: None,
         extras: Default::default(),
         name: name.to_owned(),
         note: String::new(),

@@ -153,6 +153,7 @@ fn a_client_gets_a_saved_route_with_fewer_points_and_nothing_changes() {
         .collect();
     let saved = library
         .add_route(&engine_api::Route {
+            profile: None,
             extras: Default::default(),
             name: "Home".to_owned(),
             note: String::new(),

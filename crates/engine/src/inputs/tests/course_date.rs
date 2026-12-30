@@ -36,6 +36,7 @@ fn followed(computer: i64) -> (Option<i64>, Option<i64>) {
         id: Id::parse(&"a".repeat(32)).expect("an id"),
         revision: 1,
         data: Route {
+            profile: None,
             extras: Default::default(),
             name: "North".to_owned(),
             note: String::new(),

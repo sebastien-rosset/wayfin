@@ -778,6 +778,7 @@ fn a_course_is_set_kept_over_a_restart_and_stopped() {
         margins: None,
     };
     let plan = Route {
+        profile: None,
         extras: Default::default(),
         name: "North".to_owned(),
         note: String::new(),

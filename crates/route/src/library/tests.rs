@@ -29,6 +29,7 @@ fn waypoint() -> Waypoint {
 
 fn route() -> Route {
     Route {
+        profile: None,
         extras: Default::default(),
         name: "Home".to_owned(),
         note: String::new(),
