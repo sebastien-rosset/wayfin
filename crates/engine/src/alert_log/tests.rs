@@ -46,4 +46,8 @@ fn a_change_of_values_alone_is_no_history() {
     assert!(takes(Change::Removed, 1.8, Priority::Caution));
     // Nothing is remembered of one that is gone.
     assert!(takes(Change::Updated, 1.8, Priority::Caution));
+    // A call that says something new is not a value that moved.
+    let mut called = entry(Change::Updated, 1.8, Priority::Caution);
+    called.alert.details.call = Some(Box::default());
+    assert!(kept.takes(&called));
 }

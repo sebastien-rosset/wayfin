@@ -580,3 +580,42 @@ fn taken_within_the_margin_it_stays_quiet_at_the_limit() {
     watch.during(15, 20, Some(2.9));
     assert!(watch.of(LIMIT).unwrap().acknowledged.is_some());
 }
+
+// SPEC-0110, criterion 23: what was taken is the last value told, not the first one after it.
+#[test]
+fn taken_while_the_value_is_gone_it_is_measured_from_the_last_one_told() {
+    let mut watch = Watch::new(shallow());
+    watch.during(1, 6, Some(2.8));
+    watch.during(7, 40, None);
+    acknowledge(&mut watch, 41);
+    watch.at(42, Some(1.0));
+    assert_eq!(watch.of(LIMIT).unwrap().acknowledged, None);
+}
+
+// SPEC-0110, criterion 24: the worst fall is still the worst after a restart.
+#[test]
+fn a_restart_keeps_the_worst_of_a_rate() {
+    let limit = Limit {
+        bound: Bound::Falls {
+            by: 1.0,
+            over: Duration::from_secs(60),
+        },
+        ..shallow()
+    };
+    let mut watch = Watch::new(limit.clone());
+    watch.at(1, Some(10.0));
+    watch.during(2, 8, Some(4.0));
+    let mut after = Watch {
+        monitor: Monitor::default(),
+        alerts: Alerts::default(),
+    };
+    let saved = watch.alerts.cell().load().to_vec();
+    after
+        .alerts
+        .restore(saved, watch.alerts.last_id(), secs(100));
+    after.monitor.set(&[limit], &mut after.alerts, secs(100));
+    after.at(101, Some(9.0));
+    after.during(162, 163, Some(9.0));
+    after.during(164, 170, Some(7.0));
+    assert_eq!(repeats(&after).worst, 4.0);
+}

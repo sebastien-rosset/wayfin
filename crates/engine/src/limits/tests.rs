@@ -152,10 +152,23 @@ fn a_limit_without_a_margin_has_one_for_its_value() {
         "path = \"navigation.headingTrue\"\nfrom = 1\nto = 2\n",
         5f64.to_radians(),
     );
-    // At most half the arc.
+    // At most a quarter of the arc, so that a value can be back inside by it.
     near(
         "path = \"navigation.headingTrue\"\nfrom = 1\nto = 1.1\n",
-        0.05,
+        0.025,
+    );
+    // Not a share of a number that is counted from far below it.
+    near(
+        "path = \"environment.outside.temperature\"\nbelow = 275\n",
+        2.0,
+    );
+    near(
+        "path = \"propulsion.main.coolantTemperature\"\nabove = 363\n",
+        2.0,
+    );
+    near(
+        "path = \"environment.outside.pressure\"\nbelow = 100000\n",
+        100.0,
     );
     near("path = \"a.b\"\nfalls = 400\nover = 60\n", 20.0);
     near(
