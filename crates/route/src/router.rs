@@ -11,7 +11,7 @@ mod water;
 use chart::model::Class;
 use engine_api::{
     Area, Binding, ChartQueryError, CheckLimits, CheckPoint, CheckedLeg, Clearance, CloseQuarters,
-    Finding, FindingKind, LegMethod, Limit, Margins, NoRoute, RouteCheck, RouteTiming,
+    Finding, FindingKind, LegMethod, Limit, Margins, NightBegins, NoRoute, RouteCheck, RouteTiming,
 };
 use geodesy::{Distance, Position, rhumb_line, sun};
 
@@ -41,9 +41,6 @@ const BEARINGS: u32 = 16;
 /// Metres in a degree of latitude.
 const DEGREE: f64 = 111_120.0;
 
-/// The height of the sun's centre at the almanac's sunset, in degrees.
-const SUNSET: f64 = -0.833;
-
 /// What is to be solved.
 #[derive(Debug, Clone, Copy)]
 pub struct Problem {
@@ -61,6 +58,8 @@ pub struct Problem {
     pub close: CloseQuarters,
     /// How much longer a way may be to stay in a dredged channel, as a part of its length.
     pub channel_preference: f64,
+    /// When night begins and ends.
+    pub night_begins: NightBegins,
     /// When it is sailed.
     pub timing: RouteTiming,
 }
@@ -135,6 +134,7 @@ impl Problem {
         sets::Margined {
             day: self.day,
             night: self.night,
+            night_begins: self.night_begins,
             minimum: self.minimum,
             close: self.close,
         }
@@ -151,7 +151,7 @@ impl Problem {
         } else {
             at.saturating_add(passed)
         };
-        if sun::elevation(place, time).degrees() < SUNSET {
+        if sun::elevation(place, time).degrees() < self.night_begins.sun_elevation_degrees() {
             self.night
         } else {
             self.day
@@ -199,7 +199,8 @@ fn checked(
     source: &dyn Source,
 ) -> Result<Checked, ChartQueryError> {
     let points = points_of(places);
-    let legs = timing::legs(&points, &problem.timing).ok_or(ChartQueryError::BadRequest)?;
+    let legs = timing::legs(&points, &problem.timing, problem.night_begins)
+        .ok_or(ChartQueryError::BadRequest)?;
     let wanted = |leg: usize| {
         if legs.get(leg).is_none_or(|leg| leg.night) {
             problem.night
@@ -452,7 +453,7 @@ pub fn solve(
     }
     // Whether the timing and the limits are allowed at all, before anything is built.
     let line = points_of(&[start, goal]);
-    if timing::legs(&line, &problem.timing).is_none() {
+    if timing::legs(&line, &problem.timing, problem.night_begins).is_none() {
         return Err(ChartQueryError::BadRequest);
     }
     let (from_start, from_goal) = match problem.clock() {

@@ -668,21 +668,6 @@ fn the_dark_starts_when_the_sun_is_down() {
     assert!((unlit(arriving, 2_400.0) - DAY.unlit_marks).abs() < 1e-9);
 }
 
-// SPEC-0197, criterion 9: the router takes the margins of the day until the profile's night.
-#[test]
-fn a_twilight_keeps_the_day_margins_for_longer() {
-    let departing = problem(RouteTiming::Departing {
-        at: sinks_below(-0.833) + 60_000,
-        speed: 2.0,
-    });
-    let civil = Problem {
-        night_begins: NightBegins::CivilTwilight,
-        ..departing
-    };
-    assert!((departing.limits(origin(), 0.0).unlit_marks - NIGHT.unlit_marks).abs() < 1e-9);
-    assert!((civil.limits(origin(), 0.0).unlit_marks - DAY.unlit_marks).abs() < 1e-9);
-}
-
 /// Criterion 5: with an arrival, the start is as dark as when it is left.
 #[test]
 fn an_arrival_after_dark_leaves_the_start_by_day() {
@@ -900,4 +885,19 @@ fn s101(number: u16) -> Code {
         }
         .into(),
     )
+}
+
+// SPEC-0197, criterion 9: the router takes the margins of the day until the profile's night.
+#[test]
+fn a_twilight_keeps_the_day_margins_for_longer() {
+    let departing = problem(RouteTiming::Departing {
+        at: sinks_below(-0.833) + 60_000,
+        speed: 2.0,
+    });
+    let civil = Problem {
+        night_begins: NightBegins::CivilTwilight,
+        ..departing
+    };
+    assert!((departing.limits(origin(), 0.0).unlit_marks - NIGHT.unlit_marks).abs() < 1e-9);
+    assert!((civil.limits(origin(), 0.0).unlit_marks - DAY.unlit_marks).abs() < 1e-9);
 }

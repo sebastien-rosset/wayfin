@@ -8,7 +8,8 @@ use config::Kind;
 use config::Literal;
 use config::document::{Document, DocumentType, Field, Record, TableField};
 use engine_api::{
-    BoatDimensions, CheckLimits, CloseQuarters, Margins, ProfileSettings, RoutingProfile,
+    BoatDimensions, CheckLimits, CloseQuarters, Margins, NightBegins, ProfileSettings,
+    RoutingProfile,
 };
 
 /// The id of the shipped profile.
@@ -78,7 +79,7 @@ macro_rules! settings {
         /// What a profile document is made of.
         pub const DOCUMENT: DocumentType = DocumentType {
             title: "routing profile",
-            fields: &[NAME, CABLE_MARGIN, CHANNEL_PREFERENCE, TRAFFIC_RULES, SOLVE_TIME_LIMIT, $(Field {
+            fields: &[NAME, CABLE_MARGIN, CHANNEL_PREFERENCE, TRAFFIC_RULES, SOLVE_TIME_LIMIT, NIGHT_BEGINS, $(Field {
                 name: stringify!($field),
                 kind: Kind::Number { unit: $unit, min: $min, max: $max },
                 required: false,
@@ -196,6 +197,24 @@ const CHANNEL_PREFERENCE: Field = Field {
                   length: 0 for no preference.",
 };
 
+/// The words of `night_begins`, and what each is.
+const TWILIGHTS: [(&str, NightBegins); 4] = [
+    ("sunset", NightBegins::Sunset),
+    ("civil", NightBegins::CivilTwilight),
+    ("nautical", NightBegins::NauticalTwilight),
+    ("astronomical", NightBegins::AstronomicalTwilight),
+];
+
+/// When night begins (ADR-0017). Not among the settings of the macro: it is one value for the day and
+/// the night.
+const NIGHT_BEGINS: Field = Field {
+    name: "night_begins",
+    kind: Kind::Choice(&["sunset", "civil", "nautical", "astronomical"]),
+    required: false,
+    default: Some(Literal::Text("sunset")),
+    description: "When the night begins and ends: at sunset, or at the end of a twilight.",
+};
+
 /// Whether the traffic rules are heeded (ADR-0042). Not among the settings of the macro: it is no
 /// number, and the night keeps the day's.
 const TRAFFIC_RULES: Field = Field {
@@ -297,6 +316,7 @@ fn profile(
         less_safe,
         settings: day,
         night,
+        night_begins: NightBegins::Sunset,
         minimum,
         close_quarters,
         solve_time_limit,
@@ -345,7 +365,7 @@ pub fn read(id: &str, text: &str) -> Result<RoutingProfile, Vec<String>> {
     let fields = &document.fields;
     let day = stated(fields);
     let minimum = sets::minimum(&day, document.table(sets::MINIMUM.name).first())?;
-    Ok(profile(
+    let mut read = profile(
         id,
         fields.text(NAME.name).unwrap_or_default(),
         day,
@@ -355,7 +375,16 @@ pub fn read(id: &str, text: &str) -> Result<RoutingProfile, Vec<String>> {
         fields
             .number(SOLVE_TIME_LIMIT.name)
             .unwrap_or(USUAL_SECONDS),
-    ))
+    );
+    let twilight = TWILIGHTS
+        .iter()
+        .find(|(word, _)| fields.text(NIGHT_BEGINS.name) == Some(word));
+    read.night_begins = twilight.map_or_else(NightBegins::default, |(_, begins)| *begins);
+    // A later night is a shorter one.
+    if read.night_begins != NightBegins::Sunset {
+        read.less_safe.push(NIGHT_BEGINS.name.to_owned());
+    }
+    Ok(read)
 }
 
 /// The limits of a route check: the boat's dimensions and the profile's margins.

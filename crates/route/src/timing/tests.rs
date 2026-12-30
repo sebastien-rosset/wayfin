@@ -213,5 +213,5 @@ fn a_twilight_begins_the_night_later() {
     // Half an hour after sunset is in civil twilight; well after it, only the later two are light.
     let dusk = "2026-12-22T00:30:00Z";
     assert_eq!(nights(dusk, NightBegins::Sunset), [true, true, true]);
-    assert_eq!(nights(dusk, NightBegins::NauticalTwilight)[0], false);
+    assert!(!nights(dusk, NightBegins::NauticalTwilight)[0]);
 }

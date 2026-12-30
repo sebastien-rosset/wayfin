@@ -141,6 +141,8 @@ Ordered by cost of changing later. Merging accepts them as written.
 | 2 | `route::profile::tests` | unit |
 | 3 to 6 | `route::timing::tests` | unit |
 | 7 | `crates/engine/tests/charts/profiles.rs` | integration |
+| 8 | `route::profile::tests` | unit |
+| 9 | `route::timing::tests`, `route::router::tests` | unit |
 
 ## Out of scope
 

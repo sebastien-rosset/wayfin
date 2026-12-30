@@ -9,6 +9,7 @@ fn margins(problem: &Problem) -> Margined {
     Margined {
         day: problem.day,
         night: problem.night,
+        night_begins: problem.night_begins,
         minimum: problem.minimum,
         close: problem.close,
     }

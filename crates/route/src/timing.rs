@@ -3,7 +3,9 @@
 #[cfg(test)]
 mod tests;
 
-use engine_api::{CheckPoint, CheckedLeg, MAX_CHECK_METRES, MAX_CHECK_POINTS, RouteTiming};
+use engine_api::{
+    CheckPoint, CheckedLeg, MAX_CHECK_METRES, MAX_CHECK_POINTS, NightBegins, RouteTiming,
+};
 use geodesy::{Position, sun};
 
 use crate::check::{leg, on};
@@ -17,9 +19,6 @@ const FASTEST: f64 = 50.0;
 /// The first instant after those of a timed check: 2100-01-01, in milliseconds since 1970.
 const END: i64 = 4_102_444_800_000;
 
-/// The height of the sun's centre at the almanac's sunset, in degrees.
-const SUNSET: f64 = -0.833;
-
 /// How often along a leg the sun is looked for, in seconds. It moves little more than a degree.
 const STEP: f64 = 300.0;
 
@@ -28,7 +27,11 @@ const STEP: f64 = 300.0;
 ///
 /// `None` when the speed or a time is not allowed, or the line is not one that is checked.
 #[must_use]
-pub fn legs(points: &[CheckPoint], timing: &RouteTiming) -> Option<Vec<CheckedLeg>> {
+pub fn legs(
+    points: &[CheckPoint],
+    timing: &RouteTiming,
+    night_begins: NightBegins,
+) -> Option<Vec<CheckedLeg>> {
     if !(2..=MAX_CHECK_POINTS).contains(&points.len()) {
         return None;
     }
@@ -81,7 +84,8 @@ pub fn legs(points: &[CheckPoint], timing: &RouteTiming) -> Option<Vec<CheckedLe
             let night = (0..=samples).any(|sample| {
                 let along = length * f64::from(sample) / f64::from(samples);
                 let place: Position = on(from, course, method, along).unwrap_or(from);
-                sun::elevation(place, departs + time(along)).degrees() < SUNSET
+                sun::elevation(place, departs + time(along)).degrees()
+                    < night_begins.sun_elevation_degrees()
             });
             sailed += length;
             CheckedLeg {

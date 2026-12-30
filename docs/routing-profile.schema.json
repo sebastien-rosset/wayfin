@@ -11,6 +11,7 @@
     "channel_preference": {"type": "number", "minimum": 0, "maximum": 1, "x-unit": "", "default": 1, "description": "How much longer a way may be to stay in a dredged channel, as a part of its length: 0 for no preference."},
     "traffic_rules": {"type": "boolean", "default": true, "description": "Heed traffic lanes, separation zones and lines. Off, routes and checks say nothing of them."},
     "solve_time_limit": {"type": "number", "minimum": 1, "maximum": 600, "x-unit": "s", "default": 600, "description": "The longest a route may be searched for."},
+    "night_begins": {"enum": ["sunset", "civil", "nautical", "astronomical"], "default": "sunset", "description": "When the night begins and ends: at sunset, or at the end of a twilight."},
     "under_keel": {"type": "number", "minimum": 0.1, "maximum": 50, "x-unit": "m", "default": 0.5, "description": "The clearance under the keel."},
     "overhead": {"type": "number", "minimum": 0.1, "maximum": 50, "x-unit": "m", "default": 1, "description": "The clearance above the mast."},
     "land": {"type": "number", "minimum": 1, "maximum": 3704, "x-unit": "m", "default": 50, "description": "The clearance from land and coastline."},

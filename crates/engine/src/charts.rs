@@ -148,6 +148,7 @@ impl ChartRead for Charts {
             goal: problem.goal,
             day: route::profile::limits(&boat, &profile.settings),
             night: route::profile::limits(&boat, &profile.night),
+            night_begins: profile.night_begins,
             minimum: profile.minimum,
             close: profile.close_quarters,
             timing: problem.timing,
@@ -199,6 +200,7 @@ impl ChartRead for Charts {
         let margins = route::sets::Margined {
             day: route::profile::limits(&boat, &profile.settings),
             night: route::profile::limits(&boat, &profile.night),
+            night_begins: profile.night_begins,
             minimum: profile.minimum,
             close: profile.close_quarters,
         };
