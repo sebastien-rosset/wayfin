@@ -15,8 +15,11 @@ fn tagged(tag: u8, parts: &[&[u8]]) -> Vec<u8> {
     let body = parts.concat();
     let mut out = vec![tag];
     let length = body.len();
+    // DER takes the shortest way of writing a length.
     if length < 128 {
         out.push(length as u8);
+    } else if length < 256 {
+        out.extend([0x81, length as u8]);
     } else {
         out.extend([0x82, (length >> 8) as u8, length as u8]);
     }

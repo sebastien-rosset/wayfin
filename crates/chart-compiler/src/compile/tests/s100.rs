@@ -355,6 +355,7 @@ fn a_compressed_cell_that_is_not_there_has_no_file() {
 fn the_updates_of_a_cell_are_held_to_a_size_together() {
     // Criterion 10.
     use crate::s100::archive::tests::zipped;
+    use crate::s100::signature::Judged;
     let dir = Dir::new();
     let packed = |name: &str, size| {
         std::fs::write(dir.0.join(name), zipped(name, &vec![b'x'; size], 8)).unwrap();
@@ -362,6 +363,7 @@ fn the_updates_of_a_cell_are_held_to_a_size_together() {
             file: name.to_owned(),
             checksum: None,
             compressed: true,
+            judged: Judged::default(),
         }
     };
     let plain = |name: &str, size| {
@@ -370,6 +372,7 @@ fn the_updates_of_a_cell_are_held_to_a_size_together() {
             file: name.to_owned(),
             checksum: None,
             compressed: false,
+            judged: Judged::default(),
         }
     };
     let sizes = |updates: &[super::super::Listed], most| -> Vec<Option<usize>> {

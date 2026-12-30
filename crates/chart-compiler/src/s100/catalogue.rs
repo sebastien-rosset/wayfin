@@ -1,13 +1,14 @@
 //! The exchange catalogue of an S-100 exchange set, `CATALOG.XML` (S-100 Part 17). Only what the
-//! compiler acts on is read; the digital signatures are not checked.
+//! compiler acts on is read; the signatures are checked where the files are (SPEC-0213).
 
 #[cfg(test)]
 mod tests;
 
 use quick_xml::XmlVersion;
-use quick_xml::events::Event;
+use quick_xml::events::{BytesStart, Event};
 use quick_xml::reader::Reader;
 
+use super::signature::{ECDSA, Signature};
 use crate::s57::{Damage, MAX_BYTES, Refusal};
 
 /// The most elements inside one another.
@@ -30,6 +31,8 @@ pub struct Dataset {
     pub cancellation: bool,
     /// The day of issue, when it is written as one.
     pub issued: Option<(u16, u8, u8)>,
+    /// The signature of the file as it is before compression.
+    pub signature: Option<Signature>,
 }
 
 /// A support file as the catalogue lists it.
@@ -39,6 +42,8 @@ pub struct Support {
     pub file: String,
     /// Whether it is compressed.
     pub compressed: bool,
+    /// The signature of the file as it is before compression.
+    pub signature: Option<Signature>,
 }
 
 /// What a catalogue lists.
@@ -48,6 +53,17 @@ pub struct Catalogue {
     pub datasets: Vec<Dataset>,
     /// The support files.
     pub support: Vec<Support>,
+    /// The identifier and base64 text of each certificate.
+    pub certificates: Vec<(String, String)>,
+}
+
+/// A signature of a file on its own, as `CATALOG.SIGN` holds it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Standalone {
+    /// The identifier and base64 text of each certificate.
+    pub certificates: Vec<(String, String)>,
+    /// The signature.
+    pub signature: Signature,
 }
 
 const DAMAGED: Refusal = Refusal::Damaged {
@@ -64,14 +80,44 @@ pub fn read_catalogue(bytes: &[u8]) -> Result<Catalogue, Refusal> {
     if bytes.len() > MAX_BYTES {
         return Err(Refusal::TooLarge);
     }
+    let found = walk(bytes, "S100_ExchangeCatalogue")?.found;
+    if found.datasets.is_empty() && found.support.is_empty() {
+        return Err(DAMAGED);
+    }
+    Ok(found)
+}
+
+/// Reads a signature of a file on its own.
+///
+/// # Errors
+///
+/// As [`read_catalogue`], or it holds no signature.
+pub fn read_standalone(bytes: &[u8]) -> Result<Standalone, Refusal> {
+    if bytes.len() > MAX_BYTES {
+        return Err(Refusal::TooLarge);
+    }
+    let walk = walk(bytes, STANDALONE)?;
+    let mut signature = walk.dataset.signature.ok_or(DAMAGED)?;
+    ECDSA.clone_into(&mut signature.algorithm);
+    Ok(Standalone {
+        certificates: walk.found.certificates,
+        signature,
+    })
+}
+
+/// What a document of the root element holds.
+fn walk(bytes: &[u8], root: &'static str) -> Result<Walk, Refusal> {
     let text = std::str::from_utf8(bytes).map_err(|_| DAMAGED)?;
     let mut reader = Reader::from_str(text.strip_prefix('\u{feff}').unwrap_or(text));
-    let mut walk = Walk::default();
+    let mut walk = Walk {
+        kind: root,
+        ..Walk::default()
+    };
     loop {
         match reader.read_event().map_err(|_| DAMAGED)? {
-            Event::Start(start) => walk.start(start.local_name().as_ref())?,
+            Event::Start(start) => walk.start(&start)?,
             Event::Empty(start) => {
-                walk.start(start.local_name().as_ref())?;
+                walk.start(&start)?;
                 walk.end();
             }
             Event::End(_) => walk.end(),
@@ -95,20 +141,19 @@ pub fn read_catalogue(bytes: &[u8]) -> Result<Catalogue, Refusal> {
             Event::Eof => break,
         }
     }
-    let found = walk.found;
     // A cut file must not pass for a shorter set.
-    if !walk.open.is_empty()
-        || !walk.root
-        || (found.datasets.is_empty() && found.support.is_empty())
-    {
+    if !walk.open.is_empty() || !walk.root {
         return Err(DAMAGED);
     }
-    Ok(found)
+    Ok(walk)
 }
 
 /// The elements that hold one listed file.
 const DATASET: &str = "S100_DatasetDiscoveryMetadata";
 const SUPPORT: &str = "S100_SupportFileDiscoveryMetadata";
+const STANDALONE: &str = "StandaloneDigitalSignature";
+/// The names that a signature of a file is written under.
+const SIGNATURES: [&str; 2] = ["S100_SE_SignatureOnData", "S100_SE_DigitalSignature"];
 
 #[derive(Default)]
 struct Walk {
@@ -117,15 +162,22 @@ struct Walk {
     text: String,
     dataset: Dataset,
     found: Catalogue,
+    /// The name that the root element is to have.
+    kind: &'static str,
+    /// The identifier of the certificate being read, and that of the signature's.
+    id: String,
+    signer: String,
 }
 
 impl Walk {
-    fn start(&mut self, name: &str) -> Result<(), Refusal> {
+    fn start(&mut self, start: &BytesStart<'_>) -> Result<(), Refusal> {
+        let name = start.local_name();
+        let name = name.as_ref();
         if self.open.len() >= MAX_DEPTH || name.len() > MAX_TEXT {
             return Err(DAMAGED);
         }
         if self.open.is_empty() {
-            if self.root || name != "S100_ExchangeCatalogue" {
+            if self.root || name != self.kind {
                 return Err(DAMAGED);
             }
             self.root = true;
@@ -133,9 +185,31 @@ impl Walk {
         if name == DATASET || name == SUPPORT {
             self.dataset = Dataset::default();
         }
+        // Anything but the file as it is: the signature of an archive or of an encrypted file.
+        let other = attribute(start, "dataStatus")?.is_some_and(|status| status != "unencrypted");
+        if name == "certificate" {
+            self.id = attribute(start, "id")?.unwrap_or_default();
+        } else if SIGNATURES.contains(&name) || name == "digitalSignature" {
+            self.signer = match attribute(start, "certificateRef")? {
+                Some(signer) if !other => signer,
+                _ => String::new(),
+            };
+        }
         self.open.push(name.to_owned());
         self.text.clear();
         Ok(())
+    }
+
+    fn signed(&mut self, value: &str) {
+        let certificate = std::mem::take(&mut self.signer);
+        if certificate.is_empty() {
+            return;
+        }
+        let signature = self.dataset.signature.get_or_insert_default();
+        if signature.value.is_empty() {
+            signature.certificate = certificate;
+            value.clone_into(&mut signature.value);
+        }
     }
 
     fn text(&mut self, text: &str) {
@@ -161,6 +235,19 @@ impl Walk {
                 self.dataset.cancellation = matches!(value, "cancellation" | "cancelled");
             }
             (Some(DATASET), "issueDate") => self.dataset.issued = day(value),
+            (Some("certificates"), "certificate") => {
+                let id = std::mem::take(&mut self.id);
+                self.found.certificates.push((id, value.to_owned()));
+            }
+            // The first of the file as it is; others may follow (clause 15-8.8).
+            (Some("digitalSignatureValue"), name) if SIGNATURES.contains(&name) => {
+                self.signed(value);
+            }
+            (Some(STANDALONE), "digitalSignature") => self.signed(value),
+            (Some(DATASET | SUPPORT), "digitalSignatureReference") => {
+                let algorithm = &mut self.dataset.signature.get_or_insert_default().algorithm;
+                value.clone_into(algorithm);
+            }
             // Also written by the name of the product specification.
             (Some("productSpecification"), "productIdentifier") => {
                 value.clone_into(&mut self.dataset.product);
@@ -178,12 +265,27 @@ impl Walk {
                     self.found.support.push(Support {
                         file: support.file,
                         compressed: support.compressed,
+                        signature: support.signature,
                     });
                 }
             }
             _ => {}
         }
     }
+}
+
+/// The value of an attribute, if the element has it.
+fn attribute(start: &BytesStart<'_>, name: &str) -> Result<Option<String>, Refusal> {
+    let Some(found) = start.try_get_attribute(name).map_err(|_| DAMAGED)? else {
+        return Ok(None);
+    };
+    let value = found
+        .normalized_value(XmlVersion::Implicit1_0)
+        .map_err(|_| DAMAGED)?;
+    if value.len() > MAX_TEXT {
+        return Err(DAMAGED);
+    }
+    Ok(Some(value.into_owned()))
 }
 
 /// A path as the file system takes it: a name may be written as a `file:` URI from the root,

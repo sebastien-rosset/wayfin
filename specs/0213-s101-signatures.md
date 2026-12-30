@@ -52,7 +52,7 @@ A certificate that is past its date does not refuse: the cells are reported with
    `CATALOG.SIGN` is refused.
 4. **Given** no installed certificate, **then** a set is added with `Unverified`, signed or not, and a
    file that does not match its signature is still refused.
-5. **Given** a certificate past its date, **then** what it signed is added with
+5. **Given** an installed certificate and a certificate past its date, **then** what it signed is added with
    `CertificateExpired`.
 6. **Given** an installed file that is not a certificate, **then** an S-100 set is refused.
 7. **Given** any bytes as a certificate, a signature or a `CATALOG.SIGN`, **then** there is no panic.

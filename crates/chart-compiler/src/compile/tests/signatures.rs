@@ -34,12 +34,11 @@ fn scheme(coordinated: bool, authority: bool, year: u8) -> Scheme {
 fn cell(edition: &'static str) -> Vec<u8> {
     let mut built = Built::new();
     built.edition = edition;
-    built.feature(
-        1,
-        "LandArea",
-        &[("fileReference", 1, 0, "file::NOTE.TXT")],
-        &[],
-    );
+    // The update changes no record.
+    if edition == "3.0" {
+        let note = [("fileReference", 1, 0, "file::NOTE.TXT")];
+        built.feature(1, "LandArea", &note, &[]);
+    }
     built.bytes()
 }
 
