@@ -49,6 +49,9 @@ mod loran;
 pub use loran::*;
 use loran::{decode_dcn, decode_glc, decode_gxa, decode_lcd, decode_oln};
 
+mod seatalk;
+pub use seatalk::*;
+
 mod vendor;
 pub use vendor::*;
 use vendor::{
@@ -1689,6 +1692,8 @@ pub enum Sentence {
     Pgrme(Pgrme),
     /// PGRMM (Garmin, map datum; SPEC-0125).
     Pgrmm(Pgrmm),
+    /// A SeaTalk datagram in `STALK` or `PSMDST` (SPEC-0215).
+    SeaTalk(SeaTalk),
     /// PNKEP,01 (NKE, target speed; SPEC-0125).
     Pnkep01(Pnkep01),
     /// PNKEP,02 (NKE, course on the next tack; SPEC-0125).
@@ -1821,6 +1826,7 @@ impl Sentence {
             Sentence::Dse(_) => "DSE",
             Sentence::Pgrme(_) => "GRME",
             Sentence::Pgrmm(_) => "GRMM",
+            Sentence::SeaTalk(_) => seatalk::SENTENCE_TYPE,
             Sentence::Pnkep01(_) => "NKEP,01",
             Sentence::Pnkep02(_) => "NKEP,02",
             Sentence::Pnkep03(_) => "NKEP,03",
@@ -1942,6 +1948,7 @@ impl Sentence {
             Sentence::Ack(x) => x.talker.as_str(),
             Sentence::Dsc(x) => x.talker.as_str(),
             Sentence::Dse(x) => x.talker.as_str(),
+            Sentence::SeaTalk(_) => seatalk::TALKER,
             Sentence::Pgrme(_)
             | Sentence::Pgrmz(_)
             | Sentence::Pashr(_)
@@ -1966,6 +1973,8 @@ impl Sentence {
 /// The field a [`ParseError`] is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Field {
+    /// A byte or a value of a SeaTalk datagram.
+    Datagram,
     /// UTC time.
     Time,
     /// Date.
@@ -3426,6 +3435,11 @@ pub fn parse(sentence: &str) -> Result<Sentence, ParseError> {
         .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
     {
         return Err(ParseError::InvalidAddress);
+    }
+
+    // SeaTalk datagrams, whose addresses are of no other sentence (SPEC-0215).
+    if address == "STALK" || address == "PSMDST" {
+        return seatalk::decode(&fields);
     }
 
     // A proprietary sentence: `P`, a three-character manufacturer code, then the manufacturer's own
