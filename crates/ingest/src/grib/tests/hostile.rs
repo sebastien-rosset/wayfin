@@ -221,10 +221,21 @@ fn crc32(bytes: &[u8]) -> u32 {
     !crc
 }
 
+/// A message of a test file that is decoded on its own: a wind component is made a gust, since one
+/// without the other is not returned and so never decoded.
+fn decodable(name: &str) -> Vec<u8> {
+    let message = message(name, 0);
+    if section(&message, 4)[9..11] == [2, 2] {
+        patch(&message, 4, 10, &[22])
+    } else {
+        message
+    }
+}
+
 /// SPEC-0219, criterion 9: an image inside a message cannot ask for more than the grid holds.
 #[test]
 fn an_image_that_claims_to_be_huge_is_refused() {
-    let png = message("packing-png", 0);
+    let png = decodable("packing-png");
     let mut seven = section(&png, 7);
     // After the section header: the signature (8), then IHDR's length, name, width and height.
     seven[21..25].copy_from_slice(&1_000_000_u32.to_be_bytes());
@@ -259,7 +270,8 @@ fn data_that_is_too_short_for_its_points_is_refused() {
         "ecmwf-wave",
         "packing-png",
     ] {
-        let good = message(name, 0);
+        let good = decodable(name);
+        assert_eq!(refusal(&good), None, "{name}");
         let mut parts = sections(&good);
         let seven = parts.iter_mut().find(|s| s[4] == 7).unwrap();
         seven.truncate(5 + (seven.len() - 5) / 4);
@@ -272,8 +284,8 @@ fn data_that_is_too_short_for_its_points_is_refused() {
 #[test]
 fn absurd_packing_parameters_do_not_panic() {
     for name in ["packing-simple", "packing-complex", "gfs-atmos", "gfs-wave"] {
-        let good = message(name, 0);
-        assert!(read(&good).is_ok(), "{name}");
+        let good = decodable(name);
+        assert_eq!(fields(&good).len(), 1, "{name}");
         let length = section(&good, 5).len();
         for at in 11..length {
             for byte in [0, 0x7F, 0x80, 0xFF] {

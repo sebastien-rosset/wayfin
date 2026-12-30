@@ -517,8 +517,8 @@ fn east_of(message: &[u8]) -> Vec<u8> {
     patch(message, 4, 10, &[2])
 }
 
-/// SPEC-0219, criterion 1: a GRIB2 message may repeat sections 4 to 7, as NOAA does for the two
-/// wind components.
+/// SPEC-0219, criteria 1 and 10: a GRIB2 message may repeat sections 4 to 7, as NOAA does for the
+/// two wind components.
 #[test]
 fn every_field_of_a_message_that_holds_several_is_read() {
     let east = sections(&message("packing-simple", 0));
@@ -532,7 +532,7 @@ fn every_field_of_a_message_that_holds_several_is_read() {
     }
 }
 
-/// SPEC-0219, criterion 3: bitmap indicator 254 repeats the bitmap defined before in the message.
+/// SPEC-0219, criteria 3 and 10: bitmap indicator 254 repeats the bitmap defined before in the message.
 #[test]
 fn a_repeated_bitmap_marks_the_same_points_missing() {
     let height = sections(&message("gfs-wave", 0));

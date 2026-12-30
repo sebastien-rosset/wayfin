@@ -47,10 +47,9 @@ A file is decoded one field at a time: the memory in use does not grow with the 
 
 ## Acceptance criteria
 
-Not implemented: #978
-
 1. **Given** fields of NOAA GFS, GFS-Wave and ECMWF open data, **then** their values, missing points,
-   positions, times and identity are those that ecCodes reads, within 0.00001 of the unit.
+   positions, times and identity are those that ecCodes reads, within 0.00001 of the unit, or the nearest
+   32-bit float, which is how values are kept.
 2. **Given** a field with complex packing (with or without spatial differencing), JPEG 2000, CCSDS,
    PNG or simple packing, **then** it is decoded.
 3. **Given** a point that the file marks as missing, **then** it is missing in the field, never zero or
@@ -59,16 +58,20 @@ Not implemented: #978
    each value is at the position the file gives it.
 5. **Given** wind components relative to the grid's axes, **then** on the grids above, whose axes are
    east and north, they are taken as they are. **Given** one component without the other for the same
-   grid and time, **then** neither is returned, and the report says so.
+   run, model, member, time (and interval) and grid, **then** neither is returned, and the report says
+   so.
 6. **Given** a quantity, level, grid or product outside the above, **then** that field is skipped, the
    rest are read, and the report counts what was skipped and why.
 7. **Given** a GRIB edition 1 file, or a file that is not GRIB, **then** it is refused and the reason
    says which.
 8. **Given** a file that ends early, a message whose end is not where its length says, a section
-   length that does not fit the message, a number of points over the limit or other than the grid's, or
-   a file over the size limit, **then** the whole file is refused.
+   length that does not fit the message, a number of points over the limit or other than the grid's,
+   compressed data that does not give every value, or a file over the size limit, **then** the whole
+   file is refused.
 9. **Given** any bytes, **then** nothing panics, and no allocation is larger than what the limit of
    points needs (fuzz target).
+10. **Given** a message that holds several fields, or a field that repeats the bitmap of the one
+    before, **then** each field is read.
 
 ## Budgets
 
@@ -88,6 +91,7 @@ of decoding a global 0.25° field of each packing.
 | 7 | `ingest/src/grib/tests/skipping.rs::an_edition_1_file_is_refused_as_edition_1`, `ingest/src/grib/tests/skipping.rs::a_file_that_is_not_grib_is_refused_as_not_grib` | unit |
 | 8 | `ingest/src/grib/tests/hostile.rs::a_file_that_ends_early_is_refused`, `ingest/src/grib/tests/hostile.rs::a_message_that_does_not_end_where_its_length_says_is_refused`, `ingest/src/grib/tests/hostile.rs::a_section_length_that_does_not_fit_the_message_is_refused`, `ingest/src/grib/tests/hostile.rs::a_number_of_points_other_than_the_grid_is_refused`, `ingest/src/grib/tests/hostile.rs::a_grid_whose_rows_times_columns_overflows_is_refused`, `ingest/src/grib/tests/hostile.rs::the_limit_of_points_is_6_500_000`, `ingest/src/grib/tests/hostile.rs::a_global_tenth_degree_grid_is_within_the_limits`, `ingest/src/grib/tests/hostile.rs::a_field_over_a_smaller_limit_of_points_is_refused`, `ingest/src/grib/tests/hostile.rs::a_file_over_the_size_limit_is_refused` | unit |
 | 9 | `ingest/src/grib/tests/hostile.rs::changed_bytes_never_panic`, `ingest/src/grib/tests/hostile.rs::cut_bytes_never_panic`, `ingest/src/grib/tests/hostile.rs::any_declared_length_never_panics`, `ingest/src/grib/tests/hostile.rs::rearranged_sections_never_panic`, `ingest/src/grib/tests/hostile.rs::any_bytes_never_panic`, `ingest/src/grib/tests/hostile.rs::absurd_packing_parameters_do_not_panic`, `ingest/src/grib/tests/hostile.rs::an_image_that_claims_to_be_huge_is_refused`, `ingest/src/grib/tests/hostile.rs::data_that_is_too_short_for_its_points_is_refused` | unit and property; fuzz target in `crates/ingest/fuzz` |
+| 10 | `ingest/src/grib/tests/reading.rs::every_field_of_a_message_that_holds_several_is_read`, `ingest/src/grib/tests/reading.rs::a_repeated_bitmap_marks_the_same_points_missing` | unit |
 
 The real fields are cut to a small area to keep the files small, and their source and licence are
 recorded as for other third-party data.

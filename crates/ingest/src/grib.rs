@@ -2,10 +2,16 @@
 //!
 //! All input is untrusted. A file is refused as a whole or read; nothing panics.
 
+use std::collections::HashSet;
+
 use geodesy::{Angle, Position};
 
+mod decode;
+mod message;
 #[cfg(test)]
 mod tests;
+
+use decode::Packed;
 
 /// The largest number of points one field may hold: a global 0.1° grid has 6,483,600.
 pub const MAX_POINTS: usize = 6_500_000;
@@ -123,8 +129,16 @@ pub struct Grid {
 impl Grid {
     /// The position of a point, or `None` outside the grid.
     #[must_use]
-    pub fn position(&self, _row: usize, _column: usize) -> Option<Position> {
-        None
+    pub fn position(&self, row: usize, column: usize) -> Option<Position> {
+        if row >= self.rows || column >= self.columns {
+            return None;
+        }
+        // Grids have far fewer than 2^52 rows or columns, so the casts are exact.
+        #[allow(clippy::cast_precision_loss)]
+        let (row, column) = (row as f64, column as f64);
+        let latitude = self.south.degrees() + row * self.latitude_step.degrees();
+        let longitude = self.west.degrees() + column * self.longitude_step.degrees();
+        Position::from_degrees(latitude, (longitude + 180.0).rem_euclid(360.0) - 180.0).ok()
     }
 }
 
@@ -148,7 +162,7 @@ pub struct Field {
 /// A file whose framing was checked. Its fields are decoded one at a time.
 #[derive(Debug)]
 pub struct Forecast<'a> {
-    _bytes: &'a [u8],
+    fields: Vec<Packed<'a>>,
     skipped: Vec<(Skip, usize)>,
 }
 
@@ -161,7 +175,7 @@ impl Forecast<'_> {
 
     /// The fields, decoded one at a time, in the order of the file.
     pub fn fields(&self) -> impl Iterator<Item = Result<Field, Refusal>> + '_ {
-        std::iter::empty()
+        self.fields.iter().map(Packed::decode)
     }
 }
 
@@ -179,6 +193,26 @@ pub fn read(bytes: &[u8]) -> Result<Forecast<'_>, Refusal> {
 /// # Errors
 ///
 /// Why the whole file is refused.
-pub fn read_with(_bytes: &[u8], _limits: Limits) -> Result<Forecast<'_>, Refusal> {
-    Err(Refusal::NotGrib)
+pub fn read_with(bytes: &[u8], limits: Limits) -> Result<Forecast<'_>, Refusal> {
+    if bytes.len() > limits.file_bytes {
+        return Err(Refusal::TooLarge);
+    }
+    let message::Contents {
+        mut fields,
+        mut skipped,
+    } = message::walk(bytes, limits)?;
+    // A wind component is only returned with the other one of its run, time and grid.
+    let components: HashSet<_> = fields.iter().filter_map(Packed::wind_key).collect();
+    let before = fields.len();
+    fields.retain(|field| {
+        field.wind_key().is_none_or(|mut key| {
+            key.northward = !key.northward;
+            components.contains(&key)
+        })
+    });
+    skipped.add(Skip::LoneWindComponent, before - fields.len());
+    Ok(Forecast {
+        fields,
+        skipped: skipped.into_counts(),
+    })
 }

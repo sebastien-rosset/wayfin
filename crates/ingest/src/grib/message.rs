@@ -1,0 +1,431 @@
+//! The framing and the headers of GRIB2 messages. Every length is checked against the bytes that
+//! are there before anything is read with it (ADR-0046).
+
+use super::decode::{Packed, Packing, Raster, Scan};
+use super::{Grid, Identity, Limits, Quantity, Refusal, Skip};
+use geodesy::Angle;
+
+/// What a file holds.
+pub(super) struct Contents<'a> {
+    pub fields: Vec<Packed<'a>>,
+    pub skipped: Skipped,
+}
+
+/// Counts of the fields that are not read.
+#[derive(Default)]
+pub(super) struct Skipped(Vec<(Skip, usize)>);
+
+impl Skipped {
+    pub fn add(&mut self, reason: Skip, count: usize) {
+        if count == 0 {
+            return;
+        }
+        match self.0.iter_mut().find(|(known, _)| *known == reason) {
+            Some((_, total)) => *total += count,
+            None => self.0.push((reason, count)),
+        }
+    }
+
+    pub fn into_counts(self) -> Vec<(Skip, usize)> {
+        self.0
+    }
+}
+
+/// The bytes of one section, read at octet offsets from its start.
+#[derive(Clone, Copy)]
+struct Section<'a>(&'a [u8]);
+
+impl<'a> Section<'a> {
+    fn bytes<const N: usize>(self, at: usize) -> Result<[u8; N], Refusal> {
+        self.0
+            .get(at..)
+            .and_then(|rest| rest.first_chunk::<N>())
+            .copied()
+            .ok_or(Refusal::Malformed)
+    }
+
+    fn u8(self, at: usize) -> Result<u8, Refusal> {
+        self.bytes::<1>(at).map(|[byte]| byte)
+    }
+
+    fn u16(self, at: usize) -> Result<u16, Refusal> {
+        self.bytes(at).map(u16::from_be_bytes)
+    }
+
+    fn u32(self, at: usize) -> Result<u32, Refusal> {
+        self.bytes(at).map(u32::from_be_bytes)
+    }
+
+    /// GRIB2 writes a negative number as its magnitude with the highest bit set.
+    fn signed(self, at: usize) -> Result<i64, Refusal> {
+        let raw = self.u32(at)?;
+        let magnitude = i64::from(raw & 0x7FFF_FFFF);
+        Ok(if raw >> 31 == 0 {
+            magnitude
+        } else {
+            -magnitude
+        })
+    }
+}
+
+/// Reads every message of a file.
+pub(super) fn walk(bytes: &[u8], limits: Limits) -> Result<Contents<'_>, Refusal> {
+    let mut contents = Contents {
+        fields: Vec::new(),
+        skipped: Skipped::default(),
+    };
+    let mut rest = bytes;
+    loop {
+        let first = rest.len() == bytes.len();
+        let starts = rest.len().min(4);
+        if rest.is_empty() || rest[..starts] != b"GRIB"[..starts] {
+            return Err(if first {
+                Refusal::NotGrib
+            } else {
+                Refusal::BadLength
+            });
+        }
+        match rest.get(7) {
+            Some(2) => {}
+            Some(1) => return Err(Refusal::Edition1),
+            Some(_) => return Err(Refusal::NotGrib),
+            None => return Err(Refusal::Truncated),
+        }
+        let header = rest.first_chunk::<16>().ok_or(Refusal::Truncated)?;
+        let mut length = [0; 8];
+        length.copy_from_slice(&header[8..]);
+        let length = usize::try_from(u64::from_be_bytes(length)).map_err(|_| Refusal::Truncated)?;
+        if length < 20 {
+            return Err(Refusal::BadLength);
+        }
+        let message = rest.get(..length).ok_or(Refusal::Truncated)?;
+        if !message.ends_with(b"7777") {
+            return Err(Refusal::BadLength);
+        }
+        read_message(header[6], &message[16..length - 4], limits, &mut contents)?;
+        rest = &rest[length..];
+        if rest.is_empty() {
+            return Ok(contents);
+        }
+    }
+}
+
+/// What the sections before a field's data have said.
+#[derive(Default)]
+struct State<'a> {
+    reference: Option<(u16, i64)>,
+    points: Option<usize>,
+    raster: Option<Raster>,
+    product: Option<Result<Product, Skip>>,
+    representation: Option<&'a [u8]>,
+    bitmap: Option<&'a [u8]>,
+    previous_bitmap: Option<&'a [u8]>,
+}
+
+fn read_message<'a>(
+    discipline: u8,
+    mut body: &'a [u8],
+    limits: Limits,
+    contents: &mut Contents<'a>,
+) -> Result<(), Refusal> {
+    let mut state = State::default();
+    let mut previous = 0;
+    while !body.is_empty() {
+        let length = Section(body).u32(0).map_err(|_| Refusal::BadLength)?;
+        let length = usize::try_from(length).map_err(|_| Refusal::BadLength)?;
+        if length < 5 {
+            return Err(Refusal::BadLength);
+        }
+        let (bytes, rest) = body.split_at_checked(length).ok_or(Refusal::BadLength)?;
+        body = rest;
+        let section = Section(bytes);
+        let number = section.u8(4)?;
+        let follows = match number {
+            1 => previous == 0,
+            2 => previous == 1 || previous == 7,
+            3 => matches!(previous, 1 | 2 | 7),
+            4 => previous == 3 || previous == 7,
+            5..=7 => previous == number - 1,
+            _ => false,
+        };
+        if !follows {
+            return Err(Refusal::Malformed);
+        }
+        previous = number;
+        match number {
+            1 => state.reference = Some(identification(section)?),
+            3 => {
+                let (points, raster) = grid(section, limits)?;
+                state.points = Some(points);
+                state.raster = raster;
+            }
+            4 => state.product = Some(product(discipline, section)?),
+            5 => state.representation = Some(bytes),
+            6 => match section.u8(5)? {
+                0 => {
+                    let points = state.points.ok_or(Refusal::Malformed)?;
+                    if bytes.len() != 6 + points.div_ceil(8) {
+                        return Err(Refusal::BadLength);
+                    }
+                    state.bitmap = Some(bytes);
+                    state.previous_bitmap = Some(bytes);
+                }
+                254 => {
+                    state.bitmap = Some(state.previous_bitmap.ok_or(Refusal::Malformed)?);
+                }
+                255 => state.bitmap = None,
+                // A bitmap that the centre defines elsewhere.
+                _ => state.bitmap = Some(&[]),
+            },
+            7 => field(&state, bytes, contents)?,
+            _ => {}
+        }
+    }
+    if previous == 7 {
+        Ok(())
+    } else {
+        Err(Refusal::Malformed)
+    }
+}
+
+/// Section 1: the originating centre and the reference time in Unix seconds.
+fn identification(section: Section<'_>) -> Result<(u16, i64), Refusal> {
+    Ok((section.u16(5)?, date_time(section, 12)?))
+}
+
+/// Unix seconds of a year (two octets), month, day, hour, minute and second.
+fn date_time(section: Section<'_>, at: usize) -> Result<i64, Refusal> {
+    let year = i64::from(section.u16(at)?);
+    let [month, day, hour, minute, second] = section.bytes::<5>(at + 2)?.map(i64::from);
+    if !(1..=12).contains(&month)
+        || !(1..=31).contains(&day)
+        || hour > 23
+        || minute > 59
+        || second > 60
+    {
+        return Err(Refusal::Malformed);
+    }
+    // Days since 1970-01-01 of a Gregorian date, with the year starting in March.
+    let year = if month <= 2 { year - 1 } else { year };
+    let of_era = year.rem_euclid(400);
+    let of_year = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
+    let day_of_era = of_era * 365 + of_era / 4 - of_era / 100 + of_year;
+    let days = year.div_euclid(400) * 146_097 + day_of_era - 719_468;
+    Ok(days * 86_400 + hour * 3_600 + minute * 60 + second)
+}
+
+const MICRO: i64 = 1_000_000;
+const TURN: i64 = 360 * MICRO;
+
+/// Section 3: the number of points and, for a grid that is read, where they are.
+fn grid(section: Section<'_>, limits: Limits) -> Result<(usize, Option<Raster>), Refusal> {
+    let points = usize::try_from(section.u32(6)?).map_err(|_| Refusal::BadPointCount)?;
+    if points == 0 || points > limits.points {
+        return Err(Refusal::BadPointCount);
+    }
+    let list_octets = section.u8(10)?;
+    if section.u16(12)? != 0 || list_octets != 0 {
+        return Ok((points, None));
+    }
+    let columns = section.u32(30)?;
+    let rows = section.u32(34)?;
+    if u64::from(columns) * u64::from(rows) != points as u64 {
+        return Err(Refusal::BadPointCount);
+    }
+    // Angles in other units than millionths of a degree, and offset points, are not read.
+    let basic = section.u32(38)?;
+    let scan = section.u8(71)?;
+    if (basic != 0 && basic != u32::MAX) || scan & 0x0F != 0 {
+        return Ok((points, None));
+    }
+    let columns = usize::try_from(columns).map_err(|_| Refusal::BadPointCount)?;
+    let rows = usize::try_from(rows).map_err(|_| Refusal::BadPointCount)?;
+    let scan = Scan(scan);
+    let (first_latitude, first_longitude) = (section.signed(46)?, section.signed(50)?);
+    let (last_latitude, last_longitude) = (section.signed(55)?, section.signed(59)?);
+    let (west, east) = if scan.westward() {
+        (last_longitude, first_longitude)
+    } else {
+        (first_longitude, last_longitude)
+    };
+    // The steps come from the ends, which are exact; an increment may be rounded or left out.
+    let step = |span: i64, count: usize, increment: u32| -> f64 {
+        // Counts are within the limit of points, so the casts are exact.
+        #[allow(clippy::cast_precision_loss)]
+        if count > 1 {
+            span as f64 / (count - 1) as f64
+        } else if increment == u32::MAX {
+            0.0
+        } else {
+            f64::from(increment)
+        }
+    };
+    let longitude_span = match (east - west).rem_euclid(TURN) {
+        0 => TURN,
+        span => span,
+    };
+    let latitude_span = (last_latitude - first_latitude).abs();
+    let longitude_step = step(longitude_span, columns, section.u32(63)?);
+    let latitude_step = step(latitude_span, rows, section.u32(67)?);
+    let south = first_latitude.min(last_latitude);
+    let north = first_latitude.max(last_latitude);
+    let order_fits = rows == 1 || (first_latitude < last_latitude) == scan.northward();
+    if south < -90 * MICRO || north > 90 * MICRO || !order_fits {
+        return Err(Refusal::Malformed);
+    }
+    let degrees = |micro: f64| Angle::from_degrees(micro / 1e6);
+    let west = (west + TURN / 2).rem_euclid(TURN) - TURN / 2;
+    // At most half a turn in millionths, so the casts are exact.
+    #[allow(clippy::cast_precision_loss)]
+    let grid = Grid {
+        south: degrees(south as f64),
+        west: degrees(west as f64),
+        latitude_step: degrees(latitude_step),
+        longitude_step: degrees(longitude_step),
+        rows,
+        columns,
+    };
+    Ok((points, Some(Raster { grid, scan })))
+}
+
+/// What section 4 says of a field that is read.
+#[derive(Clone, Copy)]
+struct Product {
+    quantity: Quantity,
+    process: u8,
+    member: Option<u8>,
+    /// Seconds from the reference time to the value, or to the start of its interval.
+    forecast: i64,
+    /// The end of the interval, in Unix seconds.
+    end: Option<i64>,
+}
+
+fn product(discipline: u8, section: Section<'_>) -> Result<Result<Product, Skip>, Refusal> {
+    // Templates 4.0 and 4.1 are at one time, 4.8 and 4.11 over an interval.
+    let (member_at, end_at) = match section.u16(7)? {
+        0 => (None, None),
+        1 => (Some(35), None),
+        8 => (None, Some(34)),
+        11 => (Some(35), Some(37)),
+        _ => return Ok(Err(Skip::Product)),
+    };
+    let quantity = match (discipline, section.u8(9)?, section.u8(10)?) {
+        (0, 2, 2) => Quantity::WindEastward,
+        (0, 2, 3) => Quantity::WindNorthward,
+        (0, 2, 22) => Quantity::Gust,
+        (0, 3, 0 | 1) => Quantity::Pressure,
+        (10, 0, 3) => Quantity::WaveHeight,
+        (10, 0, 10) => Quantity::PrimaryWaveDirection,
+        (10, 0, 14) => Quantity::MeanWaveDirection,
+        (10, 0, 11) => Quantity::PrimaryWavePeriod,
+        (10, 0, 15) => Quantity::MeanWavePeriod,
+        (10, 0, 34) => Quantity::PeakWavePeriod,
+        _ => return Ok(Err(Skip::Quantity)),
+    };
+    let surface = section.u8(22)?;
+    // 10 m above ground, whatever power of ten the value is written with.
+    let ten_metres = surface == 103 && {
+        let scale = section.u8(23)?;
+        let value = f64::from(section.u32(24)?);
+        let power = i32::from(scale & 0x7F) * if scale & 0x80 == 0 { -1 } else { 1 };
+        (value * 10_f64.powi(power) - 10.0).abs() < 1e-6
+    };
+    let level = match quantity {
+        Quantity::WindEastward | Quantity::WindNorthward => ten_metres,
+        Quantity::Gust => surface == 1 || ten_metres,
+        Quantity::Pressure => surface == 101,
+        _ => surface == 1 || surface == 101,
+    };
+    if !level {
+        return Ok(Err(Skip::Level));
+    }
+    let unit = match section.u8(17)? {
+        0 => 60,
+        1 => 3_600,
+        2 => 86_400,
+        10 => 3 * 3_600,
+        11 => 6 * 3_600,
+        12 => 12 * 3_600,
+        13 => 1,
+        // Months, years and longer have no fixed length.
+        _ => return Ok(Err(Skip::Product)),
+    };
+    Ok(Ok(Product {
+        quantity,
+        process: section.u8(13)?,
+        member: member_at.map(|at| section.u8(at)).transpose()?,
+        forecast: section.signed(18)? * unit,
+        end: end_at.map(|at| date_time(section, at)).transpose()?,
+    }))
+}
+
+/// Section 7 ends a field: check what belongs together and keep it for decoding.
+fn field<'a>(
+    state: &State<'a>,
+    data: &'a [u8],
+    contents: &mut Contents<'a>,
+) -> Result<(), Refusal> {
+    let (Some((centre, run)), Some(points), Some(product), Some(representation)) = (
+        state.reference,
+        state.points,
+        state.product,
+        state.representation,
+    ) else {
+        return Err(Refusal::Malformed);
+    };
+    let section = Section(representation);
+    let encoded = usize::try_from(section.u32(5)?).map_err(|_| Refusal::BadPointCount)?;
+    let template = section.u16(9)?;
+    let elsewhere = state.bitmap.is_some_and(<[u8]>::is_empty);
+    // With a bitmap, section 5 counts the points that have a value.
+    let present = match state.bitmap {
+        Some(bitmap) if !elsewhere => {
+            let bits = bitmap.get(6..).ok_or(Refusal::Malformed)?;
+            if bits.len() != points.div_ceil(8) {
+                return Err(Refusal::BadPointCount);
+            }
+            (0..points)
+                .filter(|&at| bits[at / 8] & (0x80 >> (at % 8)) != 0)
+                .count()
+        }
+        _ => points,
+    };
+    if !elsewhere && encoded != present {
+        return Err(Refusal::BadPointCount);
+    }
+    let product = match product {
+        Ok(product) => product,
+        Err(reason) => {
+            contents.skipped.add(reason, 1);
+            return Ok(());
+        }
+    };
+    let Some(raster) = state.raster else {
+        contents.skipped.add(Skip::Grid, 1);
+        return Ok(());
+    };
+    let packing = Packing::of(template);
+    let (Some(packing), false) = (packing, elsewhere) else {
+        contents.skipped.add(Skip::Product, 1);
+        return Ok(());
+    };
+    let start = run + product.forecast;
+    contents.fields.push(Packed {
+        identity: Identity {
+            centre,
+            process: product.process,
+            run,
+            member: product.member,
+        },
+        quantity: product.quantity,
+        valid: product.end.unwrap_or(start),
+        interval_start: product.end.map(|_| start),
+        raster,
+        packing,
+        encoded,
+        representation,
+        bitmap: state.bitmap,
+        data,
+    });
+    Ok(())
+}

@@ -15,6 +15,7 @@ workspace = true
 engine-api.workspace = true
 navcore.workspace = true
 geodesy.workspace = true
+grib.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
