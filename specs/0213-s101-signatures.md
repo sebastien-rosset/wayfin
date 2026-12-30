@@ -3,7 +3,7 @@
 - **Charter job:** Plan, Navigate
 - **Owner:** product owner
 - **Decision records:** ADR-0014, ADR-0023, ADR-0044
-- **Issues:** #883 (tracker #715). Changes SPEC-0208.
+- **Issues:** #883, #920 (tracker #715). Changes SPEC-0208.
 
 ## User story
 
@@ -44,6 +44,18 @@ A certificate that is past its date does not refuse: the cells are reported with
 An S-57 set is not signed. So that it cannot stand in for a signed cell, an S-57 cell that is named
 as an S-101 one (`101` first), by its file or inside it, is refused as another product.
 
+## Through `engine-api`
+
+A client can install the certificate from a file it names, and read the installed one: the name it
+was issued to, its last day, and whether that day is past. Installing copies the file to `IHO.PEM`,
+and replaces the one there only with a file that is a certificate.
+
+Each stored cell says whether who signed its data was established: `Verified`, `Unverified`, or
+`NotSigned` for an S-57 cell that is not protected, which carries no signature. A cell is `Verified`
+only if every file it was built from was: an update applied to an unverified cell leaves it
+unverified, and is reported as `Unverified`. Installing the certificate does not change stored
+cells; adding the set again does.
+
 ## Acceptance criteria
 
 1. **Given** an installed certificate and a set signed under it, directly or through a domain
@@ -61,6 +73,14 @@ as an S-101 one (`101` first), by its file or inside it, is refused as another p
 7. **Given** any bytes as a certificate, a signature or a `CATALOG.SIGN`, **then** there is no panic.
 8. **Given** an S-57 cell named as an S-101 one, **then** it is refused and the stored cell is as it
    was.
+9. **Given** a file that is a certificate, **when** a client installs it, **then** it is the
+   installed one and reading it gives the name it was issued to, its last day and whether that is
+   past. With none installed, reading says so.
+10. **Given** a file that is not a certificate or cannot be read, **then** installing it is refused
+    and the installed one is as it was.
+11. **Given** stored cells, **then** each says `Verified`, `Unverified` or `NotSigned`, as above.
+12. **Given** a cell added without the certificate, **when** a signed update is applied to it after
+    the certificate is installed, **then** it stays `Unverified` and is reported so.
 
 ## Budgets
 
@@ -84,10 +104,10 @@ None in `goals/budgets.toml`.
 | 8 | `chart-compiler::compile::tests::signatures` | unit |
 | 4 | `chart-compiler::compile::tests::signatures`; `chart-compiler::s100::signature::tests` | unit |
 | 7 | `chart-compiler::s100::signature::tests`; fuzz `s100_signature` | unit, fuzz |
+| 9, 10 | `chart-compiler::compile::tests::signatures`; `engine` `chart_library` | unit, integration |
+| 11, 12 | `chart-compiler::compile::tests::signatures`; `database` chart tests | unit |
 
 ## Out of scope
 
 - Revoked certificates: #919.
-- Installing the certificate through `engine-api`, and reading whether a stored cell was verified:
-  #920.
 - Encrypted datasets: #714.
