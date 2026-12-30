@@ -1,14 +1,17 @@
 //! The alerts on disk (SPEC-0214): what was saved is read at the start, and every change is written
 //! on a thread of its own, so that no disk delays an alert.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use database::alerts::{AlertStore, Entry, FILE, Saved};
-use engine_api::{AlertHistory, AlertHistoryError, AlertHistoryPage, AlertHistoryRequest};
+use engine_api::{
+    AlertHistory, AlertHistoryError, AlertHistoryPage, AlertHistoryRequest, AlertId, Change,
+    Condition, Priority, Values,
+};
 
 /// How long the writer waits before it tries again.
 const RETRY: Duration = Duration::from_secs(1);
@@ -28,8 +31,43 @@ pub enum Status {
     NotSaving(String),
 }
 
+/// What the history last took of each alert that is listed.
+#[derive(Debug, Default)]
+struct Kept(BTreeMap<AlertId, Held>);
+
+/// What of an alert, when it changes, is history.
+#[derive(Debug, PartialEq)]
+struct Held {
+    priority: Priority,
+    condition: Condition,
+    acknowledged: bool,
+    keys: Values,
+    text: Option<String>,
+}
+
+impl Kept {
+    /// Whether this is history: anything but an update that changes only values (SPEC-0214).
+    fn takes(&mut self, entry: &Entry) -> bool {
+        let alert = &entry.alert;
+        if entry.change == Change::Removed {
+            self.0.remove(&alert.id);
+            return true;
+        }
+        let held = Held {
+            priority: alert.priority,
+            condition: alert.condition,
+            acknowledged: alert.acknowledged.is_some(),
+            keys: alert.details.keys.clone(),
+            text: alert.details.text.clone(),
+        };
+        let before = self.0.insert(alert.id, held);
+        entry.change != Change::Updated || before.as_ref() != self.0.get(&alert.id)
+    }
+}
+
 #[derive(Debug)]
 struct Pending {
+    kept: Kept,
     saved: Option<Saved>,
     history: VecDeque<Entry>,
     stop: bool,
@@ -81,6 +119,7 @@ impl AlertLog {
         let blocked = refused.is_some();
         let shared = Arc::new(Shared {
             pending: Mutex::new(Pending {
+                kept: Kept::default(),
                 saved: None,
                 history: VecDeque::new(),
                 stop: false,
@@ -110,7 +149,11 @@ impl AlertLog {
     pub fn keep(&self, saved: Saved, history: impl IntoIterator<Item = Entry>) {
         let mut pending = lock(&self.shared);
         pending.saved = Some(saved);
-        pending.history.extend(history);
+        for entry in history {
+            if pending.kept.takes(&entry) {
+                pending.history.push_back(entry);
+            }
+        }
         let over = pending.history.len().saturating_sub(WAITING);
         pending.history.drain(..over);
         drop(pending);

@@ -139,7 +139,10 @@ fn a_limit_without_a_margin_has_one_for_its_value() {
         "path = \"environment.wind.speedApparent\"\nabove = 12\n",
         2.0 * 1852.0 / 3600.0,
     );
-    near("path = \"electrical.batteries.house.voltage\"\nbelow = 12\n", 0.6);
+    near(
+        "path = \"electrical.batteries.house.voltage\"\nbelow = 12\n",
+        0.6,
+    );
     near("path = \"a.b\"\nbelow = -20\n", 1.0);
     near(
         "path = \"environment.wind.angleApparent\"\nbelow = 0.5\n",
@@ -150,7 +153,10 @@ fn a_limit_without_a_margin_has_one_for_its_value() {
         5f64.to_radians(),
     );
     // At most half the arc.
-    near("path = \"navigation.headingTrue\"\nfrom = 1\nto = 1.1\n", 0.05);
+    near(
+        "path = \"navigation.headingTrue\"\nfrom = 1\nto = 1.1\n",
+        0.05,
+    );
     near("path = \"a.b\"\nfalls = 400\nover = 60\n", 20.0);
     near(
         "path = \"navigation.courseRhumbline.crossTrackError\"\nabove = 100\n",

@@ -5,8 +5,8 @@ use std::borrow::Cow;
 
 use engine_api::{
     Acknowledgement, Alert, AlertId, Call, CallCategory, CallFormat, Change, Condition, Details,
-    DistressNature, Expansion, Identity, Key, Monotonic, Origin, OtherDatum, Priority, Silence,
-    SourceId, Subject,
+    DistressNature, Expansion, Identity, Key, Monotonic, Origin, OtherDatum, Priority, Repeats,
+    Silence, SourceId, Subject,
 };
 use geodesy::Position;
 use serde_json::{Map, Value, json};
@@ -19,7 +19,7 @@ const PRIORITIES: [Priority; 4] = [
     Priority::Caution,
 ];
 const CONDITIONS: [Condition; 3] = [Condition::Active, Condition::Ended, Condition::Unknown];
-const CHANGES: [Change; 10] = [
+const CHANGES: [Change; 11] = [
     Change::Raised,
     Change::Updated,
     Change::Silenced,
@@ -30,6 +30,7 @@ const CHANGES: [Change; 10] = [
     Change::Ended,
     Change::Returned,
     Change::Removed,
+    Change::Worsened,
 ];
 const FORMATS: [CallFormat; 6] = [
     CallFormat::Distress,
@@ -184,6 +185,12 @@ fn details(details: &Details) -> Value {
         "text": details.text,
         "keys": keys,
         "call": details.call.as_deref().map(call),
+        "repeats": details.repeats.map(|r| json!([
+            r.times,
+            at(r.last),
+            float(r.worst),
+            r.acknowledged_excess.map(float),
+        ])),
     })
 }
 
@@ -283,6 +290,14 @@ fn undetails(record: &Value) -> Option<Details> {
         text: optional(record.get("text")?, text)?,
         keys,
         call: optional(record.get("call")?, uncall)?.map(Box::new),
+        repeats: optional(record.get("repeats")?, |r| {
+            Some(Repeats {
+                times: whole(r.get(0)?)?,
+                last: time(r.get(1)?)?,
+                worst: unfloat(r.get(2)?)?,
+                acknowledged_excess: optional(r.get(3)?, unfloat)?,
+            })
+        })?,
     })
 }
 

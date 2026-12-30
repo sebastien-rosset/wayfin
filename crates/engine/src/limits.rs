@@ -102,13 +102,11 @@ pub const DOCUMENT: DocumentType = DocumentType {
                 "Seconds past the limit before the alert.",
             ),
         ),
-        or(
-            Literal::Integer(0),
-            field(
-                "margin",
-                number(0.0),
-                "How far back over the limit ends the alert.",
-            ),
+        field(
+            "margin",
+            number(0.0),
+            "How far back over the limit ends the alert. Without it: 0.3 m on a depth, 2 kn on a \
+             wind speed, 5 degrees on an angle, else 5% of the limit.",
         ),
         or(
             Literal::Bool(false),
@@ -124,6 +122,32 @@ pub const DOCUMENT: DocumentType = DocumentType {
 
 fn wrong(why: &str) -> Vec<String> {
     vec![why.to_owned()]
+}
+
+/// Whether the last part of a path names an angle.
+fn is_angle(path: &str) -> bool {
+    let last = path.rsplit('.').next().unwrap_or(path);
+    ["heading", "courseOverGround", "roll", "pitch", "yaw"]
+        .iter()
+        .any(|start| last.starts_with(start))
+        || last.contains("angle")
+        || last.contains("Angle")
+}
+
+/// The margin of a limit that names none (SPEC-0110), so that a value that hovers at the limit
+/// is one alert.
+fn default_margin(path: &str, bound: Bound) -> f64 {
+    let angle = 5f64.to_radians();
+    match bound {
+        Bound::Outside { from, to } => angle.min((to - from).rem_euclid(TAU) / 2.0),
+        Bound::Falls { by, .. } | Bound::Rises { by, .. } => by * 0.05,
+        Bound::Below(_) | Bound::Above(_) if path.starts_with("environment.depth.") => 0.3,
+        Bound::Below(_) | Bound::Above(_) if path.starts_with("environment.wind.speed") => {
+            2.0 * 1852.0 / 3600.0
+        }
+        Bound::Below(_) | Bound::Above(_) if is_angle(path) => angle,
+        Bound::Below(limit) | Bound::Above(limit) => limit.abs() * 0.05,
+    }
 }
 
 /// The limit that the document of this name describes, or everything that is wrong with it, each as
@@ -163,7 +187,10 @@ pub fn read(name: &str, text: &str) -> Result<Limit, Vec<String>> {
             ));
         }
     };
-    let margin = fields.number("margin").unwrap_or(0.0);
+    let path = fields.text("path").unwrap_or_default();
+    let margin = fields
+        .number("margin")
+        .unwrap_or_else(|| default_margin(path, bound));
     let magnitude = fields.yes("magnitude").unwrap_or(false);
     let rate = matches!(bound, Bound::Falls { .. } | Bound::Rises { .. });
     if over.is_some() && !rate {
@@ -197,7 +224,7 @@ pub fn read(name: &str, text: &str) -> Result<Limit, Vec<String>> {
     };
     Ok(Limit {
         name: name.to_owned(),
-        path: fields.text("path").unwrap_or_default().to_owned(),
+        path: path.to_owned(),
         bound,
         priority,
         delay: Duration::from_secs(fields.integer("delay").unwrap_or(5).unsigned_abs()),
@@ -253,12 +280,15 @@ fn document(limit: &LimitSetting) -> String {
         // Not one a limit can have: the reading refuses it.
         Priority::Emergency => "emergency",
     };
+    let margin = limit
+        .margin
+        .map(|margin| format!("margin = {margin:?}\n"))
+        .unwrap_or_default();
     format!(
         "schema = 1\npath = {:?}\n{bounds}priority = \"{priority}\"\ndelay = {}\n\
-         margin = {:?}\nmagnitude = {}\n",
+         {margin}magnitude = {}\n",
         limit.path,
         limit.delay.as_secs(),
-        limit.margin,
         limit.magnitude,
     )
 }
@@ -301,7 +331,7 @@ pub fn write(data: &Path, limit: &LimitSetting) -> Result<String, LimitRefused> 
     if over.is_some_and(|over| over.subsec_nanos() != 0) {
         wrong.push("over: whole seconds".to_owned());
     }
-    if !limit.margin.is_finite() {
+    if limit.margin.is_some_and(|margin| !margin.is_finite()) {
         wrong.push("margin: not a finite number".to_owned());
     }
     if limit.delay.subsec_nanos() != 0 {

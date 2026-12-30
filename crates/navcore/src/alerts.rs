@@ -215,6 +215,40 @@ impl Alerts {
         id
     }
 
+    /// The alert of this identity, when there is one.
+    pub(crate) fn get(&self, identity: &Identity) -> Option<&Alert> {
+        self.list.get(self.find(identity)?)
+    }
+
+    /// Raises an alert that was taken off the list as the one it was, under `id`: it has returned
+    /// (SPEC-0110). With a live alert of the identity, or an id that was never given, this is
+    /// [`Alerts::raise`].
+    pub(crate) fn reopen(&mut self, id: AlertId, raise: Raise, at: Monotonic) -> Option<AlertId> {
+        let taken = self.list.iter().any(|a| a.id == id);
+        let new = self.find(&raise.identity).is_none() && !taken && id.0 <= self.last_id;
+        let put = if new {
+            self.add(id, Change::Returned, raise, at)
+        } else {
+            self.put(raise, at)
+        };
+        self.publish();
+        put
+    }
+
+    /// The producer says that an acknowledged condition got worse than what was taken: the alert is
+    /// to be acknowledged again.
+    pub(crate) fn worsened(&mut self, identity: &Identity, at: Monotonic) {
+        let found = self.find(identity);
+        if let Some(index) = found
+            && let Some(alert) = self.list.get_mut(index)
+            && alert.acknowledged.take().is_some()
+        {
+            alert.changed = at;
+            self.record(Change::Worsened, index);
+        }
+        self.publish();
+    }
+
     /// What the condition of the alert of this identity is, when there is one.
     pub(crate) fn condition(&self, identity: &Identity) -> Option<Condition> {
         let index = self.find(identity)?;
@@ -500,13 +534,18 @@ impl Alerts {
         if let Some(index) = self.find(&raise.identity) {
             return Some(self.put_again(index, raise, at));
         }
+        let id = AlertId(self.last_id.saturating_add(1));
+        self.add(id, Change::Raised, raise, at)
+    }
+
+    /// Adds an alert that is not on the list.
+    fn add(&mut self, id: AlertId, change: Change, raise: Raise, at: Monotonic) -> Option<AlertId> {
         if self.list.len() >= MAX_ALERTS && !self.make_room(raise.priority) {
             self.refused = self.refused.saturating_add(1);
             self.refused_cell.store(Arc::new(self.refused));
             return None;
         }
-        self.last_id = self.last_id.saturating_add(1);
-        let id = AlertId(self.last_id);
+        self.last_id = self.last_id.max(id.0);
         self.timing.insert(
             id,
             Timing {
@@ -527,7 +566,7 @@ impl Alerts {
             silence: None,
             escalated: None,
         });
-        self.record(Change::Raised, self.list.len() - 1);
+        self.record(change, self.list.len() - 1);
         Some(id)
     }
 

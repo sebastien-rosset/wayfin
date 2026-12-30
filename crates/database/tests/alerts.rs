@@ -80,6 +80,12 @@ fn full(id: u64) -> Alert {
             expansion: Expansion::Added,
             datum: Some(OtherDatum::Wgs72),
         })),
+        repeats: Some(engine_api::Repeats {
+            times: 3,
+            last: Monotonic::from_secs(6),
+            worst: 1.9,
+            acknowledged_excess: Some(0.4),
+        }),
     };
     alert.ended = Some(Monotonic::from_secs(7));
     alert.acknowledged = Some(Acknowledgement {

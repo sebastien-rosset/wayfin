@@ -568,3 +568,15 @@ fn a_restart_keeps_the_count_and_what_was_acknowledged() {
     after.at(102, Some(2.2));
     assert_eq!(after.of(LIMIT).unwrap().acknowledged, None);
 }
+
+// SPEC-0110, criterion 23: taken while the value hovers back over the limit.
+#[test]
+fn taken_within_the_margin_it_stays_quiet_at_the_limit() {
+    let mut watch = Watch::new(shallow());
+    watch.during(1, 6, Some(2.8));
+    watch.during(7, 10, Some(3.4));
+    acknowledge(&mut watch, 11);
+    watch.during(12, 14, Some(3.4));
+    watch.during(15, 20, Some(2.9));
+    assert!(watch.of(LIMIT).unwrap().acknowledged.is_some());
+}
