@@ -25,6 +25,12 @@ pub const ALARM_TCPA: &str = "alarm.tcpa";
 /// The key of the range within which a silent target is told.
 pub const ALARM_LOST_RANGE: &str = "alarm.lost_range";
 
+/// The key of how long a silence lasts.
+pub const ALARM_SILENCE: &str = "alarm.silence";
+
+/// The key of how long a warning waits to be acknowledged before it is an alarm.
+pub const ALARM_ESCALATION: &str = "alarm.escalation";
+
 /// The key of the radius of the guard zone.
 pub const ALARM_GUARD_RADIUS: &str = "alarm.guard_radius";
 
@@ -60,6 +66,17 @@ pub const DEFINITIONS: &[Definition] = &[
         description: "A vessel that will pass closer than this is an alarm.",
     },
     Definition {
+        key: ALARM_ESCALATION,
+        kind: Kind::Number {
+            unit: "s",
+            min: 60.0,
+            max: 300.0,
+        },
+        default: Some(Literal::Number(300.0)),
+        applies: Applies::AtOnce,
+        description: "A warning that nobody acknowledges for this long is an alarm.",
+    },
+    Definition {
         key: ALARM_GUARD_RADIUS,
         kind: Kind::Number {
             unit: "m",
@@ -80,6 +97,17 @@ pub const DEFINITIONS: &[Definition] = &[
         default: Some(Literal::Number(3704.0)),
         applies: Applies::AtOnce,
         description: "A vessel under way closer than this is missed when it is no longer heard.",
+    },
+    Definition {
+        key: ALARM_SILENCE,
+        kind: Kind::Number {
+            unit: "s",
+            min: 10.0,
+            max: 120.0,
+        },
+        default: Some(Literal::Number(30.0)),
+        applies: Applies::AtOnce,
+        description: "How long a silenced alert stays quiet.",
     },
     Definition {
         key: ALARM_TCPA,

@@ -27,10 +27,11 @@ pub const MAX_ALERTS: usize = 256;
 /// How many transitions wait to be taken at most.
 pub const MAX_TRANSITIONS: usize = 1024;
 
-/// How long a silence lasts.
+/// How long a silence lasts when the settings say nothing.
 pub const SILENCE: Duration = Duration::from_secs(30);
 
-/// How long a warning of the engine stays unacknowledged before it is an alarm.
+/// How long a warning of the engine stays unacknowledged before it is an alarm, when the settings
+/// say nothing.
 pub const ESCALATE_AFTER: Duration = Duration::from_secs(300);
 
 /// The kind of the caution for a source that another one took over from.
@@ -44,6 +45,24 @@ pub const ACTIONS: &str = "actions";
 
 /// The producer of the source cautions.
 pub const STORE: Origin = Origin::Engine(Cow::Borrowed("store"));
+
+/// The times of the alerts that the user may set (SPEC-0100).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Times {
+    /// How long a silence lasts.
+    pub silence: Duration,
+    /// How long a warning of the engine stays unacknowledged before it is an alarm.
+    pub escalate_after: Duration,
+}
+
+impl Default for Times {
+    fn default() -> Self {
+        Self {
+            silence: SILENCE,
+            escalate_after: ESCALATE_AFTER,
+        }
+    }
+}
 
 /// What a producer says is so.
 #[derive(Debug, Clone, PartialEq)]
@@ -83,6 +102,7 @@ pub struct Alerts {
     transitions: VecDeque<Transition>,
     refused: u64,
     refused_cell: RefusedCell,
+    times: Times,
     dropped_transitions: u64,
     cell: AlertsCell,
     /// Whether the list changed since it was published.
@@ -99,6 +119,7 @@ impl Default for Alerts {
             transitions: VecDeque::new(),
             refused: 0,
             refused_cell: SnapshotCell::new(Arc::new(0)),
+            times: Times::default(),
             dropped_transitions: 0,
             cell: SnapshotCell::new(Arc::new(Vec::new())),
             dirty: false,
@@ -107,6 +128,11 @@ impl Default for Alerts {
 }
 
 impl Alerts {
+    /// Takes the times in force. A silence that has begun keeps its end.
+    pub fn set_times(&mut self, times: Times) {
+        self.times = times;
+    }
+
     /// Where readers load the alerts.
     pub fn cell(&self) -> AlertsCell {
         self.cell.clone()
@@ -180,7 +206,7 @@ impl Alerts {
         Ok(())
     }
 
-    /// Quietens an alert for [`SILENCE`], for a person or a client. It stays to be acknowledged.
+    /// Quietens an alert for [`Times::silence`], for a person or a client. It stays to be acknowledged.
     /// Who may is not decided here (#317).
     pub fn silence(&mut self, id: AlertId, actor: &str, at: Monotonic) -> Result<(), NotSilenced> {
         let Some((index, alert)) = self.list.iter_mut().enumerate().find(|(_, a)| a.id == id)
@@ -196,7 +222,7 @@ impl Alerts {
         alert.silence = Some(Silence {
             actor: actor.to_owned(),
             at,
-            until: at.plus(SILENCE),
+            until: at.plus(self.times.silence),
         });
         alert.changed = at;
         self.record(Change::Silenced, index);
@@ -205,7 +231,7 @@ impl Alerts {
     }
 
     /// Does what is due: ends the silences whose time is up, and makes an alarm of each warning of
-    /// the engine that nobody acknowledged in [`ESCALATE_AFTER`].
+    /// the engine that nobody acknowledged in [`Times::escalate_after`].
     pub fn tick(&mut self, now: Monotonic) {
         for index in 0..self.list.len() {
             let Some(alert) = self.list.get(index) else {
@@ -221,7 +247,7 @@ impl Alerts {
                 && self
                     .timing
                     .get(&alert.id)
-                    .is_some_and(|t| now >= t.since.plus(ESCALATE_AFTER));
+                    .is_some_and(|t| now >= t.since.plus(self.times.escalate_after));
             if silence_over {
                 self.end_silence(index, now);
             }

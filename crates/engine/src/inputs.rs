@@ -37,7 +37,7 @@ use ingest::receive::{Gateway, Received, Rejection, Sentences};
 use ingest::stream::frame::Framing;
 use ingest::stream::replay::Speed;
 use navcore::active_course::{DEFAULT_ARRIVAL_RADIUS, Fix, Navigator};
-use navcore::alerts::{Alerts, AlertsCell, Raise, RefusedCell};
+use navcore::alerts::{Alerts, AlertsCell, Raise, RefusedCell, Times};
 use navcore::anchor::{Watch, Watcher};
 use navcore::beacons::{Beacons, SILENT_AFTER, Sighting};
 use navcore::collision::{ApproachCell, Assessor, Limits, Own};
@@ -1101,6 +1101,11 @@ impl Pipeline {
             .step(own, data.targets(), &mut self.alerts, now);
     }
 
+    /// The times of the alerts in force.
+    pub fn set_alert_times(&mut self, times: Times) {
+        self.alerts.set_times(times);
+    }
+
     /// The limits of the collision alarms in force.
     pub fn set_alarm_limits(&mut self, limits: Limits) {
         self.collision.set_limits(limits);
@@ -1746,6 +1751,11 @@ impl Inputs {
     ) -> Result<Handle, String> {
         spawn(id, endpoint, config, self.origin, self.sender.clone())
             .map_err(|error| error.to_string())
+    }
+
+    /// The times of the alerts in force (SPEC-0100).
+    pub fn set_alert_times(&mut self, times: Times) {
+        self.pipeline.set_alert_times(times);
     }
 
     /// The limits of the collision alarms in force (SPEC-0108).
