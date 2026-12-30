@@ -5,15 +5,23 @@ use std::ffi::OsStr;
 use std::io::{BufRead as _, BufReader, Read as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
+use std::time::Duration;
 
 use chart::report::{Line, read};
 use engine_api::{
     ChartChange, ChartImportError, ChartImported, ChartPermit, ChartQueryError, PermitError,
-    PermitImported,
+    PermitImported, Stop,
 };
 
 /// The most bytes that one line of a report may have.
 const MAX_LINE: u64 = 1 << 20;
+
+/// How many lines of a report are read before the client has taken them.
+const LINES_AHEAD: usize = 64;
+
+/// How often a stop is looked for while the compiler says nothing.
+const LOOK_EVERY: Duration = Duration::from_millis(100);
 
 /// The charts of one data directory, changed.
 #[derive(Debug)]
@@ -66,7 +74,16 @@ impl Library {
 }
 
 impl ChartChange for Library {
-    fn add_set(&mut self, folder: &Path) -> Result<Vec<ChartImported>, ChartImportError> {
+    fn add_set(
+        &mut self,
+        folder: &Path,
+        progress: &mut dyn FnMut(&ChartImported),
+        stop: &Stop,
+    ) -> Result<Vec<ChartImported>, ChartImportError> {
+        let mut done = Vec::new();
+        if stop.stopped() {
+            return Err(ChartImportError::Cancelled { done });
+        }
         let not_run = |error: std::io::Error| ChartImportError::NoCompiler(error.to_string());
         let mut child = Command::new(self.compiler().map_err(not_run)?)
             .args(["compile", "--report"])
@@ -76,14 +93,35 @@ impl ChartChange for Library {
             .stderr(Stdio::null())
             .spawn()
             .map_err(not_run)?;
-        let mut done = Vec::new();
-        let end = child.stdout.take().map(|out| report(out, &mut done));
+        // The report is read on a thread of its own, so that a stop is heard while the compiler
+        // says nothing.
+        let (send, lines) = mpsc::sync_channel(LINES_AHEAD);
+        if let Some(out) = child.stdout.take() {
+            std::thread::spawn(move || report(out, &send));
+        }
+        let end = loop {
+            if stop.stopped() {
+                // Neither can fail in a way that changes the answer.
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(ChartImportError::Cancelled { done });
+            }
+            match lines.recv_timeout(LOOK_EVERY) {
+                Ok(Line::Cell(cell)) => {
+                    progress(&cell);
+                    done.push(cell);
+                }
+                Ok(end) => break Some(end),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => break None,
+            }
+        };
         // A compiler that says what is not a report may not end by itself.
-        if !matches!(end, Some(Some(_))) {
+        if end.is_none() {
             let _ = child.kill();
         }
         let status = child.wait();
-        match end.flatten() {
+        match end {
             Some(Line::Done) => Ok(done),
             Some(Line::NotASet(why)) => Err(ChartImportError::NotAnExchangeSet(why)),
             Some(Line::Store(why)) => Err(ChartImportError::Store(why)),
@@ -134,21 +172,23 @@ impl ChartChange for Library {
     }
 }
 
-/// Reads the report: each cell into `done`, and the line that ends it. None when it stops, or
-/// says what is not a line, before one.
-fn report(out: impl std::io::Read, done: &mut Vec<ChartImported>) -> Option<Line> {
+/// Reads the report and sends each line, up to the one that ends it. It sends no more when the
+/// report stops, or says what is not a line, before one.
+fn report(out: impl std::io::Read, send: &SyncSender<Line>) {
     let mut out = BufReader::new(out);
-    loop {
+    let mut next = || {
         let mut line = Vec::new();
         out.by_ref()
             .take(MAX_LINE)
             .read_until(b'\n', &mut line)
             .ok()?;
         // A line without its end was cut off.
-        let line = std::str::from_utf8(line.strip_suffix(b"\n")?).ok()?;
-        match read(line)? {
-            Line::Cell(cell) => done.push(cell),
-            end => return Some(end),
+        read(std::str::from_utf8(line.strip_suffix(b"\n")?).ok()?)
+    };
+    while let Some(line) = next() {
+        let last = !matches!(line, Line::Cell(_));
+        if send.send(line).is_err() || last {
+            return;
         }
     }
 }
