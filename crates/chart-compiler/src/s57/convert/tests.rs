@@ -215,7 +215,7 @@ fn every_class_and_attribute_of_appendix_a_is_in_the_table() {
             .collect()
     };
     let classes = |code| matches!(code, 1..=160 | 300..=312 | 400..=402 | 500..=504);
-    let attributes = |code| matches!(code, 1..=29 | 31..=189 | 300..=304 | 400..=402);
+    let attributes = |code| matches!(code, 1..=189 | 300..=304 | 400..=402);
     let check = |file: &str, table: &[(u16, &str, To)], of_appendix: fn(u16) -> bool| {
         assert!(table.is_sorted_by_key(|entry| entry.0), "{file}");
         for (code, acronym) in listed(file).into_iter().filter(|c| of_appendix(c.0)) {
@@ -464,4 +464,279 @@ fn a_topmark_on_what_carries_none_is_a_daymark() {
     assert_eq!(&*vessel.name, "LightVessel");
     assert_eq!(texts(vessel), pairs(&[]));
     assert_eq!(&*mark.name, "Daymark");
+}
+
+#[test]
+fn a_standard_phrase_in_a_note_gives_its_attribute() {
+    // SPEC-0211, criteria 1 and 2.
+    use Shape::{Area, Line, Point};
+    let adds = |class: u16, shape: Shape, note: &str| {
+        let (_, attributes, disallowed) = converted(class, shape, &[(102, note)]);
+        assert_eq!(disallowed, Vec::<u16>::new(), "{note}");
+        assert_eq!(
+            attributes[0],
+            ("information.text".to_owned(), note.to_owned())
+        );
+        attributes[1..].to_vec()
+    };
+    for (class, shape, note, attribute, value) in [
+        (4, Point, "Reported anchorage", "categoryOfAnchorage", "15"),
+        (
+            4,
+            Area,
+            "Buoyed; REPORTED ANCHORAGE.",
+            "categoryOfAnchorage",
+            "15",
+        ),
+        (
+            85,
+            Line,
+            "Measured distance = 1852 metres",
+            "measuredDistance",
+            "1852",
+        ),
+        (
+            109,
+            Line,
+            "Maximum draught permitted = 11.5 metres",
+            "maximumPermittedDraught",
+            "11.5",
+        ),
+        (
+            10,
+            Point,
+            "Deep\nMaximum draught permitted = 4 metres",
+            "maximumPermittedDraught",
+            "4",
+        ),
+        (
+            47,
+            Area,
+            "Maximum draught permitted = 4 metres",
+            "maximumPermittedDraught",
+            "4",
+        ),
+        (
+            57,
+            Area,
+            "Maximum draught permitted = 4 metres",
+            "maximumPermittedDraught",
+            "4",
+        ),
+        (
+            45,
+            Area,
+            "Maximum draught permitted = 4 metres",
+            "maximumPermittedDraught",
+            "4",
+        ),
+        (
+            88,
+            Area,
+            "Wave farm",
+            "categoryOfOffshoreProductionArea",
+            "2",
+        ),
+        (
+            88,
+            Area,
+            "Current farm",
+            "categoryOfOffshoreProductionArea",
+            "3",
+        ),
+    ] {
+        assert_eq!(
+            adds(class, shape, note),
+            pairs(&[(attribute, value)]),
+            "{note}"
+        );
+    }
+    for (class, shape, note) in [
+        (4, Point, "Reported anchorage of old"),
+        (4, Point, "Wave farm"),
+        (71, Area, "Reported anchorage"),
+        (85, Line, "Measured distance = about metres"),
+        (85, Line, "Measured distance = 18.5 metres"),
+        (85, Line, "Measured distance = -3 metres"),
+        (85, Line, "Measured distance = 1852"),
+        (109, Line, "Maximum draught permitted = inf metres"),
+        (109, Line, "Maximum draught permitted = metres"),
+        (109, Line, "Maximum draught permitted = é"),
+        (85, Line, "Measured distance = 1852 meters"),
+        (85, Line, "Measured distancf = 1852 metres"),
+    ] {
+        assert_eq!(adds(class, shape, note), Vec::new(), "{note}");
+    }
+}
+
+#[test]
+fn a_roofed_structure_over_water_is_its_own_feature() {
+    // SPEC-0211, criterion 3.
+    use Shape::{Area, Point};
+    let note = "Structure over navigable water; Horizontal clearance = 12.5 metres; \
+                Vertical clearance = 8 metres";
+    check(&[
+        (
+            64,
+            Area,
+            &[(30, "3"), (102, note)],
+            "StructureOverNavigableWater",
+            &[
+                ("categoryOfStructure", "5"),
+                ("information.text", note),
+                ("horizontalClearanceFixed.horizontalClearanceValue", "12.5"),
+                ("verticalClearanceFixed.verticalClearanceValue", "8"),
+            ],
+        ),
+        (
+            64,
+            Area,
+            &[(30, "8,11"), (102, "Structure over navigable water")],
+            "StructureOverNavigableWater",
+            &[
+                ("categoryOfStructure", "5"),
+                ("categoryOfStructure[2]", "2"),
+                ("information.text", "Structure over navigable water"),
+            ],
+        ),
+        (
+            64,
+            Point,
+            &[(30, "3"), (102, "Structure over navigable water")],
+            "HarbourFacility",
+            &[
+                ("categoryOfHarbourFacility", "3"),
+                ("information.text", "Structure over navigable water"),
+            ],
+        ),
+    ]);
+    // Its other codes convert as on any feature.
+    let note = (102, "Structure over navigable water");
+    let (_, attributes, disallowed) = converted(64, Area, &[note, (112, "1")]);
+    assert_eq!(
+        attributes[1],
+        ("natureOfConstruction".to_owned(), "1".to_owned())
+    );
+    assert!(disallowed.is_empty());
+    // A category that the structure has none for is warned of and left.
+    let (_, _, disallowed) = converted(
+        64,
+        Area,
+        &[(30, "4"), (102, "Structure over navigable water")],
+    );
+    assert_eq!(disallowed, [30]);
+}
+
+#[test]
+fn a_zone_of_confidence_gives_what_its_table_says() {
+    // SPEC-0211, criteria 4 and 5.
+    let zone = |written: &[(u16, &str)]| converted(308, Shape::Area, written).1;
+    let quality = |assessment, temporal, coverage, detected| {
+        pairs(&[
+            ("dataAssessment", assessment),
+            ("categoryOfTemporalVariation", temporal),
+            ("fullSeafloorCoverageAchieved", coverage),
+            ("featuresDetected.significantFeaturesDetected", detected),
+            (
+                "featuresDetected.leastDepthOfDetectedFeaturesMeasured",
+                detected,
+            ),
+        ])
+    };
+    let limits = |values: &[&str; 4]| {
+        pairs(&[
+            (
+                "zoneOfConfidence.horizontalPositionUncertainty.uncertaintyFixed",
+                values[0],
+            ),
+            (
+                "zoneOfConfidence.horizontalPositionUncertainty.uncertaintyVariableFactor",
+                values[1],
+            ),
+            (
+                "zoneOfConfidence.verticalUncertainty.uncertaintyFixed",
+                values[2],
+            ),
+            (
+                "zoneOfConfidence.verticalUncertainty.uncertaintyVariableFactor",
+                values[3],
+            ),
+        ])
+    };
+    let none = |values: [&str; 2]| {
+        pairs(&[
+            (
+                "zoneOfConfidence.horizontalPositionUncertainty.uncertaintyFixed",
+                values[0],
+            ),
+            (
+                "zoneOfConfidence.verticalUncertainty.uncertaintyFixed",
+                values[1],
+            ),
+            (
+                "zoneOfConfidence.verticalUncertainty.uncertaintyVariableFactor",
+                "0.02",
+            ),
+        ])
+    };
+    for (code, expected) in [
+        (
+            "1",
+            [
+                quality("1", "5", "1", "1"),
+                limits(&["5", "0.05", "0.5", "0.01"]),
+            ]
+            .concat(),
+        ),
+        (
+            "2",
+            [quality("1", "5", "1", "1"), none(["20", "1"])].concat(),
+        ),
+        (
+            "3",
+            [quality("1", "5", "0", "0"), none(["50", "1"])].concat(),
+        ),
+        (
+            "4",
+            [quality("1", "5", "0", "0"), {
+                let mut c = none(["500", "2"]);
+                c[2].1 = "0.05".to_owned();
+                c
+            }]
+            .concat(),
+        ),
+        ("5", quality("1", "5", "0", "0")),
+        ("6", quality("3", "6", "0", "0")),
+    ] {
+        assert_eq!(
+            zone(&[(72, code)]),
+            {
+                let mut all = pairs(&[("zoneOfConfidence.categoryOfZoneOfConfidenceInData", code)]);
+                all.extend(expected);
+                all
+            },
+            "{code}"
+        );
+    }
+    // A written accuracy takes the place of the table's.
+    let written = zone(&[(72, "1"), (401, "3")]);
+    assert!(
+        !written
+            .iter()
+            .any(|(name, _)| name.contains("horizontalPositionUncertainty.uncertaintyV"))
+    );
+    assert!(
+        written
+            .iter()
+            .any(|(name, _)| name.contains("verticalUncertainty"))
+    );
+    let written = zone(&[(72, "1"), (144, "0.2")]);
+    assert!(
+        !written
+            .iter()
+            .any(|(name, _)| name.starts_with("zoneOfConfidence.verticalUncertainty"))
+    );
+    // An unknown zone, or none, gives nothing.
+    assert!(zone(&[(72, "9")]).is_empty());
+    assert!(zone(&[]).is_empty());
 }

@@ -9,7 +9,10 @@ mod tests;
 
 use chart::model::{Attribute, Code, Feature, Geometry};
 
-use table::{ATTRIBUTES, CARRIES_TOPMARK, CLASSES, DAYMARK_ON, RULES, TYPES};
+use table::{
+    ATTRIBUTES, CARRIES_TOPMARK, CLASSES, DAYMARK_ON, RULES, TYPES, ZONE_ATTRIBUTE, ZONE_FEATURE,
+    ZONES,
+};
 use values::{LISTED, PERMITTED};
 
 /// What a class or attribute becomes.
@@ -41,7 +44,7 @@ struct When {
     has: &'static [u16],
     /// Each lists one of its codes.
     lists: &'static [(u16, &'static [u32])],
-    /// Each is one of its texts.
+    /// Each has one of these as a part of its text.
     text: &'static [(u16, &'static [&'static str])],
     /// Each starts so.
     prefix: &'static [(u16, &'static str)],
@@ -85,6 +88,8 @@ struct Rule {
     values: &'static [(u16, Codes)],
     /// Texts that start so become these attributes.
     texts: &'static [(u16, Starts)],
+    /// A part of a text that reads so also gives these attributes; `{}` stands for its number.
+    phrases: &'static [(u16, Starts)],
 }
 
 /// A feature of an S-57 cell, converted.
@@ -97,7 +102,10 @@ pub(super) struct Converted {
     pub disallowed: Vec<u16>,
 }
 
+const CATHAF: u16 = 30;
 const CATPRA: u16 = 48;
+const SOUACC: u16 = 144;
+const POSACC: u16 = 401;
 
 /// The codes of a list, as S-57 writes it: one text with commas.
 fn codes(text: &str) -> impl Iterator<Item = u32> + '_ {
@@ -111,6 +119,35 @@ fn texts(written: &[Attribute], number: u16) -> impl Iterator<Item = &str> {
         .map(|a| a.text.as_str())
 }
 
+/// The parts of a note: between semicolons and lines, without the space and full stop around them.
+fn segments(text: &str) -> impl Iterator<Item = &str> {
+    text.split([';', '\n'])
+        .map(|part| part.trim().trim_end_matches('.').trim_end())
+}
+
+/// The number that stands in the part where the phrase has `{n}`, or `{i}` for a whole one; the
+/// part itself for a phrase with neither. `None` where the part does not read as the phrase.
+fn read_as<'a>(part: &'a str, phrase: &str) -> Option<&'a str> {
+    let Some((start, mark)) = phrase.split_once('{') else {
+        return part.eq_ignore_ascii_case(phrase).then_some(part);
+    };
+    let (kind, end) = mark.split_once('}')?;
+    let (head, rest) = part.split_at_checked(start.len())?;
+    let (middle, tail) = rest.split_at_checked(rest.len().checked_sub(end.len())?)?;
+    if !head.eq_ignore_ascii_case(start) || !tail.eq_ignore_ascii_case(end) {
+        return None;
+    }
+    let middle = middle.trim();
+    let number = if kind == "i" {
+        middle.parse::<u32>().is_ok()
+    } else {
+        middle
+            .parse::<f64>()
+            .is_ok_and(|n| n.is_finite() && n >= 0.0)
+    };
+    number.then_some(middle)
+}
+
 fn holds(when: &When, shape: Option<Shape>, written: &[Attribute]) -> bool {
     (when.geometry.is_empty() || shape.is_some_and(|s| when.geometry.contains(&s)))
         && (when.has.is_empty()
@@ -121,10 +158,11 @@ fn holds(when: &When, shape: Option<Shape>, written: &[Attribute]) -> bool {
         && when.lists.iter().all(|&(number, wanted)| {
             texts(written, number).any(|text| codes(text).any(|c| wanted.contains(&c)))
         })
-        && when
-            .text
-            .iter()
-            .all(|&(number, wanted)| texts(written, number).any(|t| wanted.contains(&t.trim())))
+        && when.text.iter().all(|&(number, wanted)| {
+            texts(written, number)
+                .flat_map(segments)
+                .any(|part| wanted.iter().any(|w| part.eq_ignore_ascii_case(w)))
+        })
         && when
             .prefix
             .iter()
@@ -237,6 +275,9 @@ pub(super) fn convert(
             disallowed.push(number);
         }
     }
+    if *kind == *ZONE_FEATURE {
+        zone(&mut out, written);
+    }
     if let Some(rule) = chosen {
         for &(path, value) in rule.set {
             if !out.counts.iter().any(|held| held.0 == path) {
@@ -248,6 +289,23 @@ pub(super) fn convert(
         name: kind,
         attributes: out.attributes,
         disallowed,
+    }
+}
+
+/// Writes what the zone of confidence says, but for an accuracy that is written itself.
+fn zone(out: &mut Out, written: &[Attribute]) {
+    let Some(code) = texts(written, ZONE_ATTRIBUTE).flat_map(codes).next() else {
+        return;
+    };
+    let given = |number| texts(written, number).next().is_some();
+    let (position, depth) = (given(POSACC), given(SOUACC));
+    let parts = ZONES.iter().find(|zone| zone.0 == code);
+    for &(path, value) in parts.map_or(&[][..], |zone| zone.1) {
+        let replaced = (position && path.contains(".horizontalPositionUncertainty."))
+            || (depth && path.contains(".verticalUncertainty."));
+        if !replaced {
+            out.push(path, value, false);
+        }
     }
 }
 
@@ -273,6 +331,32 @@ fn write(
         out.push_all(parts, national);
         return true;
     }
+    let ok = write_value(out, rules, kind, number, (acronym, to), attribute);
+    // After the note itself, what its phrases say.
+    for (phrase, parts) in rules
+        .iter()
+        .filter_map(|rule| of_number(rule.phrases, number))
+        .flat_map(|phrases| phrases.iter())
+    {
+        for found in segments(text).filter_map(|part| read_as(part, phrase)) {
+            for &(path, value) in *parts {
+                out.push(path, if value == "{}" { found } else { value }, national);
+            }
+        }
+    }
+    ok
+}
+
+/// Writes the value of an attribute of Appendix A; false where S-101 does not allow it.
+fn write_value(
+    out: &mut Out,
+    rules: &[&'static Rule],
+    kind: &str,
+    number: u16,
+    (acronym, to): (&'static str, To),
+    attribute: &Attribute,
+) -> bool {
+    let (text, national) = (attribute.text.as_str(), attribute.national);
     let name = rules
         .iter()
         .find_map(|rule| of_number(rule.paths, number))
@@ -305,7 +389,8 @@ fn write(
         return true;
     }
     // Where a rule moves the attribute to another, only the codes it names mean the same.
-    let only = number == CATPRA && kind == "OffshoreProductionArea";
+    let only = (number == CATPRA && kind == "OffshoreProductionArea")
+        || (number == CATHAF && kind == "StructureOverNavigableWater");
     let mut ok = true;
     for part in text.split(',') {
         let Ok(code) = part.trim().parse::<u32>() else {

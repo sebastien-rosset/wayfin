@@ -27,7 +27,7 @@ OUTPUT = ROOT / "crates" / "chart-compiler" / "src" / "s57" / "convert"
 
 SHAPES = {"point": "Shape::Point", "line": "Shape::Line", "area": "Shape::Area"}
 WHEN_KEYS = {"geometry", "has", "lists", "text", "prefix"}
-RULE_KEYS = {"clause", "features", "drop", "paths", "values", "texts"}
+RULE_KEYS = {"clause", "features", "drop", "paths", "values", "texts", "phrases"}
 
 
 class Bad(Exception):
@@ -118,6 +118,10 @@ def rule_of(rules, rule):
         f"({rules.number(a)}, " + sliced(
             f"({quoted(start)}, {parts(target)})" for start, target in starts.items()) + ")"
         for a, starts in rule.get("texts", {}).items())
+    phrases = sliced(
+        f"({rules.number(a)}, " + sliced(
+            f"({quoted(phrase)}, {parts(target)})" for phrase, target in found.items()) + ")"
+        for a, found in rule.get("phrases", {}).items())
     return (
         "    Rule {\n"
         f"        features: {sliced(quoted(f) for f in rule.get('features', []))},\n"
@@ -125,6 +129,7 @@ def rule_of(rules, rule):
         f"        paths: {sliced(f'({rules.number(a)}, {quoted(p)})' for a, p in rule.get('paths', {}).items())},\n"
         f"        values: {values},\n"
         f"        texts: {texts},\n"
+        f"        phrases: {phrases},\n"
         "    },"
     )
 
@@ -177,6 +182,17 @@ def render_table(data):
     ]
     everywhere = {"clause": "4", "values": data["values"]}
     out += [rule_of(rules, rule) for rule in data["features"] + [everywhere]]
+    zones = data["zones"]
+    out += [
+        "];",
+        "",
+        "/// What a zone of confidence says, on the feature type that states it.",
+        f"pub(super) const ZONE_FEATURE: &str = {quoted(zones['feature'])};",
+        f"pub(super) const ZONE_ATTRIBUTE: u16 = {rules.number(zones['attribute'])};",
+        "#[rustfmt::skip]",
+        "pub(super) const ZONES: &[(u32, &[(&str, &str)])] = &[",
+    ]
+    out += [f"    ({int(code)}, {parts(found)})," for code, found in zones["codes"].items()]
     marks = data["topmarks"]
     out += [
         "];",
@@ -275,6 +291,17 @@ class Catalogue:
             for starts in rule.get("texts", {}).values():
                 for target in starts.values():
                     pairs(target, on)
+            for found_in in rule.get("phrases", {}).values():
+                for target in found_in.values():
+                    for where, value in target:
+                        if value == "{}":
+                            path(where, on)
+                        else:
+                            pairs([(where, value)], on)
+        zones = data.get("zones")
+        if zones and feature(zones["feature"]):
+            for target in zones["codes"].values():
+                pairs(target, [zones["feature"]])
         for codes in data["values"].values():
             for target in codes.values():
                 if not isinstance(target, str):

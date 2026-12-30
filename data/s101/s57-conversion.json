@@ -215,6 +215,7 @@
     [27, "CATFOG", "categoryOfFogSignal"],
     [28, "CATFOR", "categoryOfFortifiedStructure"],
     [29, "CATGAT", "categoryOfGate"],
+    [30, "CATHAF", "categoryOfHarbourFacility"],
     [31, "CATHLK", "categoryOfHulk"],
     [32, "CATICE", "categoryOfIce"],
     [33, "CATINB", "categoryOfInstallationBuoy"],
@@ -387,6 +388,7 @@
     [402, "QUAPOS", "qualityOfHorizontalMeasurement"]
   ],
   "types": [
+    {"clause": "4.6.1", "class": ["HRBFAC"], "when": {"text": {"INFORM": ["Structure over navigable water"]}, "geometry": ["area"]}, "feature": "StructureOverNavigableWater"},
     {"clause": "4.8.10", "class": ["BRIDGE"], "when": {"geometry": ["point"]}, "feature": "Landmark", "set": [["categoryOfLandmark", "26"]]},
     {"clause": "4.8.10", "class": ["BRIDGE"], "when": {"has": ["VERCCL", "VERCOP"]}, "feature": "SpanOpening"},
     {"clause": "4.8.10", "class": ["BRIDGE"], "when": {"has": ["VERCLR", "HORCLR"]}, "feature": "SpanFixed"},
@@ -432,6 +434,11 @@
     "CATBRG": {"1": [["openingBridge", "0"]], "2": [["openingBridge", "1"]], "3": [["categoryOfOpeningBridge", "3"], ["openingBridge", "1"]], "4": [["categoryOfOpeningBridge", "4"], ["openingBridge", "1"]], "5": [["categoryOfOpeningBridge", "5"], ["openingBridge", "1"]], "6": [["bridgeConstruction", "3"], ["openingBridge", "0"]], "7": [["categoryOfOpeningBridge", "7"], ["openingBridge", "1"]], "8": [["bridgeConstruction", "5"], ["openingBridge", "0"]], "9": [["bridgeFunction", "3"]], "10": [["bridgeConstruction", "2"], ["openingBridge", "0"]], "11": [["bridgeFunction", "4"], ["openingBridge", "0"]], "12": [["bridgeConstruction", "4"], ["openingBridge", "0"]]}
   },
   "features": [
+    {"clause": "9.2.1", "features": ["AnchorageArea"], "phrases": {"INFORM": {"Reported anchorage": [["categoryOfAnchorage", "15"]]}}},
+    {"clause": "10.1.1", "features": ["NavigationLine"], "phrases": {"INFORM": {"Measured distance = {i} metres": [["measuredDistance", "{}"]]}}},
+    {"clause": "10.1.1", "features": ["RecommendedTrack", "Berth", "DryDock", "FloatingDock", "DockArea"], "phrases": {"INFORM": {"Maximum draught permitted = {n} metres": [["maximumPermittedDraught", "{}"]]}}},
+    {"clause": "11.7.4", "features": ["OffshoreProductionArea"], "phrases": {"INFORM": {"Wave farm": [["categoryOfOffshoreProductionArea", "2"]], "Current farm": [["categoryOfOffshoreProductionArea", "3"]]}}},
+    {"clause": "4.6.1", "features": ["StructureOverNavigableWater"], "values": {"CATHAF": {"3": [["categoryOfStructure", "5"]], "8": [["categoryOfStructure", "5"]], "11": [["categoryOfStructure", "2"]]}}, "phrases": {"INFORM": {"Horizontal clearance = {n} metres": [["horizontalClearanceFixed.horizontalClearanceValue", "{}"]], "Vertical clearance = {n} metres": [["verticalClearanceFixed.verticalClearanceValue", "{}"]]}}},
     {"clause": "12.8", "features": ["LightSectored"], "paths": {"SECTR1": "sectorCharacteristics.lightSector.sectorLimit.sectorLimitOne.sectorBearing", "SECTR2": "sectorCharacteristics.lightSector.sectorLimit.sectorLimitTwo.sectorBearing", "LITCHR": "sectorCharacteristics.lightCharacteristic", "SIGGRP": "sectorCharacteristics.signalGroup", "SIGPER": "sectorCharacteristics.signalPeriod", "SIGSEQ": "sectorCharacteristics.signalSequence", "COLOUR": "sectorCharacteristics.lightSector.colour", "LITVIS": "sectorCharacteristics.lightSector.lightVisibility", "VALNMR": "sectorCharacteristics.lightSector.valueOfNominalRange", "ORIENT": "sectorCharacteristics.lightSector.directionalCharacter.orientation.orientationValue"}, "values": {"CATLIT": {"1": [], "16": [["sectorCharacteristics.lightSector.directionalCharacter.moireEffect", "1"]]}}},
     {"clause": "12.8", "features": ["LightAllAround", "LightAirObstruction", "LightFogDetector"], "paths": {"SIGGRP": "rhythmOfLight.signalGroup", "SIGPER": "rhythmOfLight.signalPeriod", "SIGSEQ": "rhythmOfLight.signalSequence"}},
     {"clause": "12.8", "features": ["LightAirObstruction"], "values": {"CATLIT": {"6": []}}},
@@ -483,5 +490,18 @@
     {"clause": "12.11.3", "features": ["RadarStation"], "drop": ["DATEND", "DATSTA"]},
     {"clause": "13.1.2", "features": ["PilotBoardingPlace"], "drop": ["NPLDST", "PILDST"]}
   ],
+  "zones": {
+    "clause": "2.2.3.1",
+    "feature": "QualityOfBathymetricData",
+    "attribute": "CATZOC",
+    "codes": {
+      "1": [["dataAssessment", "1"], ["categoryOfTemporalVariation", "5"], ["fullSeafloorCoverageAchieved", "1"], ["featuresDetected.significantFeaturesDetected", "1"], ["featuresDetected.leastDepthOfDetectedFeaturesMeasured", "1"], ["zoneOfConfidence.horizontalPositionUncertainty.uncertaintyFixed", "5"], ["zoneOfConfidence.horizontalPositionUncertainty.uncertaintyVariableFactor", "0.05"], ["zoneOfConfidence.verticalUncertainty.uncertaintyFixed", "0.5"], ["zoneOfConfidence.verticalUncertainty.uncertaintyVariableFactor", "0.01"]],
+      "2": [["dataAssessment", "1"], ["categoryOfTemporalVariation", "5"], ["fullSeafloorCoverageAchieved", "1"], ["featuresDetected.significantFeaturesDetected", "1"], ["featuresDetected.leastDepthOfDetectedFeaturesMeasured", "1"], ["zoneOfConfidence.horizontalPositionUncertainty.uncertaintyFixed", "20"], ["zoneOfConfidence.verticalUncertainty.uncertaintyFixed", "1"], ["zoneOfConfidence.verticalUncertainty.uncertaintyVariableFactor", "0.02"]],
+      "3": [["dataAssessment", "1"], ["categoryOfTemporalVariation", "5"], ["fullSeafloorCoverageAchieved", "0"], ["featuresDetected.significantFeaturesDetected", "0"], ["featuresDetected.leastDepthOfDetectedFeaturesMeasured", "0"], ["zoneOfConfidence.horizontalPositionUncertainty.uncertaintyFixed", "50"], ["zoneOfConfidence.verticalUncertainty.uncertaintyFixed", "1"], ["zoneOfConfidence.verticalUncertainty.uncertaintyVariableFactor", "0.02"]],
+      "4": [["dataAssessment", "1"], ["categoryOfTemporalVariation", "5"], ["fullSeafloorCoverageAchieved", "0"], ["featuresDetected.significantFeaturesDetected", "0"], ["featuresDetected.leastDepthOfDetectedFeaturesMeasured", "0"], ["zoneOfConfidence.horizontalPositionUncertainty.uncertaintyFixed", "500"], ["zoneOfConfidence.verticalUncertainty.uncertaintyFixed", "2"], ["zoneOfConfidence.verticalUncertainty.uncertaintyVariableFactor", "0.05"]],
+      "5": [["dataAssessment", "1"], ["categoryOfTemporalVariation", "5"], ["fullSeafloorCoverageAchieved", "0"], ["featuresDetected.significantFeaturesDetected", "0"], ["featuresDetected.leastDepthOfDetectedFeaturesMeasured", "0"]],
+      "6": [["dataAssessment", "3"], ["categoryOfTemporalVariation", "6"], ["fullSeafloorCoverageAchieved", "0"], ["featuresDetected.significantFeaturesDetected", "0"], ["featuresDetected.leastDepthOfDetectedFeaturesMeasured", "0"]]
+    }
+  },
   "topmarks": {"carried_by": ["CardinalBeacon", "IsolatedDangerBeacon", "LateralBeacon", "SafeWaterBeacon", "SpecialPurposeGeneralBeacon", "CardinalBuoy", "IsolatedDangerBuoy", "LateralBuoy", "SafeWaterBuoy", "SpecialPurposeGeneralBuoy", "EmergencyWreckMarkingBuoy", "LightFloat"], "daymark_on": ["LightVessel", "Pile", "Dolphin", "Bollard", "MooringBuoy"]}
 }
