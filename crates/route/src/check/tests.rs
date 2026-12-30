@@ -27,6 +27,8 @@ const LIMITS: CheckLimits = CheckLimits {
     lane_angle: std::f64::consts::FRAC_PI_6,
     cable_margin: None,
     traffic_rules: true,
+    avoid_ship_channels: false,
+    scheme_distance: None,
 };
 
 fn origin() -> Position {
@@ -819,6 +821,8 @@ fn the_lane_angle_says_what_is_noted_and_not_what_is_against() {
             lane_angle: lane_angle.to_radians(),
             cable_margin: None,
             traffic_rules: true,
+            avoid_ship_channels: false,
+            scheme_distance: None,
             ..LIMITS
         };
         let over = square(900.0, -100.0, 1100.0, 100.0);
@@ -869,6 +873,8 @@ fn a_cable_is_passed_on_its_charted_clearance_only_when_the_profile_says_so() {
         let limits = CheckLimits {
             cable_margin,
             traffic_rules: true,
+            avoid_ship_channels: false,
+            scheme_distance: None,
             ..LIMITS
         };
         let points = line(&[origin(), at(2000.0, 0.0)]);
@@ -1358,4 +1364,32 @@ fn a_leg_on_the_port_side_of_a_fairway_is_noted() {
     assert!(!noted(square(-600.0, -100.0, 2600.0, 300.0)));
     assert!(!noted(square(900.0, -900.0, 1100.0, 500.0)));
     assert!(!noted(square(-600.0, -45.0, 2600.0, 25.0)));
+}
+
+// SPEC-0205, criteria 4 and 14: a leg within the distance of a scheme that is avoided names
+// Rule 10, and says nothing where none is avoided.
+#[test]
+fn a_leg_near_a_scheme_that_is_avoided_says_so() {
+    let noted = |north: f64, distance: Option<f64>| {
+        let lane = thing(
+            "B",
+            Class::TrafficLane,
+            square(500.0, north, 1500.0, north + 100.0),
+        );
+        let limits = CheckLimits {
+            scheme_distance: distance,
+            ..LIMITS
+        };
+        let chart = Chart(with([lane.attribute(117, "90")]));
+        check(&line(&[origin(), at(2000.0, 0.0)]), &limits, &chart)
+            .unwrap()
+            .findings
+            .iter()
+            .any(|f| f.kind == FindingKind::NearScheme)
+    };
+    assert!(noted(100.0, Some(200.0)));
+    // At the distance itself, where a route that keeps clear runs.
+    assert!(noted(200.0, Some(200.0)));
+    assert!(!noted(300.0, Some(200.0)));
+    assert!(!noted(100.0, None));
 }

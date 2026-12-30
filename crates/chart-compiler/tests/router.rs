@@ -72,6 +72,8 @@ fn tacoma_narrows_is_passed_only_when_the_profile_opts_in_for_cables() {
     let opted = CheckLimits {
         cable_margin: Some(5.0),
         traffic_rules: true,
+        avoid_ship_channels: false,
+        scheme_distance: None,
         ..off
     };
     match solved(&store, narrows, opted) {

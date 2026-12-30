@@ -15,6 +15,7 @@ use super::*;
 
 use crate::check::Revision;
 
+mod avoid;
 mod berth;
 mod binding;
 mod buoyage;
@@ -41,6 +42,8 @@ const DAY: CheckLimits = CheckLimits {
     lane_angle: std::f64::consts::FRAC_PI_6,
     cable_margin: None,
     traffic_rules: true,
+    avoid_ship_channels: false,
+    scheme_distance: None,
 };
 
 /// The night keeps farther from unlit marks.
