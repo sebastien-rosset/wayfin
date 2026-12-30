@@ -409,3 +409,170 @@ fn what_cannot_be_assessed_has_no_approach() {
     watch.at(301, own(5.0), &[station]);
     assert!(watch.assessor.approaches().load().is_empty());
 }
+
+/// The ship as the transponder's own report would leave it.
+fn marked(metres: f64, at: u64) -> Target {
+    let mut target = ship(metres, 0.0, at);
+    target.own = true;
+    target
+}
+
+/// Keeps the own position every 10 s from `from` to `to`, at rest, with these targets.
+fn still(watch: &mut Watch, from: u64, to: u64, targets: &dyn Fn(u64) -> Vec<Target>) {
+    for at in (from..=to).step_by(10) {
+        watch.at(at, own(0.0), &targets(at));
+    }
+}
+
+// SPEC-0108, criterion 15.
+#[test]
+fn a_marked_target_seen_elsewhere_is_assessed_and_stays_so() {
+    let mut watch = Watch::default();
+    still(&mut watch, 0, 600, &|_| Vec::new());
+    still(&mut watch, 610, 640, &|at| vec![marked(5000.0, at)]);
+    assert_eq!(watch.live(), []);
+    // It comes down on us: where we are is where it now passes.
+    let mut coming = ship(300.0, 1.0, 650);
+    coming.own = true;
+    watch.at(650, own(0.0), &[coming]);
+    assert!(watch.of(CPA).is_some());
+}
+
+// SPEC-0108, criterion 16.
+#[test]
+fn a_marked_target_on_our_trail_or_too_soon_is_ourselves() {
+    // Too soon: the trail is not long enough to say.
+    let mut watch = Watch::default();
+    still(&mut watch, 0, 590, &|at| vec![marked(5000.0, at)]);
+    assert_eq!(watch.live(), []);
+    // A break starts it again.
+    watch.at(700, own(0.0), &[marked(5000.0, 700)]);
+    watch.at(710, own(0.0), &[marked(5000.0, 710)]);
+    assert_eq!(watch.live(), []);
+    // Where we were some minutes ago: a late echo.
+    let mut watch = Watch::default();
+    for at in (0..=900).step_by(10) {
+        let north_by = if at < 300 { 2000.0 } else { 0.0 };
+        let mut own = own(0.0);
+        if let Some(own) = &mut own {
+            own.position = north(north_by);
+        }
+        let echo = if at < 600 {
+            Vec::new()
+        } else {
+            vec![marked(2000.0, at)]
+        };
+        watch.at(at, own, &echo);
+    }
+    assert_eq!(watch.live(), []);
+}
+
+// SPEC-0108, criterion 16.
+#[test]
+fn one_stray_report_is_not_another_ship() {
+    let mut watch = Watch::default();
+    still(&mut watch, 0, 600, &|_| Vec::new());
+    // One report far off, then where we are again.
+    still(&mut watch, 610, 610, &|at| vec![marked(5000.0, at)]);
+    still(&mut watch, 620, 620, &|at| vec![marked(10.0, at)]);
+    still(&mut watch, 630, 640, &|at| vec![marked(5000.0, at)]);
+    let mut coming = ship(300.0, 1.0, 650);
+    coming.own = true;
+    watch.at(650, own(0.0), &[coming]);
+    assert_eq!(watch.live(), []);
+}
+
+// SPEC-0108, criterion 16.
+#[test]
+fn a_break_in_our_positions_keeps_where_we_were() {
+    let mut watch = Watch::default();
+    for at in (0..=600).step_by(10) {
+        let mut own = own(0.0);
+        if let Some(own) = &mut own {
+            own.position = north(2000.0);
+        }
+        watch.at(at, own, &[]);
+    }
+    // Two minutes without a position, then 10 of them elsewhere, then an echo of before.
+    still(&mut watch, 720, 1330, &|_| Vec::new());
+    still(&mut watch, 1340, 1400, &|at| vec![marked(2000.0, at)]);
+    assert_eq!(watch.live(), []);
+}
+
+/// Whether the marked target is taken for another ship: it comes down on us at `at`.
+fn alarms_when_it_comes(watch: &mut Watch, at: u64) -> bool {
+    let mut coming = ship(300.0, 1.0, at);
+    coming.own = true;
+    watch.at(at, own(0.0), &[coming]);
+    watch.of(CPA).is_some()
+}
+
+// SPEC-0108, criteria 15 and 16: after 10 minutes of places, and not before.
+#[test]
+fn nothing_is_judged_before_ten_minutes_of_places() {
+    for (first, taken) in [(490, false), (600, true)] {
+        let mut watch = Watch::default();
+        still(&mut watch, 0, first - 10, &|_| Vec::new());
+        still(&mut watch, first, first + 40, &|at| {
+            vec![marked(5000.0, at)]
+        });
+        assert_eq!(
+            alarms_when_it_comes(&mut watch, first + 50),
+            taken,
+            "{first}"
+        );
+    }
+}
+
+// SPEC-0108, criterion 16: where we were is us, also when we are now far from there.
+#[test]
+fn an_echo_from_where_we_were_is_never_taken() {
+    let mut watch = Watch::default();
+    for at in (0..=900).step_by(10) {
+        let mut here = own(0.0);
+        if let Some(here) = &mut here {
+            here.position = north(if at < 300 { 2000.0 } else { 0.0 });
+        }
+        let echo = if at < 600 {
+            Vec::new()
+        } else {
+            vec![marked(2000.0, at)]
+        };
+        watch.at(at, here, &echo);
+    }
+    assert!(!alarms_when_it_comes(&mut watch, 910));
+}
+
+/// The times of the places that are kept after own positions at these times.
+fn kept(times: &[u64]) -> (Vec<Monotonic>, Option<Monotonic>) {
+    let mut assessor = Assessor::default();
+    for &at in times {
+        assessor.keep(north(0.0), secs(at));
+    }
+    let trail = assessor.trail.iter().map(|&(at, _)| at).collect();
+    (trail, assessor.unbroken)
+}
+
+// SPEC-0108, criterion 16: one place every 10 s.
+#[test]
+fn a_place_is_kept_every_ten_seconds() {
+    let (trail, _) = kept(&[0, 5, 10, 15, 25]);
+    assert_eq!(trail, [secs(0), secs(10), secs(25)]);
+}
+
+// SPEC-0108, criterion 16: a break of more than 60 s starts the count again.
+#[test]
+fn a_break_longer_than_a_minute_starts_the_count_again() {
+    assert_eq!(kept(&[0, 60]).1, Some(secs(0)));
+    assert_eq!(kept(&[0, 70]).1, Some(secs(70)));
+    assert_eq!(kept(&[0, 60, 121]).1, Some(secs(121)));
+}
+
+// SPEC-0108, criterion 16: places are held for 20 minutes.
+#[test]
+fn places_older_than_twenty_minutes_go() {
+    let every_minute: Vec<u64> = (0..=20).map(|minute| minute * 60).collect();
+    assert_eq!(kept(&every_minute).0.first(), Some(&secs(0)));
+    let later: Vec<u64> = every_minute.into_iter().chain([1210]).collect();
+    assert_eq!(kept(&later).0.first(), Some(&secs(60)));
+}

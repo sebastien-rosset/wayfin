@@ -2,7 +2,7 @@
 //! the time to what is to be raised or ended. Pure.
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,7 +11,7 @@ use engine_api::{
     Target,
 };
 use geodesy::cpa::{self, Velocity};
-use geodesy::{Angle, Position};
+use geodesy::{Angle, Position, geodesic};
 
 use crate::alerts::{Alerts, Raise};
 use crate::store::SnapshotCell;
@@ -114,6 +114,14 @@ pub struct Assessor {
     blind: bool,
     last: Option<Monotonic>,
     approaches: ApproachCell,
+    /// Where the own vessel has been, the oldest first.
+    trail: VecDeque<(Monotonic, Position)>,
+    /// Since when places have been kept without a long break.
+    unbroken: Option<Monotonic>,
+    /// When a marked target was first heard elsewhere, with no report of it near us since.
+    apart: BTreeMap<u32, Monotonic>,
+    /// The targets marked as the own vessel that have been seen to be another ship.
+    others: BTreeSet<u32>,
 }
 
 fn identity(kind: &'static str, subject: Subject) -> Identity {
@@ -128,6 +136,25 @@ fn of_target(at: usize, mmsi: u32) -> Identity {
     let kind = KINDS.get(at).copied().unwrap_or(CPA);
     identity(kind, Subject::Target(mmsi))
 }
+
+/// A target that the transponder marks as the own vessel is another ship when it is heard farther than
+/// this, in metres, from everywhere the own vessel has lately been.
+pub const ELSEWHERE: f64 = 500.0;
+
+/// How long the own vessel's places are kept for that: as long as the mark is (SPEC-0066).
+pub const TRAIL: Duration = Duration::from_secs(20 * 60);
+
+/// How long they must have been kept before any marked target is taken for another ship: a feed may
+/// give back where the own vessel was some minutes ago.
+pub const TRAIL_ENOUGH: Duration = Duration::from_secs(10 * 60);
+
+/// How long a marked target must go on being heard elsewhere before it is taken for another ship:
+/// one stray report is not enough.
+pub const ELSEWHERE_FOR: Duration = Duration::from_secs(30);
+
+/// How often a place is kept, and the longest break after which the count of them starts again.
+const TRAIL_EVERY: Duration = Duration::from_secs(10);
+const TRAIL_BREAK: Duration = Duration::from_secs(60);
 
 /// The velocity of something that may be still: under [`STILL`] needs no course.
 fn velocity(speed: Option<f64>, course: Option<Angle>) -> Option<Velocity> {
@@ -171,6 +198,10 @@ impl Default for Assessor {
             blind: false,
             last: None,
             approaches: SnapshotCell::new(Arc::default()),
+            trail: VecDeque::new(),
+            unbroken: None,
+            apart: BTreeMap::new(),
+            others: BTreeSet::new(),
         }
     }
 }
@@ -199,12 +230,23 @@ impl Assessor {
         }
         self.last = Some(now);
         let way = own.and_then(|own| velocity(own.speed, own.course));
+        if let Some(own) = own {
+            self.keep(own.position, now);
+        }
+        let mut marked = BTreeSet::new();
         let mut unheard: BTreeSet<u32> = self.followed.keys().copied().collect();
         let mut others = Vec::new();
         for target in targets {
             unheard.remove(&target.mmsi);
             // Distress beacons have alerts of their own (SPEC-0114).
-            if target.own || matches!(target.kind, Kind::Distress(_)) {
+            if target.own {
+                marked.insert(target.mmsi);
+                if let Some(own) = own {
+                    self.judge(target, own.position, now);
+                }
+            }
+            let ours = target.own && !self.others.contains(&target.mmsi);
+            if ours || matches!(target.kind, Kind::Distress(_)) {
                 // What was raised before it was known for that is over.
                 if let Some(mut followed) = self.followed.remove(&target.mmsi) {
                     for at in 0..KINDS.len() {
@@ -215,6 +257,9 @@ impl Assessor {
             }
             others.push(target);
         }
+        // Seen elsewhere once stays so while it is marked: a ship coming at us passes where we are.
+        self.others.retain(|mmsi| marked.contains(mmsi));
+        self.apart.retain(|mmsi, _| marked.contains(mmsi));
         let any = !others.is_empty();
         let mut approaches = BTreeMap::new();
         // Every collision first: where there is room for few alerts, they are the ones that count.
@@ -234,6 +279,42 @@ impl Assessor {
         self.approaches.store(Arc::new(approaches));
         self.forget(unheard, alerts, now);
         self.watching(any && way.is_none(), any, alerts, now);
+    }
+
+    fn keep(&mut self, position: Position, now: Monotonic) {
+        if let Some(&(last, _)) = self.trail.back() {
+            if now.since(last) > TRAIL_BREAK {
+                self.unbroken = None;
+            } else if now.since(last) < TRAIL_EVERY {
+                return;
+            }
+        }
+        self.unbroken.get_or_insert(now);
+        self.trail.push_back((now, position));
+        while (self.trail.front()).is_some_and(|&(at, _)| now.since(at) > TRAIL) {
+            self.trail.pop_front();
+        }
+    }
+
+    /// Takes a marked target for another ship once it has gone on being heard where the own vessel
+    /// has not lately been.
+    fn judge(&mut self, target: &Target, own: Position, now: Monotonic) {
+        let kept = self
+            .unbroken
+            .is_some_and(|since| now.since(since) >= TRAIL_ENOUGH);
+        let there = fresh(target, now).and_then(|motion| motion.position);
+        let (true, Some(there), Some(report)) = (kept, there, target.motion.as_ref()) else {
+            return;
+        };
+        let far = |from| geodesic::inverse(from, there).distance.metres() > ELSEWHERE;
+        if far(own) && self.trail.iter().all(|&(_, from)| far(from)) {
+            let first = *self.apart.entry(target.mmsi).or_insert(report.received);
+            if report.received.since(first) >= ELSEWHERE_FOR {
+                self.others.insert(target.mmsi);
+            }
+        } else {
+            self.apart.remove(&target.mmsi);
+        }
     }
 
     fn cpa(
