@@ -34,6 +34,7 @@ mod target;
 mod time;
 mod value;
 mod values;
+mod way;
 
 pub use active_course::*;
 pub use alert::*;
@@ -69,6 +70,7 @@ pub use target::*;
 pub use time::*;
 pub use value::*;
 pub use values::*;
+pub use way::*;
 
 /// Version of the engine API contract, bumped according to semantic versioning.
 pub const API_VERSION: &str = "0.0.0";
