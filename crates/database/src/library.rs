@@ -996,10 +996,15 @@ impl Library {
     /// Whether the track of a file is one that is saved.
     fn saved_already(&self, item: &Item<Track>) -> Result<bool, LibraryError> {
         let points = item.data.segments.iter().map(Vec::len).sum::<usize>() as u64;
+        // With an id of its own that nothing saved has, it is itself, whatever it looks like. One
+        // whose id something else has was added under another, and is looked for by what it holds.
+        let by_looks = match &item.id {
+            Some(id) => taken(&self.connection, id)?,
+            None => true,
+        };
         for saved in summaries(&self.connection)? {
             let by_id = item.id.as_ref() == Some(&saved.id);
-            // With an id of its own that nothing saved has, it is itself, whatever it looks like.
-            let by_content = item.id.is_none() && saved.name == item.data.name;
+            let by_content = by_looks && saved.name == item.data.name;
             if (by_id || by_content)
                 && saved.points == points
                 && find_track(&self.connection, &saved.id)?.is_some_and(|t| t.data == item.data)
@@ -1123,7 +1128,7 @@ impl LibraryRead for Library {
         }
         // Whatever is exported can be imported again.
         let points = waypoints.len() + routes.iter().map(|r| r.data.points.len()).sum::<usize>();
-        if points > gpx::MAX_FILE_POINTS {
+        if points > gpx::MAX_FILE_POINTS || tracks.len() > gpx::MAX_FILE_TRACKS {
             return Err(LibraryError::TooLarge);
         }
         let text = gpx::write(
