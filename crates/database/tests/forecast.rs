@@ -515,3 +515,23 @@ fn another_schema_version_is_unreadable() {
     ));
     assert_eq!(std::fs::read(data.join(FILE)).expect("read"), bytes);
 }
+
+/// SPEC-0220, criterion 8: adding to a dataset uses up no id.
+#[test]
+fn ids_follow_one_another_however_often_a_dataset_is_added_to() {
+    let data = directory("forecast-ids");
+    let mut store = Forecasts::open(&data).expect("open");
+    for _ in 0..3 {
+        add(&mut store, vec![pressure(1.0)]);
+    }
+    let mut other = pressure(1.0);
+    other.model.process = 11;
+    add(&mut store, vec![other]);
+    let ids: Vec<_> = store
+        .datasets()
+        .expect("list")
+        .iter()
+        .map(|d| d.id.0)
+        .collect();
+    assert_eq!(ids, [1, 2]);
+}
