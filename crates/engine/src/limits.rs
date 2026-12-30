@@ -2,14 +2,19 @@
 //! for what [`crate::inputs::documents`] reads.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs::File;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use config::document::DocumentType;
 use config::{Kind as Holds, Literal};
-use engine_api::{Key, Priority};
+use engine_api::{Key, LimitBound, LimitRefused, LimitSetting, Priority};
 use navcore::limits::{Bound, Limit};
 
-use crate::inputs::documents::{MAX_DOCUMENTS, Reading, Settled, field, label, or, required, text};
+use crate::inputs::documents::{
+    MAX_DOCUMENTS, Reading, Settled, field, label, or, read_folder, replace, required, text,
+};
 
 /// The folder of the documents in the data directory.
 pub const DIRECTORY: &str = "limits";
@@ -114,6 +119,115 @@ pub fn read(name: &str, text: &str) -> Result<Limit, Vec<String>> {
     })
 }
 
+/// A limit as a client reads it.
+pub fn setting(limit: &Limit) -> LimitSetting {
+    LimitSetting {
+        name: limit.name.clone(),
+        path: limit.path.clone(),
+        bound: match limit.bound {
+            Bound::Below(number) => LimitBound::Below(number),
+            Bound::Above(number) => LimitBound::Above(number),
+        },
+        priority: limit.priority,
+        delay: limit.delay,
+        margin: limit.margin,
+        magnitude: limit.magnitude,
+    }
+}
+
+/// The document that says `limit`.
+fn document(limit: &LimitSetting) -> String {
+    let (side, number) = match limit.bound {
+        LimitBound::Below(number) => ("below", number),
+        LimitBound::Above(number) => ("above", number),
+    };
+    let priority = match limit.priority {
+        Priority::Caution => "caution",
+        Priority::Warning => "warning",
+        Priority::Alarm => "alarm",
+        // Not one a limit can have: the reading refuses it.
+        Priority::Emergency => "emergency",
+    };
+    format!(
+        "schema = 1\npath = {:?}\n{side} = {number:?}\npriority = \"{priority}\"\ndelay = {}\n\
+         margin = {:?}\nmagnitude = {}\n",
+        limit.path,
+        limit.delay.as_secs(),
+        limit.margin,
+        limit.magnitude,
+    )
+}
+
+/// The names of the documents in `data`, read or not.
+fn names(data: &Path) -> Result<Vec<String>, LimitRefused> {
+    let reading = read_folder(data, DIRECTORY)
+        .map_err(|error| LimitRefused::NotWritten(error.to_string()))?;
+    Ok(reading.into_keys().collect())
+}
+
+fn file(data: &Path, name: &str) -> PathBuf {
+    data.join(DIRECTORY).join(format!("{name}.toml"))
+}
+
+/// Writes the document of `limit` in `data`, and gives its text.
+pub fn write(data: &Path, limit: &LimitSetting) -> Result<String, LimitRefused> {
+    let name = &limit.name;
+    let names = names(data)?;
+    let new = !names.contains(name);
+    // Only a plain word names a new file, so that nothing outside the folder is ever written.
+    let plain = |b: u8| b.is_ascii_alphanumeric() || b == b'-' || b == b'_';
+    if new && !(label(name) && name.bytes().all(plain)) {
+        return Err(LimitRefused::Invalid(vec![
+            "name: 1 to 64 ASCII letters, digits, - or _".to_owned(),
+        ]));
+    }
+    let text = document(limit);
+    read(name, &text).map_err(LimitRefused::Invalid)?;
+    if limit.delay.subsec_nanos() != 0 {
+        let why = "delay: whole seconds".to_owned();
+        return Err(LimitRefused::Invalid(vec![why]));
+    }
+    if new && names.len() >= MAX_DOCUMENTS {
+        return Err(LimitRefused::TooMany);
+    }
+    let path = file(data, name);
+    let written = std::fs::create_dir_all(data.join(DIRECTORY)).and_then(|()| {
+        if new {
+            create(&path, &text)
+        } else {
+            replace(&path, &text)
+        }
+    });
+    written.map_err(|error| LimitRefused::NotWritten(error.to_string()))?;
+    Ok(text)
+}
+
+/// Writes a new file in one step.
+fn create(path: &Path, text: &str) -> io::Result<()> {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    // Hidden, so that it is never read as a document.
+    let part = path.with_file_name(format!(".{name}.part"));
+    let written = File::create(&part).and_then(|mut file| {
+        file.write_all(text.as_bytes())?;
+        file.sync_all()
+    });
+    let renamed = written.and_then(|()| std::fs::rename(&part, path));
+    if renamed.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    renamed
+}
+
+/// Deletes the document of the limit of this name in `data`.
+pub fn remove(data: &Path, name: &str) -> Result<(), LimitRefused> {
+    // Only a name that is in the folder, so that nothing outside it is ever deleted.
+    if !names(data)?.iter().any(|known| known == name) {
+        return Err(LimitRefused::NoLimit);
+    }
+    std::fs::remove_file(file(data, name))
+        .map_err(|error| LimitRefused::NotWritten(error.to_string()))
+}
+
 /// What is in force after a reading.
 #[derive(Debug, Default, PartialEq)]
 pub struct Update {
@@ -138,6 +252,16 @@ impl Files {
     /// Takes the next reading.
     pub fn update(&mut self, reading: Reading) -> Update {
         self.settled.update(reading);
+        self.judge()
+    }
+
+    /// Takes what the engine has written or deleted itself, which counts at once.
+    pub fn put(&mut self, name: &str, text: Option<String>) -> Update {
+        self.settled.put(name, text.map(Ok));
+        self.judge()
+    }
+
+    fn judge(&mut self) -> Update {
         let settled = self.settled.files();
         self.good.retain(|name, _| settled.contains_key(name));
         let mut problems = Vec::new();

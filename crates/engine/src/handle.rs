@@ -11,11 +11,12 @@ use std::time::{Duration, Instant};
 use engine_api::{
     ActiveCourse, AlertId, AnchorRefused, AnchorWatch, Arrivals, ArrivalsRefused, Connection,
     CoursePoint, CourseRefused, DisplayZone, DownReason, Engine, Event, History, Id, KEPT_NOTICES,
-    KEPT_TRANSITIONS, Known, LinkState, LocalTime, LocalTimeError, LocalTimes, LoggedPoint,
-    Magnetic, MagneticError, MagneticModel, MagneticUpdate, ModelKind, ModelUpdateError,
-    ModelUpdated, Monotonic, NotAcknowledged, NotEnded, NotRaised, NotSilenced, Notice, Output,
-    OutputChoice, OutputControl, OutputRefused, Placed, Route, Safety, Sample, SignalKServer,
-    TrackPoint, Tracked, Transition, UpdateError, Updated, View, ZoneFileStatus, ZoneUpdate,
+    KEPT_TRANSITIONS, Known, LimitControl, LimitRefused, LimitSetting, LinkState, LocalTime,
+    LocalTimeError, LocalTimes, LoggedPoint, Magnetic, MagneticError, MagneticModel,
+    MagneticUpdate, ModelKind, ModelUpdateError, ModelUpdated, Monotonic, NotAcknowledged,
+    NotEnded, NotRaised, NotSilenced, Notice, Output, OutputChoice, OutputControl, OutputRefused,
+    Placed, Route, Safety, Sample, SignalKServer, TrackPoint, Tracked, Transition, UpdateError,
+    Updated, View, ZoneFileStatus, ZoneUpdate,
 };
 use geodesy::magnetic::{Date, LegCourse, Variation};
 use geodesy::{Distance, Leg, Position};
@@ -132,6 +133,7 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         said,
         connections: Vec::new(),
         outputs: Vec::new(),
+        limits: Vec::new(),
         finished: false,
         transitions: VecDeque::new(),
         anchor: None,
@@ -234,6 +236,27 @@ impl Handle {
     #[must_use]
     pub fn output_control(&self, client: &str) -> ClientSafety {
         self.safety(client)
+    }
+}
+
+impl Handle {
+    /// The changing of limits for a client that is named `client` (SPEC-0110). It is of the
+    /// *safety* group, as [`Handle::safety`].
+    #[must_use]
+    pub fn limit_control(&self, client: &str) -> ClientSafety {
+        self.safety(client)
+    }
+}
+
+impl LimitControl for ClientSafety {
+    fn set_limit(&self, limit: &LimitSetting) -> Result<(), LimitRefused> {
+        self.ask(|to| Ask::SetLimit(limit.clone(), self.client.clone(), to))
+            .unwrap_or(Err(LimitRefused::EngineStopped))
+    }
+
+    fn remove_limit(&self, name: &str) -> Result<(), LimitRefused> {
+        self.ask(|to| Ask::RemoveLimit(name.to_owned(), self.client.clone(), to))
+            .unwrap_or(Err(LimitRefused::EngineStopped))
     }
 }
 
@@ -352,6 +375,8 @@ enum Ask {
         String,
         SyncSender<Result<(), OutputRefused>>,
     ),
+    SetLimit(LimitSetting, String, SyncSender<Result<(), LimitRefused>>),
+    RemoveLimit(String, String, SyncSender<Result<(), LimitRefused>>),
     /// The magnetic models changed.
     Models(SyncSender<()>),
     Acknowledge(AlertId, String, SyncSender<Result<(), NotAcknowledged>>),
@@ -570,6 +595,10 @@ impl Engine for Handle {
         lock(&self.shared).outputs.clone()
     }
 
+    fn limits(&self) -> Vec<LimitSetting> {
+        lock(&self.shared).limits.clone()
+    }
+
     fn connections(&self) -> Vec<Connection> {
         // What an engine that stopped last saw is not how things are.
         if self.has_failed() {
@@ -629,6 +658,7 @@ struct Shared {
     said: Said,
     connections: Vec<Connection>,
     outputs: Vec<Output>,
+    limits: Vec<LimitSetting>,
     finished: bool,
     /// The last [`KEPT_TRANSITIONS`] of the alerts.
     transitions: VecDeque<Transition>,
@@ -912,6 +942,33 @@ impl Running {
         Ok(())
     }
 
+    /// Writes or deletes the document of a limit and watches what is then in force (SPEC-0110).
+    fn change_limit(
+        &mut self,
+        name: &str,
+        limit: Option<&LimitSetting>,
+        client: String,
+    ) -> Result<(), LimitRefused> {
+        let data = self.documents.data.clone();
+        let text = match limit {
+            Some(limit) => Some(limits::write(&data, limit)?),
+            None => {
+                limits::remove(&data, name)?;
+                None
+            }
+        };
+        let update = self.documents.limits.put(name, text);
+        let mut said = Said::default();
+        self.documents
+            .apply_limits(update, &mut self.inputs, &mut said);
+        said.push(Event::LimitsChanged {
+            limit: name.to_owned(),
+            client,
+        });
+        self.publish(said);
+        Ok(())
+    }
+
     /// Does what clients have asked since the last time, before the tick that carries it on.
     fn take_asked(&mut self) -> Vec<Answer> {
         let mut answers = Vec::new();
@@ -920,6 +977,13 @@ impl Running {
             answers.push(match ask {
                 Ask::SetOutputs(id, choice, client, to) => {
                     answer(to, self.set_outputs(&id, &choice, client))
+                }
+                Ask::SetLimit(limit, client, to) => {
+                    let done = self.change_limit(&limit.name, Some(&limit), client);
+                    answer(to, done)
+                }
+                Ask::RemoveLimit(name, client, to) => {
+                    answer(to, self.change_limit(&name, None, client))
                 }
                 Ask::Acknowledge(id, client, to) => {
                     answer(to, self.inputs.acknowledge(id, &client))
@@ -986,6 +1050,7 @@ impl Running {
         shared.dates = self.inputs.pipeline().dates().clone();
         shared.connections = connections;
         shared.outputs = outputs;
+        shared.limits.clone_from(&self.documents.limits_in_force);
         shared.finished = self.inputs.is_finished();
     }
 
@@ -1091,6 +1156,8 @@ struct Documents {
     limits: limits::Files,
     /// Whether the limit documents could not be read, which was said.
     no_limits: bool,
+    /// The limits in force, as clients read them.
+    limits_in_force: Vec<LimitSetting>,
     registry: ::config::Registry,
     /// The limits of the alarms in force, and what was wrong with their file the last time.
     alarm_limits: Limits,
@@ -1112,6 +1179,7 @@ impl Documents {
             anchor,
             limits: limits::Files::default(),
             no_limits: false,
+            limits_in_force: Vec::new(),
             registry,
             alarm_limits: Limits::default(),
             alert_times: Times::default(),
@@ -1180,12 +1248,7 @@ impl Documents {
         match read_folder(&self.data, limits::DIRECTORY) {
             Ok(reading) => {
                 let update = self.limits.update(reading);
-                update
-                    .problems
-                    .iter()
-                    .for_each(|problem| said.push(Event::Problem(problem.clone())));
-                inputs.set_limits(&update.limits);
-                inputs.limits_unreadable(&update.unread, false);
+                self.apply_limits(update, inputs, said);
                 self.no_limits = false;
             }
             Err(error) => {
@@ -1200,6 +1263,16 @@ impl Documents {
             .take_limit_problems()
             .iter()
             .for_each(|problem| said.push(Event::Problem(problem.clone())));
+    }
+
+    fn apply_limits(&mut self, update: limits::Update, inputs: &mut Inputs, said: &mut Said) {
+        update
+            .problems
+            .iter()
+            .for_each(|problem| said.push(Event::Problem(problem.clone())));
+        self.limits_in_force = update.limits.iter().map(limits::setting).collect();
+        inputs.set_limits(&update.limits);
+        inputs.limits_unreadable(&update.unread, false);
     }
 
     /// Follows the display zone as its file changes (SPEC-0155).

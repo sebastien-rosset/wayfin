@@ -18,6 +18,7 @@ fn stopped() -> Handle {
             ..Connection::default()
         }],
         outputs: Vec::new(),
+        limits: Vec::new(),
         finished: false,
         transitions: VecDeque::new(),
         anchor: None,
