@@ -454,3 +454,117 @@ fn what_was_seen_is_kept_by_parts_of_the_time() {
     assert_eq!(watched.moved(4.0, over, true, secs(362)), 8.0);
     assert_eq!(watched.moved(4.0, over, true, secs(363)), 7.0);
 }
+
+fn repeats(watch: &Watch) -> engine_api::Repeats {
+    watch.of(LIMIT).unwrap().details.repeats.expect("counted")
+}
+
+fn acknowledge(watch: &mut Watch, at: u64) {
+    let id = watch.of(LIMIT).unwrap().id;
+    watch.alerts.acknowledge(id, "crew", secs(at)).unwrap();
+}
+
+// SPEC-0110, criterion 21.
+#[test]
+fn hovering_counts_once_and_going_back_and_past_again_counts_twice() {
+    let mut watch = Watch::new(shallow());
+    watch.during(1, 6, Some(2.8));
+    for t in 7..60 {
+        watch.at(t, Some(if t % 14 < 7 { 2.9 } else { 3.2 }));
+    }
+    assert_eq!(repeats(&watch).times, 1);
+    let first = watch.of(LIMIT).unwrap().id;
+    acknowledge(&mut watch, 60);
+    // Deeper water, and then the shoal again.
+    watch.during(61, 70, Some(6.0));
+    assert!(watch.of(LIMIT).is_none());
+    watch.during(100, 106, Some(2.5));
+    let alert = watch.of(LIMIT).unwrap();
+    assert_eq!(alert.id, first);
+    assert_eq!(alert.acknowledged, None);
+    let repeats = repeats(&watch);
+    assert_eq!(
+        (repeats.times, repeats.last, repeats.worst),
+        (2, secs(100), 2.5)
+    );
+}
+
+// SPEC-0110, criterion 21: one that was not acknowledged stays listed, and returns.
+#[test]
+fn an_unacknowledged_alert_that_returns_counts_however_late() {
+    let mut watch = Watch::new(shallow());
+    watch.during(1, 6, Some(2.0));
+    watch.during(7, 13, Some(6.0));
+    let first = watch.of(LIMIT).unwrap().id;
+    watch.during(8000, 8006, Some(2.8));
+    assert_eq!(watch.of(LIMIT).unwrap().id, first);
+    let repeats = repeats(&watch);
+    assert_eq!((repeats.times, repeats.worst), (2, 2.0));
+}
+
+// SPEC-0110, criterion 22.
+#[test]
+fn after_an_hour_it_is_a_new_alert() {
+    let mut watch = Watch::new(shallow());
+    watch.during(1, 6, Some(2.0));
+    let first = watch.of(LIMIT).unwrap().id;
+    acknowledge(&mut watch, 7);
+    watch.during(8, 14, Some(6.0));
+    watch.during(3620, 3626, Some(2.0));
+    assert_ne!(watch.of(LIMIT).unwrap().id, first);
+    assert_eq!(repeats(&watch).times, 1);
+}
+
+// SPEC-0110, criterion 23.
+#[test]
+fn an_acknowledged_alert_sounds_again_only_when_worse_by_more_than_the_margin() {
+    let mut watch = Watch::new(shallow());
+    watch.during(1, 6, Some(2.8));
+    acknowledge(&mut watch, 7);
+    watch.during(8, 20, Some(2.8));
+    watch.during(21, 30, Some(2.3));
+    assert!(watch.of(LIMIT).unwrap().acknowledged.is_some());
+    watch.alerts.drain_transitions();
+    watch.at(31, Some(2.2));
+    let alert = watch.of(LIMIT).unwrap();
+    assert_eq!(alert.acknowledged, None);
+    assert_eq!(alert.details.repeats.unwrap().times, 1);
+    let worsened = watch
+        .alerts
+        .drain_transitions()
+        .iter()
+        .filter(|t| t.change == engine_api::Change::Worsened)
+        .count();
+    assert_eq!(worsened, 1);
+    // What is taken now is the new measure.
+    acknowledge(&mut watch, 32);
+    watch.during(33, 40, Some(1.9));
+    assert!(watch.of(LIMIT).unwrap().acknowledged.is_some());
+}
+
+// SPEC-0110, criterion 24.
+#[test]
+fn a_restart_keeps_the_count_and_what_was_acknowledged() {
+    let mut watch = Watch::new(shallow());
+    watch.during(1, 6, Some(2.0));
+    watch.during(7, 13, Some(6.0));
+    watch.during(14, 20, Some(2.8));
+    acknowledge(&mut watch, 21);
+    watch.at(22, Some(2.8));
+    let saved = watch.alerts.cell().load().to_vec();
+    let last_id = watch.alerts.last_id();
+    let mut after = Watch {
+        monitor: Monitor::default(),
+        alerts: Alerts::default(),
+    };
+    after.alerts.restore(saved, last_id, secs(100));
+    after
+        .monitor
+        .set(&[shallow()], &mut after.alerts, secs(100));
+    after.at(101, Some(2.8));
+    let repeats = repeats(&after);
+    assert_eq!((repeats.times, repeats.worst), (2, 2.0));
+    assert!(after.of(LIMIT).unwrap().acknowledged.is_some());
+    after.at(102, Some(2.2));
+    assert_eq!(after.of(LIMIT).unwrap().acknowledged, None);
+}

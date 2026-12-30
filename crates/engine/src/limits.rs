@@ -220,7 +220,7 @@ pub fn setting(limit: &Limit) -> LimitSetting {
         },
         priority: limit.priority,
         delay: limit.delay,
-        margin: limit.margin,
+        margin: Some(limit.margin),
         magnitude: limit.magnitude,
     }
 }

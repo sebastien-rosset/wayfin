@@ -243,3 +243,6 @@ impl AlertHistory for History {
         AlertStore::open(&self.data)?.history(request)
     }
 }
+
+#[cfg(test)]
+mod tests;

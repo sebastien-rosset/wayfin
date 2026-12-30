@@ -85,6 +85,20 @@ pub enum Condition {
 /// Values of the own vessel, each with the source that took over, if any.
 pub type Values = BTreeMap<Key, Option<SourceId>>;
 
+/// How often the value of a limit has gone past it (SPEC-0110).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Repeats {
+    /// The times it has gone past: at least 1. It goes past again only after it has been back by
+    /// the margin.
+    pub times: u32,
+    /// When it last did.
+    pub last: Monotonic,
+    /// The value that was furthest past, in SI units.
+    pub worst: f64,
+    /// How far past the limit the value was when the alert was acknowledged, while it is.
+    pub acknowledged_excess: Option<f64>,
+}
+
 /// What a client needs to word an alert.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Details {
@@ -100,6 +114,8 @@ pub struct Details {
     pub keys: Values,
     /// The received DSC call (SPEC-0109).
     pub call: Option<Box<crate::Call>>,
+    /// For a limit: how often it has gone past.
+    pub repeats: Option<Repeats>,
 }
 
 /// Who acknowledged an alert, and when.
@@ -176,6 +192,8 @@ pub enum Change {
     Returned,
     /// It is gone.
     Removed,
+    /// It got worse than when it was acknowledged, and is to be acknowledged again (SPEC-0110).
+    Worsened,
 }
 
 /// One change, with the alert as it then was.
