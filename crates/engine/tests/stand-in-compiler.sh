@@ -33,6 +33,11 @@ case "$(basename "$3")" in
         kill -9 $$
         ;;
     silent) ;;
+    slow)
+        printf 'cell\tA\tadded\t0\t\t\t\n'
+        exec sleep 60
+        ;;
+    hangs) exec sleep 60 ;;
     junk) printf 'what is this\n' ;;
     lingers)
         printf 'what is this\n'
