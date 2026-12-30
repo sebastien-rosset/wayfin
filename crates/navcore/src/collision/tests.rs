@@ -498,3 +498,81 @@ fn a_break_in_our_positions_keeps_where_we_were() {
     still(&mut watch, 1340, 1400, &|at| vec![marked(2000.0, at)]);
     assert_eq!(watch.live(), []);
 }
+
+/// Whether the marked target is taken for another ship: it comes down on us at `at`.
+fn alarms_when_it_comes(watch: &mut Watch, at: u64) -> bool {
+    let mut coming = ship(300.0, 1.0, at);
+    coming.own = true;
+    watch.at(at, own(0.0), &[coming]);
+    watch.of(CPA).is_some()
+}
+
+// SPEC-0108, criteria 15 and 16: after 10 minutes of places, and not before.
+#[test]
+fn nothing_is_judged_before_ten_minutes_of_places() {
+    for (first, taken) in [(490, false), (600, true)] {
+        let mut watch = Watch::default();
+        still(&mut watch, 0, first - 10, &|_| Vec::new());
+        still(&mut watch, first, first + 40, &|at| {
+            vec![marked(5000.0, at)]
+        });
+        assert_eq!(
+            alarms_when_it_comes(&mut watch, first + 50),
+            taken,
+            "{first}"
+        );
+    }
+}
+
+// SPEC-0108, criterion 16: where we were is us, also when we are now far from there.
+#[test]
+fn an_echo_from_where_we_were_is_never_taken() {
+    let mut watch = Watch::default();
+    for at in (0..=900).step_by(10) {
+        let mut here = own(0.0);
+        if let Some(here) = &mut here {
+            here.position = north(if at < 300 { 2000.0 } else { 0.0 });
+        }
+        let echo = if at < 600 {
+            Vec::new()
+        } else {
+            vec![marked(2000.0, at)]
+        };
+        watch.at(at, here, &echo);
+    }
+    assert!(!alarms_when_it_comes(&mut watch, 910));
+}
+
+/// The times of the places that are kept after own positions at these times.
+fn kept(times: &[u64]) -> (Vec<Monotonic>, Option<Monotonic>) {
+    let mut assessor = Assessor::default();
+    for &at in times {
+        assessor.keep(north(0.0), secs(at));
+    }
+    let trail = assessor.trail.iter().map(|&(at, _)| at).collect();
+    (trail, assessor.unbroken)
+}
+
+// SPEC-0108, criterion 16: one place every 10 s.
+#[test]
+fn a_place_is_kept_every_ten_seconds() {
+    let (trail, _) = kept(&[0, 5, 10, 15, 25]);
+    assert_eq!(trail, [secs(0), secs(10), secs(25)]);
+}
+
+// SPEC-0108, criterion 16: a break of more than 60 s starts the count again.
+#[test]
+fn a_break_longer_than_a_minute_starts_the_count_again() {
+    assert_eq!(kept(&[0, 60]).1, Some(secs(0)));
+    assert_eq!(kept(&[0, 70]).1, Some(secs(70)));
+    assert_eq!(kept(&[0, 60, 121]).1, Some(secs(121)));
+}
+
+// SPEC-0108, criterion 16: places are held for 20 minutes.
+#[test]
+fn places_older_than_twenty_minutes_go() {
+    let every_minute: Vec<u64> = (0..=20).map(|minute| minute * 60).collect();
+    assert_eq!(kept(&every_minute).0.first(), Some(&secs(0)));
+    let later: Vec<u64> = every_minute.into_iter().chain([1210]).collect();
+    assert_eq!(kept(&later).0.first(), Some(&secs(60)));
+}
