@@ -50,8 +50,6 @@ The `cli` client gets `forecasts`, `forecast import FILE`, `forecast delete ID` 
 
 ## Acceptance criteria
 
-Not implemented: #979
-
 1. **Given** an imported dataset, **when** the directory is opened again with no network, **then** it is
    listed and sampled as before.
 2. **Given** a grid point and a time step, **then** the sample is the file's value within one part in

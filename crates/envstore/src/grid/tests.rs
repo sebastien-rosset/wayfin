@@ -144,3 +144,14 @@ proptest! {
         prop_assert!(g.stencil(at(3.0, longitude)).is_some());
     }
 }
+
+/// SPEC-0220, criterion 5: the ends of a global grid as NOAA's wave model rounds them.
+#[test]
+fn a_global_grid_with_rounded_ends_has_no_seam() {
+    let mut g = grid(-90.0, 0.0, 0.25, 721, 1440);
+    g.longitude_step = 359.750_016 / 1439.0;
+    assert!(g.is_global());
+    let s = stencil(&g, 0.0, -0.125);
+    assert!(weight(&s, 360, 1439) > 0.4 && weight(&s, 360, 0) > 0.4);
+    assert!(!grid(0.0, 0.0, 0.25, 2, 1439).is_global());
+}
