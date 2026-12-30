@@ -5,7 +5,9 @@
 use std::path::PathBuf;
 
 use database::library::Library;
-use engine_api::{Id, LibraryChange, LibraryError, LibraryRead, LoggedPoint, Track, Waypoint};
+use engine_api::{
+    Id, LibraryChange, LibraryError, LibraryRead, LoggedPoint, Times, Track, Waypoint,
+};
 use geodesy::Position;
 
 /// 2026-12-27 00:00:00 UTC.
@@ -201,4 +203,54 @@ fn a_part_of_a_track_is_exported() {
     assert_eq!(gpx.matches("<trkpt").count(), 1, "{gpx}");
     assert!(gpx.contains("lat=\"48.1"), "{gpx}");
     let _ = std::fs::remove_dir_all(data);
+}
+
+#[test]
+fn the_tracks_of_a_file_are_imported_once() {
+    // SPEC-0103, criteria 18 to 20.
+    let mut from = Library::open(&data("tracks-from")).expect("open");
+    let long = Track {
+        name: "Passage".to_owned(),
+        segments: vec![
+            (0..25_000)
+                .map(|i| LoggedPoint {
+                    position: geodesy::Position::from_degrees(1.0, f64::from(i) * 1e-4)
+                        .expect("position"),
+                    time: Some(i64::from(i) * 1000),
+                })
+                .collect(),
+        ],
+    };
+    let saved = from.add_track(&long).expect("track");
+    let file = from
+        .export(std::slice::from_ref(&saved.id), Times::default())
+        .expect("export");
+
+    let mut to = Library::open(&data("tracks-to")).expect("open");
+    let report = to.import(file.as_bytes()).expect("import");
+    assert_eq!((report.tracks, report.present), (1, 0));
+    assert_eq!(to.track(&saved.id).expect("same id").data, long);
+    assert!(!to.tracks().expect("tracks")[0].current);
+    let again = to.import(file.as_bytes()).expect("import");
+    assert_eq!((again.tracks, again.present), (0, 1));
+
+    // Another content under the same id is added beside it.
+    let mut other = Library::open(&data("tracks-other")).expect("open");
+    other.import(file.as_bytes()).expect("import");
+    let text = other
+        .export(std::slice::from_ref(&saved.id), Times::default())
+        .expect("export");
+    let shorter = text
+        .replacen("<trkpt", "<skipped", 1)
+        .replacen("</trkpt>", "</skipped>", 1);
+    let report = to.import(shorter.as_bytes()).expect("import");
+    assert_eq!((report.tracks, report.renumbered.len()), (1, 1));
+    assert_eq!(to.tracks().expect("tracks").len(), 2);
+
+    // Without an id, the same name and points are the same track.
+    let plain = r#"<gpx><trk><name>n</name><trkseg><trkpt lat="1" lon="2"/></trkseg></trk></gpx>"#;
+    assert_eq!(to.import(plain.as_bytes()).expect("import").tracks, 1);
+    assert_eq!(to.import(plain.as_bytes()).expect("import").present, 1);
+    let renamed = plain.replace("<name>n</name>", "<name>m</name>");
+    assert_eq!(to.import(renamed.as_bytes()).expect("import").tracks, 1);
 }

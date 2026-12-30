@@ -65,7 +65,7 @@ fn id(list: &str) -> String {
 fn an_import_says_what_it_did() {
     let (_, out) = imported("import");
     assert!(out.contains("added: 1 waypoint, 1 route"), "{out}");
-    assert!(out.contains("not kept: 1 track"), "{out}");
+    assert!(out.contains("left out: track 1: no point"), "{out}");
 }
 
 #[test]
@@ -172,6 +172,11 @@ fn an_import_says_only_what_there_is_to_say() {
     std::fs::write(&bare, "<gpx><wpt lat=\"1\" lon=\"2\"/></gpx>").expect("write");
     let bare = done(&data, &["import", bare.to_str().expect("UTF-8")]);
     assert_eq!(bare, "added: 1 waypoint, 0 routes\n");
+    let tracked = data.join("track.gpx");
+    let text = "<gpx><trk><trkseg><trkpt lat=\"1\" lon=\"2\"/></trkseg></trk></gpx>";
+    std::fs::write(&tracked, text).expect("write");
+    let tracked = done(&data, &["import", tracked.to_str().expect("UTF-8")]);
+    assert_eq!(tracked, "added: 0 waypoints, 0 routes, 1 track\n");
 }
 
 #[test]
