@@ -14,6 +14,9 @@ use crate::router::walls::Walls;
 use crate::router::{Halted, Kept, Problem, Solved, length, solve, solve_walled};
 use crate::sets;
 
+#[cfg(test)]
+mod tests;
+
 /// The most elements and areas of a course, and corners of an area.
 const MOST: usize = 100;
 
@@ -251,8 +254,11 @@ struct Stretch {
 /// rounding is measured between.
 struct Chain {
     stretches: Vec<Stretch>,
-    rounded: Vec<(Position, RoundingSide, [usize; 2])>,
+    rounded: Vec<Rounded>,
 }
+
+/// A mark, its side, and the first and last stretches that its rounding is measured over.
+type Rounded = (Position, RoundingSide, [usize; 2]);
 
 fn chain(problem: &Problem, course: &RaceCourse, clearance: f64) -> Result<Chain, ChartQueryError> {
     let elements = &course.elements;
@@ -368,18 +374,7 @@ pub fn solve_course(
     let mut sailed = 0.0;
     let mut cut_short = false;
     for stretch in &stretches {
-        let later = |speed: f64| (sailed / speed * 1000.0).round() as i64;
-        let timing = match problem.timing {
-            RouteTiming::Any => RouteTiming::Any,
-            RouteTiming::Departing { at, speed } => RouteTiming::Departing {
-                at: at.saturating_add(later(speed)),
-                speed,
-            },
-            RouteTiming::Arriving { at, speed } => RouteTiming::Arriving {
-                at: at.saturating_sub(later(speed)),
-                speed,
-            },
-        };
+        let timing = timed(problem.timing, sailed);
         let wanted = Problem {
             start: stretch.from,
             goal: stretch.to,
@@ -408,12 +403,54 @@ pub fn solve_course(
     joined(problem, &parts, &rounded, &walls, cut_short, source)
 }
 
+/// The timing of a stretch that is `sailed` metres from the end whose time is stated.
+fn timed(timing: RouteTiming, sailed: f64) -> RouteTiming {
+    let later = |speed: f64| (sailed / speed * 1000.0).round() as i64;
+    match timing {
+        RouteTiming::Any => RouteTiming::Any,
+        RouteTiming::Departing { at, speed } => RouteTiming::Departing {
+            at: at.saturating_add(later(speed)),
+            speed,
+        },
+        RouteTiming::Arriving { at, speed } => RouteTiming::Arriving {
+            at: at.saturating_sub(later(speed)),
+            speed,
+        },
+    }
+}
+
+/// Whether the route, whose parts begin at `joins` in it, stays out of the areas and rounds each
+/// mark on its side.
+fn keeps_course(line: &[Position], joins: &[usize], rounded: &[Rounded], areas: &Walls) -> bool {
+    let entered = line.windows(2).any(|pair| match pair {
+        &[from, to] => areas.bars(from, to),
+        _ => false,
+    });
+    let rounds = |&(mark, leave, [first, last]): &Rounded| {
+        let ends = joins.get(first).zip(joins.get(last + 1));
+        ends.and_then(|(&first, &last)| line.get(first..=last))
+            .is_some_and(|part| swept(part, mark, leave))
+    };
+    !entered && rounded.iter().all(rounds)
+}
+
+/// Whether a leg is in close quarters farther than `reach` from the route's ends.
+fn close_away(points: &[CheckPoint], ends: [Position; 2], reach: f64) -> bool {
+    let near = |position: Position| ends.iter().any(|&end| length(end, position) <= reach);
+    points.windows(2).any(|pair| match pair {
+        [from, to] => {
+            to.set == Some(LegSet::CloseQuarters) && !(near(from.position) && near(to.position))
+        }
+        _ => false,
+    })
+}
+
 /// The parts as one route, judged as one line; none where it does not keep the course, or keeps
 /// less at a place of the course than it may only at the ends.
 fn joined(
     problem: &Problem,
     parts: &[Vec<CheckPoint>],
-    rounded: &[(Position, RoundingSide, [usize; 2])],
+    rounded: &[Rounded],
     walls: &Walls,
     cut_short: bool,
     source: &dyn Source,
@@ -431,40 +468,23 @@ fn joined(
         areas: walls.areas.clone(),
         ..Walls::default()
     };
-    let legs = || {
-        line.windows(2).filter_map(|pair| match pair {
-            &[from, to] => Some((from, to)),
-            _ => None,
-        })
-    };
-    if legs().any(|(from, to)| areas.bars(from, to)) {
-        return Ok(no_way());
-    }
-    let rounds = |&(mark, leave, [first, last]): &(Position, RoundingSide, [usize; 2])| {
-        let first = joins.get(first).copied().unwrap_or(0);
-        let last = joins.get(last + 1).copied().unwrap_or(line.len() - 1);
-        line.get(first..=last)
-            .is_some_and(|part| swept(part, mark, leave))
-    };
-    if !rounded.iter().all(rounds) {
+    if !keeps_course(&line, &joins, rounded, &areas) {
         return Ok(no_way());
     }
     let judged = sets::judge(&points, &problem.margins(), &problem.timing, source)?;
     // Close quarters that a search took about a place of the course are not there for the whole
     // route, which `judge` then finds blocked.
-    let real = |position: Position| {
-        let reach = problem.close.length + crate::router::JOIN_METRES;
-        [problem.start, problem.goal]
-            .iter()
-            .any(|&end| length(end, position) <= reach)
-    };
-    let away = points.iter().skip(1).zip(&line).any(|(to, &from)| {
-        to.set == Some(LegSet::CloseQuarters) && !(real(from) && real(to.position))
-    });
-    if away {
+    let reach = problem.close.length + crate::router::JOIN_METRES;
+    if close_away(&points, [problem.start, problem.goal], reach) {
         return Ok(no_way());
     }
-    let total = legs().map(|(from, to)| length(from, to)).sum();
+    let total = line
+        .windows(2)
+        .filter_map(|pair| match pair {
+            &[from, to] => Some(length(from, to)),
+            _ => None,
+        })
+        .sum();
     Ok(Solved::Route {
         points,
         length: Distance::from_metres(total),
