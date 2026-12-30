@@ -1457,3 +1457,5 @@ fn only_what_the_engine_said_is_its_own() {
     assert!(mapper.is_own(&said(127_250, 100, Vec::new())));
     assert!(!mapper.is_own(&said(127_250, 101, Vec::new())));
 }
+
+mod products;

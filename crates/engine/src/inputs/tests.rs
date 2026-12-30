@@ -21,6 +21,7 @@ mod dsc_datum;
 mod j1939;
 mod magnetic;
 mod priority;
+mod products;
 mod radar;
 mod receivers;
 mod recorded_senders;
