@@ -21,6 +21,7 @@ use engine_api::{MobReport, MobSays};
 mod j1939;
 mod more;
 pub(super) mod power;
+mod products;
 
 use super::course;
 use super::course::memory::Memory;
@@ -287,6 +288,8 @@ pub struct Mapper {
     memory: Memory<Device>,
     /// The device of the bus that the engine is (SPEC-0190).
     own: OwnDevice,
+    /// What each device says it is.
+    products: BTreeMap<Device, products::Product>,
 }
 
 impl Mapper {
@@ -300,6 +303,7 @@ impl Mapper {
             engines: BTreeMap::new(),
             memory: Memory::default(),
             own: OwnDevice::default(),
+            products: BTreeMap::new(),
         }
     }
 
@@ -570,6 +574,11 @@ impl Mapper {
     /// What was said at an address stays said, of whoever is there now. An address's word goes to
     /// the name that claims it; a name keeps its own and leaves a copy behind.
     fn hand_over(&mut self, before: Device, after: Device) {
+        if let Device::Address(_) = before
+            && let Some(product) = self.products.remove(&before)
+        {
+            self.products.entry(after).or_insert(product);
+        }
         if let Device::Address(_) = before
             && let Some(engine) = self.engines.remove(&before)
         {

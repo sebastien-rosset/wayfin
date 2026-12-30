@@ -14,6 +14,7 @@ pub mod contract;
 pub mod date;
 pub mod datum;
 pub mod device_alerts;
+pub mod devices;
 pub mod dsc_calls;
 pub mod engine_warnings;
 pub mod history;

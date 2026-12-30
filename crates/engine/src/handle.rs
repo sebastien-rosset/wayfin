@@ -23,11 +23,12 @@ use navcore::alerts::{AlertsCell, RefusedCell, Times};
 use navcore::anchor::{Watch, ahead, radius_in_range};
 use navcore::collision::{ApproachCell, Limits};
 use navcore::date::DateKeeper;
+use navcore::devices::DevicesCell;
 use navcore::radar::RadarCell;
 use navcore::receivers::ReceiversCell;
+use navcore::store::SnapshotCell;
 
 use crate::local_time::{self, Display};
-use navcore::store::SnapshotCell;
 use transport::{ConnectionId, Reason, State};
 
 use crate::actions::{self, Service};
@@ -121,6 +122,7 @@ pub fn start(data: &Path) -> Result<Handle, String> {
     let alerts_refused = inputs.pipeline().alerts_refused();
     let approaches = inputs.pipeline().approaches();
     let receivers = inputs.pipeline().receivers();
+    let devices = inputs.pipeline().devices();
     let radar = inputs.pipeline().radar();
     let (asks, asked) = mpsc::channel();
     let origin = inputs.origin();
@@ -176,6 +178,7 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         alerts_refused,
         approaches,
         receivers,
+        devices,
         radar,
         asks,
         origin,
@@ -197,6 +200,7 @@ pub struct Handle {
     alerts_refused: RefusedCell,
     approaches: ApproachCell,
     receivers: ReceiversCell,
+    devices: DevicesCell,
     radar: RadarCell,
     asks: Sender<Ask>,
     origin: Instant,
@@ -532,7 +536,13 @@ impl Engine for Handle {
         } else {
             self.approaches.load()
         };
+        let devices = if self.has_failed() {
+            Arc::default()
+        } else {
+            self.devices.load()
+        };
         View::new(data, now)
+            .with_devices(devices)
             .with_approaches(approaches)
             .with_date(date)
             .with_alerts(alerts)
