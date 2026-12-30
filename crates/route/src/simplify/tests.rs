@@ -1249,3 +1249,39 @@ proptest! {
         prop_assert_eq!(&kept, &exhaustive(&line, tolerance, &[], &[], &mut all));
     }
 }
+
+// SPEC-0175, criterion 12: how much the two flat maps can differ.
+#[test]
+fn a_distance_can_be_longer_on_the_map_about_another_latitude() {
+    let (equator, sixty) = (at(0.0, 0.0), at(60.0, 0.0));
+    assert!((apart(equator, sixty) - 2.0).abs() < 1e-9);
+    assert!((apart(sixty, equator) - 2.0).abs() < 1e-9);
+    assert!((apart(sixty, sixty) - 1.0).abs() < 1e-12);
+}
+
+// SPEC-0175, criterion 12: a leg is ruled out only past its bend, measured on the point's map.
+#[test]
+fn a_leg_is_ruled_out_just_past_how_far_it_bends() {
+    let points = [at(70.0, 10.0), at(70.35, 10.3), at(70.6, 11.0)].map(|position| Point {
+        position,
+        time: None,
+    });
+    let legs = [LegMethod::Rhumb; 2];
+    let line = Line {
+        points: &points,
+        legs: Some(&legs),
+    };
+    let cut = Cut::new(&line);
+    let (from, point, to) = (points[0].position, points[1].position, points[2].position);
+    let (east, north) = offset(from, to);
+    let longest = east.hypot(north) * STRETCH;
+    let bent = sag(LegMethod::Rhumb, from.latitude_radians(), longest) * apart(from, point);
+    let off = from_piece(point, from, to);
+    for (past, ruled) in [(0.5, true), (-0.5, false)] {
+        // The tolerance that leaves the point this far beyond the bend.
+        let tolerance = (off - bent - past - 0.01) / 1.02;
+        assert!(tolerance > 0.0);
+        let found = cut.ruled_out(LegMethod::Rhumb, 0, 2, 1, tolerance);
+        assert_eq!(found, ruled, "{past}");
+    }
+}
