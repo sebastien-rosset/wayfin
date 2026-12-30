@@ -11,6 +11,7 @@ use geodesy::{Leg as Line, LegKind};
 
 use crate::extras;
 use crate::margins::kind_name;
+use crate::profile::is_id;
 use crate::simplify::{self, Point};
 
 /// The most characters of a name.
@@ -69,6 +70,9 @@ pub fn check_route(route: &Route) -> Result<(), Invalid> {
     name(&route.name)?;
     text(&route.note, MAX_NOTE, "note")?;
     extras::check(&route.extras)?;
+    if route.profile.as_deref().is_some_and(|id| !is_id(id)) {
+        return Err(Invalid("routing profile"));
+    }
     // A route has a class, a comment and links, and nothing of a place.
     let of_a_place = &route.extras;
     if of_a_place.elevation.is_some() || of_a_place.time.is_some() {
@@ -270,6 +274,7 @@ fn simplified_where(
     };
     Ok(Simplified {
         route: Route {
+            profile: saved.data.profile.clone(),
             name: saved.data.name.clone(),
             note: saved.data.note.clone(),
             extras: saved.data.extras.clone(),

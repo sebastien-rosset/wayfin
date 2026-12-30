@@ -53,6 +53,7 @@ fn route(of: [Option<LegMargins>; 3]) -> Route {
         })
         .collect();
     Route {
+        profile: None,
         extras: Default::default(),
         name: "Out".to_owned(),
         note: String::new(),

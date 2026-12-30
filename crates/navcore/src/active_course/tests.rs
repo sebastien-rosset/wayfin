@@ -58,6 +58,7 @@ fn route() -> Saved<Route> {
         id: Id::parse(&"a".repeat(32)).expect("an id"),
         revision: 1,
         data: Route {
+            profile: None,
             extras: Default::default(),
             name: "Round".to_owned(),
             note: String::new(),

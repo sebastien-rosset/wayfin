@@ -221,6 +221,7 @@ impl ChartRead for Charts {
         profile: Option<&str>,
         stop: &Stop,
     ) -> Result<Simplified, CheckedSimplifyError> {
+        let profile = profile.or(saved.data.profile.as_deref());
         let profile = routing_profiles::resolve(&self.data, profile)
             .map_err(|why| CheckedSimplifyError::Chart(ChartQueryError::Profile(why)))?;
         let boat = self.boat(boat).map_err(CheckedSimplifyError::Chart)?;

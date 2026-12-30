@@ -33,7 +33,7 @@ pub const BACKUP: &str = "library.backup.db";
 const STORE: Store = Store {
     file: FILE,
     backup: BACKUP,
-    version: 9,
+    version: 10,
     shrinks: false,
     schema: "
         CREATE TABLE meta(changes INTEGER NOT NULL);
@@ -51,7 +51,8 @@ const STORE: Store = Store {
             revision INTEGER NOT NULL,
             name TEXT NOT NULL,
             note TEXT NOT NULL,
-            extras TEXT);
+            extras TEXT,
+            profile TEXT);
         CREATE TABLE route_point(
             route TEXT NOT NULL REFERENCES route(id) ON DELETE CASCADE,
             seq INTEGER NOT NULL,
@@ -279,21 +280,33 @@ fn points(connection: &Connection, route: &Id) -> Result<Vec<RoutePoint>, Failur
     Ok(found)
 }
 
+/// The revision, name, note, kept fields and profile of a route.
+type RouteRow = (i64, String, String, Option<String>, Option<String>);
+
 fn find_route(connection: &Connection, key: &Id) -> Result<Option<Saved<Route>>, Failure> {
-    let found: Option<(i64, String, String, Option<String>)> = connection
+    let found: Option<RouteRow> = connection
         .query_row(
-            "SELECT revision, name, note, extras FROM route WHERE id = ?1",
+            "SELECT revision, name, note, extras, profile FROM route WHERE id = ?1",
             [key.as_str()],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            },
         )
         .optional()?;
-    let Some((revision, name, note, extras)) = found else {
+    let Some((revision, name, note, extras, profile)) = found else {
         return Ok(None);
     };
     Ok(Some(Saved {
         id: key.clone(),
         revision: u64::try_from(revision).map_err(|_| damaged("revision"))?,
         data: Route {
+            profile,
             name,
             note,
             points: points(connection, key)?,
@@ -353,12 +366,13 @@ fn insert_points(change: &Transaction<'_>, route: &Id, data: &Route) -> Result<(
 
 fn insert_route(change: &Transaction<'_>, key: &Id, data: &Route) -> Result<(), Failure> {
     change.execute(
-        "INSERT INTO route VALUES (?1, 1, ?2, ?3, ?4)",
+        "INSERT INTO route VALUES (?1, 1, ?2, ?3, ?4, ?5)",
         params![
             key.as_str(),
             data.name,
             data.note,
-            route::extras::encode(&data.extras)
+            route::extras::encode(&data.extras),
+            data.profile
         ],
     )?;
     insert_points(change, key, data)
@@ -1285,13 +1299,14 @@ impl LibraryChange for Library {
                     find_route(change, id)?.ok_or_else(|| LibraryError::NotFound(id.clone()))?;
                 seen(revision, saved.revision)?;
                 change.execute(
-                    "UPDATE route SET revision = revision + 1, name = ?2, note = ?3, extras = ?4
-                     WHERE id = ?1",
+                    "UPDATE route SET revision = revision + 1, name = ?2, note = ?3, extras = ?4,
+                     profile = ?5 WHERE id = ?1",
                     params![
                         id.as_str(),
                         data.name,
                         data.note,
-                        route::extras::encode(&data.extras)
+                        route::extras::encode(&data.extras),
+                        data.profile
                     ],
                 )?;
                 change.execute("DELETE FROM route_point WHERE route = ?1", [id.as_str()])?;

@@ -158,7 +158,11 @@ pub fn write(waypoints: &[Item<Waypoint>], routes: &[Item<Route>]) -> String {
         element(&mut out, "desc", &item.data.note);
         links(&mut out, &item.data.extras.links);
         element(&mut out, "type", &item.data.extras.kind);
-        extensions(&mut out, &own_id(&item.id));
+        let mut inside = own_id(&item.id);
+        if let Some(profile) = &item.data.profile {
+            let _ = write!(inside, "<x:profile>{}</x:profile>", escaped(profile));
+        }
+        extensions(&mut out, &inside);
         out.push('\n');
         for point in &item.data.points {
             open(&mut out, "rtept", point.position);
