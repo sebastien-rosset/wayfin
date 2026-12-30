@@ -22,13 +22,14 @@ A connection document says its gateway's `format` (SPEC-0077).
 | `ikonvert` | Digital Yacht iKonvert |
 | `candump` | none: a `candump` recording (SPEC-0087) |
 
-Without a format a connection is NMEA 0183, as before. Every kind takes a format. A serial gateway needs a
-fixed speed (SPEC-0025, Decision 4). Each place of a TCP server has its own reader.
+Without a format a connection is NMEA 0183, as before. Every kind takes a format. The speed of a serial gateway is
+detected when it is not said (SPEC-0025, criteria 16 to 18), but an iKonvert or a `candump` connection
+needs a fixed one. Each place of a TCP server has its own reader.
 
 ## Acceptance criteria
 
 1. **Given** each kind with each format, **then** it parses to its settings; an unknown format, or a serial
-   gateway at `auto`, is refused with a message that names the file and the field.
+   iKonvert or `candump` connection at `auto`, is refused with a message that names the file and the field.
 2. `ingest::receive::Gateway` (pure) takes one line of one connection and gives the entries of
    `mapping::n2k::Mapper`. A line that completes no message (a part of a fast packet, a gateway's status or
    transmitted line) gives none and no rejection.
