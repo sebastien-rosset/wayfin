@@ -325,6 +325,17 @@ fn a_view_reads_its_snapshot_at_its_own_time() {
     assert_eq!(view.safety_messages().count(), 1);
     assert_eq!(view.received_course(), Some(course(later)));
     assert_eq!(view.received_courses(), [course(later)]);
+    // SPEC-0069, criterion 16: the routes published beside the snapshot are in the view.
+    assert!(view.received_routes().is_empty());
+    let route = crate::ReceivedRoute {
+        source: SourceId::new("a"),
+        name: None,
+        active: true,
+        points: Vec::new(),
+        heard: AT,
+    };
+    let view = view.with_received_routes(Arc::new(vec![route.clone()]));
+    assert_eq!(view.received_routes(), [route]);
 }
 
 #[test]

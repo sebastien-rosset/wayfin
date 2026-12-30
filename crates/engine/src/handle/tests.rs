@@ -38,6 +38,7 @@ fn stopped() -> Handle {
         approaches: navcore::collision::ApproachCell::new(Arc::default()),
         receivers: navcore::receivers::Receivers::default().cell(),
         devices: navcore::devices::Devices::default().cell(),
+        received_routes: navcore::received_routes::ReceivedRoutes::default().cell(),
         radar: navcore::radar::Radar::default().cell(),
         // Nobody takes what is asked.
         asks: std::sync::mpsc::channel().0,

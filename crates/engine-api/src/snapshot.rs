@@ -58,6 +58,7 @@ pub struct View {
     alerts_refused: u64,
     approaches: Arc<BTreeMap<u32, crate::Approach>>,
     devices: Arc<Vec<crate::BusDevice>>,
+    received_routes: Arc<Vec<crate::ReceivedRoute>>,
     anchor: Option<AnchorWatch>,
     course: Option<ActiveCourse>,
     date: EngineDate,
@@ -75,6 +76,7 @@ impl View {
             alerts_refused: 0,
             approaches: Arc::default(),
             devices: Arc::default(),
+            received_routes: Arc::default(),
             anchor: None,
             course: None,
             date: EngineDate::default(),
@@ -123,6 +125,19 @@ impl View {
     #[must_use]
     pub fn with_devices(mut self, devices: Arc<Vec<crate::BusDevice>>) -> Self {
         self.devices = devices;
+        self
+    }
+
+    /// The routes that other devices have sent (SPEC-0069).
+    #[must_use]
+    pub fn received_routes(&self) -> &[crate::ReceivedRoute] {
+        &self.received_routes
+    }
+
+    /// The same view with these received routes, which the engine publishes beside the snapshot.
+    #[must_use]
+    pub fn with_received_routes(mut self, routes: Arc<Vec<crate::ReceivedRoute>>) -> Self {
+        self.received_routes = routes;
         self
     }
 
