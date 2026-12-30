@@ -630,14 +630,17 @@ fn apply_gives_the_order_of_preference_and_closes_what_is_disabled() {
         let snapshot = i.pipeline().cell().load();
         snapshot.selected(&key).map(|s| s.as_str().to_owned())
     };
+    // `a` first and alone: two connections promise no order between their lines, and a `b` that
+    // were selected first would hold until the failback time.
     a.write_all(&line(RMC)).expect("write");
+    run_until(&mut inputs, Duration::from_secs(2), "a", |i| {
+        selected(i).as_deref() == Some("nmea0183:a:GPRMC")
+    });
     b.write_all(&line(RMC)).expect("write");
     run_until(&mut inputs, Duration::from_secs(2), "both", |i| {
         sources(i, "navigation.position").len() == 2
     });
-    run_until(&mut inputs, Duration::from_secs(1), "a", |i| {
-        selected(i).as_deref() == Some("nmea0183:a:GPRMC")
-    });
+    assert_eq!(selected(&inputs).as_deref(), Some("nmea0183:a:GPRMC"));
     all[1].priority = 1;
     assert!(inputs.apply(&all).is_empty());
     run_until(&mut inputs, Duration::from_secs(1), "b", |i| {
