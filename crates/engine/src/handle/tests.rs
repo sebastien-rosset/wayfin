@@ -60,6 +60,17 @@ fn an_engine_that_stopped_is_failed_not_finished_and_shows_no_connection_as_up()
     assert!(engine.has_failed());
     assert!(!engine.is_finished());
     assert!(engine.connections().is_empty());
+    // Nothing watches a limit any more (SPEC-0110, criterion 13).
+    lock(&engine.shared).limits.push(engine_api::LimitSetting {
+        name: "shallow".to_owned(),
+        path: "environment.depth.belowKeel".to_owned(),
+        bound: engine_api::LimitBound::Below(3.0),
+        priority: engine_api::Priority::Alarm,
+        delay: std::time::Duration::ZERO,
+        margin: 0.0,
+        magnitude: false,
+    });
+    assert!(engine.limits().is_empty());
 }
 
 #[test]

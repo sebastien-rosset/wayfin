@@ -135,12 +135,17 @@ pub fn setting(limit: &Limit) -> LimitSetting {
     }
 }
 
-/// The document that says `limit`.
-fn document(limit: &LimitSetting) -> String {
-    let (side, number) = match limit.bound {
+/// The field of the document that says which side is past, and its number.
+fn bound(bound: LimitBound) -> (&'static str, f64) {
+    match bound {
         LimitBound::Below(number) => ("below", number),
         LimitBound::Above(number) => ("above", number),
-    };
+    }
+}
+
+/// The document that says `limit`.
+fn document(limit: &LimitSetting) -> String {
+    let (side, number) = bound(limit.bound);
     let priority = match limit.priority {
         Priority::Caution => "caution",
         Priority::Warning => "warning",
@@ -174,20 +179,37 @@ pub fn write(data: &Path, limit: &LimitSetting) -> Result<String, LimitRefused> 
     let name = &limit.name;
     let names = names(data)?;
     let new = !names.contains(name);
-    // Only a plain word names a new file, so that nothing outside the folder is ever written.
+    // What the reading of the document cannot name, or would not see.
+    let mut wrong = Vec::new();
+    // Only a plain word names a new file, so that nothing outside the folder is ever written. One
+    // that differs only in case would be the same file on some disks.
     let plain = |b: u8| b.is_ascii_alphanumeric() || b == b'-' || b == b'_';
     if new && !(label(name) && name.bytes().all(plain)) {
-        return Err(LimitRefused::Invalid(vec![
-            "name: 1 to 64 ASCII letters, digits, - or _".to_owned(),
-        ]));
+        wrong.push("name: 1 to 64 ASCII letters, digits, - or _".to_owned());
+    } else if new && names.iter().any(|known| known.eq_ignore_ascii_case(name)) {
+        wrong.push("name: differs only in case from another limit".to_owned());
+    }
+    if !path(&limit.path) {
+        wrong.push("path: not a path of the own vessel".to_owned());
+    }
+    let (side, number) = bound(limit.bound);
+    if !number.is_finite() {
+        wrong.push(format!("{side}: not a finite number"));
+    }
+    if !limit.margin.is_finite() {
+        wrong.push("margin: not a finite number".to_owned());
+    }
+    if limit.delay.subsec_nanos() != 0 {
+        wrong.push("delay: whole seconds".to_owned());
+    }
+    if !wrong.is_empty() {
+        return Err(LimitRefused::Invalid(wrong));
     }
     let text = document(limit);
     read(name, &text).map_err(LimitRefused::Invalid)?;
-    if limit.delay.subsec_nanos() != 0 {
-        let why = "delay: whole seconds".to_owned();
-        return Err(LimitRefused::Invalid(vec![why]));
-    }
-    if new && names.len() >= MAX_DOCUMENTS {
+    // Only the first documents by name run.
+    let past = names.iter().position(|known| known == name);
+    if (new && names.len() >= MAX_DOCUMENTS) || past.is_some_and(|at| at >= MAX_DOCUMENTS) {
         return Err(LimitRefused::TooMany);
     }
     let path = file(data, name);

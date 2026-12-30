@@ -596,6 +596,9 @@ impl Engine for Handle {
     }
 
     fn limits(&self) -> Vec<LimitSetting> {
+        if self.has_failed() {
+            return Vec::new();
+        }
         lock(&self.shared).limits.clone()
     }
 

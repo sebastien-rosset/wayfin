@@ -171,3 +171,45 @@ fn a_limit_that_is_set_raises_its_alert_and_removing_it_ends_it() {
     drop(handle);
     sounder.join().expect("sounder");
 }
+
+#[test]
+fn a_set_limit_that_would_not_run_is_refused() {
+    let data = data("past");
+    let folder = data.join("limits");
+    std::fs::create_dir_all(&folder).expect("folder");
+    for n in 0..65 {
+        let text = "schema = 1\npath = \"environment.depth.belowKeel\"\nbelow = 3\n";
+        std::fs::write(folder.join(format!("l{n:02}.toml")), text).expect("document");
+    }
+    let handle = engine::start(&data).expect("start");
+    let limits = handle.limit_control("plotter");
+    assert_eq!(
+        limits.set_limit(&limit("l64", 1.0)),
+        Err(LimitRefused::TooMany)
+    );
+    limits.set_limit(&limit("l63", 1.0)).expect("one that runs");
+    limits
+        .remove_limit("l64")
+        .expect("one past the limit can still be removed");
+}
+
+#[test]
+fn everything_wrong_is_named_and_no_name_differs_only_in_case() {
+    let data = data("named");
+    let handle = engine::start(&data).expect("start");
+    let limits = handle.limit_control("plotter");
+    let mut bad = limit("a b", f64::NAN);
+    bad.path = "a\u{1b}b".to_owned();
+    bad.margin = f64::INFINITY;
+    bad.delay = Duration::from_millis(1500);
+    let Err(LimitRefused::Invalid(why)) = limits.set_limit(&bad) else {
+        panic!("taken");
+    };
+    for field in ["name", "path", "below", "margin", "delay"] {
+        assert!(why.iter().any(|w| w.starts_with(field)), "{field}: {why:?}");
+    }
+    limits.set_limit(&limit("shallow", 3.0)).expect("set");
+    let refused = limits.set_limit(&limit("Shallow", 1.0));
+    assert!(matches!(refused, Err(LimitRefused::Invalid(_))));
+    assert_eq!(handle.limits(), [limit("shallow", 3.0)]);
+}
