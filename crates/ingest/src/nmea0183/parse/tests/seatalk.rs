@@ -139,3 +139,12 @@ fn the_last_byte_of_the_longest_datagram() {
     assert!(matches!(line(&longest("00")), Ok(Sentence::Unsupported(_))));
     assert!(line(&longest("4G")).is_err());
 }
+
+// Criterion 1: the trip of 25 has four bits above its two bytes.
+#[test]
+fn a_long_trip_beside_the_log() {
+    near(
+        read("25,04,00,00,10,27,01").trip,
+        f64::from(10_000 + 65_536) / 100.0 * 1852.0,
+    );
+}
