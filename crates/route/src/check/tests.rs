@@ -1066,7 +1066,14 @@ fn only_what_tells_of_buoyage_gives_a_mark_a_side() {
     // A mark of a less detailed cell, where a detailed one covers.
     assert!(!outside(&run(with([mark("A"), stated()]))));
     // A cell that the leg has nothing else of is named for the mark.
-    let checked = run(with([mark("C"), stated()]));
+    // Its data is good, so that the mark is no hazard so far off.
+    let good = thing(
+        "C",
+        Class::DataQuality,
+        square(-500.0, -500.0, 2500.0, 500.0),
+    )
+    .values(|v| v.zone_of_confidence = Value::Given(1));
+    let checked = run(with([mark("C"), stated(), good]));
     assert!(outside(&checked));
     assert!(checked.cells.iter().any(|cell| cell.name == "C"));
 }
