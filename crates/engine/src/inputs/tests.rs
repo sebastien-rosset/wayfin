@@ -27,6 +27,7 @@ mod receivers;
 mod recorded_senders;
 mod safety;
 mod senders;
+mod way_back;
 
 const POSITION: &str = "navigation.position";
 
