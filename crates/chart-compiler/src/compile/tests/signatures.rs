@@ -542,3 +542,36 @@ fn a_certificate_that_cannot_check_s100_signatures_is_not_installed() {
     ));
     assert_eq!(installed_certificate(&dir.data()), Ok(None));
 }
+
+#[test]
+fn an_unverified_update_makes_a_verified_cell_unverified() {
+    // Criterion 11.
+    let dir = Dir::new();
+    let scheme = scheme(false, true, 40);
+    install(&dir, &scheme.root);
+    let base = Fault {
+        without: Some(UPDATE),
+        ..Fault::default()
+    };
+    compiled(&dir, &scheme, base).unwrap();
+    assert_eq!(signing(&dir), ChartSigning::Verified);
+    std::fs::remove_file(dir.data().join("IHO.PEM")).unwrap();
+    let update = Fault {
+        without: Some(BASE),
+        ..Fault::default()
+    };
+    let report = compile(&set(&dir, &scheme, update), &dir.data()).unwrap();
+    assert_eq!(report.cells[0].outcome, Outcome::Replaced);
+    assert_eq!(signing(&dir), ChartSigning::Unverified);
+}
+
+#[test]
+fn an_installed_certificate_that_cannot_be_read_is_not_taken_for_none() {
+    // Criterion 9.
+    let dir = Dir::new();
+    std::fs::create_dir_all(dir.data().join("IHO.PEM")).unwrap();
+    assert!(matches!(
+        installed_certificate(&dir.data()),
+        Err(CertificateError::Store(_))
+    ));
+}

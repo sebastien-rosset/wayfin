@@ -83,7 +83,25 @@ fn told(bytes: &[u8]) -> Result<ChartCertificate, CertificateError> {
     Ok(ChartCertificate {
         subject: read.subject().to_owned(),
         expires: civil(read.until() / 86_400),
-        // By the day, as `expires` says it: it is not past on its last day.
-        expired: now / 86_400 > read.until() / 86_400,
+        expired: past(read.until(), now),
     })
+}
+
+/// Whether the day of `until` is past at `now`, both in seconds since 1970. By the day, as
+/// `expires` says it: it is not past on its last day.
+fn past(until: u64, now: u64) -> bool {
+    now / 86_400 > until / 86_400
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_certificate_is_not_past_on_its_last_day() {
+        // SPEC-0213, criterion 9.
+        let day = 86_400;
+        assert!(!past(10 * day, 10 * day + day - 1));
+        assert!(past(10 * day, 11 * day));
+    }
 }
