@@ -4,6 +4,7 @@
 //! Mariner settings are inputs to portrayal: changing them must never trigger recompilation.
 //! Navigation aids and isolated dangers are never decluttered.
 
+pub mod buoyage;
 pub mod cover;
 pub mod index;
 pub mod model;

@@ -71,7 +71,7 @@ The switch (ADR-0042).
 18. **Given** a profile that does not say, **then** the rules are on; one that says off is listed as
     less safe than Standard.
 
-Not implemented: #804, criteria 4, 7 to 15
+Not implemented: #804, criteria 4, 7 to 10, 15
 
 ## Design
 
@@ -85,6 +85,11 @@ Backend only; the client reads the rules on each leg from the route answer.
   taken. What is preferred (starboard side, avoiding) makes other water dearer and never makes a
   route impossible.
 - The route check reports the same, so a drawn route and a planned one are judged alike.
+- A lateral mark's channel side is told by the mark it pairs with (each the other's nearest of
+  the opposite hand, within 300 m), or else by a charted direction of buoyage around it. A leg
+  passes outside where it crosses the line that runs 300 m from the mark away from that side. In a
+  search it then counts the mark's wanted margin longer, which only decides between ways about as
+  long; the check notes it.
 - A buoyed navigation channel does not hold a small boat: depth and margins do. Traffic schemes
   are another matter, and criteria 1 to 6 apply to every boat.
 - Dredged channel depth and the preference for dredged channels are SPEC-0204's.

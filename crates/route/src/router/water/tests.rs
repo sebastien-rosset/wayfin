@@ -95,6 +95,7 @@ fn westbound_lane() -> Water {
             index: Index::build(&area, &[], &[]).unwrap(),
             bars: Bars::new(vec![lane]),
             coverage: Vec::new(),
+            sides: Sides::new(Vec::new()),
             bytes: 0,
         }),
         zones: RefCell::default(),
@@ -368,6 +369,7 @@ fn covered() -> Arc<Built> {
         index: Index::build(&area, &[], &[]).unwrap(),
         bars: Bars::new(Vec::new()),
         coverage: vec![Covered::new(rings)],
+        sides: Sides::new(Vec::new()),
         bytes: 0,
     })
 }

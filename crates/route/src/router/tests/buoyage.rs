@@ -21,7 +21,7 @@ fn north_at(places: &[Position], x: f64) -> f64 {
         .find_map(|pair| {
             let [from, to] = [pair[0], pair[1]].map(|at| plane.xy(Point::new(at)));
             (from.x <= x && to.x >= x && to.x > from.x)
-                .then(|| from.y + (to.y - from.y) * (x - from.x) / (to.x - from.x))
+                .then_some(from.y + (to.y - from.y) * (x - from.x) / (to.x - from.x))
         })
         .expect("the route goes past")
 }
