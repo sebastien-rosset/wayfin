@@ -1019,6 +1019,25 @@ fn a_replayed_distress_call_is_printed_with_its_alert() {
     let _ = std::fs::remove_file(log);
 }
 
+// SPEC-0109, criterion 15: the tool says that a position is not in WGS 84.
+#[test]
+fn a_distress_call_in_another_datum_is_printed_with_the_datum() {
+    let text: String = [
+        "CDDSC,12,3380400790,12,06,00,1423108312,2019,,,S,E",
+        "CDDSE,1,1,A,3380400790,00,45894494,01,020901",
+    ]
+    .iter()
+    .zip(0..)
+    .map(|(body, n)| timed(1_700_000_000 + n, body))
+    .collect();
+    let log = temp_log("dsc-datum", &text);
+    let (status, output, errors) = run(&replaying("dsc-datum", &log), Duration::from_secs(10));
+    assert!(status.success(), "{errors}");
+    let alert = last(&output, "dsc.distress");
+    assert!(alert.contains("datum WGS 72, not WGS 84"), "{alert}");
+    let _ = std::fs::remove_file(log);
+}
+
 /// The arguments of an engine whose Signal K settings are these lines.
 fn signal_k_with(name: &str, settings: &str) -> Vec<String> {
     let arguments = with(name, &[]);

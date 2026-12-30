@@ -78,6 +78,15 @@ pub enum Expansion {
     Missing,
 }
 
+/// A datum other than WGS 84 that a call's position is said to be in (SPEC-0109).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OtherDatum {
+    /// WGS 72.
+    Wgs72,
+    /// Any other.
+    Other,
+}
+
 /// A received call, as sent.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Call {
@@ -103,4 +112,7 @@ pub struct Call {
     pub cancelled: bool,
     /// Where the expansion stands.
     pub expansion: Expansion,
+    /// The datum of the position, when the expansion names one that is not WGS 84. `None`: WGS 84,
+    /// or none was given.
+    pub datum: Option<OtherDatum>,
 }

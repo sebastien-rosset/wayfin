@@ -5,8 +5,8 @@ use std::io::{self, Write};
 use engine_api::{
     AidCourse, AidLine, Alert, Arrivals, BeaconState, Call, CallCategory, CallFormat, Change,
     Condition, Context, DateSource, DistressBeacon, DistressNature, Expansion, Extent, Freshness,
-    Kind, Priority, Quality, SourceHealth, SteerTo, Subject, Transition, Value, View, offset_label,
-    utc_text,
+    Kind, OtherDatum, Priority, Quality, SourceHealth, SteerTo, Subject, Transition, Value, View,
+    offset_label, utc_text,
 };
 
 /// One line for each path of the own vessel that has a value: the selected one, or else the newest,
@@ -503,6 +503,13 @@ fn call_words(call: &Call) -> String {
         ),
         None => "no position".to_owned(),
     });
+    words.extend(call.datum.map(|datum| {
+        match datum {
+            OtherDatum::Wgs72 => "datum WGS 72, not WGS 84",
+            OtherDatum::Other => "datum not WGS 84",
+        }
+        .to_owned()
+    }));
     words.extend(
         call.time
             .map(|(hour, minute)| format!("{hour:02}:{minute:02} UTC")),

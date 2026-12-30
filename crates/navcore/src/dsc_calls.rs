@@ -137,14 +137,15 @@ fn merge(new: Call, old: Option<&Call>) -> Call {
             (Some(new), Some(old)) => within_a_minute(new, old),
             _ => true,
         };
-    // A position goes with its time.
-    let (position, time) = if refined || new.position.is_none() {
+    // A position goes with its time and its datum.
+    let (position, time, datum) = if refined || new.position.is_none() {
         (
             old.position,
             old.time.or(new.time.filter(|_| old.position.is_none())),
+            old.datum.or(new.datum),
         )
     } else {
-        (new.position, new.time)
+        (new.position, new.time, new.datum)
     };
     Call {
         nature: new.nature.or(old.nature),
@@ -154,6 +155,7 @@ fn merge(new: Call, old: Option<&Call>) -> Call {
         acknowledgement: new.acknowledgement || old.acknowledgement,
         position,
         time,
+        datum,
         expansion: if refined || new.expansion == Expansion::None {
             old.expansion
         } else {
