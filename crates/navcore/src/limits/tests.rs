@@ -367,3 +367,42 @@ fn a_direction_across_north() {
         assert_eq!(watch.live(), []);
     }
 }
+
+// SPEC-0110, criteria 6 and 17: a longer or shorter time keeps what was seen.
+#[test]
+fn a_changed_time_does_not_end_a_live_fall() {
+    let mut watch = Watch::new(falling());
+    let value = |t: u64| if t < 100 { 101_300.0 } else { 100_800.0 };
+    every_ten(&mut watch, 10, 200, value);
+    assert_eq!(watch.live(), [active(LIMIT)]);
+    for over in [21_600, 3_600] {
+        let changed = Limit {
+            bound: Bound::Falls {
+                by: 300.0,
+                over: Duration::from_secs(over),
+            },
+            ..falling()
+        };
+        watch.monitor.set(&[changed], &mut watch.alerts, secs(200));
+        watch.at(200, Some(100_800.0));
+        assert_eq!(watch.live(), [active(LIMIT)], "{over}");
+    }
+}
+
+// SPEC-0110, criterion 17: a high is kept for all of the time, not less.
+#[test]
+fn a_high_late_in_its_part_is_not_forgotten_early() {
+    // Parts of 120 s: the high comes 110 s after the first value.
+    let mut watch = Watch::new(Limit {
+        bound: Bound::Falls {
+            by: 300.0,
+            over: Duration::from_secs(21_600),
+        },
+        ..falling()
+    });
+    let high = |t: u64| if t == 110 { 101_300.0 } else { 101_000.0 };
+    every_ten(&mut watch, 0, 21_600, high);
+    assert_eq!(watch.live(), []);
+    every_ten(&mut watch, 21_610, 21_700, |_| 100_900.0);
+    assert_eq!(watch.live(), [active(LIMIT)]);
+}

@@ -118,11 +118,10 @@ pub struct Monitor {
 
 /// Whether what is kept for the one rate serves the other.
 fn same_count(a: Bound, b: Bound) -> bool {
-    match (a, b) {
-        (Bound::Falls { over: a, .. }, Bound::Falls { over: b, .. })
-        | (Bound::Rises { over: a, .. }, Bound::Rises { over: b, .. }) => a == b,
-        _ => false,
-    }
+    matches!(
+        (a, b),
+        (Bound::Falls { .. }, Bound::Falls { .. }) | (Bound::Rises { .. }, Bound::Rises { .. })
+    )
 }
 
 fn identity(kind: &'static str, name: &str) -> Identity {
@@ -160,7 +159,8 @@ impl Watched {
         while self
             .recent
             .front()
-            .is_some_and(|&(since, _)| now.since(since) > over)
+            // A part is kept until its last value is that old.
+            .is_some_and(|&(since, _)| now.since(since) > over + part)
         {
             self.recent.pop_front();
         }
