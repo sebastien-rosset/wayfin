@@ -1210,3 +1210,40 @@ fn an_emergency_takes_the_room_of_a_caution_nobody_has_taken() {
     let gone = Subject::Target(0);
     assert!(!list(&alerts).iter().any(|a| a.identity.subject == gone));
 }
+
+// SPEC-0100, criterion 12.
+#[test]
+fn the_times_the_user_set_are_the_ones_that_count() {
+    let mut alerts = Alerts::default();
+    alerts.set_times(Times {
+        silence: Duration::from_secs(60),
+        escalate_after: Duration::from_secs(90),
+    });
+    let id = alerts
+        .raise(raise(1, Priority::Warning), secs(10))
+        .expect("room");
+    alerts.silence(id, "crew", secs(10)).expect("silenced");
+    let silence = only(&alerts).silence.expect("a silence");
+    assert_eq!(silence.until, secs(70));
+    alerts.tick(secs(99));
+    assert_eq!(only(&alerts).priority, Priority::Warning);
+    alerts.tick(secs(100));
+    assert_eq!(only(&alerts).priority, Priority::Alarm);
+}
+
+// SPEC-0100, criterion 12: a change reaches a warning that is waiting.
+#[test]
+fn a_shorter_time_counts_for_a_warning_that_is_already_waiting() {
+    let mut alerts = Alerts::default();
+    alerts
+        .raise(raise(1, Priority::Warning), secs(0))
+        .expect("room");
+    alerts.tick(secs(100));
+    assert_eq!(only(&alerts).priority, Priority::Warning);
+    alerts.set_times(Times {
+        escalate_after: Duration::from_secs(60),
+        ..Times::default()
+    });
+    alerts.tick(secs(101));
+    assert_eq!(only(&alerts).priority, Priority::Alarm);
+}

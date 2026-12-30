@@ -2,14 +2,16 @@
 
 use std::io::ErrorKind;
 use std::path::Path;
+use std::time::Duration;
 
 use crate::local_time::{self, Display};
 
 use config::{DefinitionError, Layer, Registry, Settings, Value};
+use navcore::alerts::Times;
 use navcore::collision::Limits;
 use navcore::settings::{
-    ALARM_CPA, ALARM_GUARD_RADIUS, ALARM_LOST_RANGE, ALARM_TCPA, DISPLAY_TIME_OFFSET,
-    DISPLAY_TIME_ZONE,
+    ALARM_CPA, ALARM_ESCALATION, ALARM_GUARD_RADIUS, ALARM_LOST_RANGE, ALARM_SILENCE, ALARM_TCPA,
+    DISPLAY_TIME_OFFSET, DISPLAY_TIME_ZONE,
 };
 
 /// Every definition of the app.
@@ -85,40 +87,78 @@ pub fn alarm_limits(
     directory: &Path,
     in_force: Limits,
 ) -> (Limits, Vec<String>) {
-    let path = directory.join("alarm.toml");
-    let found = match std::fs::read_to_string(&path) {
-        // A file caught while it is being written: it says nothing yet.
-        Ok(text) if text.trim().is_empty() => return (in_force, Vec::new()),
-        Ok(text) => config::parse_section("alarm", &text),
-        Err(error) if error.kind() == ErrorKind::NotFound => Ok(config::Section::default()),
-        Err(error) => Err(error.to_string()),
+    let file = match AlarmFile::read(registry, directory) {
+        Ok(Some(file)) => file,
+        Ok(None) => return (in_force, Vec::new()),
+        Err(why) => return (in_force, vec![why]),
     };
-    let found = match found {
-        Ok(found) => found,
-        Err(why) => return (in_force, vec![format!("{}: {why}", path.display())]),
-    };
-    let written: Vec<String> = found.values.iter().map(|(key, _)| key.clone()).collect();
-    let settings = registry.resolve(found.values);
-    let mut problems = found.problems;
-    problems.extend(settings.problems.iter().cloned());
-    let number = |key: &str, held: Option<f64>| {
-        // Written and not taken: the default is not what the skipper meant.
-        let refused = |problem: &String| problem.split(':').next() == Some(key);
-        match settings.get(key) {
-            Some((Value::Number(number), Layer::Saved)) => Some(*number),
-            _ if written.iter().any(|k| k == key) || problems.iter().any(refused) => held,
-            Some((Value::Number(number), _)) => Some(*number),
-            _ => None,
-        }
-    };
-    let kept = |key, held: f64| number(key, Some(held)).unwrap_or(held);
+    let kept = |key, held: f64| file.number(key, Some(held)).unwrap_or(held);
     let limits = Limits {
         cpa: kept(ALARM_CPA, in_force.cpa),
         tcpa: kept(ALARM_TCPA, in_force.tcpa),
         lost_range: kept(ALARM_LOST_RANGE, in_force.lost_range),
-        guard_radius: number(ALARM_GUARD_RADIUS, in_force.guard_radius),
+        guard_radius: file.number(ALARM_GUARD_RADIUS, in_force.guard_radius),
     };
-    (limits, problems)
+    (limits, file.problems)
+}
+
+/// The times of the alerts as `alarm.toml` says now (SPEC-0100). What is wrong with the file is
+/// said by [`alarm_limits`].
+pub fn alert_times(registry: &Registry, directory: &Path, in_force: Times) -> Times {
+    let Ok(Some(file)) = AlarmFile::read(registry, directory) else {
+        return in_force;
+    };
+    let kept = |key, held: Duration| {
+        let seconds = file.number(key, Some(held.as_secs_f64()));
+        seconds.map_or(held, Duration::from_secs_f64)
+    };
+    Times {
+        silence: kept(ALARM_SILENCE, in_force.silence),
+        escalate_after: kept(ALARM_ESCALATION, in_force.escalate_after),
+    }
+}
+
+/// What `alarm.toml` holds.
+struct AlarmFile {
+    written: Vec<String>,
+    settings: Settings,
+    problems: Vec<String>,
+}
+
+impl AlarmFile {
+    /// `None` for a file caught while it is being written, which says nothing yet.
+    fn read(registry: &Registry, directory: &Path) -> Result<Option<Self>, String> {
+        let path = directory.join("alarm.toml");
+        let found = match std::fs::read_to_string(&path) {
+            // A file caught while it is being written: it says nothing yet.
+            Ok(text) if text.trim().is_empty() => return Ok(None),
+            Ok(text) => config::parse_section("alarm", &text),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(config::Section::default()),
+            Err(error) => Err(error.to_string()),
+        };
+        let found = found.map_err(|why| format!("{}: {why}", path.display()))?;
+        let written: Vec<String> = found.values.iter().map(|(key, _)| key.clone()).collect();
+        let settings = registry.resolve(found.values);
+        let mut problems = found.problems;
+        problems.extend(settings.problems.iter().cloned());
+        Ok(Some(Self {
+            written,
+            settings,
+            problems,
+        }))
+    }
+
+    /// The number that counts for `key`: `held` when what is written cannot be taken.
+    fn number(&self, key: &str, held: Option<f64>) -> Option<f64> {
+        // Written and not taken: the default is not what the skipper meant.
+        let refused = |problem: &String| problem.split(':').next() == Some(key);
+        match self.settings.get(key) {
+            Some((Value::Number(number), Layer::Saved)) => Some(*number),
+            _ if self.written.iter().any(|k| k == key) || self.problems.iter().any(refused) => held,
+            Some((Value::Number(number), _)) => Some(*number),
+            _ => None,
+        }
+    }
 }
 
 /// The display zone as `display.toml` says now (SPEC-0155), and what is wrong with it. A value

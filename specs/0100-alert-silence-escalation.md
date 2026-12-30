@@ -24,14 +24,14 @@ replay with the same calls gives the same transitions.
 | escalated | when its priority last went up while it was live, if it did |
 
 **Silencing** is not an acknowledgement: the alert stays unacknowledged and its condition is untouched.
-`silence(id, actor, time)` lasts 30 s for every priority. Silencing again starts the 30 s again. An alert that
+`silence(id, actor, time)` lasts 30 s unless the user set another time, for every priority. Silencing again starts it again. An alert that
 is acknowledged or has ended is refused. A silence is over when its time is up, and at once when the alert is
 acknowledged, its condition ends, it escalates, or the SPEC-0099 rule takes an acknowledgement away (a new
 value in a source caution). A silence whose time is up, or that escalation or a new value cancels, is a
 transition `silence ended`; acknowledgement and the end of the condition already have their own.
 
-**Escalation** by time: a **warning** of the engine's own producers that stays unacknowledged for 5 minutes
-becomes an **alarm**. The 5 minutes count from when it became a warning (raised, returned, or changed by its
+**Escalation** by time: a **warning** of the engine's own producers that stays unacknowledged for 5 minutes,
+or the time the user set, becomes an **alarm**. The time counts from when it became a warning (raised, returned, or changed by its
 producer), and silencing does not stop them. A condition that is unknown counts as live. Cautions, alarms and emergencies do not change with time.
 An alert whose origin is a device keeps the priority that the device gives it.
 
@@ -43,6 +43,17 @@ silence, and is reported as `escalated`. An escalation by time holds: a later ra
 with the old priority does not lower it. A lower priority than the producer's last one lowers the alert and
 keeps its acknowledgement. An alert that ends keeps its priority; if it returns, it starts again with the
 producer's.
+
+**The user's times.** Both are settings in `alarm.toml`, followed while the engine runs, as the limits of
+SPEC-0108 are. A value outside its range, or a file that cannot be read, leaves the one in force.
+
+| Setting | Says | Default | Range |
+| --- | --- | --- | --- |
+| `alarm.silence` | how long a silence lasts | 30 s | 10 to 120 s |
+| `alarm.escalation` | how long a warning waits to be acknowledged | 300 s | 60 to 300 s |
+
+A silence that has begun keeps its end. A warning that is already waiting is judged by the time in force,
+counted from when it became a warning.
 
 **Transitions.** SPEC-0099's list gains `silenced`, `silence ended` and `escalated`.
 
@@ -69,6 +80,10 @@ producer's.
 9. **Given** the same calls and ticks twice, **then** the same alerts and transitions.
 10. The property test of SPEC-0099 also covers silencing and ticks.
 11. **Given** a caution that its producer makes a warning later, **then** its 5 minutes start then.
+12. **Given** times the user set, **then** a silence and an escalation take them, also for a warning that was
+    already waiting.
+13. **Given** a time outside its range, **then** it is refused with a notice and the one in force stays.
+14. **Given** `alarm.toml` of a running engine, **then** a client's silence lasts as long as it says.
 
 ## Budgets
 
@@ -85,7 +100,7 @@ No new entry. A tick looks at no more than 256 alerts.
 ## Out of scope
 
 Sounds, repeats and telling other places about an unacknowledged alarm (#314); `engine-api` operations (#366)
-and who may call them (#317); times that the user sets (#377); a device's own silence and escalation
+and who may call them (#317); a device's own silence and escalation
 flags (#367).
 
 ## Decisions
@@ -101,7 +116,7 @@ Ordered by cost of changing later. Merging accepts them as written.
    show the device's (#367). Cost if wrong: a device warning that is never taken stays a warning.
 3. **30 s of silence, for every priority.** IMO MSC.302(87) 7.3.5 has an unacknowledged alarm sound again
    after 30 s; using it for warnings and emergencies too is this spec's choice. Alternative: minutes, which is kinder at anchor at night and lets a real alarm stay quiet that long.
-   Recommendation: 30 s until the times can be set. Cost if wrong: a crew that silences again and again.
+   Recommendation: 30 s by default. Cost if wrong: a crew that silences again and again.
 4. **5 minutes to escalate**, the longest that MSC.302(87) 7.6.2 allows. Alternative: shorter for a short
    crew. Cost if wrong: one constant.
 5. **A producer's higher priority always takes the acknowledgement away.** Alternative: keep it, which hides

@@ -4,8 +4,10 @@
   "additionalProperties": false,
   "properties": {
     "alarm.cpa": {"type": "number", "minimum": 50, "maximum": 18520, "x-unit": "m", "default": 926, "description": "A vessel that will pass closer than this is an alarm.", "x-applies": "at-once"},
+    "alarm.escalation": {"type": "number", "minimum": 60, "maximum": 300, "x-unit": "s", "default": 300, "description": "A warning that nobody acknowledges for this long is an alarm.", "x-applies": "at-once"},
     "alarm.guard_radius": {"type": "number", "minimum": 50, "maximum": 18520, "x-unit": "m", "description": "A target closer than this is a warning. With no value there is no guard zone.", "x-applies": "at-once"},
     "alarm.lost_range": {"type": "number", "minimum": 500, "maximum": 100000, "x-unit": "m", "default": 3704, "description": "A vessel under way closer than this is missed when it is no longer heard.", "x-applies": "at-once"},
+    "alarm.silence": {"type": "number", "minimum": 10, "maximum": 120, "x-unit": "s", "default": 30, "description": "How long a silenced alert stays quiet.", "x-applies": "at-once"},
     "alarm.tcpa": {"type": "number", "minimum": 60, "maximum": 3600, "x-unit": "s", "default": 900, "description": "How far ahead a close pass is an alarm.", "x-applies": "at-once"},
     "display.time_offset": {"type": "integer", "minimum": -720, "maximum": 840, "default": 0, "description": "Minutes ahead of UTC of the fixed time zone.", "x-applies": "at-once"},
     "display.time_zone": {"enum": ["computer", "utc", "arrival", "position", "fixed"], "default": "computer", "description": "Which time zone screens show times in.", "x-applies": "at-once"},

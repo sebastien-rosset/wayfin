@@ -864,3 +864,26 @@ fn a_saved_course_that_cannot_be_read_is_said_and_left_as_it_is() {
     let left = std::fs::read(&file).expect("still there");
     assert_eq!(left, b"not a database, not at all");
 }
+
+// SPEC-0100, criterion 14: `alarm.toml` reaches the alerts of a running engine.
+#[test]
+fn a_silence_lasts_as_long_as_the_settings_say() {
+    let data = data("silence");
+    std::fs::write(data.join("alarm.toml"), "schema = 1\nsilence = 90\n").expect("written");
+    let (listener, address) = listener();
+    connect(&data, "vhf", &tcp(&address));
+    let engine = engine::start(&data).expect("it starts");
+    let mut stream = accept(&listener);
+    let call = sentence('$', "CDDSC,12,3380400790,12,06,00,1423108312,2019,,,S,");
+    stream.write_all(call.as_bytes()).expect("write");
+    let view = wait("the call", Duration::from_secs(5), || {
+        Some(engine.read()).filter(|view| !view.alerts().is_empty())
+    });
+    let safety = engine.safety("crew");
+    safety.silence(view.alerts()[0].id).expect("silenced");
+    let view = wait("the silence", Duration::from_secs(5), || {
+        Some(engine.read()).filter(|view| view.alerts()[0].silence.is_some())
+    });
+    let silence = view.alerts()[0].silence.as_ref().expect("a silence");
+    assert_eq!(silence.until.since(silence.at), Duration::from_secs(90));
+}

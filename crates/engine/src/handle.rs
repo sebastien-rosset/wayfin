@@ -19,7 +19,7 @@ use engine_api::{
 };
 use geodesy::magnetic::{Date, LegCourse, Variation};
 use geodesy::{Distance, Leg, Position};
-use navcore::alerts::{AlertsCell, RefusedCell};
+use navcore::alerts::{AlertsCell, RefusedCell, Times};
 use navcore::anchor::{Watch, ahead, radius_in_range};
 use navcore::collision::{ApproachCell, Limits};
 use navcore::date::DateKeeper;
@@ -1074,6 +1074,7 @@ struct Documents {
     registry: ::config::Registry,
     /// The limits of the alarms in force, and what was wrong with their file the last time.
     alarm_limits: Limits,
+    alert_times: Times,
     alarm_problems: BTreeSet<String>,
     /// The display zone in force, and what was wrong with its file the last time.
     display: Display,
@@ -1093,6 +1094,7 @@ impl Documents {
             no_limits: false,
             registry,
             alarm_limits: Limits::default(),
+            alert_times: Times::default(),
             alarm_problems: BTreeSet::new(),
             display: Display::default(),
             display_problems: BTreeSet::new(),
@@ -1206,6 +1208,8 @@ impl Documents {
         self.alarm_problems = problems.into_iter().collect();
         self.alarm_limits = limits;
         inputs.set_alarm_limits(limits);
+        self.alert_times = config::alert_times(&self.registry, &self.data, self.alert_times);
+        inputs.set_alert_times(self.alert_times);
     }
 
     /// Reads the rule documents and makes the actions what they say. A folder that cannot be read
