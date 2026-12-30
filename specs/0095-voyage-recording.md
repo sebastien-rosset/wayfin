@@ -71,6 +71,11 @@ Recorded files are not configuration and are kept apart from it: `<data director
 13. **Given** a clock that is earlier than the newest file of a recording (a computer with no clock battery),
     **then** a new file is named with that newest time and the next number, so it counts as newer and the
     older files are deleted first.
+14. **Given** `nmea0183` and a connection with several senders (SPEC-0115), **then** the tag block of each line
+    also holds the sender's address (`a:`), and **when** the recording is replayed as a log, **then** the
+    senders are read apart as they were live. A live connection does not take a sender from a tag block.
+    A line that came with a tag block of its own keeps it and says no sender; the frames of a `candump`
+    recording say none (#933).
 
 ## Decisions
 

@@ -77,8 +77,7 @@ The computation is a few operations at each tick of the store; no new entry in `
 ## Out of scope
 
 Heel, mast rotation, upwash, leeway and sensor height (calibration, #15); other derived values (#128); sending
-computed wind to the boat's networks (#74); how a head labels the two winds (with the head's own spec, #357). MWD and MDA speeds on the over-water path (#359) and computed values
-in a recording of chosen connections (#360).
+computed wind to the boat's networks (#74); how a head labels the two winds (with the head's own spec, #357). MWD and MDA speeds on the over-water path (#359).
 
 ## Decisions
 
