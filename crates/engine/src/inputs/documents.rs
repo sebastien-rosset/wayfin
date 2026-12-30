@@ -520,7 +520,7 @@ pub fn read(id: &str, text: &str) -> Result<Connection, Vec<String>> {
     } else {
         format
     };
-    let kind = kind(&document, format.is_some(), &mut problems);
+    let kind = kind(&document, &mut problems);
     // A recorded file is replayed line by line (SPEC-0096).
     let interface = fields.text("interface");
     if interface.is_some() && format != Some(GatewayFormat::Candump) {
@@ -566,7 +566,7 @@ pub fn read(id: &str, text: &str) -> Result<Connection, Vec<String>> {
 }
 
 /// The kind with its address, from the fields of that kind; fields of another kind are refused.
-fn kind(document: &Document, gateway: bool, problems: &mut Vec<String>) -> Option<Kind> {
+fn kind(document: &Document, problems: &mut Vec<String>) -> Option<Kind> {
     let fields = &document.fields;
     let kind = fields.text("kind")?;
     let own: &[&str] = match kind {
@@ -603,8 +603,11 @@ fn kind(document: &Document, gateway: bool, problems: &mut Vec<String>) -> Optio
         "udp" => host_and_port().map(Kind::Udp),
         "serial" => {
             let speed = fields.integer("speed").and_then(|n| u32::try_from(n).ok());
-            if gateway && speed.is_none() {
-                problems.push("speed: a gateway on a serial port needs a fixed speed".to_owned());
+            // The rates of an iKonvert are not established, and a `candump` is a recording's
+            // format (SPEC-0025, Decision 4).
+            let fixed = matches!(fields.text("format"), Some("ikonvert" | "candump"));
+            if fixed && speed.is_none() {
+                problems.push("speed: needed with this format on a serial port".to_owned());
             }
             let speed = speed.map_or(Baud::Auto, Baud::Fixed);
             Some(Kind::Serial(fields.text("path")?.to_owned(), speed))

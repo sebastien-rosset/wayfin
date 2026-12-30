@@ -183,7 +183,8 @@ fn each_wrong_document_is_refused_with_its_field() {
         ("kind = \"serial\"".to_owned(), "path"),
         (format!("{serial}\nspeed = 0"), "speed"),
         (format!("{serial}\nport = 1"), "port"),
-        (format!("{serial}\nformat = \"ydraw\""), "speed"),
+        (format!("{serial}\nformat = \"ikonvert\""), "speed"),
+        (format!("{serial}\nformat = \"candump\""), "speed"),
         ("kind = \"log\"".to_owned(), "file"),
         (format!("{UDP}\nformat = \"ngt1\""), "format"),
         (format!("{UDP}\nfile = \"a\""), "file"),
@@ -584,5 +585,25 @@ fn alert_output_is_refused_where_it_cannot_be_written_or_is_not_a_format() {
             problems.iter().any(|p| p.starts_with("alert_output")),
             "{body}: {problems:?}"
         );
+    }
+}
+
+// SPEC-0025, criterion 18: the document of a gateway needs no speed, and the port is opened to
+// detect it for that format.
+#[test]
+fn a_serial_gateway_document_without_a_speed_detects_it() {
+    for (word, format) in [
+        ("ydraw", GatewayFormat::YachtDevicesRaw),
+        ("actisense", GatewayFormat::ActisenseAscii),
+        ("actisense-binary", GatewayFormat::ActisenseBinary),
+    ] {
+        let body = format!("kind = \"serial\"\npath = \"/dev/x\"\nformat = \"{word}\"");
+        let found = good("a", &body);
+        let Kind::Serial(_, baud) = found.kind else {
+            panic!("a serial port: {word}");
+        };
+        let config = crate::inputs::serial_config(found.format, baud);
+        assert_eq!(config.baud, transport::BaudMode::Auto { hint: None });
+        assert_eq!(config.detector.expects, Some(format), "{word}");
     }
 }

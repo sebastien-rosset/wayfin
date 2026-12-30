@@ -80,7 +80,9 @@ engine will call.
 17. **Given** a gateway's format, **then** the bytes are read as they are: the top bit is never cleared
     as a parity bit (the gateways send 8 data bits).
 18. **Given** a serial connection with a format and no speed, **then** the speed is detected for that
-    format, at the rates of SPEC-0020, criterion 11, and its lines are framed as the format says.
+    format, at the rates of SPEC-0020, criterion 11, and its lines are framed as the format says. A
+    connection document with a serial `ydraw`, `actisense` or `actisense-binary` gateway and no speed
+    is taken; one of `ikonvert` or `candump` is refused.
 
 ## Decisions
 
@@ -105,7 +107,8 @@ Ordered by cost of changing later. Merging accepts them as written.
    Recommendation: arrival. Cost if wrong: a one-line change, and a timeout that follows the gateway.
 4. **A serial gateway's speed is detected from its own format** (#456), at the rates of SPEC-0020.
    Alternative: require a fixed speed, which leaves a wrong or missing one as silence. A gateway that
-   runs at a rate outside the list still needs `speed`. Cost if wrong: a rate added to the list.
+   runs at a rate outside the list still needs `speed`. So does `ikonvert`, whose serial rate is not
+   established here and may be outside the list, and `candump`, which is a recording's format. Cost if wrong: a rate added to the list.
 5. **Line limit 512, the framer's, with its rule.** The framer drops a line of 512 bytes or more and the
    parsers refuse more than 512 (SPEC-0024, criterion 16): they differ by one byte, which no line
    can use, since the longest valid line is about 470 (an Actisense line of 223 bytes: 25 characters

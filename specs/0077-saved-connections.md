@@ -54,7 +54,7 @@ The other fields belong to a kind, and a field of another kind is refused:
 | Kind | Fields |
 | --- | --- |
 | `tcp`, `udp` | `host`, `port` (1 to 65535), both required |
-| `serial` | `path`, required; `speed`, above 0, detected when absent; a gateway format needs it |
+| `serial` | `path`, required; `speed`, above 0, detected when absent; `ikonvert` and `candump` need it |
 | `log` | `file`, required |
 | `listen` | `port` and `allow`, a list of addresses or ranges (SPEC-0030), both required |
 
