@@ -62,7 +62,7 @@ mise tasks          # all tasks: bench, fuzz, aarch64, ...
 
 The plain `cargo` commands still work, where `cargo` is on your `PATH` (rustup's installer or
 [mise activation](https://mise.jdx.dev/getting-started.html) puts it there). The Rust version is pinned
-in `rust-toolchain.toml`; the other tools in `mise.toml`. Claude Code hooks need `jq` installed.
+in `rust-toolchain.toml`; the other tools in `mise.toml`. Claude Code hooks need `jq` installed and `cargo` on `PATH`.
 
 ## Routes and waypoints from the command line
 

@@ -5,7 +5,7 @@
 # Rust is not listed under [tools]: rust-toolchain.toml is the single place its version is pinned.
 # mise reads that file and installs it through rustup, installing rustup first if there is none.
 
-min_version = "2026.12.0"
+min_version = "2026.12.8"
 
 [settings]
 lockfile = true                          # mise.lock holds versions, URLs and checksums (written by the mise lock workflow)

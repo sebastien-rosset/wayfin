@@ -29,6 +29,18 @@ class MiseTaskTests(unittest.TestCase):
                 if isinstance(step, dict) and "*" not in step["task"]:
                     self.assertIn(step["task"], TASKS, f"{name} calls it")
 
+    def test_build_and_test_match_some_task(self):
+        for name in ("build", "test"):
+            self.assertEqual(called(name), [f"{name}:*"])
+            self.assertTrue(any(task.startswith(f"{name}:") for task in TASKS), name)
+
+    def test_every_task_a_run_command_names_exists(self):
+        for name, task in TASKS.items():
+            runs = task["run"] if isinstance(task["run"], list) else [task["run"]]
+            for command in (run for run in runs if isinstance(run, str)):
+                for other in re.findall(r"mise run (?:-q )?([a-z0-9][a-z0-9:-]*)", command):
+                    self.assertIn(other, TASKS, f"{name} runs it")
+
     def test_every_task_a_workflow_runs_exists(self):
         for workflow in (ROOT / ".github" / "workflows").glob("*.yml"):
             text = workflow.read_text(encoding="utf-8")
