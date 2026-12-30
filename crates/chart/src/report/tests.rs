@@ -1,7 +1,7 @@
 //! SPEC-0198, criterion 6, and the lines about the permits of SPEC-0218, criterion 2.
 
 use engine_api::ChartOutcome as O;
-use engine_api::{ChartPermit, PermitImported, PermitState};
+use engine_api::{ChartCertificate, ChartPermit, PermitImported, PermitState};
 use proptest::prelude::*;
 
 use super::*;
@@ -58,6 +58,12 @@ fn every_line_reads_back() {
         Line::UserPermit("66B5CBFD".into()),
         Line::Credentials("s63.toml:\tnot TOML".into()),
         Line::NotAPermitFile("no list".into()),
+        Line::Certificate(ChartCertificate {
+            subject: "CN=a\tb".into(),
+            expires: (2040, 12, 31),
+            expired: true,
+        }),
+        Line::NotACertificate("not one".into()),
         Line::Record(PermitImported {
             cell: "XX\n5".into(),
             refused: None,

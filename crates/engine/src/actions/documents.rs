@@ -30,7 +30,7 @@ const SUBJECTS: [(&str, SubjectKind); 5] = [
     ("output", SubjectKind::Output),
 ];
 
-const CHANGES: [(&str, Change); 10] = [
+const CHANGES: [(&str, Change); 11] = [
     ("raised", Change::Raised),
     ("updated", Change::Updated),
     ("silenced", Change::Silenced),
@@ -40,6 +40,7 @@ const CHANGES: [(&str, Change); 10] = [
     ("unknown", Change::Unknown),
     ("ended", Change::Ended),
     ("returned", Change::Returned),
+    ("worsened", Change::Worsened),
     ("removed", Change::Removed),
 ];
 

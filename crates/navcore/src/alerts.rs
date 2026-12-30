@@ -8,10 +8,11 @@
 
 use std::borrow::Cow;
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::beacons;
 use crate::store::ChangeReason;
 use crate::store::SnapshotCell;
 use crate::store::SourceChanged;
@@ -42,6 +43,9 @@ pub const SOURCE_LOST: &str = "source.lost";
 
 /// The name of the producer of the alerts about actions (SPEC-0101).
 pub const ACTIONS: &str = "actions";
+
+/// The kind of the caution that the alerts are not saved (SPEC-0214).
+pub const NOT_SAVED: &str = "alerts.not-saved";
 
 /// The producer of the source cautions.
 pub const STORE: Origin = Origin::Engine(Cow::Borrowed("store"));
@@ -78,8 +82,8 @@ pub struct Raise {
 /// What the manager keeps about an alert that readers do not need.
 #[derive(Debug, Clone, Copy)]
 struct Timing {
-    /// The priority the producer last gave.
-    given: Priority,
+    /// The priority the producer last gave; `None` for a restored alert that it has not said again.
+    given: Option<Priority>,
     /// Since when the alert has had its priority, counting a return as new.
     since: Monotonic,
 }
@@ -107,6 +111,10 @@ pub struct Alerts {
     cell: AlertsCell,
     /// Whether the list changed since it was published.
     dirty: bool,
+    /// The restored alerts that no producer has spoken of.
+    restored: BTreeSet<AlertId>,
+    /// When they were restored.
+    restored_at: Monotonic,
 }
 
 impl Default for Alerts {
@@ -123,6 +131,8 @@ impl Default for Alerts {
             dropped_transitions: 0,
             cell: SnapshotCell::new(Arc::new(Vec::new())),
             dirty: false,
+            restored: BTreeSet::new(),
+            restored_at: Monotonic::ZERO,
         }
     }
 }
@@ -138,12 +148,105 @@ impl Alerts {
         self.cell.clone()
     }
 
+    /// Puts back the alerts that were saved, before any producer speaks (SPEC-0214). `last_id` is
+    /// the last id that was ever given. A condition that was active is unknown until its producer
+    /// says it again, except for one that was raised by hand, which no input can tell of.
+    pub fn restore(&mut self, saved: Vec<Alert>, last_id: u64, now: Monotonic) {
+        self.restored_at = now;
+        self.last_id = self.last_id.max(last_id);
+        for mut alert in saved.into_iter().take(MAX_ALERTS) {
+            if self
+                .list
+                .iter()
+                .any(|a| a.id == alert.id || a.identity == alert.identity)
+            {
+                continue;
+            }
+            self.last_id = self.last_id.max(alert.id.0);
+            alert.silence = None;
+            let ended = alert.condition == Condition::Ended;
+            let waits = !ended && !beacons::is_by_hand(&alert.identity);
+            let lost = waits && alert.condition == Condition::Active;
+            if waits {
+                alert.condition = Condition::Unknown;
+                self.restored.insert(alert.id);
+            }
+            if lost {
+                alert.changed = now;
+            }
+            self.timing.insert(
+                alert.id,
+                Timing {
+                    given: None,
+                    since: now,
+                },
+            );
+            self.list.push(alert);
+            self.dirty = true;
+            if lost {
+                self.record(Change::Unknown, self.list.len() - 1);
+            }
+        }
+        self.publish();
+    }
+
+    /// Whether the alert of this identity was restored and its producer has not spoken of it since.
+    pub fn restored(&self, identity: &Identity) -> bool {
+        self.find(identity)
+            .and_then(|index| self.list.get(index))
+            .is_some_and(|alert| self.restored.contains(&alert.id))
+    }
+
+    /// When the saved alerts were put back.
+    pub fn restored_at(&self) -> Monotonic {
+        self.restored_at
+    }
+
+    /// The last id that was given to an alert.
+    pub fn last_id(&self) -> u64 {
+        self.last_id
+    }
+
     /// A producer says a condition is so: a new alert, or news of the live one with the same
     /// identity. `None` when there is no room for a new alert.
     pub fn raise(&mut self, raise: Raise, at: Monotonic) -> Option<AlertId> {
         let id = self.put(raise, at);
         self.publish();
         id
+    }
+
+    /// The alert of this identity, when there is one.
+    pub(crate) fn get(&self, identity: &Identity) -> Option<&Alert> {
+        self.list.get(self.find(identity)?)
+    }
+
+    /// Raises an alert that was taken off the list as the one it was, under `id`: it has returned
+    /// (SPEC-0110). With a live alert of the identity, or an id that was never given, this is
+    /// [`Alerts::raise`].
+    pub(crate) fn reopen(&mut self, id: AlertId, raise: Raise, at: Monotonic) -> Option<AlertId> {
+        let taken = self.list.iter().any(|a| a.id == id);
+        let new = self.find(&raise.identity).is_none() && !taken && id.0 <= self.last_id;
+        let put = if new {
+            self.add(id, Change::Returned, raise, at)
+        } else {
+            self.put(raise, at)
+        };
+        self.publish();
+        put
+    }
+
+    /// The producer says that an acknowledged condition got worse than what was taken: the alert is
+    /// to be acknowledged again.
+    pub(crate) fn worsened(&mut self, identity: &Identity, at: Monotonic) {
+        let found = self.find(identity);
+        if let Some(index) = found
+            && let Some(alert) = self.list.get_mut(index)
+            && alert.acknowledged.take().is_some()
+        {
+            alert.changed = at;
+            self.record(Change::Worsened, index);
+        }
+        self.publish();
     }
 
     /// What the condition of the alert of this identity is, when there is one.
@@ -431,17 +534,22 @@ impl Alerts {
         if let Some(index) = self.find(&raise.identity) {
             return Some(self.put_again(index, raise, at));
         }
+        let id = AlertId(self.last_id.saturating_add(1));
+        self.add(id, Change::Raised, raise, at)
+    }
+
+    /// Adds an alert that is not on the list.
+    fn add(&mut self, id: AlertId, change: Change, raise: Raise, at: Monotonic) -> Option<AlertId> {
         if self.list.len() >= MAX_ALERTS && !self.make_room(raise.priority) {
             self.refused = self.refused.saturating_add(1);
             self.refused_cell.store(Arc::new(self.refused));
             return None;
         }
-        self.last_id = self.last_id.saturating_add(1);
-        let id = AlertId(self.last_id);
+        self.last_id = self.last_id.max(id.0);
         self.timing.insert(
             id,
             Timing {
-                given: raise.priority,
+                given: Some(raise.priority),
                 since: at,
             },
         );
@@ -458,7 +566,7 @@ impl Alerts {
             silence: None,
             escalated: None,
         });
-        self.record(Change::Raised, self.list.len() - 1);
+        self.record(change, self.list.len() - 1);
         Some(id)
     }
 
@@ -468,18 +576,22 @@ impl Alerts {
             return AlertId(self.last_id);
         };
         let id = alert.id;
+        self.restored.remove(&id);
         let returned = alert.condition == Condition::Ended;
         let timing = self.timing.entry(id).or_insert(Timing {
-            given: alert.priority,
+            given: Some(alert.priority),
             since: at,
         });
-        let given = std::mem::replace(&mut timing.given, raise.priority);
+        let given = timing.given.replace(raise.priority);
         // The priority follows the producer only when the producer changes its mind, so that an
         // escalation by time holds. The most urgent is the smallest.
-        let priority = if returned || raise.priority != given {
-            raise.priority
-        } else {
-            alert.priority
+        let priority = match given {
+            _ if returned => raise.priority,
+            Some(given) if raise.priority != given => raise.priority,
+            Some(_) => alert.priority,
+            // Said for the first time since the restart: an escalation that had happened holds.
+            None if alert.escalated.is_some() => alert.priority.min(raise.priority),
+            None => raise.priority,
         };
         let up = !returned && priority < alert.priority;
         let same = alert.condition == Condition::Active
@@ -588,6 +700,7 @@ impl Alerts {
         if alert.condition == Condition::Ended {
             return;
         }
+        self.restored.remove(&alert.id);
         alert.condition = Condition::Ended;
         alert.ended = Some(at);
         alert.silence = None;
@@ -604,6 +717,7 @@ impl Alerts {
         if index < self.list.len() {
             let alert = self.list.remove(index);
             self.timing.remove(&alert.id);
+            self.restored.remove(&alert.id);
         }
     }
 

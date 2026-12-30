@@ -52,6 +52,10 @@ impl MagneticVariation {
                 subject: Subject::OwnVessel,
                 origin: ORIGIN,
             };
+            // With no position or date, a restored caution cannot be judged.
+            if found.is_none() && alerts.restored(&identity) {
+                continue;
+            }
             if raised {
                 let raise = Raise {
                     identity,

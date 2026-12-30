@@ -1,0 +1,184 @@
+//! The commands on the forecasts of a data directory (SPEC-0220).
+
+use std::ffi::OsString;
+use std::fs::File;
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+
+use engine_api::{
+    Amount, DatasetId, ForecastChange, ForecastError, ForecastQuality, ForecastRead,
+    ForecastSample, Measure, ModelRun, Position, Sampled, utc_millis, utc_text,
+};
+
+/// The largest file read: what the engine takes.
+const MAX_BYTES: u64 = 1 << 30;
+
+/// What is asked.
+pub enum Request {
+    List,
+    Import(PathBuf),
+    Delete(DatasetId),
+    /// At a place, at a time or now.
+    At(Position, Option<i64>),
+}
+
+/// `forecast import FILE`, `forecast delete ID` or `forecast at LAT LON [TIME]`.
+pub fn request(arguments: &[OsString]) -> Option<Request> {
+    let word = |at: usize| arguments.get(at).and_then(|a| a.to_str());
+    match (word(0)?, arguments.len()) {
+        ("import", 2) => Some(Request::Import(arguments.get(1)?.into())),
+        ("delete", 2) => word(1)?
+            .parse()
+            .ok()
+            .map(|id| Request::Delete(DatasetId(id))),
+        ("at", 3 | 4) => {
+            let place =
+                Position::from_degrees(word(1)?.parse().ok()?, word(2)?.parse().ok()?).ok()?;
+            let time = match arguments.len() {
+                4 => Some(utc_millis(word(3)?)?),
+                _ => None,
+            };
+            Some(Request::At(place, time))
+        }
+        _ => None,
+    }
+}
+
+pub fn run(data: &Path, request: &Request) -> Result<(), String> {
+    let mut forecasts = engine::forecasts(data).map_err(|error| error.to_string())?;
+    let failed = |error: ForecastError| error.to_string();
+    let mut out = io::stdout().lock();
+    let written = match request {
+        Request::List => forecasts
+            .datasets()
+            .map_err(failed)?
+            .iter()
+            .try_for_each(|dataset| {
+                let measures: Vec<_> = dataset.measures.iter().map(|&m| name(m)).collect();
+                writeln!(
+                    out,
+                    "{} {} {} to {} area {:.3} {:.3} {:.3} {:.3} deg {} bytes: {}",
+                    dataset.id,
+                    model(dataset.model),
+                    utc_text(dataset.first),
+                    utc_text(dataset.last),
+                    dataset.area.south,
+                    dataset.area.west,
+                    dataset.area.north,
+                    dataset.area.east,
+                    dataset.bytes,
+                    measures.join(", ")
+                )
+            }),
+        Request::Import(path) => {
+            let done = forecasts.import(&read(path)?).map_err(failed)?;
+            writeln!(
+                out,
+                "{} added, {} replaced, {} unchanged, {} not read",
+                done.added, done.replaced, done.unchanged, done.skipped
+            )
+        }
+        Request::Delete(id) => {
+            forecasts.delete(*id).map_err(failed)?;
+            Ok(())
+        }
+        Request::At(place, time) => {
+            let time = match time {
+                Some(time) => *time,
+                None => now()?,
+            };
+            forecasts
+                .sample(&[(*place, time)])
+                .map_err(failed)?
+                .iter()
+                .flatten()
+                .try_for_each(|sample| write_sample(&mut out, sample))
+        }
+    };
+    written.map_err(|error| format!("cannot write: {error}"))
+}
+
+/// The computer's time.
+// The tool is a head: it reads the clock to ask about now.
+#[allow(clippy::disallowed_methods)]
+fn now() -> Result<i64, String> {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .and_then(|since| i64::try_from(since.as_millis()).ok())
+        .ok_or_else(|| "the computer's clock is not set".to_owned())
+}
+
+fn read(path: &Path) -> Result<Vec<u8>, String> {
+    let failed = |error: io::Error| format!("{}: {error}", path.display());
+    let mut bytes = Vec::new();
+    // One byte over, so that the engine refuses a file that is too large.
+    File::open(path)
+        .map_err(failed)?
+        .take(MAX_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(failed)?;
+    Ok(bytes)
+}
+
+fn model(model: ModelRun) -> String {
+    let member = model
+        .member
+        .map_or_else(String::new, |member| format!(" member {member}"));
+    format!(
+        "centre {} model {}{member} run {}",
+        model.centre,
+        model.process,
+        utc_text(model.run)
+    )
+}
+
+fn name(measure: Measure) -> &'static str {
+    match measure {
+        Measure::Wind => "wind",
+        Measure::Gust => "gust",
+        Measure::Pressure => "pressure",
+        Measure::WaveHeight => "wave height",
+        Measure::PrimaryWaveDirection => "primary wave direction",
+        Measure::MeanWaveDirection => "mean wave direction",
+        Measure::PrimaryWavePeriod => "primary wave period",
+        Measure::MeanWavePeriod => "mean wave period",
+        Measure::PeakWavePeriod => "peak wave period",
+    }
+}
+
+fn write_sample(out: &mut impl Write, sample: &ForecastSample) -> io::Result<()> {
+    // Whole hours are enough for the age of a run.
+    writeln!(
+        out,
+        "{} {} age {} h",
+        sample.dataset,
+        model(sample.model),
+        sample.age / 3_600_000
+    )?;
+    sample
+        .values
+        .iter()
+        .try_for_each(|value| writeln!(out, "  {} {}", name(value.measure), shown(value)))
+}
+
+fn shown(value: &Sampled) -> String {
+    let quality = match value.quality {
+        ForecastQuality::Exact => "exact",
+        ForecastQuality::Interpolated => "interpolated",
+        ForecastQuality::BeyondHorizon => "beyond horizon",
+        ForecastQuality::Missing => "missing",
+    };
+    let unit = value.measure.unit();
+    match value.amount {
+        None => format!("- ({quality})"),
+        Some(Amount::Number(number)) => format!("{number:.1} {unit} ({quality})"),
+        Some(Amount::From(from)) => {
+            format!("from {:.0} deg ({quality})", from.to_degrees())
+        }
+        Some(Amount::Wind { speed, from }) => format!(
+            "{speed:.1} {unit} from {:.0} deg ({quality})",
+            from.to_degrees()
+        ),
+    }
+}

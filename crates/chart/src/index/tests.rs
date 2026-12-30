@@ -137,6 +137,7 @@ fn try_build(area: &Area, things: &[Thing]) -> Result<Index, Refused> {
             scale: ChartValue::Given(20_000),
             vertical_datum: ChartValue::Absent,
             sounding_datum: ChartValue::Given(12),
+            signing: Default::default(),
         })
         .collect();
     Index::build(area, &stored, &cells)

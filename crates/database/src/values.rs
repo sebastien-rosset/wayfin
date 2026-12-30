@@ -22,6 +22,7 @@ const STORE: Store = Store {
     backup: "values.backup.db",
     version: 1,
     shrinks: true,
+    checked: true,
     schema: "
         CREATE TABLE meta(changes INTEGER NOT NULL);
         INSERT INTO meta VALUES (0);
