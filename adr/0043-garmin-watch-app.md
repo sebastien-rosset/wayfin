@@ -2,7 +2,8 @@
 
 - **Date:** 2026-12-29
 - **Decider:** product owner
-- **Open:** how the samples get from the watch to the boat (#915); how CI compiles the app (#911).
+- **Open:** the Bluetooth service between watch and boat, and what rate and range it reaches (#915);
+  how CI compiles the app (#911).
 
 ## Context
 
@@ -30,8 +31,8 @@ Option 1.
 - The app is in `garmin/`, named for the platform: one directory for whatever runs on Garmin devices.
 - It is a client of the engine (ADR-0003). It holds no navigation logic, and what the engine decides
   (values, freshness, alarms) is shown or recorded as the engine gives it. It converts units itself.
-- **The watch collects; the app on the boat analyses.** The watch sends what it measured to a server
-  on the boat that runs the engine, periodically, and the analysis is the engine's, not the watch's
+- **The watch collects; the app on the boat analyses.** The watch sends what it measured over
+  Bluetooth to a computer on the boat that runs the engine, periodically, and the analysis is the engine's, not the watch's
   or a script beside it. Until there is a way to send, the watch's activity file is copied by hand
   and read there.
 - It is built with the Connect IQ SDK through `tools/garmin.py` and the `garmin:*` tasks of
@@ -52,6 +53,8 @@ Option 1.
 - CI runs the tests of the build script, not the watch code.
 - A Connect IQ app cannot read back what its sensor logger writes, so sending while sailing needs the
   watch to collect the samples itself.
+- A Connect IQ app can only connect out over Bluetooth, so the boat's computer is the peripheral that
+  the watch connects to.
 - Nothing in the crates may depend on anything in `garmin/`.
 
 ## Revisit when
