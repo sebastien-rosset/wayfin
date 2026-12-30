@@ -563,3 +563,14 @@ fn no_answer_holds_a_key() {
         assert!(!answers.contains(&secret), "{answers}");
     }
 }
+
+#[test]
+fn once_the_permit_has_ended_a_file_that_does_not_say_its_day_is_not_taken() {
+    // SPEC-0218, criterion 7.
+    let undated = || cell_file(BASE, Some(b"not a cell".to_vec()), CELL_KEY);
+    let dir = Dir::new();
+    dir.permitted("20261202");
+    assert_eq!(refusal(&dir.add(&[undated()])), Why::Expired);
+    dir.permitted("99991231");
+    assert!(matches!(refusal(&dir.add(&[undated()])), Why::Read(_)));
+}

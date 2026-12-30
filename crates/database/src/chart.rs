@@ -948,6 +948,15 @@ impl Charts {
         header_in(&self.connection, name)
     }
 
+    /// As [`Charts::header`], as a client is told it (SPEC-0218).
+    ///
+    /// # Errors
+    ///
+    /// As [`Charts::header`].
+    pub fn reported(&self, name: &str) -> Result<Option<Header>, ChartError> {
+        seen_in(&self.connection, name, day_after(0))
+    }
+
     /// Of the stored cell of the name, if it is protected: its permit.
     ///
     /// # Errors

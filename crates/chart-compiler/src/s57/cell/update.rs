@@ -98,7 +98,11 @@ pub(crate) fn identity(bytes: &[u8], checksum: Option<u32>) -> Option<Identity> 
 /// The day a base or an update file says it was issued, read from its identification alone.
 pub(crate) fn issued(bytes: &[u8]) -> Option<(u16, u8, u8)> {
     let all = iso8211::records(bytes).ok()?;
-    let fields = all.get(1)?;
+    // The first record describes the fields, and names DSID too.
+    let fields = all
+        .iter()
+        .skip(1)
+        .find(|fields| field(fields, b"DSID").is_some())?;
     let data = field(fields, b"DSID")?;
     let structure = field(fields, b"DSSI")?;
     // A base file says 1 of its purpose and an update 2.

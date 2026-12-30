@@ -129,7 +129,9 @@ pub fn user_permit(data: &Path) -> Result<Option<String>, PermitError> {
 #[derive(Clone)]
 struct Permit {
     expires: (u16, u8, u8),
-    keys: [[u8; 5]; 2],
+    /// Its own two, and those of the permits before it: files that the store kept were
+    /// encrypted under them.
+    keys: Vec<[u8; 5]>,
 }
 
 /// Reads any bytes as a permit file, for the fuzz target.
@@ -197,7 +199,7 @@ fn record(line: &str, ours: &Credentials) -> Result<((String, String), Permit), 
             .and_then(|key| <[u8; 5]>::try_from(key).ok())
             .ok_or(SUM)
     };
-    let keys = [key(16)?, key(32)?];
+    let keys = vec![key(16)?, key(32)?];
     let name = part(0, 8)?.to_owned();
     Ok(((name, server.to_owned()), Permit { expires, keys }))
 }
@@ -244,7 +246,14 @@ fn installed(data: &Path, ours: &Credentials) -> Result<Permits, PermitError> {
     for file in received(data)? {
         let bytes = start(&file, LONGEST_PERMITS).map_err(|e| PermitError::Store(e.to_string()))?;
         let read = records(&bytes, ours).unwrap_or_default();
-        permits.extend(read.into_iter().filter_map(|(_, record)| record.ok()));
+        for (cell, mut permit) in read.into_iter().filter_map(|(_, record)| record.ok()) {
+            if let Some(before) = permits.get(&cell) {
+                let older = before.keys.iter().filter(|key| !permit.keys.contains(key));
+                let older: Vec<[u8; 5]> = older.copied().collect();
+                permit.keys.extend(older);
+            }
+            permits.insert(cell, permit);
+        }
     }
     Ok(permits)
 }

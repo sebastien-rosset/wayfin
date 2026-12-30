@@ -8,8 +8,8 @@ use x509_cert::der::{Decode, Reader, SliceReader};
 
 /// The most bytes of a signature file or of a certificate that are read.
 pub(super) const LONGEST: usize = 1 << 14;
-/// The bytes of the modulus, at most: S-63 uses 64.
-const MODULUS: usize = 128;
+/// The bytes of the modulus: S-63 uses 64.
+const MODULUS: std::ops::RangeInclusive<usize> = 64..=128;
 /// The bytes of the order: S-63's SHA-1 keys have 20.
 const ORDER: usize = 20;
 const ORDER_BITS: u32 = 160;
@@ -32,7 +32,10 @@ fn number(bytes: &[u8], bits: u32) -> Option<BoxedUint> {
 }
 
 fn key(p: &[u8], q: &[u8], g: &[u8], y: &[u8]) -> Option<VerifyingKey> {
-    if p.is_empty() || p.len() > MODULUS || q.len() > ORDER {
+    // `dsa` takes no modulus that is shorter than its order, so both have the sizes of S-63.
+    let significant = |bytes: &[u8]| bytes.iter().skip_while(|&&byte| byte == 0).count();
+    if !MODULUS.contains(&significant(p)) || p.len() > *MODULUS.end() + 1 || significant(q) != ORDER
+    {
         return None;
     }
     let bits = u32::try_from(p.len()).ok()? * 8;

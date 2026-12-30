@@ -489,9 +489,17 @@ fn applied(
     let Some(base) = sources.remove(&0) else {
         return Ok(damaged);
     };
-    let new = read_updates(root, later.iter().copied(), MAX_BYTES);
+    let mut new = read_updates(root, later.iter().copied(), MAX_BYTES);
     // The files kept of a protected cell are as they were received.
     let mut protection = charts.protection(&stored.name)?;
+    if protection.is_none() {
+        // What was received encrypted cannot be kept beside plain files, nor be written plain.
+        for ((_, bytes, _), (_, listed)) in new.iter_mut().zip(later) {
+            if listed.opened.is_some() {
+                *bytes = None;
+            }
+        }
+    }
     let (base_plain, plain) = match &protection {
         Some(_) => {
             let keys = keys.as_ref();
@@ -622,7 +630,7 @@ fn updates_only(
         marked = mark(charts, &name, why, newest)?;
     }
     let behind = match done.outcome {
-        Some(_) => charts.header(&name)?.and_then(|header| header.behind),
+        Some(_) => charts.reported(&name)?.and_then(|header| header.behind),
         None => None,
     };
     Ok(Entry {
@@ -643,7 +651,8 @@ fn entry(name: String, outcome: Outcome) -> Entry {
 }
 
 fn refused(charts: &mut Charts, name: String, why: Why) -> Result<Entry, ChartError> {
-    let marked = mark(charts, &name, Staleness::Damaged, None)?;
+    // A file that was issued too late says nothing against the stored cell.
+    let marked = why != Why::Expired && mark(charts, &name, Staleness::Damaged, None)?;
     Ok(entry(name, Outcome::Refused { why, marked }))
 }
 
@@ -829,7 +838,7 @@ fn compile_listed(
             };
             // The store may know of an update that this set does not.
             if matches!(outcome, Outcome::Added | Outcome::Replaced) {
-                behind = charts.header(&name)?.and_then(|stored| stored.behind);
+                behind = charts.reported(&name)?.and_then(|stored| stored.behind);
             }
             Ok(Entry {
                 name,
@@ -998,10 +1007,21 @@ impl Set {
             } else {
                 None
             };
-            if let Some(why) = refusal {
-                files.barred = Some(why);
+            match refusal {
+                // The updates that were issued in time still apply to the stored cell.
+                Some(Why::Expired)
+                    if !files.updates.is_empty() && charts.header(&name)?.is_some() =>
+                {
+                    files.base = None;
+                }
+                Some(why) => files.barred = Some(why),
+                None => {}
             }
-            let entry = compile_cell(charts, &self.root, name, &files, keys.as_ref())?;
+            let was_protected = !protected && charts.protection(&name)?.is_some();
+            let mut entry = compile_cell(charts, &self.root, name, &files, keys.as_ref())?;
+            if was_protected && entry.outcome == Outcome::Replaced {
+                entry.warnings.push(Warning::ReplacedProtected);
+            }
             if matches!(entry.outcome, Outcome::Added | Outcome::Replaced) {
                 keep_files(charts, &self.root, &entry.name, &folder, &self.others)?;
             }

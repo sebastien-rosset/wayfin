@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::s63::{LONGEST_SIGNATURE, Refused};
+use database::chart::day_after;
 
 /// A file of a protected cell.
 pub(super) struct Held {
@@ -89,8 +90,10 @@ fn take(
             Refused::Decrypt => Why::Decrypt,
         })?;
     let issued = s57::issued(&opened.plain);
-    // What does not say when it was issued is left to the reader to refuse.
-    if issued.is_some_and(|issued| issued > opened.permit.expires) {
+    // Once the permit has ended, what does not say when it was issued is not taken. Before that,
+    // it is left to the reader to refuse.
+    let ended = opened.permit.expires < day_after(0);
+    if issued.map_or(ended, |issued| issued > opened.permit.expires) {
         return Err(Why::Expired);
     }
     Ok((opened.plain, opened.permit, received))
@@ -100,10 +103,23 @@ fn take(
 /// cannot be is as one that is not there.
 pub(super) fn open(root: &Path, name: &str, files: &mut Files, keys: &Keys) -> Option<Why> {
     let mut refusal = None;
+    // The updates are all held at once, plain and as received, so together they have the size
+    // of what one cell's may be.
+    let (mut plain_left, mut received_left) = (MAX_BYTES, MAX_BYTES + ARCHIVE);
     let base = files.base.iter_mut().map(|listed| (true, listed));
     let updates = files.updates.values_mut().map(|listed| (false, listed));
     for (is_base, listed) in base.chain(updates) {
-        let held = match take(root, name, listed, keys) {
+        let mut taken = take(root, name, listed, keys);
+        if let (false, Ok((plain, _, received))) = (is_base, &taken) {
+            if plain.len() > plain_left || received.len() > received_left {
+                // As one that is not there.
+                taken = Err(Why::NoFile);
+            } else {
+                plain_left -= plain.len();
+                received_left -= received.len();
+            }
+        }
+        let held = match taken {
             Ok((plain, permit, received)) => Held {
                 plain: Some(plain),
                 received,
