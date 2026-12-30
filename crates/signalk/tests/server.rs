@@ -120,6 +120,7 @@ struct Library;
 
 fn route() -> Saved<Route> {
     let point = |latitude, name: &str| RoutePoint {
+        extras: Default::default(),
         position: place(latitude, -4.0),
         name: name.to_owned(),
         waypoint: None,
@@ -130,6 +131,7 @@ fn route() -> Saved<Route> {
         id: Id::parse(ID).expect("an id"),
         revision: 1,
         data: Route {
+            extras: Default::default(),
             name: "Home".to_owned(),
             note: "by the reef".to_owned(),
             points: vec![point(48.0, "A"), point(49.0, "B")],
@@ -181,6 +183,7 @@ impl LibraryRead for Library {
             id: id.clone(),
             revision: 1,
             data: Waypoint {
+                extras: Default::default(),
                 name: "Buoy".to_owned(),
                 position: place(48.5, -4.5),
                 note: String::new(),

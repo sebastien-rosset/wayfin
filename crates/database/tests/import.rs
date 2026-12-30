@@ -105,7 +105,7 @@ fn the_report_passes_on_what_the_file_lost() {
     let mut library = library("report");
     let report = import(
         &mut library,
-        r#"<gpx><wpt lat="99" lon="0"/><wpt lat="1" lon="1"><sym>x</sym></wpt><trk/></gpx>"#,
+        r#"<gpx><wpt lat="99" lon="0"/><wpt lat="1" lon="1"><magvar>1</magvar></wpt><trk/></gpx>"#,
     );
     assert_eq!((report.waypoints, report.tracks, report.dropped), (1, 1, 1));
     assert_eq!(report.skipped.len(), 1);

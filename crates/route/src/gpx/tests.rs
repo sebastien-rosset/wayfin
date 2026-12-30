@@ -28,7 +28,7 @@ fn another_tools_waypoint_and_route_are_read() {
     let d = read_body(
         r#"<wpt lat="37.8" lon="-122.4"><ele>3</ele><name>A &amp; B&#33;</name><cmt>from cmt</cmt><sym>Anchor</sym></wpt>
         <rte><name>R</name><desc><![CDATA[a <note>]]></desc>
-          <rtept lat="1" lon="2"><name>one</name><desc>lost</desc></rtept>
+          <rtept lat="1" lon="2"><name>one</name><desc>abeam</desc></rtept>
           <rtept lat="3" lon="4"/>
         </rte>
         <trk><trkseg><trkpt lat="1" lon="1"/></trkseg></trk>"#,
@@ -48,8 +48,12 @@ fn another_tools_waypoint_and_route_are_read() {
     assert_eq!(route.points[1].name, "");
     assert_eq!(route.points[1].leg, Leg::default());
     assert_eq!(d.tracks, 1);
-    // ele, sym and the point's desc.
-    assert_eq!(d.dropped, 3);
+    // SPEC-0103, criterion 15: what is kept for other tools.
+    assert_eq!(d.waypoints[0].data.extras.elevation, Some(3.0));
+    assert_eq!(d.waypoints[0].data.extras.symbol, "Anchor");
+    assert_eq!(d.waypoints[0].data.extras.comment, "");
+    assert_eq!(route.points[0].extras.note, "abeam");
+    assert_eq!(d.dropped, 0);
     assert!(d.skipped.is_empty());
 }
 
@@ -138,6 +142,7 @@ fn document() -> (Vec<Item<Waypoint>>, Vec<Item<Route>>) {
     let waypoints = vec![Item {
         id: Some(id('1')),
         data: Waypoint {
+            extras: Default::default(),
             name: " <Cove> & \"rock\"\r\n".to_owned(),
             position: at(-33.123_456_789, 180.0),
             note: "two\nlines ]]>".to_owned(),
@@ -146,10 +151,12 @@ fn document() -> (Vec<Item<Waypoint>>, Vec<Item<Route>>) {
     let routes = vec![Item {
         id: Some(id('2')),
         data: Route {
+            extras: Default::default(),
             name: "Home".to_owned(),
             note: String::new(),
             points: vec![
                 RoutePoint {
+                    extras: Default::default(),
                     position: at(1.0, 2.0),
                     name: String::new(),
                     waypoint: Some(id('1')),
@@ -157,6 +164,7 @@ fn document() -> (Vec<Item<Waypoint>>, Vec<Item<Route>>) {
                     margins: None,
                 },
                 RoutePoint {
+                    extras: Default::default(),
                     position: at(0.000_000_01, -179.999),
                     name: "b".to_owned(),
                     waypoint: None,
@@ -201,7 +209,8 @@ proptest! {
     ) {
         let waypoints = vec![Item {
             id: None,
-            data: Waypoint { name, position: at(latitude, longitude), note },
+            data: Waypoint {
+ extras: Default::default(), name, position: at(latitude, longitude), note },
         }];
         let d = read(write(&waypoints, &[]).as_bytes()).expect("read");
         prop_assert_eq!(d.waypoints, waypoints);
@@ -234,3 +243,65 @@ fn a_leg_setting_that_cannot_be_read_skips_the_route() {
 
 mod point_fix;
 mod point_values;
+
+/// Every field that is kept, on the three things.
+const KEPT: &str = r#"
+    <wpt lat="1" lon="2"><ele>-3.5</ele><time>2024-03-01T12:00:00.250Z</time><name>w</name>
+      <cmt>c</cmt><desc>d</desc><link href="https://a.example/?x=1&amp;y=&quot;2&quot;"><text>A</text><type>text/html</type></link><link href="b"/>
+      <sym>Flag</sym><type>mark</type></wpt>
+    <rte><name>r</name><cmt>rc</cmt><desc>rd</desc><link href="r"/><type>passage</type>
+      <rtept lat="3" lon="4"><ele>1</ele><time>2024-03-01T13:00:00Z</time><name>p</name><cmt>pc</cmt><desc>pd</desc>
+        <link href="p"/><sym>Dot</sym><type>turn</type></rtept></rte>"#;
+
+#[test]
+fn what_is_kept_for_other_tools_comes_back_from_a_file_that_is_written() {
+    // SPEC-0103, criterion 15.
+    let read_first = read_body(KEPT);
+    assert_eq!(read_first.dropped, 0);
+    let waypoint = &read_first.waypoints[0].data;
+    assert_eq!(waypoint.note, "d");
+    assert_eq!(waypoint.extras.comment, "c");
+    assert_eq!(waypoint.extras.time, Some(1_709_294_400_250));
+    assert_eq!(waypoint.extras.links.len(), 2);
+    assert_eq!(
+        waypoint.extras.links[0].href,
+        "https://a.example/?x=1&y=\"2\""
+    );
+    assert_eq!(waypoint.extras.links[0].text, "A");
+    assert_eq!(waypoint.extras.links[0].kind, "text/html");
+    let route = &read_first.routes[0].data;
+    assert_eq!(route.extras.comment, "rc");
+    assert_eq!(route.extras.kind, "passage");
+    assert_eq!(route.extras.links[0].href, "r");
+    let point = &route.points[0].extras;
+    assert_eq!(
+        (&*point.comment, &*point.note, &*point.symbol, &*point.kind),
+        ("pc", "pd", "Dot", "turn")
+    );
+    assert_eq!(point.elevation, Some(1.0));
+    let written = write(&read_first.waypoints, &read_first.routes);
+    let again = read(written.as_bytes()).expect("read");
+    assert_eq!(again.waypoints, read_first.waypoints);
+    assert_eq!(again.routes, read_first.routes);
+    assert_eq!(again.dropped, 0);
+}
+
+#[test]
+fn a_kept_field_that_cannot_be_is_left_out_and_counted() {
+    // SPEC-0103, criterion 16.
+    let long = "x".repeat(201);
+    let body = format!(
+        r#"<wpt lat="1" lon="2"><ele>high</ele><time>noon</time><sym>{long}</sym><name>w</name><link/></wpt>"#
+    );
+    let d = read_body(&body);
+    assert_eq!(d.waypoints[0].data.extras, Default::default());
+    assert_eq!(d.dropped, 4);
+    assert!(d.skipped.is_empty());
+}
+
+#[test]
+fn the_one_link_of_version_1_0_is_a_link() {
+    let d = read_body(r#"<wpt lat="1" lon="2"><url>u</url><urlname>n</urlname></wpt>"#);
+    let links = &d.waypoints[0].data.extras.links;
+    assert_eq!((&*links[0].href, &*links[0].text), ("u", "n"));
+}

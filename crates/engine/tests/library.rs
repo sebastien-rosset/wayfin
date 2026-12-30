@@ -21,6 +21,7 @@ fn directory(name: &str) -> PathBuf {
 
 fn waypoint(name: &str) -> Waypoint {
     Waypoint {
+        extras: Default::default(),
         name: name.to_owned(),
         position: Position::from_degrees(48.1, -4.5).expect("position"),
         note: String::new(),
@@ -142,6 +143,7 @@ fn a_client_gets_a_saved_route_with_fewer_points_and_nothing_changes() {
     let mut library = engine::library(&data).expect("opens");
     let points = (0..5)
         .map(|i| engine_api::RoutePoint {
+            extras: Default::default(),
             position: Position::from_degrees(48.0, -4.5 + f64::from(i) * 0.01).expect("position"),
             name: String::new(),
             waypoint: None,
@@ -151,6 +153,7 @@ fn a_client_gets_a_saved_route_with_fewer_points_and_nothing_changes() {
         .collect();
     let saved = library
         .add_route(&engine_api::Route {
+            extras: Default::default(),
             name: "Home".to_owned(),
             note: String::new(),
             points,

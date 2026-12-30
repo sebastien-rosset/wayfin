@@ -14,6 +14,7 @@ fn saved(north: &[f64]) -> Saved<Route> {
         .iter()
         .enumerate()
         .map(|(i, north)| RoutePoint {
+            extras: Default::default(),
             position: at(
                 40.0 + north / 111_035.0,
                 -70.0 + i as f64 * 100.0 / 85_394.0,
@@ -28,6 +29,7 @@ fn saved(north: &[f64]) -> Saved<Route> {
         id: Id::parse(&"0".repeat(32)).expect("id"),
         revision: 3,
         data: Route {
+            extras: Default::default(),
             name: "Home".to_owned(),
             note: "By the outer passage".to_owned(),
             points,

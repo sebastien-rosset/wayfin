@@ -571,11 +571,13 @@ fn a_simplified_route_is_checked_against_the_chart() {
         id: Id::parse(&"0".repeat(32)).unwrap(),
         revision: 1,
         data: Route {
+            extras: Default::default(),
             name: "Round".to_owned(),
             note: String::new(),
             points: [(10.005, 50.495), (10.02, 50.5), (10.005, 50.505)]
                 .into_iter()
                 .map(|(longitude, latitude)| RoutePoint {
+                    extras: Default::default(),
                     position: at(longitude, latitude),
                     name: String::new(),
                     waypoint: None,
