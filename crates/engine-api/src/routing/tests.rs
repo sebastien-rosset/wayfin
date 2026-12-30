@@ -149,3 +149,16 @@ fn a_solve_is_stopped_once_it_is_told_to() {
     stop.stop();
     assert!(stop.stopped());
 }
+
+// SPEC-0197, criterion 9: the almanac's sunset and the ends of the three twilights.
+#[test]
+fn the_sun_height_at_which_each_night_begins() {
+    for (begins, degrees) in [
+        (NightBegins::Sunset, -0.833),
+        (NightBegins::CivilTwilight, -6.0),
+        (NightBegins::NauticalTwilight, -12.0),
+        (NightBegins::AstronomicalTwilight, -18.0),
+    ] {
+        assert!((begins.sun_elevation_degrees() - degrees).abs() < 1e-12);
+    }
+}
