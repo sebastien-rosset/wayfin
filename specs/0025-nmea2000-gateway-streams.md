@@ -72,6 +72,16 @@ engine will call.
     the framer). The fuzz target checks it (ADR-0023).
 15. **Mutation score** of the new code is at least 0.85 (ADR-0025).
 
+### Speed of a serial gateway
+
+16. **Given** a speed detector that is told a gateway's format, **then** it locks after `lock_after`
+    lines or binary frames in a row that the reader of that format reads, and on nothing else: not on
+    NMEA 0183 sentences that are not of the format, nor on a stream of another format.
+17. **Given** a gateway's format, **then** the bytes are read as they are: the top bit is never cleared
+    as a parity bit (the gateways send 8 data bits).
+18. **Given** a serial connection with a format and no speed, **then** the speed is detected for that
+    format, at the rates of SPEC-0020, criterion 11, and its lines are framed as the format says.
+
 ## Decisions
 
 Ordered by cost of changing later. Merging accepts them as written.
@@ -93,11 +103,9 @@ Ordered by cost of changing later. Merging accepts them as written.
    start (SPEC-0024, Decision 7), may jump when the gateway gets the time, and wraps at midnight;
    a timeout measured on it could fire at once or never. Alternative: the gateway's stamp.
    Recommendation: arrival. Cost if wrong: a one-line change, and a timeout that follows the gateway.
-4. **No speed detection for text gateways.** The detector (SPEC-0020) looks for NMEA 0183 sentences, so
-   a serial `Text` connection must use a fixed speed. Alternative: a detector for each format.
-   Trade-off: Yacht Devices, Actisense and iKonvert gateways in this spec are network devices; a
-   serial N2K text gateway is not among the sources. Recommendation: fixed speed, documented. Cost
-   if wrong: a detector per format (#82).
+4. **A serial gateway's speed is detected from its own format** (#456), at the rates of SPEC-0020.
+   Alternative: require a fixed speed, which leaves a wrong or missing one as silence. A gateway that
+   runs at a rate outside the list still needs `speed`. Cost if wrong: a rate added to the list.
 5. **Line limit 512, the framer's, with its rule.** The framer drops a line of 512 bytes or more and the
    parsers refuse more than 512 (SPEC-0024, criterion 16): they differ by one byte, which no line
    can use, since the longest valid line is about 470 (an Actisense line of 223 bytes: 25 characters
@@ -124,7 +132,7 @@ identifier, `0DF80523`, is checked by hand: priority 3, PGN 0x1F805, source 0x23
 
 Each item links to a deferred issue; none is dropped.
 
-- Speed detection for a serial text gateway, the binary formats, SocketCAN, address claiming, the
+- The binary formats, SocketCAN, address claiming, the
   engine's use of the reader: #82.
 - Which PGNs are fast packets (the reader takes a function): #81.
 - Output: #74 and #150.
