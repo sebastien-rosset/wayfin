@@ -26,27 +26,36 @@ the byte with the tenth of a second (0 not said, 1 at the helm, 2 off the helm).
 tenth, bit 6 is zero and bit 7 stays the mark of the oldest record. So the mark is queued, sent again
 and confirmed as the record is, and needs no message of its own.
 
+## START and the recording
+
+START does what it does in Garmin's own activities: a press starts the recording, and the next press
+stops it. A stopped recording waits, and the watch offers Resume, Save and Discard, with Resume first.
+This replaces pressing START twice within 3 s to save.
+
 ## Acceptance criteria
 
-Not implemented: #1067, criteria 1 to 5
+Not implemented: #1067, criteria 1 to 6
 
-Not implemented: #1066, criteria 6 and 7
+Not implemented: #1066, criteria 7 and 8
 
-Not implemented: #914, criterion 8
+Not implemented: #914, criterion 9
 
 1. **Given** START held for 1 s, **then** the state changes, and no recording is started or saved.
-2. **Given** START pressed for less than 1 s, **then** it does what it did before (SPEC-0232) and the
-   state stays.
-3. **Given** a touch held on the screen, on any page, **then** the state changes; **given** a tap or a
+2. **Given** START pressed for less than 1 s with no recording, **then** the recording starts; with a
+   recording running, **then** it stops at once, and the watch offers Resume, Save and Discard. The
+   state of the mark stays.
+3. **Given** a stopped recording, **then** Resume continues it, Save saves it, and Discard drops it
+   only after a second question.
+4. **Given** a touch held on the screen, on any page, **then** the state changes; **given** a tap or a
    swipe, **then** nothing does.
-4. **Given** a change of state, **then** the watch vibrates once for at the helm and twice for off it,
+5. **Given** a change of state, **then** the watch vibrates once for at the helm and twice for off it,
    and the page shows the new state.
-5. **Given** a state, **then** every record sampled while it holds carries it, including records sent
+6. **Given** a state, **then** every record sampled while it holds carries it, including records sent
    later because the boat was out of range.
-6. **Given** a record's byte with the state 3, a tenth above 9 or bit 6 set, **then** the record is
+7. **Given** a record's byte with the state 3, a tenth above 9 or bit 6 set, **then** the record is
    refused and nothing panics (fuzz target).
-7. **Given** a record with a state, **then** the session's file keeps it with the record.
-8. **Given** a session in which a watch said it was at the helm, **then** `engine wrist` compares only
+8. **Given** a record with a state, **then** the session's file keeps it with the record.
+9. **Given** a session in which a watch said it was at the helm, **then** `engine wrist` compares only
    that time; **given** one in which it never said, **then** it compares all of it.
 
 ## Design
@@ -61,9 +70,9 @@ None in `goals/budgets.toml` applies.
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
-| 1 to 5 | `garmin/source/tests` | unit |
-| 6, 7 | `ingest::watch::tests`, `engine::watches::tests` | unit, fuzz |
-| 8 | `engine wrist` | replay |
+| 1 to 6 | `garmin/source/tests` | unit |
+| 7, 8 | `ingest::watch::tests`, `engine::watches::tests` | unit, fuzz |
+| 9 | `engine wrist` | replay |
 
 ## Out of scope
 
@@ -80,7 +89,7 @@ Merging accepts them as written.
 1. **The mark rides in each record.** Alternative: a message sent once per change, which needs its own
    queue and confirmation, and a lost one would mislabel everything after it. Cost if wrong: two more
    states need another bit.
-2. **A change takes a hold, not a press.** A press of START already records and saves, and a bent wrist
+2. **A change takes a hold, not a press.** A press of START starts and stops the recording, and a bent wrist
    or spray pushes a button or taps the screen by itself. A hold can still happen by accident; the
    vibration says so, and another hold undoes it.
 3. **Holding START may belong to the watch.** On a fēnix 8 it opens Garmin's voice commands by default,
@@ -89,3 +98,6 @@ Merging accepts them as written.
    closed.
 4. **Only the time at the helm is compared** once a watch has said it was there. Alternative: compare
    everything and report the two apart. Off the helm the wrist says nothing about the rudder.
+5. **One press stops, as in Garmin's activities.** It was two presses, so that a bent wrist could not
+   end a recording. Now a stray press stops it until someone resumes, and the activity file has a gap;
+   nothing is saved or discarded without a choice. The records sent to the boat do not stop.
