@@ -13,21 +13,29 @@ copies anything and no phone is needed offshore.
 
 ## What is sent
 
-A Connect IQ app can only connect out over Bluetooth, and one write holds at most 20 bytes. Forum
-measurements on other watches give about 240 bytes a second. The raw samples of both sensors at
-100 Hz are about 1,200 bytes a second, so the watch sends averages: one record every 0.5 s, the
-window SPEC-0212 already averages turning over.
+A Connect IQ app can only connect out over Bluetooth, and one write holds at most 20 bytes. Measured
+on a fēnix 8 with a Mac: about 2 writes a second when the watch waits for an answer to each, and
+about 40 when it does not. So the watch writes without a response, and the boat confirms what it has
+in a notification. The raw samples of both sensors at 100 Hz are about 1,200 bytes a second, more
+than that carries, so the watch sends averages: one record every 0.5 s, the window SPEC-0212 already
+averages turning over.
 
-A record is 18 bytes, little-endian: the watch's number (1 byte, from its unique identifier), the
-UTC second (4), the tenth of a second (1), the mean acceleration on three axes in mg (3 × 2) and the
-mean turning rate on three axes in 0.1 deg/s (3 × 2). That is 36 bytes a second for each watch.
+A record is 20 bytes, little-endian: the watch's number (1 byte, from its unique identifier), the
+record's sequence number (2), the UTC second (4), the tenth of a second (1), the mean acceleration on
+three axes in mg (3 × 2) and the mean turning rate on three axes in 0.1 deg/s (3 × 2). That is 40
+bytes a second for each watch.
 
-The boat's computer is the Bluetooth peripheral: one service with one writable characteristic.
+A confirmation is 3 bytes: the watch's number (1) and the sequence number of the newest record the
+boat has received with none missing before it (2). Every watch connected sees it and ignores the
+others' numbers.
+
+The boat's computer is the Bluetooth peripheral: one service with two characteristics.
 
 | | UUID |
 | --- | --- |
 | Service | `0bbcbb14-90f9-4097-b989-4d7742c36cbf` |
-| Characteristic the watch writes a record to, with a response | `2fd5e58f-c6f7-4a67-add1-79d215a51150` |
+| Characteristic the watch writes a record to, without a response | `2fd5e58f-c6f7-4a67-add1-79d215a51150` |
+| Characteristic the boat notifies a confirmation on | `d63fc13a-dabc-46e4-aa10-b972562ec43a` |
 
 The engine adds each record to a file of the session, which `engine wrist` reads in place of an
 activity file.
@@ -48,8 +56,8 @@ Not implemented: #915
    clamped to what two bytes hold.
 3. **Given** the boat is out of range, **then** the watch keeps the newest 10 minutes of records, drops
    the oldest beyond that, and sends what it kept, oldest first, once it is back.
-4. **Given** a write that fails, **then** its record is sent again; a record is dropped from the watch
-   only when the boat has acknowledged it.
+4. **Given** a record the boat has not confirmed, **then** the watch sends it again; a record is
+   dropped from the watch only when the boat has confirmed it.
 5. **Given** the app is open, **then** it says whether it is connected and how many records wait.
 6. **Given** bytes that are not a record, **then** they are refused and nothing panics (fuzz target).
 7. **Given** records of several watches, **then** each is kept under its watch's number, and a record
@@ -69,8 +77,10 @@ On a fēnix 8, with a Mac as the boat's computer:
 
 | What | Result |
 | --- | --- |
-| Writes a second that are acknowledged, one watch | not measured |
-| The same with three watches | not measured |
+| Writes a second with a response, one watch | 2 (2026-12-30) |
+| Writes a second without a response, one watch | about 40, none lost of 231 (2026-12-30, watch beside the Mac) |
+| Writes a second without a response, three watches | not measured |
+| Confirmations reach the watch as notifications | not measured |
 | Range, computer below deck, wrist at the helm and at the bow | not measured |
 | Battery used in one hour of sending | not measured |
 
