@@ -53,6 +53,7 @@ pull request. Full context for each is in `docs/plan.md`.
 | [0042](0042-routing-decisions-are-settings.md) | Every routing decision is a setting; one that is off runs no code |
 | [0043](0043-garmin-watch-app.md) | The Garmin watch app is in `garmin/`, built with the Connect IQ SDK |
 | [0044](0044-cryptography-through-aws-lc-rs.md) | Cryptography is done by `aws-lc-rs`, certificates read with `x509-cert` |
+| [0045](0045-s63-through-blowfish-and-dsa.md) | S-63 is read with the `blowfish` and `dsa` crates |
 | [0046](0046-grib2-through-the-grib-crate.md) | GRIB2 is decoded by the `grib` crate, behind the project's own framing check |
 
 Ideas that shaped these records are GitHub issues labelled `idea`; `arch-now` marks the ones that
