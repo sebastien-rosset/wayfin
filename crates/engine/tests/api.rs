@@ -770,6 +770,7 @@ fn a_course_is_set_kept_over_a_restart_and_stopped() {
     let data = data("course");
     let mut library = Library::open(&data).expect("a library");
     let point = |latitude, name: &str| RoutePoint {
+        extras: Default::default(),
         position: Position::from_degrees(latitude, 11.516_667).expect("a position"),
         name: name.to_owned(),
         waypoint: None,
@@ -777,6 +778,8 @@ fn a_course_is_set_kept_over_a_restart_and_stopped() {
         margins: None,
     };
     let plan = Route {
+        profile: None,
+        extras: Default::default(),
         name: "North".to_owned(),
         note: String::new(),
         points: vec![point(48.2, "One"), point(48.3, "Two")],

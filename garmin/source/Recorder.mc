@@ -13,7 +13,14 @@ class Recorder {
     function initialize() {
     }
 
+    // Whether the watch is taking samples now. The system can stop a session by itself.
     function isRecording() as Boolean {
+        var session = mSession;
+        return session != null && session.isRecording();
+    }
+
+    // Whether there is a session that is not saved yet, running or not.
+    function hasRecording() as Boolean {
         return mSession != null;
     }
 
@@ -52,6 +59,9 @@ class Recorder {
         }
         session.stop();
         mFailed = !session.save();
-        mSession = null;
+        // A session that would not save is kept, to try again.
+        if (!mFailed) {
+            mSession = null;
+        }
     }
 }

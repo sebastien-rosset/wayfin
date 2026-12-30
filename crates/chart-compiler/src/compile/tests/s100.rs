@@ -364,6 +364,7 @@ fn the_updates_of_a_cell_are_held_to_a_size_together() {
             checksum: None,
             compressed: true,
             judged: Judged::default(),
+            opened: None,
         }
     };
     let plain = |name: &str, size| {
@@ -373,6 +374,7 @@ fn the_updates_of_a_cell_are_held_to_a_size_together() {
             checksum: None,
             compressed: false,
             judged: Judged::default(),
+            opened: None,
         }
     };
     let sizes = |updates: &[super::super::Listed], most| -> Vec<Option<usize>> {

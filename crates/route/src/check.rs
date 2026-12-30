@@ -105,17 +105,19 @@ pub(crate) fn margins(zone: u8) -> (f64, f64, f64) {
     }
 }
 
-/// [`margins`] with the position margin of zones C, D and U that the limits state. Limits that state
+/// [`margins`] with the position margin of zones C, D and U that the limits state, which no better
+/// zone exceeds. Limits that state
 /// none ask no margin of any zone, of position or of depth, as the router's close quarters do.
 pub(crate) fn zone_margins(zone: u8, limits: &CheckLimits) -> (f64, f64, f64) {
     if limits.zone_margin <= 0.0 {
         return (0.0, 0.0, 0.0);
     }
     let (position, fixed, part) = margins(zone);
+    // A better zone's margin shrinks with the stated one, once that is below it (#852).
     let position = if zone >= 4 {
         limits.zone_margin
     } else {
-        position
+        position.min(limits.zone_margin)
     };
     (position, fixed, part)
 }
@@ -384,7 +386,7 @@ impl<'b> Around<'_, 'b> {
         }
         // ADR-0020: the zones worse than B have the margin that the limits say.
         match zone {
-            1..=3 => margins(zone).0,
+            1..=3 => margins(zone).0.min(self.limits.zone_margin),
             _ => self.limits.zone_margin,
         }
     }
@@ -944,6 +946,62 @@ fn look(
         }
     }
     false
+}
+
+/// Whether what the check only notes, and a shortcut is not to take on anew (SPEC-0175).
+const fn heeded(kind: &FindingKind) -> bool {
+    matches!(
+        kind,
+        FindingKind::Restricted
+            | FindingKind::LaneAngle
+            | FindingKind::TrafficZone
+            | FindingKind::OutsideChannel
+            | FindingKind::InFairway
+            | FindingKind::PortSideOfFairway
+            | FindingKind::NearScheme
+    )
+}
+
+/// Whether one leg from the first point of `replaced` to its last may take the place of its legs
+/// (SPEC-0175): nothing on it blocks, and it says nothing of the rules about a thing that none of
+/// them says of that thing.
+///
+/// # Errors
+///
+/// As [`check`].
+pub fn may_replace(
+    replaced: &[CheckPoint],
+    limits: &CheckLimits,
+    source: &dyn Source,
+) -> Result<bool, ChartQueryError> {
+    let (Some(&from), Some(&to)) = (replaced.first(), replaced.last()) else {
+        return Err(ChartQueryError::BadRequest);
+    };
+    let new = check(&[from, to], limits, source)?;
+    if !new.clear {
+        return Ok(false);
+    }
+    // One area to take care in is not another, so the thing counts as well as the kind.
+    let of = |finding: &Finding| {
+        (
+            discriminant(&finding.kind),
+            finding.cell.clone(),
+            finding.place,
+        )
+    };
+    let noted: Vec<_> = new
+        .findings
+        .iter()
+        .filter(|finding| heeded(&finding.kind))
+        .map(of)
+        .collect();
+    if noted.is_empty() {
+        return Ok(true);
+    }
+    let old = check(replaced, limits, source)?;
+    Ok(noted
+        .iter()
+        .all(|noted| old.findings.iter().any(|f| of(f) == *noted)))
 }
 
 /// Checks the line of points against the chart at the limits.
