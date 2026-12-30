@@ -11,13 +11,19 @@ CONNECTIQ_SDK_VERSION = "9.3.1"          # the pinned Connect IQ SDK
 description = "Download the pinned SDK and the devices of the manifest. Sign in and accept the licence first (garmin/README.md)"
 run = [
   "connect-iq-sdk-manager sdk set $CONNECTIQ_SDK_VERSION",
-  "connect-iq-sdk-manager device download --manifest=garmin/manifest.xml",
+  # The simulator needs the fonts to draw the watch's screen.
+  "connect-iq-sdk-manager device download --manifest=garmin/manifest.xml --include-fonts",
 ]
 
 [tasks."build:garmin"]
 description = "Compile the watch app for a device"
 usage = 'arg "[device]"'
 run = "python3 tools/garmin.py build ${usage_device:-}"
+
+[tasks."run:garmin"]
+description = "Open the watch app in the simulator (Ctrl-C ends)"
+usage = 'arg "[device]"'
+run = "python3 tools/garmin.py run ${usage_device:-}"
 
 [tasks."test:garmin"]
 description = "Watch app unit tests, in the simulator"
