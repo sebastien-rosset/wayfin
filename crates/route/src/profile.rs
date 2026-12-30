@@ -328,6 +328,8 @@ settings! {
     structures: "m", 1.0..=FURTHEST, 20.0, Larger, "The clearance from structures in the water.";
     zone_margin: "m", 50.0..=500.0, 500.0, Larger,
         "The margin of position of zones of confidence C, D and U.";
+    course_mark: "m", 1.0..=1852.0, 100.0, Larger,
+        "The least distance from a position of a race course that is rounded or passed between.";
     lane_angle: "rad", LEAST_ANGLE..=MOST_ANGLE, USUAL_ANGLE, Smaller,
         "How far off a traffic lane's direction, or off square to it, a course is not noted.";
 }
@@ -472,6 +474,7 @@ pub fn limits(boat: &BoatDimensions, settings: &ProfileSettings) -> CheckLimits 
         lane_angle,
         cable_margin,
         channel_preference: _,
+        course_mark: _,
         turbulence_detour,
         traffic_rules,
         avoid_ship_channels,
