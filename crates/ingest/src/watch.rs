@@ -1,6 +1,8 @@
 //! The records that a crew's watch writes to the boat, and what the boat confirms of them
 //! (SPEC-0232). Pure logic: the radio is `transport`'s, the file is `engine`'s.
 
+use std::collections::{HashMap, VecDeque};
+
 /// The service that the boat offers.
 pub const SERVICE: u128 = 0x0bbcbb14_90f9_4097_b989_4d7742c36cbf;
 /// What a watch writes a record to.
@@ -40,27 +42,92 @@ impl Record {
     /// # Errors
     ///
     /// When the bytes are not a record.
-    pub fn parse(_bytes: &[u8]) -> Result<Self, NotARecord> {
-        Err(NotARecord)
+    pub fn parse(bytes: &[u8]) -> Result<Self, NotARecord> {
+        let &[watch, a, b, c, d, e, f, mark, ref means @ ..] = bytes else {
+            return Err(NotARecord);
+        };
+        let &[g, h, i, j, k, l, m, n, o, p, q, r] = means else {
+            return Err(NotARecord);
+        };
+        let tenth = mark & !OLDEST;
+        if tenth > 9 {
+            return Err(NotARecord);
+        }
+        Ok(Self {
+            watch,
+            sequence: u16::from_le_bytes([a, b]),
+            second: u32::from_le_bytes([c, d, e, f]),
+            tenth,
+            oldest: mark & OLDEST != 0,
+            acceleration: [[g, h], [i, j], [k, l]].map(i16::from_le_bytes),
+            turning: [[m, n], [o, p], [q, r]].map(i16::from_le_bytes),
+        })
     }
+}
+
+/// The bit of the tenth's byte that says the watch keeps no older record.
+const OLDEST: u8 = 0x80;
+
+/// How many records of a watch are remembered. A watch keeps 1200 (ten minutes), so anything it
+/// sends again is among these.
+const REMEMBERED: usize = 4096;
+
+/// What has been received from one watch.
+#[derive(Debug, Default)]
+struct Watch {
+    /// The second and tenth of the records received, by sequence number.
+    received: HashMap<u16, (u32, u8)>,
+    /// The sequence numbers in `received`, the earliest first.
+    order: VecDeque<u16>,
+    /// The newest record with none missing before it, and the time from which records count: that
+    /// of the last oldest record, so that an earlier run of the watch's app is left out.
+    mark: Option<(u16, (u32, u8))>,
 }
 
 /// What has been received from each watch.
 #[derive(Debug, Default)]
-pub struct Received {}
+pub struct Received {
+    watches: HashMap<u8, Watch>,
+}
 
 impl Received {
     /// Takes a record, and says whether it is one that was not received before.
-    pub fn take(&mut self, _record: &Record) -> bool {
-        false
+    pub fn take(&mut self, record: &Record) -> bool {
+        let watch = self.watches.entry(record.watch).or_default();
+        let at = (record.second, record.tenth);
+        let before = watch.received.insert(record.sequence, at);
+        if before.is_none() {
+            watch.order.push_back(record.sequence);
+            if watch.order.len() > REMEMBERED
+                && let Some(gone) = watch.order.pop_front()
+            {
+                watch.received.remove(&gone);
+            }
+        }
+        if record.oldest {
+            watch.mark = Some((record.sequence, at));
+        }
+        if let Some((mark, since)) = &mut watch.mark {
+            // Bounded: a whole circle of the numbers cannot be remembered.
+            for _ in 0..REMEMBERED {
+                let next = mark.wrapping_add(1);
+                if watch.received.get(&next).is_none_or(|at| at < since) {
+                    break;
+                }
+                *mark = next;
+            }
+        }
+        before != Some(at)
     }
 
     /// What to notify for a watch: its number, and the sequence number of the newest record
     /// received with none missing before it. Nothing until the watch has said which record is the
     /// oldest it keeps.
     #[must_use]
-    pub fn confirmation(&self, _watch: u8) -> Option<[u8; 3]> {
-        None
+    pub fn confirmation(&self, watch: u8) -> Option<[u8; 3]> {
+        let (mark, _) = self.watches.get(&watch)?.mark?;
+        let [low, high] = mark.to_le_bytes();
+        Some([watch, low, high])
     }
 }
 

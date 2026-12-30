@@ -186,3 +186,10 @@ path = "fuzz_targets/n2k_claim.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "watch_record"
+path = "fuzz_targets/watch_record.rs"
+test = false
+doc = false
+bench = false
