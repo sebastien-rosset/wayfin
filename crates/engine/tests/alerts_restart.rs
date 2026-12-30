@@ -241,3 +241,26 @@ fn a_restored_alert_is_as_old_as_it_was_and_the_time_off() {
         );
     }
 }
+
+// Criterion 1: also the id of an alert that is gone is not used again.
+#[test]
+fn an_alert_after_a_restart_has_an_id_that_was_never_used() {
+    let data = data("ids");
+    let engine = engine::start(&data).expect("it starts");
+    let safety = engine.safety("crew");
+    let mut used = Vec::new();
+    for _ in 0..2 {
+        safety.raise_mob().expect("raised");
+        let id = listed(&engine, "mob").id;
+        safety.end_alert(id).expect("ended");
+        safety.acknowledge(id).expect("acknowledged");
+        wait("it to go", || alert(&engine, "mob").is_none().then_some(()));
+        used.push(id);
+    }
+    drop(engine);
+
+    let engine = engine::start(&data).expect("it starts again");
+    engine.safety("crew").raise_mob().expect("raised");
+    let id = listed(&engine, "mob").id;
+    assert!(used.iter().all(|old| id > *old), "{id:?} after {used:?}");
+}

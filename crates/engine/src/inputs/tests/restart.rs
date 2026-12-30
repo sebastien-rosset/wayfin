@@ -65,6 +65,28 @@ fn an_output_caution_ends_once_there_has_been_time_to_judge() {
     }
 }
 
+// They are judged at the very moment that there has been time.
+#[test]
+fn an_output_caution_is_judged_as_soon_as_its_trouble_would_no_longer_hold() {
+    let outputs = [
+        crate::inputs::course_output::identity(),
+        crate::inputs::relay::identity(),
+        crate::inputs::alert_output::identity(),
+        crate::inputs::join::caution(),
+    ];
+    let saved: Vec<Alert> = outputs
+        .into_iter()
+        .zip(1..)
+        .map(|(identity, id)| restored(id, identity))
+        .collect();
+    let mut p = Pipeline::new(&[]);
+    p.restore_alerts(saved, 4, ms(0));
+    p.tick(ms(11_000));
+    for id in 1..=4 {
+        assert_eq!(condition(&p, id), Some(Condition::Ended), "{id}");
+    }
+}
+
 #[test]
 fn a_failed_action_stays_unknown_until_its_rule_is_tried_again() {
     let data = std::env::temp_dir().join(format!("restart-actions-{}", std::process::id()));

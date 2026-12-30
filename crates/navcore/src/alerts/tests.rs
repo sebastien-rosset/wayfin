@@ -1,6 +1,7 @@
 //! Tests for SPEC-0099 and SPEC-0100.
 
 mod producers;
+mod producers_edges;
 mod restore;
 
 use std::time::Duration;

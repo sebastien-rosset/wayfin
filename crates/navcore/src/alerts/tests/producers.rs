@@ -24,32 +24,32 @@ use crate::limits::{Bound, Limit, Monitor, Sample};
 use crate::own_mmsi::Check;
 
 /// When the engine is started again.
-const AGAIN: u64 = 10_000;
+pub(super) const AGAIN: u64 = 10_000;
 
-fn restart(before: &Alerts) -> Alerts {
+pub(super) fn restart(before: &Alerts) -> Alerts {
     let mut after = Alerts::default();
     after.restore(before.cell().load().to_vec(), before.last_id(), secs(AGAIN));
     after
 }
 
-fn list(alerts: &Alerts) -> Vec<Alert> {
+pub(super) fn list(alerts: &Alerts) -> Vec<Alert> {
     alerts.cell().load().to_vec()
 }
 
-fn of(alerts: &Alerts, kind: &str) -> Alert {
+pub(super) fn of(alerts: &Alerts, kind: &str) -> Alert {
     let found = list(alerts).into_iter().find(|a| a.identity.kind == kind);
     found.unwrap_or_else(|| panic!("no {kind} in {:?}", list(alerts)))
 }
 
-fn condition(alerts: &Alerts, kind: &str) -> Condition {
+pub(super) fn condition(alerts: &Alerts, kind: &str) -> Condition {
     of(alerts, kind).condition
 }
 
-fn north(metres: f64) -> Position {
+pub(super) fn north(metres: f64) -> Position {
     Position::from_degrees(45.0 + metres / 111_132.0, 7.0).expect("a position")
 }
 
-fn anchor_watch() -> anchor::Watch {
+pub(super) fn anchor_watch() -> anchor::Watch {
     anchor::Watch {
         anchor: north(0.0),
         radius: 40.0,
@@ -57,7 +57,7 @@ fn anchor_watch() -> anchor::Watch {
 }
 
 /// A drag alarm from before the restart.
-fn dragged() -> Alerts {
+pub(super) fn dragged() -> Alerts {
     let (mut watcher, mut alerts) = (Watcher::default(), Alerts::default());
     watcher.set(Some(anchor_watch()), &mut alerts, secs(0));
     for t in 1..=20 {
@@ -67,7 +67,7 @@ fn dragged() -> Alerts {
     alerts
 }
 
-fn watch_again(alerts: &mut Alerts) -> Watcher {
+pub(super) fn watch_again(alerts: &mut Alerts) -> Watcher {
     let mut watcher = Watcher::default();
     watcher.set(Some(anchor_watch()), alerts, secs(AGAIN));
     watcher
@@ -187,7 +187,7 @@ fn an_engine_warning_is_taken_up_and_ends_when_the_device_clears_it() {
     }
 }
 
-fn device(says: DeviceSays) -> DeviceReport {
+pub(super) fn device(says: DeviceSays) -> DeviceReport {
     DeviceReport {
         device: "nmea2000:bus:abc".to_owned(),
         about: "1/2/0/0/abc".to_owned(),
@@ -272,7 +272,7 @@ fn ship(metres: f64, at: u64) -> Target {
     }
 }
 
-fn own() -> Option<Own> {
+pub(super) fn own() -> Option<Own> {
     Some(Own {
         position: north(0.0),
         speed: Some(5.0),
@@ -281,7 +281,7 @@ fn own() -> Option<Own> {
 }
 
 /// A collision alarm that was acknowledged before the restart.
-fn closing() -> Alerts {
+pub(super) fn closing() -> Alerts {
     let (mut assessor, mut alerts) = (Assessor::default(), Alerts::default());
     assessor.step(own(), [ship(4000.0, 1)].iter(), &mut alerts, secs(1));
     let id = of(&alerts, collision::CPA).id;
