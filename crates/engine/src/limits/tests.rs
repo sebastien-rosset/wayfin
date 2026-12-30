@@ -72,3 +72,48 @@ fn a_limit_with_what_is_not_the_default() {
         assert_eq!((limit.bound, limit.priority), (Bound::Above(9.0), priority));
     }
 }
+
+// Criterion 19.
+#[test]
+fn a_rate_and_a_sector_are_read() {
+    let text = "schema = 1\npath = \"environment.outside.pressure\"\nfalls = 300\nover = 10800\n";
+    let limit = read("glass", text).expect("good");
+    let over = Duration::from_secs(10_800);
+    assert_eq!(limit.bound, Bound::Falls { by: 300.0, over });
+    let text = "schema = 1\npath = \"a.b\"\nrises = 2\nover = 60\n";
+    let over = Duration::from_secs(60);
+    assert_eq!(
+        read("x", text).expect("good").bound,
+        Bound::Rises { by: 2.0, over }
+    );
+    let text = "schema = 1\npath = \"a.b\"\nfrom = 6.1\nto = 0.3\n";
+    assert_eq!(
+        read("x", text).expect("good").bound,
+        Bound::Outside { from: 6.1, to: 0.3 }
+    );
+}
+
+// Criterion 19.
+#[test]
+fn a_rate_or_a_sector_that_cannot_be_watched_is_named() {
+    for bad in [
+        "falls = 300\n",
+        "over = 60\nbelow = 1\n",
+        "falls = 0\nover = 60\n",
+        "falls = 1\nover = 59\n",
+        "falls = 1\nover = 21601\n",
+        "falls = 1\nrises = 1\nover = 60\n",
+        "falls = 1\nover = 60\nmargin = 2\n",
+        "falls = 1\nover = 60\nmagnitude = true\n",
+        "from = 1\n",
+        "to = 1\n",
+        "from = 1\nto = 1\n",
+        "from = 1\nto = 1.5\nmargin = 0.3\n",
+        "from = 1\nto = 2\nabove = 1\n",
+        "from = 1\nto = 7\n",
+        "from = 1\nto = 2\nmagnitude = true\n",
+    ] {
+        let text = format!("schema = 1\npath = \"a.b\"\n{bad}");
+        assert!(read("x", &text).is_err(), "{bad}");
+    }
+}

@@ -259,3 +259,111 @@ fn what_cannot_be_read_is_told_as_not_watched_until_it_can() {
         .unreadable(&[], false, &mut watch.alerts, secs(2));
     assert_eq!(watch.live(), []);
 }
+
+/// An alarm for a fall of more than 300 Pa in three hours, ended 50 Pa back.
+fn falling() -> Limit {
+    Limit {
+        name: "falling".to_owned(),
+        path: "environment.outside.pressure".to_owned(),
+        bound: Bound::Falls {
+            by: 300.0,
+            over: Duration::from_secs(10_800),
+        },
+        priority: Priority::Warning,
+        delay: Duration::from_secs(5),
+        margin: 50.0,
+        magnitude: false,
+    }
+}
+
+/// Every ten seconds, the value that `value` gives for the time.
+fn every_ten(watch: &mut Watch, from: u64, to: u64, value: impl Fn(u64) -> f64) {
+    for t in (from..=to).step_by(10) {
+        watch.at(t, Some(value(t)));
+    }
+}
+
+// SPEC-0110, criterion 17.
+#[test]
+fn a_fall_within_the_time_is_an_alert_and_a_slower_one_is_none() {
+    // 90 Pa an hour: 270 in any three hours.
+    let mut watch = Watch::new(falling());
+    every_ten(&mut watch, 10, 30_000, |t| 101_300.0 - 0.025 * t as f64);
+    assert_eq!(watch.live(), []);
+
+    // 120 Pa an hour: 300 after two and a half.
+    let mut watch = Watch::new(falling());
+    let value = |t: u64| 101_300.0 - t as f64 / 30.0;
+    every_ten(&mut watch, 10, 8_900, value);
+    assert_eq!(watch.live(), []);
+    every_ten(&mut watch, 8_910, 9_200, value);
+    assert_eq!(watch.live(), [active(LIMIT)]);
+}
+
+// SPEC-0110, criterion 17.
+#[test]
+fn a_fall_ends_when_it_is_no_longer_within_the_time() {
+    let mut watch = Watch::new(falling());
+    let value = |t: u64| if t < 100 { 101_300.0 } else { 100_900.0 };
+    every_ten(&mut watch, 10, 200, value);
+    assert_eq!(watch.live(), [active(LIMIT)]);
+    // Back only 30 of the 50 of the margin.
+    every_ten(&mut watch, 210, 1_000, |_| 101_030.0);
+    assert_eq!(watch.live(), [active(LIMIT)]);
+    // The high is now more than three hours old.
+    every_ten(&mut watch, 1_010, 11_000, |_| 101_030.0);
+    assert_eq!(watch.live(), []);
+}
+
+// SPEC-0110, criterion 17.
+#[test]
+fn a_rise_is_counted_from_the_low() {
+    let mut watch = Watch::new(Limit {
+        bound: Bound::Rises {
+            by: 300.0,
+            over: Duration::from_secs(3_600),
+        },
+        ..falling()
+    });
+    every_ten(&mut watch, 10, 100, |_| 100_000.0);
+    every_ten(&mut watch, 110, 200, |_| 100_200.0);
+    assert_eq!(watch.live(), []);
+    every_ten(&mut watch, 210, 300, |_| 100_301.0);
+    assert_eq!(watch.live(), [active(LIMIT)]);
+}
+
+/// An alarm for a direction outside 350 to 20 degrees, ended 5 degrees inside.
+fn north() -> Limit {
+    Limit {
+        name: "wind".to_owned(),
+        path: "environment.wind.directionTrue".to_owned(),
+        bound: Bound::Outside {
+            from: 350f64.to_radians(),
+            to: 20f64.to_radians(),
+        },
+        margin: 5f64.to_radians(),
+        ..shallow()
+    }
+}
+
+// SPEC-0110, criterion 18.
+#[test]
+fn a_direction_across_north() {
+    let degrees = |d: f64| Some(d.to_radians());
+    let mut watch = Watch::new(north());
+    for (t, inside) in [(1, 351.0), (10, 0.0), (20, 19.0), (30, -9.0), (40, 370.0)] {
+        watch.during(t, t + 8, degrees(inside));
+        assert_eq!(watch.live(), [], "{inside}");
+    }
+    for (n, outside) in [349.0, 21.0, 180.0, -11.0].into_iter().enumerate() {
+        let mut watch = Watch::new(north());
+        watch.during(1, 8, degrees(outside));
+        assert_eq!(watch.live(), [active(LIMIT)], "{n}: {outside}");
+        // Inside, but not by the margin.
+        watch.during(9, 20, degrees(353.0));
+        watch.during(21, 30, degrees(18.0));
+        assert_eq!(watch.live(), [active(LIMIT)]);
+        watch.during(31, 40, degrees(5.0));
+        assert_eq!(watch.live(), []);
+    }
+}
