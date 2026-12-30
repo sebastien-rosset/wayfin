@@ -1469,6 +1469,9 @@ fn water_turbulence_is_noted_and_never_blocks() {
     };
     assert_eq!(one.kind, FindingKind::Turbulence { category: Some(3) });
     assert_eq!(one.cell.as_deref(), Some("B"));
+    // The answer lists the cell it came from.
+    let cells: Vec<&str> = near.cells.iter().map(|cell| cell.name.as_str()).collect();
+    assert_eq!(cells, ["B"]);
     assert!(found(510.0, 1.0).findings.is_empty());
     assert!(found(490.0, 0.0).findings.is_empty());
 }

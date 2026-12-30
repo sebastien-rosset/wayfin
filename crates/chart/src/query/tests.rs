@@ -848,3 +848,22 @@ fn an_s57_light_has_the_one_sector_it_writes() {
     assert_eq!(lit.sectors[0].characteristic, Value::Given(2));
     assert!(marks(&written(&[(75, "3"), (107, "2")])).sectors.is_empty());
 }
+
+#[test]
+fn the_category_of_water_turbulence_is_read_by_its_number_or_its_name() {
+    // SPEC-0230, criterion 1.
+    let of = |code, text: &str| {
+        turbulence_category(&[Attribute {
+            code,
+            text: text.to_owned(),
+            national: false,
+        }])
+    };
+    assert_eq!(of(Code::Number(69), "4"), Some(4));
+    assert_eq!(
+        of(Code::Name("categoryOfWaterTurbulence".into()), "2"),
+        Some(2)
+    );
+    assert_eq!(of(Code::Number(69), ""), None);
+    assert_eq!(turbulence_category(&[]), None);
+}
