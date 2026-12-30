@@ -38,6 +38,24 @@ class Sdk(unittest.TestCase):
         config.write_text(f"{self.sdk}\n")
         self.assertEqual(garmin.find_sdk({}, self.home, "darwin"), self.sdk)
 
+    def test_on_a_mac_the_compiler_is_shown_the_downloaded_devices(self):
+        downloaded = self.home / ".Garmin/ConnectIQ/Devices/fenix847mm"
+        downloaded.mkdir(parents=True)
+        expected = self.home / "Library/Application Support/Garmin/ConnectIQ/Devices/fenix847mm"
+        garmin.link_devices(self.home, "linux")
+        self.assertFalse(expected.exists())
+        garmin.link_devices(self.home, "darwin")
+        garmin.link_devices(self.home, "darwin")
+        self.assertTrue(expected.is_dir())
+
+    def test_devices_of_garmins_own_manager_are_left_alone(self):
+        (self.home / ".Garmin/ConnectIQ/Devices/fenix847mm").mkdir(parents=True)
+        own = self.home / "Library/Application Support/Garmin/ConnectIQ/Devices"
+        own.mkdir(parents=True)
+        garmin.link_devices(self.home, "darwin")
+        self.assertFalse(own.is_symlink())
+        self.assertEqual(list(own.iterdir()), [])
+
     def test_no_sdk_and_a_wrong_one_are_said(self):
         with self.assertRaises(garmin.Problem):
             garmin.find_sdk({}, self.home, "linux")

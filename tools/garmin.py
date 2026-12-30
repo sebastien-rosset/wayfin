@@ -45,6 +45,22 @@ def find_sdk(env, home: pathlib.Path, platform: str) -> pathlib.Path:
     return sdk
 
 
+def link_devices(home: pathlib.Path, platform: str) -> None:
+    """Shows a Mac's compiler the devices and fonts `sdk:garmin` downloaded.
+
+    The download tool keeps them under ~/.Garmin, and the SDK looks under ~/Library. What is already
+    there, such as the files of Garmin's own SDK Manager, is left alone.
+    """
+    if platform != "darwin":
+        return
+    for folder in ("Devices", "Fonts"):
+        downloaded = home / MANAGER["linux"] / folder
+        wanted = home / MANAGER["darwin"] / folder
+        if downloaded.is_dir() and not wanted.exists() and not wanted.is_symlink():
+            wanted.parent.mkdir(parents=True, exist_ok=True)
+            wanted.symlink_to(downloaded, target_is_directory=True)
+
+
 def find_key(env, home: pathlib.Path) -> pathlib.Path:
     key = pathlib.Path(env.get("CONNECTIQ_KEY") or home / ".Garmin" / "developer_key.der")
     if not key.is_file():
@@ -108,6 +124,7 @@ def simulate(sdk, program: str, device: str, platform, execute, start, wait) -> 
 
 def run(kind: str, device: str, env, home, platform, execute=subprocess.run, start=subprocess.Popen, wait=time.sleep) -> None:
     sdk = find_sdk(env, home, platform)
+    link_devices(home, platform)
     key = find_key(env, home)
     known = products(APP / "manifest.xml")
     if kind != "package" and device not in known:
