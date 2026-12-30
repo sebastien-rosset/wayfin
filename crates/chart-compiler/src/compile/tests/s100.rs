@@ -350,3 +350,41 @@ fn a_compressed_cell_that_is_not_there_has_no_file() {
         }
     );
 }
+
+#[test]
+fn the_updates_of_a_cell_are_held_to_a_size_together() {
+    // Criterion 10.
+    use crate::s100::archive::tests::zipped;
+    let dir = Dir::new();
+    let packed = |name: &str, size| {
+        std::fs::write(dir.0.join(name), zipped(name, &vec![b'x'; size], 8)).unwrap();
+        super::super::Listed {
+            file: name.to_owned(),
+            checksum: None,
+            compressed: true,
+        }
+    };
+    let plain = |name: &str, size| {
+        std::fs::write(dir.0.join(name), vec![b'x'; size]).unwrap();
+        super::super::Listed {
+            file: name.to_owned(),
+            checksum: None,
+            compressed: false,
+        }
+    };
+    let sizes = |updates: &[super::super::Listed], most| -> Vec<Option<usize>> {
+        read_updates(&dir.0, (1..).zip(updates), most)
+            .into_iter()
+            .map(|(_, bytes, _)| bytes.map(|b| b.len()))
+            .collect()
+    };
+    for listed in [
+        &packed as &dyn Fn(&str, usize) -> super::super::Listed,
+        &plain,
+    ] {
+        let updates = [listed("a", 60), listed("b", 60), listed("c", 10)];
+        assert_eq!(sizes(&updates, 130), [Some(60), Some(60), Some(10)]);
+        assert_eq!(sizes(&updates, 120), [Some(60), Some(60), None]);
+        assert_eq!(sizes(&updates, 100), [Some(60), None, None]);
+    }
+}

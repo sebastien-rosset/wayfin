@@ -59,6 +59,8 @@ not plainly false is true. A document type declaration refuses the catalogue.
 9. **Given** an archive that is not one file under DEFLATE or stored, that is encrypted, cut short or
    wrong by its checksum, or that unpacks to more than the file may be, **then** it does not unpack,
    and no more than that is held. Any bytes: no panic.
+10. **Given** updates of a cell that together come to more than a file may be, **then** the first
+    over that and those after it count as missing.
 
 ## Budgets
 
