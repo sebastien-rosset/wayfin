@@ -623,6 +623,7 @@ fn under(around: &Around<'_, '_>, feature: &Stored<'_>, course: f64) -> Option<F
             Some(FindingKind::TrafficZone)
         }
         Class::TrafficLane if limits.traffic_rules => lane(feature, course, limits.lane_angle),
+        Class::Fairway if limits.traffic_rules => Some(FindingKind::InFairway),
         _ => None,
     };
     // A note of a restriction never takes the place of what blocks.
@@ -638,12 +639,15 @@ fn turn_from(direction: f64, course: f64) -> f64 {
     turn.min(360.0 - turn)
 }
 
-/// Whether the feature is a lane, a separation zone or a separation line, and says nothing but
-/// that: with the traffic rules off such a thing is not looked at.
+/// Whether the feature is a lane, a separation zone, a separation line or a fairway, and says
+/// nothing but that: with the traffic rules off such a thing is not looked at.
 pub(crate) fn only_of_traffic(feature: &Stored<'_>) -> bool {
     let of_traffic = matches!(
         feature.class,
-        Class::TrafficLane | Class::TrafficSeparationZone | Class::TrafficSeparationLine
+        Class::TrafficLane
+            | Class::TrafficSeparationZone
+            | Class::TrafficSeparationLine
+            | Class::Fairway
     );
     of_traffic && restrictions(feature) == (false, false)
 }

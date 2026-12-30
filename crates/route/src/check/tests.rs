@@ -1310,3 +1310,35 @@ fn a_corner_of_the_window_and_thin_strips_are_looked_at() {
     let short = Shape::Line(vec![m(50.0, 0.0), m(50.0, 0.03)]);
     assert!(open_beside_spans(&plane, &short, &[&far], a, b, 10.0));
 }
+
+// SPEC-0205, criteria 10, 14, 16 and 17: a leg in or across a fairway says to keep out of the way,
+// and with the traffic rules off nothing is said of it.
+#[test]
+fn a_leg_in_or_across_a_fairway_says_to_keep_out_of_the_way() {
+    let fairway = |west: f64, south: f64, east: f64, north: f64| {
+        thing("B", Class::Fairway, square(west, south, east, north))
+    };
+    let noted = |checked: &RouteCheck| {
+        checked
+            .findings
+            .iter()
+            .filter(|f| f.kind == FindingKind::InFairway)
+            .count()
+    };
+    // Along it, across it, and past it.
+    let along = run(with([fairway(-100.0, -100.0, 2100.0, 100.0)]));
+    assert!(along.clear);
+    assert_eq!(noted(&along), 1);
+    assert_eq!(
+        noted(&run(with([fairway(900.0, -500.0, 1100.0, 500.0)]))),
+        1
+    );
+    assert_eq!(noted(&run(with([fairway(-100.0, 10.0, 2100.0, 200.0)]))), 0);
+    let limits = CheckLimits {
+        traffic_rules: false,
+        ..LIMITS
+    };
+    let chart = with([fairway(-100.0, -100.0, 2100.0, 100.0)]);
+    let checked = check(&line(&[origin(), at(2000.0, 0.0)]), &limits, &Chart(chart)).unwrap();
+    assert_eq!(noted(&checked), 0);
+}

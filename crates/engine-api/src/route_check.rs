@@ -129,6 +129,9 @@ pub enum FindingKind {
     TrafficZone,
     /// A lateral mark is passed on the side away from its buoyed channel (SPEC-0205).
     OutsideChannel,
+    /// A fairway is used or crossed: keep out of the way of vessels that can use only the channel
+    /// (Rule 9, SPEC-0205).
+    InFairway,
     /// Water that no chart covers.
     NoCoverage,
     /// Hazards near the leg, with no chart detailed enough to show all of them.
