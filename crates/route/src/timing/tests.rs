@@ -1,8 +1,8 @@
-//! SPEC-0197, criteria 3 to 6.
+//! SPEC-0197, criteria 3 to 6 and 9.
 
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
-use engine_api::{CheckPoint, LegMethod, Position, RouteTiming, utc_millis};
+use engine_api::{CheckPoint, LegMethod, NightBegins, Position, RouteTiming, utc_millis};
 
 use super::*;
 
@@ -43,7 +43,12 @@ fn departing(at: &str) -> RouteTiming {
 #[test]
 fn legs_follow_one_another_from_the_departure_or_to_the_arrival() {
     let at = time("2026-12-21T18:00:00Z");
-    let found = legs(&line(), &RouteTiming::Departing { at, speed: 5.0 }).unwrap();
+    let found = legs(
+        &line(),
+        &RouteTiming::Departing { at, speed: 5.0 },
+        NightBegins::Sunset,
+    )
+    .unwrap();
     assert_eq!(found.len(), 3);
     assert_eq!(found[0].departs, Some(at));
     // 0.16° of latitude is 17.8 km: 3,559 s at 5 m/s.
@@ -52,7 +57,12 @@ fn legs_follow_one_another_from_the_departure_or_to_the_arrival() {
     assert_eq!(found[1].departs, found[0].arrives);
     assert_eq!(found[2].departs, found[1].arrives);
 
-    let back = legs(&line(), &RouteTiming::Arriving { at, speed: 5.0 }).unwrap();
+    let back = legs(
+        &line(),
+        &RouteTiming::Arriving { at, speed: 5.0 },
+        NightBegins::Sunset,
+    )
+    .unwrap();
     assert_eq!(back[2].arrives, Some(at));
     assert_eq!(back[1].arrives, back[2].departs);
     let whole = at - back[0].departs.unwrap();
@@ -63,15 +73,35 @@ fn legs_follow_one_another_from_the_departure_or_to_the_arrival() {
 // 16:00.
 #[test]
 fn a_leg_with_a_moment_of_darkness_is_a_night_leg() {
-    let day = legs(&line(), &departing("2026-12-21T18:00:00Z")).unwrap();
+    let day = legs(
+        &line(),
+        &departing("2026-12-21T18:00:00Z"),
+        NightBegins::Sunset,
+    )
+    .unwrap();
     assert_eq!(night(&day), [false, false, false]);
-    let dark = legs(&line(), &departing("2026-12-22T06:00:00Z")).unwrap();
+    let dark = legs(
+        &line(),
+        &departing("2026-12-22T06:00:00Z"),
+        NightBegins::Sunset,
+    )
+    .unwrap();
     assert_eq!(night(&dark), [true, true, true]);
     // The second leg sails into the dusk.
-    let dusk = legs(&line(), &departing("2026-12-21T22:45:00Z")).unwrap();
+    let dusk = legs(
+        &line(),
+        &departing("2026-12-21T22:45:00Z"),
+        NightBegins::Sunset,
+    )
+    .unwrap();
     assert_eq!(night(&dusk), [false, true, true]);
     // The second leg begins in the dark and ends in the light.
-    let dawn = legs(&line(), &departing("2026-12-21T14:30:00Z")).unwrap();
+    let dawn = legs(
+        &line(),
+        &departing("2026-12-21T14:30:00Z"),
+        NightBegins::Sunset,
+    )
+    .unwrap();
     assert_eq!(night(&dawn), [true, true, false]);
 }
 
@@ -83,7 +113,7 @@ fn a_leg_over_a_whole_night_is_a_night_leg() {
         at: time("2026-12-21T23:00:00Z"),
         speed: 3.5,
     };
-    let found = legs(&long, &timing).unwrap();
+    let found = legs(&long, &timing, NightBegins::Sunset).unwrap();
     assert!(found[0].arrives.unwrap() - found[0].departs.unwrap() > 20 * HOUR);
     assert_eq!(night(&found), [true]);
 }
@@ -91,7 +121,7 @@ fn a_leg_over_a_whole_night_is_a_night_leg() {
 // Criterion 5.
 #[test]
 fn with_no_timing_every_leg_is_a_night_leg_without_times() {
-    let found = legs(&line(), &RouteTiming::Any).unwrap();
+    let found = legs(&line(), &RouteTiming::Any, NightBegins::Sunset).unwrap();
     let none = CheckedLeg {
         departs: None,
         arrives: None,
@@ -106,28 +136,82 @@ fn with_no_timing_every_leg_is_a_night_leg_without_times() {
 fn a_speed_or_a_time_that_is_not_allowed_is_refused() {
     let at = time("2026-12-21T18:00:00Z");
     for speed in [0.24, 50.1, f64::NAN, f64::INFINITY, -5.0, 0.0] {
-        assert!(legs(&line(), &RouteTiming::Departing { at, speed }).is_none());
-        assert!(legs(&line(), &RouteTiming::Arriving { at, speed }).is_none());
+        assert!(
+            legs(
+                &line(),
+                &RouteTiming::Departing { at, speed },
+                NightBegins::Sunset
+            )
+            .is_none()
+        );
+        assert!(
+            legs(
+                &line(),
+                &RouteTiming::Arriving { at, speed },
+                NightBegins::Sunset
+            )
+            .is_none()
+        );
     }
     for speed in [0.25, 50.0] {
-        assert!(legs(&line(), &RouteTiming::Departing { at, speed }).is_some());
+        assert!(
+            legs(
+                &line(),
+                &RouteTiming::Departing { at, speed },
+                NightBegins::Sunset
+            )
+            .is_some()
+        );
     }
     for at in [-1, END, i64::MIN, i64::MAX] {
-        assert!(legs(&line(), &RouteTiming::Departing { at, speed: 5.0 }).is_none());
-        assert!(legs(&line(), &RouteTiming::Arriving { at, speed: 5.0 }).is_none());
+        assert!(
+            legs(
+                &line(),
+                &RouteTiming::Departing { at, speed: 5.0 },
+                NightBegins::Sunset
+            )
+            .is_none()
+        );
+        assert!(
+            legs(
+                &line(),
+                &RouteTiming::Arriving { at, speed: 5.0 },
+                NightBegins::Sunset
+            )
+            .is_none()
+        );
     }
     // The end of the route would be outside the years.
     let late = RouteTiming::Departing {
         at: END - HOUR,
         speed: 5.0,
     };
-    assert!(legs(&line(), &late).is_none());
+    assert!(legs(&line(), &late, NightBegins::Sunset).is_none());
     let early = RouteTiming::Arriving {
         at: HOUR,
         speed: 5.0,
     };
-    assert!(legs(&line(), &early).is_none());
+    assert!(legs(&line(), &early, NightBegins::Sunset).is_none());
     // A line that the check refuses is not walked.
     let short = [point(48.0, -122.6)];
-    assert!(legs(&short, &RouteTiming::Any).is_none());
+    assert!(legs(&short, &RouteTiming::Any, NightBegins::Sunset).is_none());
+}
+
+// Criterion 9. The sun sets near 00:18 UTC; civil twilight ends near 00:55.
+#[test]
+fn a_twilight_begins_the_night_later() {
+    let nights = |at: &str, begins| night(&legs(&line(), &departing(at), begins).unwrap());
+    let evening = "2026-12-21T21:40:00Z";
+    assert_eq!(nights(evening, NightBegins::Sunset), [false, false, true]);
+    for later in [
+        NightBegins::CivilTwilight,
+        NightBegins::NauticalTwilight,
+        NightBegins::AstronomicalTwilight,
+    ] {
+        assert_eq!(nights(evening, later), [false, false, false], "{later:?}");
+    }
+    // Half an hour after sunset is in civil twilight; well after it, only the later two are light.
+    let dusk = "2026-12-22T00:30:00Z";
+    assert_eq!(nights(dusk, NightBegins::Sunset), [true, true, true]);
+    assert!(!nights(dusk, NightBegins::NauticalTwilight)[0]);
 }

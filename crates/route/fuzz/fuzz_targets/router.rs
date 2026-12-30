@@ -108,6 +108,7 @@ fuzz_target!(|input: (u8, (i16, i16), u8, &[u8], Vec<(u8, Vec<u8>)>)| {
     };
     let problem = Problem {
         channel_preference: 0.25,
+        night_begins: engine_api::NightBegins::Sunset,
         start,
         goal,
         day: limits,

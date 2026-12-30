@@ -43,14 +43,29 @@ of its value by day and its value at night (ADR-0017), so a night table never ma
 safe than by day. A setting that is less safe than Standard's night value is named `night.<name>`, unless it is the
 same by day and the day's name already says so.
 
+## When night begins
+
+A profile may say at which height of the sun its night begins and ends (ADR-0017):
+
+| `night_begins` | The sun's centre is below |
+| --- | --- |
+| `sunset` (the default, and Standard) | -0.833° |
+| `civil` | -6° |
+| `nautical` | -12° |
+| `astronomical` | -18° |
+
+It holds at dusk and at dawn, for checks and for routes. It is one value for the profile, not a part of
+the night table. Anything later than `sunset` shortens the night, so it is less safe than Standard and is
+named `night_begins`.
+
 ## Each leg
 
 - **Any:** every leg keeps the night margins, since a leg may be sailed in the dark (ADR-0017: the night
   set is on when darkness cannot be computed).
 - **Departing or arriving:** each leg has the times at which it is begun and ended, from its length on
-  its own path and the speed. It is a night leg when at some moment of it the sun is below the horizon
-  (its centre below -0.833°, the almanac's sunset) where the boat then is. A night leg keeps the night
-  margins and any other the margins of the day.
+  its own path and the speed. It is a night leg when at some moment of it the sun is below the height
+  at which the profile's night begins where the boat then is. A night leg keeps the night margins and
+  any other the margins of the day.
 
 **Water level.** There is no prediction yet (#757), so every timing takes the charted depths from chart
 datum with no tide credit, and overhead clearances as charted, as SPEC-0193 says. When there are
@@ -79,6 +94,11 @@ whether it kept the night margins.
 7. **Given** a mark farther than the day margin and nearer than the night margin, **when** a client
    checks by day, by night and with no timing through `engine-api`, **then** it is found in the last
    two only, on the legs that are night legs.
+8. **Given** a document with `night_begins`, **then** the profile has it, and any value but `sunset` is
+   named as less safe than Standard; **given** none, **then** it is `sunset`; **given** another word, or
+   the setting in the night table, **then** the document is refused.
+9. **Given** a leg sailed between sunset and the end of civil twilight, **then** it is a night leg with
+   `sunset` and a day leg with `civil`, `nautical` or `astronomical`.
 
 ## Design
 
@@ -99,12 +119,11 @@ Ordered by cost of changing later. Merging accepts them as written.
 2. **A leg is day or night as a whole** (ADR-0020), so a long leg that sails into the dusk keeps the
    night margins all along. Recommended as the ADR has it. Cost: a point added to the route near
    sunset narrows that.
-3. **Night is sunset to sunrise, with no allowance for running late.** A leg that ends a minute
-   before sunset keeps the day margins, although a slower boat or a wait would put it in the dark.
-   Alternatives: civil twilight (-6°), which is later and so keeps day margins longer, or a buffer of
-   time on each side. Recommended: sunset now, since it is the earlier of the two, and a buffer as a
-   setting of the profile if sailors want it (#778, the twilight choice of ADR-0017). Cost if wrong:
-   day margins on the end of a late passage.
+3. **Night is sunset to sunrise unless the profile says a twilight, with no allowance for running
+   late.** A leg that ends a minute before sunset keeps the day margins, although a slower boat or a
+   wait would put it in the dark. Alternative: a buffer of time on each side. Recommended: sunset,
+   since it is the earliest of the four, and a buffer as a setting of the profile if sailors want it.
+   Cost if wrong: day margins on the end of a late passage.
 4. **One speed for the route**, given with the time. Alternative: a speed for each leg. The router
    will take the boat's performance (ADR-0015, #711), so one speed is enough for checking a drawn
    route. Cost if wrong: legs timed as day that a slow leg would make night.
@@ -122,8 +141,10 @@ Ordered by cost of changing later. Merging accepts them as written.
 | 2 | `route::profile::tests` | unit |
 | 3 to 6 | `route::timing::tests` | unit |
 | 7 | `crates/engine/tests/charts/profiles.rs` | integration |
+| 8 | `route::profile::tests` | unit |
+| 9 | `route::timing::tests`, `route::router::tests` | unit |
 
 ## Out of scope
 
 Reduced visibility, heavy weather and short-handed: #777. Water levels and tides: #757. A screen for the
-timing: #779. A twilight other than sunset: #778. A speed from the boat's performance, and waiting on the way: #711.
+timing: #779. A speed from the boat's performance, and waiting on the way: #711.

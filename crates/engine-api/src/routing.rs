@@ -117,6 +117,33 @@ pub struct CloseQuarters {
     pub length: f64,
 }
 
+/// The height of the sun below which a profile's night begins and ends (ADR-0017).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum NightBegins {
+    /// The sun is down: -0.833°, the almanac's sunset.
+    #[default]
+    Sunset,
+    /// The end of civil twilight: -6°.
+    CivilTwilight,
+    /// The end of nautical twilight: -12°.
+    NauticalTwilight,
+    /// The end of astronomical twilight: -18°.
+    AstronomicalTwilight,
+}
+
+impl NightBegins {
+    /// The height of the sun's centre at which night begins, in degrees.
+    #[must_use]
+    pub const fn sun_elevation_degrees(self) -> f64 {
+        match self {
+            Self::Sunset => -0.833,
+            Self::CivilTwilight => -6.0,
+            Self::NauticalTwilight => -12.0,
+            Self::AstronomicalTwilight => -18.0,
+        }
+    }
+}
+
 /// A routing profile.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RoutingProfile {
@@ -128,6 +155,8 @@ pub struct RoutingProfile {
     pub settings: ProfileSettings,
     /// Every setting at night: the safer of day and night.
     pub night: ProfileSettings,
+    /// When its night begins and ends.
+    pub night_begins: NightBegins,
     /// What is never passed on passage, day and night.
     pub minimum: Margins,
     /// The set for leaving and arriving.

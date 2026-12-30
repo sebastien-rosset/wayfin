@@ -2,7 +2,7 @@
 
 use engine_api::{
     ChartQueryError, CheckLimits, CheckPoint, CheckedLeg, CloseQuarters, Finding, LegSet, Margins,
-    RouteCheck, RouteTiming,
+    NightBegins, RouteCheck, RouteTiming,
 };
 use geodesy::Position;
 
@@ -21,6 +21,8 @@ pub struct Margined {
     pub day: CheckLimits,
     /// Wanted, at night.
     pub night: CheckLimits,
+    /// When night begins and ends.
+    pub night_begins: NightBegins,
     /// Never passed on passage.
     pub minimum: Margins,
     /// Leaving and arriving.
@@ -49,7 +51,8 @@ pub fn judge(
     timing: &RouteTiming,
     source: &dyn Source,
 ) -> Result<Judged, ChartQueryError> {
-    let mut legs = timing::legs(points, timing).ok_or(ChartQueryError::BadRequest)?;
+    let mut legs =
+        timing::legs(points, timing, margins.night_begins).ok_or(ChartQueryError::BadRequest)?;
     let ends = [points.first(), points.last()].map(|point| point.map(|point| point.position));
     let reach = margins.close.length + JOIN_METRES;
     for (leg, pair) in legs.iter_mut().zip(points.windows(2)) {

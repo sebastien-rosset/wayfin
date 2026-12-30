@@ -8,7 +8,7 @@ use chart::pieces::{Piece, Point, Shape};
 use chart::plane::{Plane, Xy};
 use chart::query::Stored;
 use chart::record::Record;
-use engine_api::{Area, CloseQuarters, Margins};
+use engine_api::{Area, CloseQuarters, Margins, NightBegins};
 use geodesy::sun;
 
 use super::*;
@@ -247,6 +247,7 @@ fn problem(timing: RouteTiming) -> Problem {
         minimum: LEAST,
         close: NOT_CLOSE,
         channel_preference: 0.0,
+        night_begins: NightBegins::Sunset,
         timing,
     }
 }
@@ -884,4 +885,19 @@ fn s101(number: u16) -> Code {
         }
         .into(),
     )
+}
+
+// SPEC-0197, criterion 9: the router takes the margins of the day until the profile's night.
+#[test]
+fn a_twilight_keeps_the_day_margins_for_longer() {
+    let departing = problem(RouteTiming::Departing {
+        at: sinks_below(-0.833) + 60_000,
+        speed: 2.0,
+    });
+    let civil = Problem {
+        night_begins: NightBegins::CivilTwilight,
+        ..departing
+    };
+    assert!((departing.limits(origin(), 0.0).unlit_marks - NIGHT.unlit_marks).abs() < 1e-9);
+    assert!((civil.limits(origin(), 0.0).unlit_marks - DAY.unlit_marks).abs() < 1e-9);
 }
