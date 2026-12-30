@@ -21,6 +21,7 @@ mod binding;
 mod buoyage;
 mod channel;
 mod close;
+mod course;
 mod fairway;
 mod limits;
 mod margins;

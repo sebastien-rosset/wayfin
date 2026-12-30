@@ -28,12 +28,13 @@ told, gates, lines, areas I must stay out of), so that the route is one I am all
 3. **Given** a course that names the same mark twice, or two marks in an order other than the
    nearest, **then** the route rounds them in the order given, each on its side.
 4. **Given** a line, **then** the route passes between its two ends; **given** a direction, it
-   crosses that way and never the other way round an end.
+   crosses that way, going round an end to get to the other side where it must.
 5. **Given** a keep-out area, **then** no leg enters or crosses it, on the way to any element.
 6. **Given** a course that cannot be sailed (land, depth or a keep-out area closes the way to an
    element), **then** the result is "no route", and no part of a route is returned.
 7. **Given** a course with a line whose ends are the same place, an area of fewer than three
-   corners, or more than 100 elements and areas together, **then** the problem is refused as a bad
+   corners, an area of more than 100 corners, or more than 100
+   elements and areas together, **then** the problem is refused as a bad
    request.
 8. **Given** a departure or arrival time, **then** each leg is timed after the one before it, so
    night margins apply where and when the boat is there.
@@ -43,17 +44,20 @@ told, gates, lines, areas I must stay out of), so that the route is one I am all
     mark's side by the angle the route sweeps about it, the order, the crossings and the keep-out
     area.
 
-Not implemented: #806
-
 ## Design
 
 - The router sails the course as a chain of searches. Before searching, each element becomes one or
   more places the route must go through: for a mark, places on a circle about it on the required
   side, close enough together that a straight leg between two keeps the clearance; for a line, a
   place on each side of it, level with a crossing place between its ends.
-- ADR-0020's barrier is how the side is kept: while a mark is next, a ray from it on the side that
-  the boat must not pass is closed to the search. A line's two ends each close a ray outwards while
-  it is next.
+- ADR-0020's barrier keeps the side: while a mark is next, a ray from it on the side that the
+  boat must not pass is closed to the search. Where the course turns more than half a turn about
+  the mark the legs in and out cross and no ray is closed. In every case the finished route is
+  checked: the angle it sweeps about the mark turns the required way, or there is no route.
+- A mark about which the course turns more than 225° towards its side is passed, not rounded:
+  turning the other way is the shorter way to say the same.
+- While the route comes to a line and leaves it, the line itself is closed, so it is crossed only
+  from the place before it to the place after it, between its ends.
 - Keep-out areas are closed to every search of the course.
 - The mark's position is the one the course gives. The profile's clearances from charted things
   still apply, also to a charted mark at that position.

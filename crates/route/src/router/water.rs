@@ -19,6 +19,7 @@ use crate::turbulence::{self, Rough, rough};
 use engine_api::{Area, ChartQueryError, CheckLimits, Finding, NoRoute};
 use geodesy::{Position, rhumb_line};
 
+use super::walls::Walls;
 use super::{Halted, Kept, Problem, length};
 
 mod bars;
@@ -259,6 +260,8 @@ pub(super) struct Water {
     level: u8,
     /// The start and the goal.
     pub(super) ends: Vec<Point>,
+    /// What a race course closes to this search.
+    pub(super) walls: Walls,
     /// The leg that the last search without a way would have had to sail next: from the place
     /// nearest the far end that it reached, to that end; with how far was sailed there.
     pub(super) stopped: Cell<Option<([Position; 2], f64)>>,
@@ -485,6 +488,7 @@ impl Water {
             ruled: Vec::new(),
             level: 0,
             ends: Vec::new(),
+            walls: Walls::default(),
             stopped: Cell::default(),
             answers: RefCell::default(),
             #[cfg(test)]
@@ -516,6 +520,7 @@ impl Water {
             .collect();
         places.extend(keep_off::places(&self.built.avoided));
         places.extend(turbulence::places(&self.built.rough));
+        places.extend_from_slice(&self.walls.places);
         places
     }
 
@@ -561,7 +566,7 @@ impl Water {
             kept
         });
         // What is ruled out grows from search to search, so it is asked every time.
-        kept && !self.is_ruled_out(from, to)
+        kept && !self.is_ruled_out(from, to) && !self.walls.bars(from, to)
     }
 
     fn is_ruled_out(&self, from: Position, to: Position) -> bool {

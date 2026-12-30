@@ -34,6 +34,7 @@ fn every_setting_is_declared_with_limits_that_hold_its_standard_value() {
             "unlit_marks",
             "structures",
             "zone_margin",
+            "course_mark",
             "lane_angle"
         ]
     );
@@ -168,6 +169,7 @@ fn the_limits_of_a_check_are_the_boat_and_the_profile() {
         unlit_marks: 6.0,
         structures: 7.0,
         zone_margin: 80.0,
+        course_mark: 9.0,
         lane_angle: 0.2,
         cable_margin: None,
         channel_preference: 1.0,
