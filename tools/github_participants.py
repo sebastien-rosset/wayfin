@@ -14,7 +14,8 @@ Reads every issue and pull request (open and closed) and counts, per account:
 Edits, assignments and GitHub Discussions are not counted, nor are reactions
 on a review's summary text, which the REST API does not list.
 
-Needs Python 3.9+ and the GitHub CLI (`gh`), signed in (`gh auth login`).
+Needs the Python that mise.toml pins (`mise install`) and the GitHub CLI (`gh`),
+signed in (`gh auth login`).
 
   python3 tools/github_participants.py                 this clone's repository
   python3 tools/github_participants.py OWNER/REPO      another one
