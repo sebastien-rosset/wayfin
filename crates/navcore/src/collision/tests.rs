@@ -429,12 +429,12 @@ fn still(watch: &mut Watch, from: u64, to: u64, targets: &dyn Fn(u64) -> Vec<Tar
 fn a_marked_target_seen_elsewhere_is_assessed_and_stays_so() {
     let mut watch = Watch::default();
     still(&mut watch, 0, 600, &|_| Vec::new());
-    still(&mut watch, 610, 620, &|at| vec![marked(5000.0, at)]);
+    still(&mut watch, 610, 640, &|at| vec![marked(5000.0, at)]);
     assert_eq!(watch.live(), []);
     // It comes down on us: where we are is where it now passes.
-    let mut coming = ship(300.0, 1.0, 630);
+    let mut coming = ship(300.0, 1.0, 650);
     coming.own = true;
-    watch.at(630, own(0.0), &[coming]);
+    watch.at(650, own(0.0), &[coming]);
     assert!(watch.of(CPA).is_some());
 }
 
@@ -464,5 +464,37 @@ fn a_marked_target_on_our_trail_or_too_soon_is_ourselves() {
         };
         watch.at(at, own, &echo);
     }
+    assert_eq!(watch.live(), []);
+}
+
+// SPEC-0108, criterion 16.
+#[test]
+fn one_stray_report_is_not_another_ship() {
+    let mut watch = Watch::default();
+    still(&mut watch, 0, 600, &|_| Vec::new());
+    // One report far off, then where we are again.
+    still(&mut watch, 610, 610, &|at| vec![marked(5000.0, at)]);
+    still(&mut watch, 620, 620, &|at| vec![marked(10.0, at)]);
+    still(&mut watch, 630, 640, &|at| vec![marked(5000.0, at)]);
+    let mut coming = ship(300.0, 1.0, 650);
+    coming.own = true;
+    watch.at(650, own(0.0), &[coming]);
+    assert_eq!(watch.live(), []);
+}
+
+// SPEC-0108, criterion 16.
+#[test]
+fn a_break_in_our_positions_keeps_where_we_were() {
+    let mut watch = Watch::default();
+    for at in (0..=600).step_by(10) {
+        let mut own = own(0.0);
+        if let Some(own) = &mut own {
+            own.position = north(2000.0);
+        }
+        watch.at(at, own, &[]);
+    }
+    // Two minutes without a position, then 10 of them elsewhere, then an echo of before.
+    still(&mut watch, 720, 1330, &|_| Vec::new());
+    still(&mut watch, 1340, 1400, &|at| vec![marked(2000.0, at)]);
     assert_eq!(watch.live(), []);
 }

@@ -114,8 +114,12 @@ pub struct Assessor {
     blind: bool,
     last: Option<Monotonic>,
     approaches: ApproachCell,
-    /// Where the own vessel has been, the oldest first, without a long break.
+    /// Where the own vessel has been, the oldest first.
     trail: VecDeque<(Monotonic, Position)>,
+    /// Since when places have been kept without a long break.
+    unbroken: Option<Monotonic>,
+    /// When a marked target was first heard elsewhere, with no report of it near us since.
+    apart: BTreeMap<u32, Monotonic>,
     /// The targets marked as the own vessel that have been seen to be another ship.
     others: BTreeSet<u32>,
 }
@@ -144,7 +148,11 @@ pub const TRAIL: Duration = Duration::from_secs(20 * 60);
 /// give back where the own vessel was some minutes ago.
 pub const TRAIL_ENOUGH: Duration = Duration::from_secs(10 * 60);
 
-/// How often a place is kept, and the longest break that does not start them again.
+/// How long a marked target must go on being heard elsewhere before it is taken for another ship:
+/// one stray report is not enough.
+pub const ELSEWHERE_FOR: Duration = Duration::from_secs(30);
+
+/// How often a place is kept, and the longest break after which the count of them starts again.
 const TRAIL_EVERY: Duration = Duration::from_secs(10);
 const TRAIL_BREAK: Duration = Duration::from_secs(60);
 
@@ -191,6 +199,8 @@ impl Default for Assessor {
             last: None,
             approaches: SnapshotCell::new(Arc::default()),
             trail: VecDeque::new(),
+            unbroken: None,
+            apart: BTreeMap::new(),
             others: BTreeSet::new(),
         }
     }
@@ -231,8 +241,8 @@ impl Assessor {
             // Distress beacons have alerts of their own (SPEC-0114).
             if target.own {
                 marked.insert(target.mmsi);
-                if own.is_some_and(|own| self.elsewhere(target, own.position, now)) {
-                    self.others.insert(target.mmsi);
+                if let Some(own) = own {
+                    self.judge(target, own.position, now);
                 }
             }
             let ours = target.own && !self.others.contains(&target.mmsi);
@@ -249,6 +259,7 @@ impl Assessor {
         }
         // Seen elsewhere once stays so while it is marked: a ship coming at us passes where we are.
         self.others.retain(|mmsi| marked.contains(mmsi));
+        self.apart.retain(|mmsi, _| marked.contains(mmsi));
         let any = !others.is_empty();
         let mut approaches = BTreeMap::new();
         // Every collision first: where there is room for few alerts, they are the ones that count.
@@ -273,25 +284,37 @@ impl Assessor {
     fn keep(&mut self, position: Position, now: Monotonic) {
         if let Some(&(last, _)) = self.trail.back() {
             if now.since(last) > TRAIL_BREAK {
-                self.trail.clear();
+                self.unbroken = None;
             } else if now.since(last) < TRAIL_EVERY {
                 return;
             }
         }
+        self.unbroken.get_or_insert(now);
         self.trail.push_back((now, position));
         while (self.trail.front()).is_some_and(|&(at, _)| now.since(at) > TRAIL) {
             self.trail.pop_front();
         }
     }
 
-    /// Whether a target is now heard where the own vessel has not lately been.
-    fn elsewhere(&self, target: &Target, own: Position, now: Monotonic) -> bool {
-        let kept = (self.trail.front()).is_some_and(|&(at, _)| now.since(at) >= TRAIL_ENOUGH);
-        let Some(there) = fresh(target, now).and_then(|motion| motion.position) else {
-            return false;
+    /// Takes a marked target for another ship once it has gone on being heard where the own vessel
+    /// has not lately been.
+    fn judge(&mut self, target: &Target, own: Position, now: Monotonic) {
+        let kept = self
+            .unbroken
+            .is_some_and(|since| now.since(since) >= TRAIL_ENOUGH);
+        let there = fresh(target, now).and_then(|motion| motion.position);
+        let (true, Some(there), Some(report)) = (kept, there, target.motion.as_ref()) else {
+            return;
         };
         let far = |from| geodesic::inverse(from, there).distance.metres() > ELSEWHERE;
-        kept && far(own) && self.trail.iter().all(|&(_, from)| far(from))
+        if far(own) && self.trail.iter().all(|&(_, from)| far(from)) {
+            let first = *self.apart.entry(target.mmsi).or_insert(report.received);
+            if report.received.since(first) >= ELSEWHERE_FOR {
+                self.others.insert(target.mmsi);
+            }
+        } else {
+            self.apart.remove(&target.mmsi);
+        }
     }
 
     fn cpa(
