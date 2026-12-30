@@ -104,6 +104,11 @@ impl ChartChange for Library {
                 // Neither can fail in a way that changes the answer.
                 let _ = child.kill();
                 let _ = child.wait();
+                // What it had said by then is done, and in the store.
+                while let Ok(Line::Cell(cell)) = lines.recv_timeout(LOOK_EVERY) {
+                    progress(&cell);
+                    done.push(cell);
+                }
                 return Err(ChartImportError::Cancelled { done });
             }
             match lines.recv_timeout(LOOK_EVERY) {

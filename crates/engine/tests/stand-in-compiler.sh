@@ -38,6 +38,10 @@ case "$(basename "$3")" in
         exec sleep 60
         ;;
     hangs) exec sleep 60 ;;
+    slow-three)
+        printf 'cell\tA\tadded\t0\t\t\t\ncell\tA\tadded\t0\t\t\t\ncell\tA\tadded\t0\t\t\t\n'
+        exec sleep 60
+        ;;
     junk) printf 'what is this\n' ;;
     lingers)
         printf 'what is this\n'

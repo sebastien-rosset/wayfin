@@ -206,9 +206,9 @@ mod with_a_stand_in {
             library.add_permits(Path::new("cut")),
             Err(PermitError::Stopped(_))
         ));
-}
+    }
 
-#[test]
+    #[test]
     fn each_cell_is_told_as_it_is_done_and_the_import_can_be_stopped() {
         // Criteria 8 and 9: the stand-in says one cell and then stays.
         let dir = Dir::new();
@@ -231,6 +231,22 @@ mod with_a_stand_in {
             Err(ChartImportError::Cancelled { done: vec![a()] })
         );
         assert!(began.elapsed() < std::time::Duration::from_secs(20));
+    }
+
+    #[test]
+    fn what_the_compiler_had_said_before_a_stop_is_done() {
+        // Criterion 9: three cells are in the store when the client stops at the first.
+        let dir = Dir::new();
+        let compiler = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/stand-in-compiler.sh");
+        let mut library = engine::chart_library(&dir.0, Some(&compiler));
+        let stop = Stop::default();
+        let stopped = library.add_set(&dir.0.join("slow-three"), &mut |_| stop.stop(), &stop);
+        assert_eq!(
+            stopped,
+            Err(ChartImportError::Cancelled {
+                done: vec![a(), a(), a()]
+            })
+        );
     }
 
     #[test]
