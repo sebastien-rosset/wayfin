@@ -1,12 +1,13 @@
 //! A DSC call as the alerts read it (SPEC-0109).
 
 use engine_api::CallNews;
-use engine_api::{Call, CallCategory, CallFormat, DistressNature, Expansion, Position};
+use engine_api::{Call, CallCategory, CallFormat, DistressNature, Expansion, OtherDatum, Position};
 
 use crate::n2k::Message;
 use crate::n2k::typed::messages::{self, Named};
 use crate::nmea0183::dsc::{
-    CallEvent, Category, Dsc, Format, Nature, PositionFix, Telecommand, TimeFix, address_mmsi,
+    CallEvent, Category, Datum, Dsc, Dse, ExpansionValue, Format, Nature, PositionFix, Telecommand,
+    TimeFix, address_mmsi,
 };
 
 fn mmsi(text: Option<&str>) -> Option<u32> {
@@ -79,7 +80,21 @@ fn call(dsc: &Dsc, position: Option<Position>, expansion: Expansion) -> Call {
         acknowledgement,
         cancelled,
         expansion,
+        datum: None,
     }
+}
+
+/// The datum that an expansion names, if it is not WGS 84.
+fn other_datum(expansions: &[Dse]) -> Option<OtherDatum> {
+    let mut sets = expansions.iter().flat_map(|dse| &dse.sets);
+    sets.find_map(|set| match set.value()? {
+        ExpansionValue::PositionSource { datum, .. } => match datum {
+            Datum::Wgs84 => None,
+            Datum::Wgs72 => Some(OtherDatum::Wgs72),
+            Datum::Other | Datum::Code(_) => Some(OtherDatum::Other),
+        },
+        ExpansionValue::Speed(_) | ExpansionValue::PersonsOnBoard(_) => None,
+    })
 }
 
 /// What the alerts are told of what a connection's assembler gave.
@@ -107,7 +122,9 @@ pub fn news(events: Vec<CallEvent>) -> Vec<CallNews> {
                     .iter()
                     .find(|dse| dse.enhanced_position().is_some())
                     .map_or_else(|| dsc.position(), |dse| dsc.position_with(dse));
-                Some(CallNews::Expanded(call(&dsc, known(fix), Expansion::Added)))
+                let mut expanded = call(&dsc, known(fix), Expansion::Added);
+                expanded.datum = other_datum(&expansions);
+                Some(CallNews::Expanded(expanded))
             }
             CallEvent::ExpansionMissing { call: dsc } => {
                 let position = known(dsc.position());
@@ -233,6 +250,7 @@ fn bus_call(bus: &Bus) -> Option<Call> {
         // sender may be an ordinary one on the bus, and must not end as cancelled.
         cancelled: acknowledgement && named.is_some() && named == caller,
         expansion: Expansion::None,
+        datum: None,
     })
 }
 
