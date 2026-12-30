@@ -74,6 +74,7 @@ pub(super) fn class(code: u16) -> Class {
         152 => C::TwoWayRoutePart,
         153 => C::UnderwaterRock,
         154 => C::UnsurveyedArea,
+        156 => C::WaterTurbulence,
         159 => C::Wreck,
         301 => C::CompilationScale,
         302 => C::Coverage,

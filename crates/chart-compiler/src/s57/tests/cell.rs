@@ -430,6 +430,8 @@ fn every_class_of_the_table_is_told_apart() {
         (40, C::DeepWaterRouteCentreline),
         (41, C::DeepWaterRoutePart),
         (152, C::TwoWayRoutePart),
+        // SPEC-0230, criterion 1.
+        (156, C::WaterTurbulence),
         (109, C::RecommendedTrack),
         (108, C::RecommendedCentreline),
         (85, C::NavigationLine),

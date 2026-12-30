@@ -9,6 +9,7 @@
     "name": {"type": "string", "pattern": "^.{1,64}$", "description": "What the crew calls the profile."},
     "cable_margin": {"type": "number", "minimum": 0.1, "maximum": 50, "x-unit": "m", "description": "Pass under a cable that charts no safe clearance, keeping this far below its charted one. Not stated: such a cable is in the way."},
     "channel_preference": {"type": "number", "minimum": 0, "maximum": 1, "x-unit": "", "default": 1, "description": "How much longer a way may be to stay in a dredged channel, as a part of its length: 0 for no preference."},
+    "turbulence_detour": {"type": "number", "minimum": 0, "maximum": 5, "x-unit": "", "default": 1, "description": "How much longer a way may be to keep clear of charted overfalls, tide rips, eddies and breakers, as a part of the length it would run through them: 0 to say nothing of them."},
     "traffic_rules": {"type": "boolean", "default": true, "description": "Heed traffic lanes, separation zones and lines. Off, routes and checks say nothing of them."},
     "avoid_ship_channels": {"type": "boolean", "default": false, "description": "Keep out of fairways where there is water enough outside them."},
     "avoid_schemes": {"type": "boolean", "default": false, "description": "Keep clear of traffic schemes where there is a way round."},

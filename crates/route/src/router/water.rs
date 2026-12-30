@@ -15,6 +15,7 @@ use chart::query::{Stored, marks};
 use crate::buoyage::{Side, sides};
 use crate::fairway::{Fairway, fairways, port_side};
 use crate::keep_off::{self, KeepOff, keep_off, within};
+use crate::turbulence::{self, Rough, rough};
 use engine_api::{Area, ChartQueryError, CheckLimits, Finding, NoRoute};
 use geodesy::{Position, rhumb_line};
 
@@ -84,6 +85,8 @@ pub(crate) struct Heeded {
     pub(crate) avoid_channels: bool,
     /// The distance to keep from schemes that are kept clear of.
     pub(crate) scheme_distance: Option<f64>,
+    /// Water turbulence is kept clear of where the profile allows (SPEC-0230).
+    pub(crate) turbulence: bool,
 }
 
 /// How much longer a way may be to keep out of what is avoided, as a share of the length that it
@@ -212,6 +215,8 @@ pub(super) struct Built {
     fairways: Vec<Fairway>,
     /// What the profile has a route keep out of or clear of.
     avoided: Vec<KeepOff>,
+    /// Where the water is charted as rough.
+    rough: Vec<Rough>,
     /// About the memory that all of this takes.
     bytes: usize,
 }
@@ -449,6 +454,11 @@ impl Water {
                             } else {
                                 Vec::new()
                             },
+                            rough: if heeded.turbulence {
+                                rough(features)
+                            } else {
+                                Vec::new()
+                            },
                             fairways: if heeded.traffic {
                                 fairways(features, &|_| true)
                             } else {
@@ -505,6 +515,7 @@ impl Water {
             .flat_map(Fairway::places)
             .collect();
         places.extend(keep_off::places(&self.built.avoided));
+        places.extend(turbulence::places(&self.built.rough));
         places
     }
 
@@ -789,6 +800,17 @@ impl Water {
             });
         }
         self.ruled.len() > before
+    }
+
+    /// The metres that the leg counts for beyond its length for the turbulence it passes, for a
+    /// profile that allows `detour` of the way through it to keep clear (SPEC-0230).
+    pub(super) fn rough(&self, from: Position, to: Position, detour: f64) -> f64 {
+        if self.built.rough.is_empty() {
+            return 0.0;
+        }
+        let plane = Plane::at(from);
+        let to = plane.xy(point(to));
+        detour * turbulence::extra(&self.built.rough, &plane, to)
     }
 
     /// The metres that the leg counts for beyond its length, being outside dredged channels.

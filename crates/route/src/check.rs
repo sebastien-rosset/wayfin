@@ -15,6 +15,7 @@ use chart::cover::{Rings, holds_all};
 use chart::model::{Class, Code, Header, Value, Values};
 use chart::pieces::{Point, Shape};
 use chart::plane::{Plane, Xy, along, between, crossing, point_to_edge};
+use chart::query::turbulence_category;
 use chart::query::{MARKS, STRUCTURES, Stored, deciding_usage, marks, search_box, usage_of};
 use engine_api::{
     Area, ChartCell, ChartQueryError, ChartValue, CheckLimits, CheckPoint, Finding, FindingKind,
@@ -25,6 +26,7 @@ use geodesy::{Distance, Position, geodesic, rhumb_line};
 use crate::buoyage::sides;
 use crate::fairway::{fairways, port_side};
 use crate::keep_off::{keep_off, within};
+use crate::turbulence;
 
 /// A state of the features of a [`Source`]; only whether two are equal means anything.
 pub type Revision = (i64, i64);
@@ -928,6 +930,24 @@ fn look(
         // A tenth farther, as a leg that keeps clear runs at the distance itself.
         if let Some(at) = within(&kept, &around.plane, b, NOTED_BEYOND).at {
             found.add(finding(FindingKind::NearScheme, at, 0.0, None, false));
+        }
+    }
+
+    if limits.turbulence_detour > 0.0 {
+        for feature in features {
+            if feature.class != Class::WaterTurbulence {
+                continue;
+            }
+            let (distance, at) = around.distance(feature);
+            if distance > turbulence::REACH {
+                continue;
+            }
+            if let Some(cell) = cells.iter().find(|c| c.name == feature.cell) {
+                found.cell(cell);
+            }
+            let category = turbulence_category(feature.record.told());
+            let kind = FindingKind::Turbulence { category };
+            found.add(finding(kind, at, distance, Some(feature), false));
         }
     }
 

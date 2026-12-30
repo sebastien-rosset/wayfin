@@ -103,6 +103,7 @@ fuzz_target!(|input: (u8, (i16, i16), u8, &[u8], Vec<(u8, Vec<u8>)>)| {
         traffic_rules: true,
         avoid_ship_channels: false,
         scheme_distance: None,
+        turbulence_detour: 0.0,
     };
     let timing = match timing % 3 {
         0 => RouteTiming::Any,

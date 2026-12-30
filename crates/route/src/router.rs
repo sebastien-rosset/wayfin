@@ -514,6 +514,7 @@ pub fn solve(
             traffic: on_water.night.traffic_rules,
             avoid_channels: on_water.night.avoid_ship_channels,
             scheme_distance: on_water.night.scheme_distance,
+            turbulence: on_water.night.turbulence_detour > 0.0,
         };
         let read = Water::read(&area, source, kept, heeded, halted)?;
         if let Err(why) = go_on(halted)? {
