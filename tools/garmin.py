@@ -32,9 +32,12 @@ def find_sdk(env, home: pathlib.Path, platform: str) -> pathlib.Path:
     """The SDK's directory."""
     named = env.get("CONNECTIQ_SDK")
     if not named:
-        current = home / MANAGER.get(platform, MANAGER["linux"]) / "current-sdk.cfg"
-        if not current.is_file():
-            raise Problem(f"no Connect IQ SDK: set CONNECTIQ_SDK, or choose one in the SDK Manager ({current})")
+        # The download tool of `sdk:garmin` uses the Linux directory on a Mac too.
+        folders = [MANAGER["linux"], MANAGER.get(platform, MANAGER["linux"])]
+        choices = [home / folder / "current-sdk.cfg" for folder in dict.fromkeys(folders)]
+        current = next((c for c in choices if c.is_file()), None)
+        if current is None:
+            raise Problem("no Connect IQ SDK: run `mise run sdk:garmin` or set CONNECTIQ_SDK")
         named = current.read_text(encoding="utf-8").strip()
     sdk = pathlib.Path(named)
     if not (sdk / "bin").is_dir():

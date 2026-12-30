@@ -32,6 +32,12 @@ class Sdk(unittest.TestCase):
             config.write_text(f"{self.sdk}\n")
             self.assertEqual(garmin.find_sdk({}, self.home, platform), self.sdk)
 
+    def test_the_download_tools_choice_is_found_on_a_mac(self):
+        config = self.home / ".Garmin/ConnectIQ" / "current-sdk.cfg"
+        config.parent.mkdir(parents=True)
+        config.write_text(f"{self.sdk}\n")
+        self.assertEqual(garmin.find_sdk({}, self.home, "darwin"), self.sdk)
+
     def test_no_sdk_and_a_wrong_one_are_said(self):
         with self.assertRaises(garmin.Problem):
             garmin.find_sdk({}, self.home, "linux")
