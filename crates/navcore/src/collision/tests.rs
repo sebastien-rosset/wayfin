@@ -409,3 +409,60 @@ fn what_cannot_be_assessed_has_no_approach() {
     watch.at(301, own(5.0), &[station]);
     assert!(watch.assessor.approaches().load().is_empty());
 }
+
+/// The ship as the transponder's own report would leave it.
+fn marked(metres: f64, at: u64) -> Target {
+    let mut target = ship(metres, 0.0, at);
+    target.own = true;
+    target
+}
+
+/// Keeps the own position every 10 s from `from` to `to`, at rest, with these targets.
+fn still(watch: &mut Watch, from: u64, to: u64, targets: &dyn Fn(u64) -> Vec<Target>) {
+    for at in (from..=to).step_by(10) {
+        watch.at(at, own(0.0), &targets(at));
+    }
+}
+
+// SPEC-0108, criterion 15.
+#[test]
+fn a_marked_target_seen_elsewhere_is_assessed_and_stays_so() {
+    let mut watch = Watch::default();
+    still(&mut watch, 0, 600, &|_| Vec::new());
+    still(&mut watch, 610, 620, &|at| vec![marked(5000.0, at)]);
+    assert_eq!(watch.live(), []);
+    // It comes down on us: where we are is where it now passes.
+    let mut coming = ship(300.0, 1.0, 630);
+    coming.own = true;
+    watch.at(630, own(0.0), &[coming]);
+    assert!(watch.of(CPA).is_some());
+}
+
+// SPEC-0108, criterion 16.
+#[test]
+fn a_marked_target_on_our_trail_or_too_soon_is_ourselves() {
+    // Too soon: the trail is not long enough to say.
+    let mut watch = Watch::default();
+    still(&mut watch, 0, 590, &|at| vec![marked(5000.0, at)]);
+    assert_eq!(watch.live(), []);
+    // A break starts it again.
+    watch.at(700, own(0.0), &[marked(5000.0, 700)]);
+    watch.at(710, own(0.0), &[marked(5000.0, 710)]);
+    assert_eq!(watch.live(), []);
+    // Where we were some minutes ago: a late echo.
+    let mut watch = Watch::default();
+    for at in (0..=900).step_by(10) {
+        let north_by = if at < 300 { 2000.0 } else { 0.0 };
+        let mut own = own(0.0);
+        if let Some(own) = &mut own {
+            own.position = north(north_by);
+        }
+        let echo = if at < 600 {
+            Vec::new()
+        } else {
+            vec![marked(2000.0, at)]
+        };
+        watch.at(at, own, &echo);
+    }
+    assert_eq!(watch.live(), []);
+}
