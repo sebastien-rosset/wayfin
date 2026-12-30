@@ -45,6 +45,7 @@ fn graph() -> Graph {
         around: vec![vec![(0, 3), (2, 0), (3, 1)], vec![(2, 0), (3, 1), (1, 3)]],
         ends: [vec![0], vec![1]],
         borders: vec![[0, 1], [0, 1]],
+        linked: Default::default(),
     }
 }
 
@@ -170,6 +171,7 @@ fn beside_the_start(longitude: f64) -> Graph {
         around: vec![vec![(0, 3), (2, 0)]],
         ends: [vec![0], Vec::new()],
         borders: vec![[0, 0]],
+        linked: Default::default(),
     }
 }
 
@@ -359,6 +361,7 @@ fn joined(places: Vec<Position>) -> Graph {
         around: vec![around],
         ends: [vec![0], vec![0]],
         borders,
+        linked: Default::default(),
     }
 }
 
@@ -452,6 +455,7 @@ fn round_about() -> Graph {
         ],
         ends: [vec![0], vec![2]],
         borders: vec![[0, 1], [1, 2], [0, 0]],
+        linked: Default::default(),
     }
 }
 
@@ -524,4 +528,44 @@ fn the_flat_measure_is_never_longer_than_the_leg_and_hardly_shorter() {
         assert!(flat <= leg, "{flat} of {leg}");
         assert!(flat > 0.975 * leg, "{flat} of {leg}");
     }
+}
+
+// SPEC-0205, criteria 4 and 9: places beside what is kept off are linked with those within 500 m,
+// north or east, and with no others.
+#[test]
+fn places_beside_what_is_kept_off_are_linked_with_those_near() {
+    let start = Position::from_degrees(50.0, 10.0).unwrap();
+    let plane = chart::plane::Plane::at(start);
+    let at = |x: f64, y: f64| {
+        let (longitude, latitude) = plane.point(chart::plane::Xy { x, y }).degrees();
+        Position::from_degrees(latitude, longitude).unwrap()
+    };
+    // The ends, then places 300 m, 300 m and 600 m apart going north, and one 400 m east.
+    let places = vec![
+        start,
+        start,
+        at(0.0, 0.0),
+        at(0.0, 300.0),
+        at(0.0, 600.0),
+        at(0.0, 1200.0),
+        at(400.0, 0.0),
+    ];
+    let mut graph = Graph {
+        places,
+        around: Vec::new(),
+        ends: [Vec::new(), Vec::new()],
+        borders: Vec::new(),
+        linked: Default::default(),
+    };
+    graph.link(2);
+    let linked = |node| {
+        let mut all: Vec<usize> = graph.linked(node).collect();
+        all.sort_unstable();
+        all
+    };
+    assert_eq!(linked(2), [3, 6]);
+    assert_eq!(linked(3), [2, 4, 6]);
+    assert_eq!(linked(4), [3]);
+    assert_eq!(linked(5), [0; 0]);
+    assert_eq!(linked(0), [0; 0]);
 }

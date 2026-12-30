@@ -72,7 +72,7 @@ The switch (ADR-0042).
 18. **Given** a profile that does not say, **then** the rules are on; one that says off is listed as
     less safe than Standard.
 
-Not implemented: #804, criteria 4, 9, 15
+Not implemented: #804, criteria 15
 
 ## Design
 
@@ -98,6 +98,10 @@ Backend only; the client reads the rules on each leg from the route answer.
   with less than the margin from dangers and half the beam each side has no side. In a search each
   metre on the port side counts a tenth longer. The check notes a leg that stays there for longer
   than the fairway is wide.
+- What is avoided costs more and is never barred: in a search each metre inside a fairway that is
+  avoided, or within `scheme_distance` of a scheme that is, counts twice. The search is given
+  places just outside and past the corners of each, linked with those near. The check notes a leg
+  within a tenth more than the distance of an avoided scheme.
 - A buoyed navigation channel does not hold a small boat: depth and margins do. Traffic schemes
   are another matter, and criteria 1 to 6 apply to every boat.
 - Dredged channel depth and the preference for dredged channels are SPEC-0204's.

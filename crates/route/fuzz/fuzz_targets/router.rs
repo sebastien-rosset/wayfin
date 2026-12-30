@@ -100,6 +100,8 @@ fuzz_target!(|input: (u8, (i16, i16), u8, &[u8], Vec<(u8, Vec<u8>)>)| {
         lane_angle: 0.5,
         cable_margin: None,
         traffic_rules: true,
+        avoid_ship_channels: false,
+        scheme_distance: None,
     };
     let timing = match timing % 3 {
         0 => RouteTiming::Any,

@@ -9,6 +9,7 @@ use std::sync::Arc;
 use engine_api::Area;
 
 use super::water::Built;
+use super::water::Heeded;
 use crate::check::Revision;
 
 /// The most memory that is kept, of the 500 MB of `goals/budgets.toml`: one or two passage areas of
@@ -19,8 +20,8 @@ const MOST_BYTES: usize = 150_000_000;
 struct Entry {
     area: Area,
     revision: Revision,
-    /// Whether what the traffic rules use was built.
-    traffic: bool,
+    /// What of the traffic rules was built for.
+    heeded: Heeded,
     built: Arc<Built>,
 }
 
@@ -55,19 +56,24 @@ impl Kept {
 
     /// What was built of the area, if the source is as it was then. What was built of a source
     /// that has changed since is let go.
-    pub(super) fn get(&self, area: &Area, revision: Revision, traffic: bool) -> Option<Arc<Built>> {
+    pub(super) fn get(
+        &self,
+        area: &Area,
+        revision: Revision,
+        heeded: Heeded,
+    ) -> Option<Arc<Built>> {
         let mut held = self.held.borrow_mut();
         held.retain(|entry| entry.revision == revision);
         let at = held
             .iter()
-            .position(|entry| entry.area == *area && entry.traffic == traffic)?;
+            .position(|entry| entry.area == *area && entry.heeded == heeded)?;
         let entry = held.remove(at)?;
         let built = Arc::clone(&entry.built);
         held.push_back(entry);
         Some(built)
     }
 
-    pub(super) fn put(&self, area: Area, revision: Revision, traffic: bool, built: Arc<Built>) {
+    pub(super) fn put(&self, area: Area, revision: Revision, heeded: Heeded, built: Arc<Built>) {
         if built.bytes() > self.most {
             return;
         }
@@ -75,7 +81,7 @@ impl Kept {
         held.push_back(Entry {
             area,
             revision,
-            traffic,
+            heeded,
             built,
         });
         let mut total: usize = held.iter().map(|entry| entry.built.bytes()).sum();

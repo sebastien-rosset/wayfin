@@ -24,6 +24,7 @@ use geodesy::{Distance, Position, geodesic, rhumb_line};
 
 use crate::buoyage::sides;
 use crate::fairway::{fairways, port_side};
+use crate::keep_off::{keep_off, within};
 
 /// A state of the features of a [`Source`]; only whether two are equal means anything.
 pub type Revision = (i64, i64);
@@ -50,6 +51,9 @@ pub trait Source {
         then: &mut dyn FnMut(&[Stored<'_>], &[Header]),
     ) -> Result<(), ChartQueryError>;
 }
+
+/// How much farther than the distance to keep a scheme is still noted, as a part of it.
+const NOTED_BEYOND: f64 = 0.1;
 
 /// The longest piece of a leg that is looked at in one box: 2 NM.
 const PIECE: f64 = 3_704.0;
@@ -889,6 +893,19 @@ fn look(
         }
     }
 
+    if limits.traffic_rules && limits.scheme_distance.is_some() {
+        let kept = keep_off(
+            features,
+            &|f| around.decides(f.cell),
+            false,
+            limits.scheme_distance,
+        );
+        // A tenth farther, as a leg that keeps clear runs at the distance itself.
+        if let Some(at) = within(&kept, &around.plane, b, NOTED_BEYOND).at {
+            found.add(finding(FindingKind::NearScheme, at, 0.0, None, false));
+        }
+    }
+
     let covering = areas(features, is_coverage);
     if !holds_all(&plane, &covering, a, b, reach) {
         found.add(finding(FindingKind::NoCoverage, 0.0, 0.0, None, false));
@@ -997,7 +1014,10 @@ pub(crate) fn check_legs_within(
         ]
         .into_iter()
         .fold(0.0, f64::max);
-        let looked = hull + widest.max(NEAR_HAZARDS) + WIDEST;
+        let scheme = limits
+            .scheme_distance
+            .map_or(0.0, |distance| distance * (1.0 + NOTED_BEYOND));
+        let looked = hull + widest.max(NEAR_HAZARDS).max(scheme) + WIDEST;
         let count = (length / PIECE).ceil().max(1.0);
         let step = length / count;
         let mut at = from;

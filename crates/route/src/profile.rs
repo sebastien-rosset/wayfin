@@ -74,12 +74,16 @@ macro_rules! settings {
             cable_margin: None,
             channel_preference: CHANNEL_PREFERENCE_STANDARD,
             traffic_rules: true,
+            avoid_ship_channels: false,
+            avoid_schemes: false,
+            scheme_distance: SCHEME_DISTANCE_STANDARD,
         };
 
         /// What a profile document is made of.
         pub const DOCUMENT: DocumentType = DocumentType {
             title: "routing profile",
-            fields: &[NAME, CABLE_MARGIN, CHANNEL_PREFERENCE, TRAFFIC_RULES, SOLVE_TIME_LIMIT, NIGHT_BEGINS, $(Field {
+            fields: &[NAME, CABLE_MARGIN, CHANNEL_PREFERENCE, TRAFFIC_RULES, AVOID_SHIP_CHANNELS,
+                AVOID_SCHEMES, SCHEME_DISTANCE, SOLVE_TIME_LIMIT, NIGHT_BEGINS, $(Field {
                 name: stringify!($field),
                 kind: Kind::Number { unit: $unit, min: $min, max: $max },
                 required: false,
@@ -113,6 +117,9 @@ macro_rules! settings {
                 cable_margin: day.cable_margin,
                 channel_preference: day.channel_preference,
                 traffic_rules: day.traffic_rules,
+                avoid_ship_channels: day.avoid_ship_channels,
+                avoid_schemes: day.avoid_schemes,
+                scheme_distance: day.scheme_distance,
                 $($field: {
                     let stated = table.and_then(|t| t.number(stringify!($field)));
                     let night = stated.or(first([$($night)?]));
@@ -130,6 +137,11 @@ macro_rules! settings {
                     .number(CHANNEL_PREFERENCE.name)
                     .unwrap_or(CHANNEL_PREFERENCE_STANDARD),
                 traffic_rules: record.yes(TRAFFIC_RULES.name).unwrap_or(true),
+                avoid_ship_channels: record.yes(AVOID_SHIP_CHANNELS.name).unwrap_or(false),
+                avoid_schemes: record.yes(AVOID_SCHEMES.name).unwrap_or(false),
+                scheme_distance: record
+                    .number(SCHEME_DISTANCE.name)
+                    .unwrap_or(SCHEME_DISTANCE_STANDARD),
             }
         }
     };
@@ -224,6 +236,39 @@ const TRAFFIC_RULES: Field = Field {
     default: Some(Literal::Bool(true)),
     description: "Heed traffic lanes, separation zones and lines. Off, routes and checks say \
                   nothing of them.",
+};
+
+/// A choice of where to go and no margin, so not among the settings of the macro; the night keeps
+/// the day's, as for the next two.
+const AVOID_SHIP_CHANNELS: Field = Field {
+    name: "avoid_ship_channels",
+    kind: Kind::Bool,
+    required: false,
+    default: Some(Literal::Bool(false)),
+    description: "Keep out of fairways where there is water enough outside them.",
+};
+
+const AVOID_SCHEMES: Field = Field {
+    name: "avoid_schemes",
+    kind: Kind::Bool,
+    required: false,
+    default: Some(Literal::Bool(false)),
+    description: "Keep clear of traffic schemes where there is a way round.",
+};
+
+/// The distance from a scheme that is avoided, in Standard, in metres.
+const SCHEME_DISTANCE_STANDARD: f64 = 200.0;
+
+const SCHEME_DISTANCE: Field = Field {
+    name: "scheme_distance",
+    kind: Kind::Number {
+        unit: "m",
+        min: 1.0,
+        max: FURTHEST,
+    },
+    required: false,
+    default: Some(Literal::Number(SCHEME_DISTANCE_STANDARD)),
+    description: "How far to keep from a traffic scheme that is avoided.",
 };
 
 /// The longest a solve may take (ADR-0020). Not among the settings of the macro: it says nothing of
@@ -404,6 +449,9 @@ pub fn limits(boat: &BoatDimensions, settings: &ProfileSettings) -> CheckLimits 
         cable_margin,
         channel_preference: _,
         traffic_rules,
+        avoid_ship_channels,
+        avoid_schemes,
+        scheme_distance,
     } = *settings;
     CheckLimits {
         draft: boat.draft,
@@ -420,5 +468,7 @@ pub fn limits(boat: &BoatDimensions, settings: &ProfileSettings) -> CheckLimits 
         lane_angle,
         cable_margin,
         traffic_rules,
+        avoid_ship_channels,
+        scheme_distance: avoid_schemes.then_some(scheme_distance),
     }
 }

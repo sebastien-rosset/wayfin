@@ -86,6 +86,12 @@ pub struct ProfileSettings {
     pub channel_preference: f64,
     /// Whether the traffic rules are heeded; they are in Standard.
     pub traffic_rules: bool,
+    /// Whether to keep out of fairways where there is water outside; not in Standard.
+    pub avoid_ship_channels: bool,
+    /// Whether to keep clear of traffic schemes; not in Standard.
+    pub avoid_schemes: bool,
+    /// How far to keep from a scheme that is avoided, in metres.
+    pub scheme_distance: f64,
 }
 
 /// The margins of one set other than the wanted passage one (ADR-0020), in metres. What a set

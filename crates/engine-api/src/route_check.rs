@@ -71,6 +71,10 @@ pub struct CheckLimits {
     /// Whether lanes, separation zones and channel sides are heeded at all (ADR-0042). Off,
     /// nothing is said of them.
     pub traffic_rules: bool,
+    /// Whether to keep out of fairways where there is water outside (SPEC-0205).
+    pub avoid_ship_channels: bool,
+    /// The distance to keep from a traffic scheme that is not used; `None` not to keep from any.
+    pub scheme_distance: Option<f64>,
 }
 
 /// What a finding is about. Depths and heights are in metres.
@@ -134,6 +138,9 @@ pub enum FindingKind {
     InFairway,
     /// A leg runs along a fairway on the port side of its middle line (Rule 9, SPEC-0205).
     PortSideOfFairway,
+    /// A leg comes within the profile's distance of a traffic scheme that it is to keep clear
+    /// of (Rule 10, SPEC-0205).
+    NearScheme,
     /// Water that no chart covers.
     NoCoverage,
     /// Hazards near the leg, with no chart detailed enough to show all of them.

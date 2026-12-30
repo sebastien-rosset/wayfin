@@ -98,6 +98,7 @@ fn westbound_lane() -> Water {
             coverage: Vec::new(),
             sides: Sides::new(Vec::new()),
             fairways: Vec::new(),
+            avoided: Vec::new(),
             bytes: 0,
         }),
         zones: RefCell::default(),
@@ -161,6 +162,8 @@ fn a_lane_is_kept_strictly_except_from_an_end_in_it() {
         lane_angle: std::f64::consts::FRAC_PI_6,
         cable_margin: None,
         traffic_rules: true,
+        avoid_ship_channels: false,
+        scheme_distance: None,
     };
     let at = |x, y| Xy { x, y };
     // Course 045, which is 135° from the lane's direction.
@@ -230,6 +233,8 @@ fn a_cable_bars_the_way_by_the_clearance_that_counts() {
         lane_angle: std::f64::consts::FRAC_PI_6,
         cable_margin,
         traffic_rules: true,
+        avoid_ship_channels: false,
+        scheme_distance: None,
     };
     let (a, b) = (Xy { x: 900.0, y: 0.0 }, Xy { x: 1100.0, y: 0.0 });
     for (safe, charted, margin, expected) in [
@@ -305,6 +310,8 @@ fn a_leg_is_tested_once_for_the_same_margins() {
         lane_angle: 0.5,
         cable_margin: None,
         traffic_rules: true,
+        avoid_ship_channels: false,
+        scheme_distance: None,
     };
     let first = water.clear(from, to, &limits, None);
     assert_eq!(water.clear(from, to, &limits, None), first);
@@ -342,6 +349,8 @@ fn what_is_ruled_out_after_a_leg_was_tested_still_bars_it() {
         lane_angle: 0.5,
         cable_margin: None,
         traffic_rules: true,
+        avoid_ship_channels: false,
+        scheme_distance: None,
     };
     assert!(water.clear(from, to, &limits, None));
     water.ruled.push(Ruled {
@@ -373,6 +382,7 @@ fn covered() -> Arc<Built> {
         coverage: vec![Covered::new(rings)],
         sides: Sides::new(Vec::new()),
         fairways: Vec::new(),
+        avoided: Vec::new(),
         bytes: 0,
     })
 }
@@ -407,6 +417,8 @@ fn a_zone_is_crossed_square_to_its_traffic_or_left_from_an_end_in_it() {
         lane_angle: std::f64::consts::FRAC_PI_6,
         cable_margin: None,
         traffic_rules: true,
+        avoid_ship_channels: false,
+        scheme_distance: None,
     };
     let at = |x, y| Xy { x, y };
     let (west, east) = (at(0.0, 0.0), at(2_000.0, 0.0));
@@ -460,6 +472,8 @@ fn a_covered_bridge_bars_no_way() {
         zone_margin: 0.0,
         lane_angle: std::f64::consts::FRAC_PI_6,
         cable_margin: None,
+        avoid_ship_channels: false,
+        scheme_distance: None,
     };
     let (a, b) = (Xy { x: 900.0, y: 0.0 }, Xy { x: 1100.0, y: 0.0 });
     let span = chart::model::FeatureId {

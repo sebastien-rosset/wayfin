@@ -172,6 +172,9 @@ fn the_limits_of_a_check_are_the_boat_and_the_profile() {
         cable_margin: None,
         channel_preference: 1.0,
         traffic_rules: false,
+        avoid_ship_channels: true,
+        avoid_schemes: true,
+        scheme_distance: 350.0,
     };
     let expected = CheckLimits {
         draft: 2.1,
@@ -188,8 +191,16 @@ fn the_limits_of_a_check_are_the_boat_and_the_profile() {
         lane_angle: 0.2,
         cable_margin: None,
         traffic_rules: false,
+        avoid_ship_channels: true,
+        scheme_distance: Some(350.0),
     };
     assert_eq!(limits(&boat, &settings), expected);
+    // With no scheme avoided there is no distance to keep.
+    let near = ProfileSettings {
+        avoid_schemes: false,
+        ..settings
+    };
+    assert_eq!(limits(&boat, &near).scheme_distance, None);
 }
 
 proptest! {
@@ -488,4 +499,21 @@ fn a_profile_says_which_twilight_begins_its_night() {
         let problems = cruise(wrong).unwrap_err();
         assert!(problems[0].contains("night_begins"), "{problems:?}");
     }
+}
+
+// SPEC-0205, criteria 4 and 9: Standard avoids neither; a document that says so does, by day and
+// at night, and no such choice is less safe.
+#[test]
+fn a_profile_states_what_it_keeps_clear_of() {
+    let standard = standard().settings;
+    assert!(!standard.avoid_ship_channels && !standard.avoid_schemes);
+    assert_eq!(standard.scheme_distance, 200.0);
+    let text = "schema = 1\nname = \"Clear\"\navoid_ship_channels = true\navoid_schemes = true\n\
+                scheme_distance = 500\n";
+    let read = read("clear", text).unwrap();
+    for settings in [read.settings, read.night] {
+        assert!(settings.avoid_ship_channels && settings.avoid_schemes);
+        assert_eq!(settings.scheme_distance, 500.0);
+    }
+    assert_eq!(read.less_safe, Vec::<String>::new());
 }
