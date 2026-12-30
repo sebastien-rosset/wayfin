@@ -1,4 +1,4 @@
-//! SPEC-0109, criteria 12 and 13: a call's position that is not in WGS 84 says so.
+//! SPEC-0109, criteria 15 and 16: a call's position that is not in WGS 84 says so.
 
 use engine_api::{Call, OtherDatum};
 

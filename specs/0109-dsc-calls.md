@@ -62,15 +62,14 @@ tool prints it, so a client with no screen gets call and alert.
     refused while a caution or an ended alert can make room.
 11. **Given** a replayed log of a distress call, its expansion and its cancel, **then** the above, and the tool
     prints it.
-12. **Given** an expansion that names a datum other than WGS 84, **then** the call says WGS 72 or another
-    datum, also after a repeat of the call, and the command-line tool prints it beside the position.
-13. **Given** an expansion that names WGS 84 or no datum, **then** the call has no mark.
-
 12. **Given** a distress a person ended, **then** repeats and bare relays are quiet for 10 minutes, and
     after that it is active again with the position known before.
 13. **Given** an acknowledged distress and a call of the same vessel with another nature, **then** it is
     unacknowledged again.
 14. **Given** a list full of cautions, **then** an emergency takes the oldest one's place.
+15. **Given** an expansion that names a datum other than WGS 84, **then** the call says WGS 72 or another
+    datum, also after a repeat of the call, and the command-line tool prints it beside the position.
+16. **Given** an expansion that names WGS 84 or no datum, **then** the call has no mark.
 
 ## Budgets
 

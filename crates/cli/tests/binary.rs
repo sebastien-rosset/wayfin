@@ -1019,7 +1019,7 @@ fn a_replayed_distress_call_is_printed_with_its_alert() {
     let _ = std::fs::remove_file(log);
 }
 
-// SPEC-0109, criterion 12: the tool says that a position is not in WGS 84.
+// SPEC-0109, criterion 15: the tool says that a position is not in WGS 84.
 #[test]
 fn a_distress_call_in_another_datum_is_printed_with_the_datum() {
     let text: String = [
