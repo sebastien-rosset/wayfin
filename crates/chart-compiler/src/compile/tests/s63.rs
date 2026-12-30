@@ -8,7 +8,7 @@ use dsa::{BoxedUint, Components, SigningKey, VerifyingKey};
 use engine_api::{PermitError, PermitState};
 
 use super::*;
-use crate::s63::{add_permits, permits, user_permit};
+use crate::s63::{Keys, add_permits, permits, user_permit};
 use crate::s100::archive::tests::zipped;
 
 /// The parameters of the test keys: those that Java has long given for 512 bits.
@@ -41,6 +41,7 @@ const HW_ID: &str = "12345";
 
 const CELL_KEY: [u8; 5] = [0xC1, 0xCB, 0x51, 0x8E, 0x9C];
 const NEXT_KEY: [u8; 5] = [0x42, 0x15, 0x71, 0xCC, 0x66];
+const THIRD_KEY: [u8; 5] = [0x13, 0x57, 0x9B, 0xDF, 0x24];
 const SIGNATURE_BASE: &str = "XX5TEST1/XXMTEST1";
 
 fn hex(bytes: &[u8]) -> String {
@@ -215,6 +216,11 @@ fn refusal(report: &Report) -> Why {
     }
 }
 
+/// What the answer of adding a set says of the cell being behind.
+fn said(report: &Report) -> Option<Staleness> {
+    report.cells[0].behind.map(|behind| behind.why)
+}
+
 fn installed(dir: &Dir) -> Option<Staleness> {
     let cells = Charts::open(&dir.data()).unwrap().cells().unwrap();
     cells[0].behind.map(|behind| behind.why)
@@ -372,6 +378,7 @@ fn an_expired_permit_takes_what_was_issued_in_time_and_says_so() {
     dir.permitted("20261202");
     let report = dir.add(&[base_file(), update_file()]);
     assert_eq!(outcomes(&report), one(Outcome::Added));
+    assert_eq!(said(&report), Some(Staleness::PermitExpired));
     assert_eq!(installed(&dir), Some(Staleness::PermitExpired));
     dir.permitted("99991231");
     assert_eq!(installed(&dir), None);
@@ -422,4 +429,137 @@ fn any_bytes_are_refused_without_a_panic() {
             .refused
             .is_some()
     );
+}
+
+#[test]
+fn a_key_that_does_not_fit_its_order_is_refused_without_a_panic() {
+    // SPEC-0218, criterion 9. A modulus smaller than the order, which `dsa` cannot take.
+    let dir = Dir::new();
+    dir.permitted("99991231");
+    let (name, bytes, _) = base_file();
+    let one = element("Signature part R:", &format!("{:040}", 1));
+    let order = format!("{}FE", "FF".repeat(19));
+    let signature = [
+        one.clone(),
+        one.clone(),
+        one.clone(),
+        one,
+        element("BIG p", "03"),
+        element("BIG q", &order),
+        element("BIG g", "02"),
+        element("BIG y", "02"),
+    ]
+    .concat()
+    .into_bytes();
+    assert_eq!(
+        refusal(&dir.add(&[(name, bytes, signature)])),
+        Why::Signature
+    );
+}
+
+#[test]
+fn protected_updates_are_not_applied_to_a_cell_kept_as_plain_files() {
+    // SPEC-0218, criterion 8: kept beside plain files they would have to be decrypted, or the
+    // cell could not be read again.
+    let dir = Dir::new();
+    dir.permitted("99991231");
+    compile(&dir.set(&[(BASE, good())]), &dir.data()).unwrap();
+    let report = dir.add(&[update_file()]);
+    assert_eq!(
+        outcomes(&report),
+        one(Outcome::UpdatesOnly { marked: true })
+    );
+    assert_eq!(dir.stored(), Some((3, 0, Some(Staleness::Missing))));
+    // The stored cell goes on taking plain updates.
+    compile(&dir.set(&[(FIRST, first())]), &dir.data()).unwrap();
+    assert_eq!(dir.stored(), Some((3, 1, None)));
+}
+
+#[test]
+fn files_kept_under_an_earlier_cell_key_still_open() {
+    // SPEC-0218, criterion 3. Next year's permit no longer has the base's key.
+    let dir = Dir::new();
+    dir.permitted("99991230");
+    dir.add(&[base_file()]);
+    let next = record(HW_ID, "XX5TEST1", "99991231", (NEXT_KEY, THIRD_KEY));
+    assert_eq!(dir.install(&permit_file(&[(next, "PM")])), [None]);
+    let update = cell_file(FIRST, first(), NEXT_KEY);
+    let report = dir.add(&[update]);
+    assert_eq!(outcomes(&report), one(Outcome::Replaced));
+    assert_eq!(dir.stored(), Some((3, 1, None)));
+}
+
+#[test]
+fn what_opening_a_cell_holds_is_no_more_than_its_files_may_be() {
+    // SPEC-0218, criterion 9. Each update is small on disk and more than half of what may be held.
+    let dir = Dir::new();
+    dir.permitted("99991231");
+    let large = vec![0; MAX_BYTES / 2 + 1];
+    let root = dir.protected(&[
+        base_file(),
+        cell_file(FIRST, Some(large.clone()), CELL_KEY),
+        cell_file(SECOND, Some(large), CELL_KEY),
+    ]);
+    let mut set = Set::open(root.clone(), Product::S57, &dir.data()).unwrap();
+    let files = set.cells.get_mut("XX5TEST1").unwrap();
+    let keys = Keys::read(&dir.data());
+    assert_eq!(protected::open(&root, "XX5TEST1", files, &keys), None);
+    let held: Vec<bool> = files
+        .updates
+        .values()
+        .map(|listed| listed.opened.as_ref().unwrap().plain.is_some())
+        .collect();
+    assert_eq!(held, [true, false]);
+}
+
+#[test]
+fn replacing_a_protected_cell_with_a_plain_one_is_said() {
+    // SPEC-0218, criterion 5: nobody has signed what took its place.
+    let dir = Dir::new();
+    dir.permitted("99991231");
+    dir.add(&[base_file()]);
+    let report = compile(&dir.set(&[(BASE, good())]), &dir.data()).unwrap();
+    assert_eq!(outcomes(&report), one(Outcome::Replaced));
+    assert_eq!(report.cells[0].warnings, [Warning::ReplacedProtected]);
+}
+
+#[test]
+fn a_base_issued_after_the_permit_leaves_the_stored_cell_and_its_updates() {
+    // SPEC-0218, criterion 7. A base of 2026-12-02 under a permit to 2026-12-01.
+    let dir = Dir::new();
+    dir.permitted("99991231");
+    dir.add(&[base_file()]);
+    dir.permitted("20261201");
+    let report = dir.add(&[base_file()]);
+    assert_eq!(
+        report.cells[0].outcome,
+        Outcome::Refused {
+            why: Why::Expired,
+            marked: false
+        }
+    );
+    assert_eq!(installed(&dir), Some(Staleness::PermitExpired));
+}
+
+#[test]
+fn no_answer_holds_a_key() {
+    // SPEC-0218, criterion 8.
+    let dir = Dir::new();
+    dir.permitted("99991231");
+    let report = dir.add(&[base_file(), update_file()]);
+    let kept = Charts::open(&dir.data())
+        .unwrap()
+        .sources("XX5TEST1")
+        .unwrap();
+    assert_eq!(kept.get(&1), Some(&update_file().1));
+    let answers = format!("{report:?} {:?}", permits(&dir.data()).unwrap());
+    let answers = answers.to_uppercase();
+    for secret in [
+        M_KEY.to_owned(),
+        HW_ID.to_owned(),
+        hex(&CELL_KEY),
+        hex(&NEXT_KEY),
+    ] {
+        assert!(!answers.contains(&secret), "{answers}");
+    }
 }

@@ -45,6 +45,8 @@ pub enum Warning {
     Unverified,
     /// A certificate that the cell's files are signed under is past its date (SPEC-0213).
     CertificateExpired,
+    /// It took the place of a protected cell and nothing signs it (SPEC-0218).
+    ReplacedProtected,
     /// A typed attribute holds what it cannot. Its value is unknown.
     Unreadable {
         /// The number of the update that wrote the record; 0 is the base file.
