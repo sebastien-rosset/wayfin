@@ -2,6 +2,7 @@
 
 use chart::model::Attribute;
 use chart::model::{Code, FeatureId, Values};
+use chart::pieces::Piece;
 use chart::record::Record;
 
 use super::*;
@@ -254,7 +255,7 @@ fn a_cable_bars_the_way_by_the_clearance_that_counts() {
             pieces: &pieces,
         };
         let built = Arc::get_mut(&mut water.built).unwrap();
-        built.bars = Bars::new(barriers(&feature));
+        built.bars = Bars::new(barriers(&feature, &[]));
         assert_eq!(
             water.barred(&plane, a, b, 90.0, 5.0, &limits(margin)),
             expected,
@@ -432,4 +433,91 @@ fn a_zone_is_crossed_square_to_its_traffic_or_left_from_an_end_in_it() {
     // An end outside the zone exempts nothing.
     water.ends = vec![plane.point(at(400.0, 100.0))];
     assert!(barred(&water, at(400.0, 100.0), at(700.0, 100.0), 90.0));
+}
+
+#[test]
+fn a_covered_bridge_bars_no_way() {
+    // SPEC-0209, criterion 7.
+    let origin = Position::from_degrees(50.0, 10.0).unwrap();
+    let plane = Plane::at(origin);
+    let mut water = westbound_lane();
+    let limits = CheckLimits {
+        traffic_rules: true,
+        draft: 2.0,
+        under_keel: 0.5,
+        air_draft: 18.0,
+        overhead: 1.0,
+        beam: 4.0,
+        land: 50.0,
+        dangers: 50.0,
+        lit_marks: 20.0,
+        unlit_marks: 30.0,
+        structures: 20.0,
+        zone_margin: 0.0,
+        lane_angle: std::f64::consts::FRAC_PI_6,
+        cable_margin: None,
+    };
+    let (a, b) = (Xy { x: 900.0, y: 0.0 }, Xy { x: 1100.0, y: 0.0 });
+    let span = chart::model::FeatureId {
+        agency: 1,
+        number: 2,
+        subdivision: 0,
+    };
+    for (linked, part, barred) in [(true, 1.0, false), (false, 1.0, true), (true, 0.5, true)] {
+        let mut bridge = record("0");
+        bridge.name = "Bridge".into();
+        if linked {
+            bridge.links.push(chart::model::Link {
+                target: span,
+                relation: chart::model::Relation::Peer,
+            });
+        }
+        let mut under = record("0");
+        under.id = span;
+        under.name = "SpanFixed".into();
+        under.values.vertical_clearance = Value::Given(30.0);
+        let pieces = [Piece {
+            shape: lane_area(origin),
+            quality: Default::default(),
+        }];
+        // The span over all of the bridge, or over its southern half.
+        let Shape::Area(rings) = lane_area(origin) else {
+            unreachable!();
+        };
+        let south = rings[0].iter().map(|at| at.latitude).min().unwrap();
+        let rings = rings
+            .iter()
+            .map(|ring| {
+                ring.iter()
+                    .map(|at| Point {
+                        longitude: at.longitude,
+                        latitude: south + (f64::from(at.latitude - south) * part).round() as i32,
+                    })
+                    .collect()
+            })
+            .collect();
+        let half = [Piece {
+            shape: Shape::Area(rings),
+            quality: Default::default(),
+        }];
+        let features = [(&bridge, &pieces), (&under, &half)].map(|(record, pieces)| Stored {
+            cell: "A",
+            place: 0,
+            class: Class::Bridge,
+            record,
+            pieces,
+        });
+        let built = Arc::get_mut(&mut water.built).unwrap();
+        built.bars = Bars::new(
+            features
+                .iter()
+                .flat_map(|f| barriers(f, &features))
+                .collect(),
+        );
+        assert_eq!(
+            water.barred(&plane, a, b, 90.0, 0.0, &limits),
+            barred,
+            "{linked} {part}"
+        );
+    }
 }
