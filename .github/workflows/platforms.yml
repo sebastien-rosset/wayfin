@@ -3,8 +3,9 @@ name: Platforms
 # The whole workspace, tests included, compiles for the platforms a boat computer may run. It builds
 # and runs nothing: ci.yml runs the tests on x86_64 Linux, and the geodesy tests on aarch64.
 #
-# Only macOS is on, to leave the concurrent jobs free while development is busy. To enable ARM Linux,
-# delete its `if: false`; to enable Windows, uncomment its line in the matrix.
+# x86_64 Linux is built by ci.yml. Here only macOS is on, to leave the concurrent jobs free while
+# development is busy. To enable ARM Linux, delete its `if: false`; to enable Windows, uncomment its
+# lines in the matrix.
 on:
   push:
     branches: [main]
@@ -47,8 +48,12 @@ jobs:
         include:
           - { name: macos-arm64, os: macos-latest }
           # - { name: windows-x64, os: windows-latest }
+          # - { name: windows-arm64, os: windows-11-arm }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
+    env:
+      # A build needs none of mise's tools, and cargo-deny has no build for ARM Windows.
+      MISE_DISABLE_TOOLS: python,aqua:EmbarkStudios/cargo-deny
     steps:
       - uses: actions/checkout@v7
       - uses: actions-rust-lang/setup-rust-toolchain@v2
