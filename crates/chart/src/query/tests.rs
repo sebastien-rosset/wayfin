@@ -102,6 +102,7 @@ fn header(name: &str) -> Header {
         scale: Value::Given(20_000),
         vertical_datum: Value::Absent,
         sounding_datum: Value::Given(12),
+        signing: Default::default(),
     }
 }
 

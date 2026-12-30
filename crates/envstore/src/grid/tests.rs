@@ -1,0 +1,176 @@
+#![allow(clippy::expect_used)]
+
+use engine_api::Position;
+use proptest::prelude::*;
+
+use super::{Grid, Stencil};
+
+fn grid(south: f64, west: f64, step: f64, rows: usize, columns: usize) -> Grid {
+    Grid {
+        south,
+        west,
+        latitude_step: step,
+        longitude_step: step,
+        rows,
+        columns,
+    }
+}
+
+fn at(latitude: f64, longitude: f64) -> Position {
+    Position::from_degrees(latitude, longitude).expect("position")
+}
+
+fn stencil(grid: &Grid, latitude: f64, longitude: f64) -> Stencil {
+    grid.stencil(at(latitude, longitude)).expect("covered")
+}
+
+/// How much one point of the grid counts, over all the entries that name it.
+fn weight(s: &Stencil, row: usize, column: usize) -> f64 {
+    s.points
+        .iter()
+        .filter(|p| (p.0, p.1) == (row, column))
+        .map(|p| p.2)
+        .sum()
+}
+
+fn close(a: f64, b: f64) {
+    assert!((a - b).abs() < 1e-9, "{a} {b}");
+}
+
+/// SPEC-0220, criteria 2 and 3: on a point only that point counts.
+#[test]
+fn a_place_on_a_point_counts_that_point_alone() {
+    let g = grid(10.0, 20.0, 1.0, 3, 4);
+    for (row, column) in [(0, 0), (1, 2), (2, 3), (0, 3), (2, 0)] {
+        let s = stencil(&g, 10.0 + row as f64, 20.0 + column as f64);
+        assert!(s.on_point);
+        close(weight(&s, row, column), 1.0);
+        let nearest = s.points[s.nearest];
+        assert_eq!((nearest.0, nearest.1), (row, column));
+    }
+}
+
+/// SPEC-0220, criterion 3: the four points around a place, weighted by closeness.
+#[test]
+fn a_place_between_points_is_weighted_bilinearly() {
+    let s = stencil(&grid(10.0, 20.0, 1.0, 3, 4), 11.25, 22.75);
+    assert!(!s.on_point);
+    close(weight(&s, 1, 2), 0.75 * 0.25);
+    close(weight(&s, 1, 3), 0.75 * 0.75);
+    close(weight(&s, 2, 2), 0.25 * 0.25);
+    close(weight(&s, 2, 3), 0.25 * 0.75);
+    let nearest = s.points[s.nearest];
+    assert_eq!((nearest.0, nearest.1), (1, 3));
+}
+
+/// SPEC-0220, criterion 5: outside the grid there is nothing.
+#[test]
+fn a_place_outside_the_grid_is_not_covered() {
+    let g = grid(10.0, 20.0, 1.0, 3, 4);
+    for (latitude, longitude) in [(9.9, 21.0), (12.1, 21.0), (11.0, 19.9), (11.0, 23.1)] {
+        assert_eq!(g.stencil(at(latitude, longitude)), None);
+    }
+}
+
+/// SPEC-0220, criterion 5: a global grid has no seam, wherever it starts.
+#[test]
+fn a_grid_of_every_longitude_has_no_seam() {
+    // Columns at -180, -90, 0 and 90.
+    let s = stencil(&grid(0.0, -180.0, 90.0, 2, 4), 0.0, 135.0);
+    close(weight(&s, 0, 3), 0.5);
+    close(weight(&s, 0, 0), 0.5);
+    // Columns at 0, 90, -180 and -90.
+    let s = stencil(&grid(0.0, 0.0, 90.0, 2, 4), 0.0, -22.5);
+    close(weight(&s, 0, 3), 0.25);
+    close(weight(&s, 0, 0), 0.75);
+}
+
+/// SPEC-0220, criterion 5: a grid across the antimeridian covers both sides of it.
+#[test]
+fn a_grid_across_the_antimeridian_covers_both_sides() {
+    let g = grid(8.0, 178.0, 0.5, 5, 9);
+    close(weight(&stencil(&g, 8.0, -179.0), 0, 6), 1.0);
+    close(weight(&stencil(&g, 8.0, 179.0), 0, 2), 1.0);
+    assert_eq!(g.stencil(at(8.0, 177.0)), None);
+    assert_eq!(g.stencil(at(8.0, -177.0)), None);
+}
+
+/// SPEC-0220, criterion 5: a grid with no points covers no place.
+#[test]
+fn an_empty_grid_covers_nothing() {
+    for (rows, columns) in [(0, 0), (0, 4), (4, 0)] {
+        let g = grid(0.0, 0.0, 1.0, rows, columns);
+        assert_eq!(g.stencil(at(0.0, 0.0)), None);
+    }
+}
+
+fn anything() -> impl Strategy<Value = f64> {
+    prop_oneof![
+        -400.0..400.0,
+        Just(0.0),
+        Just(f64::NAN),
+        Just(f64::INFINITY),
+        Just(f64::MIN_POSITIVE),
+        Just(1e300),
+    ]
+}
+
+proptest! {
+    /// SPEC-0220, criteria 3 and 5: whatever the grid, no panic, and a stencil stays inside it.
+    #[test]
+    fn a_stencil_stays_inside_any_grid(
+        south in anything(), west in anything(),
+        latitude_step in anything(), longitude_step in anything(),
+        rows in prop_oneof![0..5_usize, Just(usize::MAX)],
+        columns in prop_oneof![0..5_usize, Just(usize::MAX)],
+        latitude in -90.0..=90.0_f64, longitude in -180.0..=180.0_f64,
+    ) {
+        let g = Grid { south, west, latitude_step, longitude_step, rows, columns };
+        if let Some(s) = g.stencil(at(latitude, longitude)) {
+            for (row, column, weight) in s.points {
+                prop_assert!(row < rows && column < columns);
+                prop_assert!((-1e-9..=1.0 + 1e-9).contains(&weight));
+            }
+            let total: f64 = s.points.iter().map(|p| p.2).sum();
+            prop_assert!((total - 1.0).abs() < 1e-9);
+            prop_assert!(s.nearest < 4);
+        }
+    }
+
+    /// SPEC-0220, criterion 5: a global grid covers every longitude between its rows.
+    #[test]
+    fn a_global_grid_covers_every_longitude(longitude in -180.0..=180.0_f64) {
+        let g = grid(-10.0, 0.0, 10.0, 3, 36);
+        prop_assert!(g.stencil(at(3.0, longitude)).is_some());
+    }
+}
+
+/// SPEC-0220, criterion 5: the ends of a global grid as NOAA's wave model rounds them.
+#[test]
+fn a_global_grid_with_rounded_ends_has_no_seam() {
+    let mut g = grid(-90.0, 0.0, 0.25, 721, 1440);
+    g.longitude_step = 359.750_016 / 1439.0;
+    assert!(g.is_global());
+    let s = stencil(&g, 0.0, -0.125);
+    assert!(weight(&s, 360, 1439) > 0.4 && weight(&s, 360, 0) > 0.4);
+    assert!(!grid(0.0, 0.0, 0.25, 2, 1439).is_global());
+}
+
+/// SPEC-0220, criterion 8: what another field of the same step makes needless.
+#[test]
+fn a_grid_covers_another_only_with_all_its_area_and_no_coarser() {
+    let wide = grid(10.0, 20.0, 0.5, 5, 5);
+    assert!(wide.covers(&wide));
+    assert!(wide.covers(&grid(10.5, 20.5, 0.5, 3, 3)));
+    assert!(wide.covers(&grid(10.0, 20.0, 1.0, 3, 3)));
+    assert!(!wide.covers(&grid(10.0, 20.0, 0.25, 3, 3)));
+    for other in [
+        grid(9.5, 20.0, 0.5, 3, 3),
+        grid(10.0, 19.5, 0.5, 3, 3),
+        grid(11.5, 20.0, 0.5, 3, 3),
+        grid(10.0, 21.5, 0.5, 3, 3),
+    ] {
+        assert!(!wide.covers(&other), "{other:?}");
+    }
+    assert!(grid(10.0, -180.0, 0.5, 5, 720).covers(&grid(10.0, 179.0, 0.5, 3, 9)));
+}

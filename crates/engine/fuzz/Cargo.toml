@@ -1,6 +1,6 @@
 [package]
 name = "engine-fuzz"
-description = "Fuzz targets for connection documents (SPEC-0077, SPEC-0095, SPEC-0101, SPEC-0106, SPEC-0110) and recorded files. Not part of the workspace."
+description = "Fuzz targets for connection documents (SPEC-0077, SPEC-0095, SPEC-0101, SPEC-0106, SPEC-0110), recorded files and forecast files. Not part of the workspace."
 version = "0.0.0"
 edition = "2024"
 license = "MPL-2.0"
@@ -12,6 +12,7 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 engine = { path = ".." }
+engine-api = { path = "../../engine-api" }
 
 [[bin]]
 name = "connection_file"
@@ -52,6 +53,13 @@ bench = false
 [[bin]]
 name = "limit_file"
 path = "fuzz_targets/limit_file.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "forecast_file"
+path = "fuzz_targets/forecast_file.rs"
 test = false
 doc = false
 bench = false

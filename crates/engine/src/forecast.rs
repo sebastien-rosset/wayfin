@@ -1,0 +1,108 @@
+//! The forecasts of a data directory (SPEC-0220): GRIB2 files into the store.
+
+use std::path::Path;
+
+use database::forecast::{Field, Forecasts as Store};
+use engine_api::{
+    DatasetId, DatasetSummary, ForecastChange, ForecastError, ForecastRead, ForecastSample,
+    Imported, Measure, ModelRun, Position,
+};
+use envstore::grid::Grid;
+use envstore::sample::Component;
+use ingest::grib::{self, Quantity};
+
+#[derive(Debug)]
+pub(crate) struct Forecasts {
+    store: Store,
+}
+
+impl Forecasts {
+    pub(crate) fn open(data: &Path) -> Result<Self, ForecastError> {
+        Store::open(data).map(|store| Self { store })
+    }
+}
+
+impl ForecastRead for Forecasts {
+    fn datasets(&self) -> Result<Vec<DatasetSummary>, ForecastError> {
+        self.store.datasets()
+    }
+
+    fn sample(&self, at: &[(Position, i64)]) -> Result<Vec<Vec<ForecastSample>>, ForecastError> {
+        self.store.sample(at, crate::inputs::computer_clock())
+    }
+}
+
+impl ForecastChange for Forecasts {
+    fn import(&mut self, grib: &[u8]) -> Result<Imported, ForecastError> {
+        let file = grib::read(grib).map_err(refused)?;
+        let skipped = file.skipped().iter().map(|(_, count)| count).sum();
+        let mut fields = file.fields().peekable();
+        if fields.peek().is_none() {
+            return Err(ForecastError::Refused(
+                "it has nothing that is read".to_owned(),
+            ));
+        }
+        // Decoded one at a time, inside the one change.
+        let fields = fields.map(|field| field.map(stored).map_err(refused));
+        let done = self.store.add(fields)?;
+        Ok(Imported { skipped, ..done })
+    }
+
+    fn delete(&mut self, id: DatasetId) -> Result<(), ForecastError> {
+        self.store.delete(id)
+    }
+}
+
+fn refused(why: grib::Refusal) -> ForecastError {
+    use grib::Refusal;
+    ForecastError::Refused(
+        match why {
+            Refusal::NotGrib => "it is not a GRIB file",
+            Refusal::Edition1 => "it is a GRIB edition 1 file, and edition 2 is read",
+            Refusal::Truncated => "it ends early",
+            Refusal::BadLength => "a length in it is wrong",
+            Refusal::BadPointCount => "a field has a wrong number of points",
+            Refusal::TooLarge => "it is too large",
+            Refusal::Malformed => "a field in it cannot be read",
+        }
+        .to_owned(),
+    )
+}
+
+/// A decoded field as the store keeps it, with times in milliseconds.
+fn stored(field: grib::Field) -> Field {
+    let millis = |seconds: i64| seconds.saturating_mul(1_000);
+    let component = match field.quantity {
+        Quantity::WindEastward => Component::WindEastward,
+        Quantity::WindNorthward => Component::WindNorthward,
+        Quantity::Gust => Component::Scalar(Measure::Gust),
+        Quantity::Pressure => Component::Scalar(Measure::Pressure),
+        Quantity::WaveHeight => Component::Scalar(Measure::WaveHeight),
+        Quantity::PrimaryWaveDirection => Component::Scalar(Measure::PrimaryWaveDirection),
+        Quantity::MeanWaveDirection => Component::Scalar(Measure::MeanWaveDirection),
+        Quantity::PrimaryWavePeriod => Component::Scalar(Measure::PrimaryWavePeriod),
+        Quantity::MeanWavePeriod => Component::Scalar(Measure::MeanWavePeriod),
+        Quantity::PeakWavePeriod => Component::Scalar(Measure::PeakWavePeriod),
+    };
+    let grid = field.grid;
+    Field {
+        model: ModelRun {
+            centre: field.identity.centre,
+            process: field.identity.process,
+            run: millis(field.identity.run),
+            member: field.identity.member,
+        },
+        component,
+        valid: millis(field.valid),
+        interval_start: field.interval_start.map(millis),
+        grid: Grid {
+            south: grid.south.degrees(),
+            west: grid.west.degrees(),
+            latitude_step: grid.latitude_step.degrees(),
+            longitude_step: grid.longitude_step.degrees(),
+            rows: grid.rows,
+            columns: grid.columns,
+        },
+        values: field.values,
+    }
+}

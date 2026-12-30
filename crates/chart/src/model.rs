@@ -15,7 +15,8 @@ use geodesy::Position;
 
 pub use engine_api::{
     ChartBehind as Behind, ChartCell as Header, ChartClass as Class, ChartGroup as Group,
-    ChartStaleness as Staleness, ChartValue as Value, ChartValues as Values,
+    ChartSigning as Signing, ChartStaleness as Staleness, ChartValue as Value,
+    ChartValues as Values,
 };
 pub use values::{SetValue, Typed, Unreadable};
 
@@ -298,6 +299,11 @@ impl Cell {
     #[must_use]
     pub fn header(&self) -> &Header {
         &self.header
+    }
+
+    /// Keeps whether who signed the data it was read from was established.
+    pub fn set_signing(&mut self, signing: Signing) {
+        self.header.signing = signing;
     }
 
     /// Its nodes.

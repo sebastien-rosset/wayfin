@@ -10,8 +10,8 @@ use std::time::Duration;
 
 use chart::report::{Line, read};
 use engine_api::{
-    ChartChange, ChartImportError, ChartImported, ChartPermit, ChartQueryError, PermitError,
-    PermitImported, Stop,
+    CertificateError, ChartCertificate, ChartChange, ChartImportError, ChartImported, ChartPermit,
+    ChartQueryError, PermitError, PermitImported, Stop,
 };
 
 /// The most bytes that one line of a report may have.
@@ -47,9 +47,10 @@ impl Library {
         Ok(std::env::current_exe()?.with_file_name(name))
     }
 
-    /// Runs a command about permits and reads its answer, up to the line that says it is done.
-    fn ask(&self, args: &[&OsStr]) -> Result<Vec<Line>, PermitError> {
-        let not_run = |error: std::io::Error| PermitError::NoCompiler(error.to_string());
+    /// Runs a command about permits or the certificate and reads its answer, up to the line that
+    /// says it is done.
+    fn ask(&self, args: &[&OsStr]) -> Result<Vec<Line>, Unanswered> {
+        let not_run = |error: std::io::Error| Unanswered::NoCompiler(error.to_string());
         let output = Command::new(self.compiler().map_err(not_run)?)
             .args(args)
             .arg(&self.data)
@@ -57,20 +58,62 @@ impl Library {
             .stderr(Stdio::null())
             .output()
             .map_err(not_run)?;
-        let stopped = || PermitError::Stopped(output.status.to_string());
+        let stopped = || Unanswered::Stopped(output.status.to_string());
         let text = std::str::from_utf8(&output.stdout).map_err(|_| stopped())?;
         let mut lines = Vec::new();
         for line in text.split_terminator('\n') {
             match read(line).ok_or_else(stopped)? {
                 Line::Done => return Ok(lines),
-                Line::Credentials(why) => return Err(PermitError::Credentials(why)),
-                Line::NotAPermitFile(why) => return Err(PermitError::NotAPermitFile(why)),
-                Line::Store(why) => return Err(PermitError::Store(why)),
+                why @ (Line::Credentials(_)
+                | Line::NotAPermitFile(_)
+                | Line::NotACertificate(_)
+                | Line::Store(_)) => return Err(Unanswered::Said(why)),
                 line => lines.push(line),
             }
         }
         Err(stopped())
     }
+}
+
+/// Why a command was not answered.
+enum Unanswered {
+    NoCompiler(String),
+    Stopped(String),
+    /// The line that says why not.
+    Said(Line),
+}
+
+impl From<Unanswered> for PermitError {
+    fn from(why: Unanswered) -> Self {
+        match why {
+            Unanswered::NoCompiler(why) => Self::NoCompiler(why),
+            Unanswered::Stopped(why) => Self::Stopped(why),
+            Unanswered::Said(Line::Credentials(why)) => Self::Credentials(why),
+            Unanswered::Said(Line::NotAPermitFile(why)) => Self::NotAPermitFile(why),
+            Unanswered::Said(Line::Store(why)) => Self::Store(why),
+            Unanswered::Said(line) => Self::Stopped(format!("it answered {line:?}")),
+        }
+    }
+}
+
+impl From<Unanswered> for CertificateError {
+    fn from(why: Unanswered) -> Self {
+        match why {
+            Unanswered::NoCompiler(why) => Self::NoCompiler(why),
+            Unanswered::Stopped(why) => Self::Stopped(why),
+            Unanswered::Said(Line::NotACertificate(why)) => Self::NotACertificate(why),
+            Unanswered::Said(Line::Store(why)) => Self::Store(why),
+            Unanswered::Said(line) => Self::Stopped(format!("it answered {line:?}")),
+        }
+    }
+}
+
+/// The certificate among the lines of an answer.
+fn certificate_of(lines: Vec<Line>) -> Option<ChartCertificate> {
+    lines.into_iter().find_map(|line| match line {
+        Line::Certificate(certificate) => Some(certificate),
+        _ => None,
+    })
 }
 
 impl ChartChange for Library {
@@ -168,6 +211,16 @@ impl ChartChange for Library {
                 _ => None,
             })
             .collect())
+    }
+
+    fn install_certificate(&mut self, file: &Path) -> Result<ChartCertificate, CertificateError> {
+        let lines = self.ask(&["install-certificate".as_ref(), file.as_os_str()])?;
+        certificate_of(lines)
+            .ok_or_else(|| CertificateError::Stopped("it named no certificate".into()))
+    }
+
+    fn certificate(&mut self) -> Result<Option<ChartCertificate>, CertificateError> {
+        Ok(certificate_of(self.ask(&["certificate".as_ref()])?))
     }
 
     fn remove(&mut self, name: &str) -> Result<bool, ChartQueryError> {

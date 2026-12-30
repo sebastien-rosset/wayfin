@@ -1,5 +1,6 @@
 //! SPEC-0187, criteria 1, 4 to 8 and 10.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -11,6 +12,7 @@ use chart::pieces::{Point, Shape, pieces, qualities};
 use geodesy::Position;
 
 use super::*;
+use engine_api::ChartSigning;
 
 struct Dir(PathBuf);
 
@@ -61,6 +63,7 @@ fn header(name: &str, edition: u32, update: u32) -> Header {
         scale: Value::Unknown,
         vertical_datum: Value::Absent,
         sounding_datum: Value::Given(12),
+        signing: ChartSigning::NotSigned,
     }
 }
 
@@ -864,3 +867,46 @@ fn a_dredged_area_with_no_depth_takes_the_shallowest_beside_it() {
 }
 
 mod protected;
+
+#[test]
+fn a_cell_keeps_who_signed_it() {
+    // SPEC-0213, criterion 11.
+    let dir = Dir::new();
+    let mut charts = dir.open();
+    for signing in [
+        ChartSigning::Verified,
+        ChartSigning::Unverified,
+        ChartSigning::NotSigned,
+    ] {
+        let header = Header {
+            signing,
+            ..header("US5TEST", 1, 0)
+        };
+        charts.add(&cell_at(header, 0.0), &Sources::new()).unwrap();
+        assert_eq!(charts.header("US5TEST").unwrap().unwrap().signing, signing);
+        assert_eq!(charts.cells().unwrap()[0].signing, signing);
+    }
+}
+
+#[test]
+fn files_kept_while_unverified_do_not_go_with_a_verified_cell() {
+    // SPEC-0213, criterion 11.
+    let dir = Dir::new();
+    let mut charts = dir.open();
+    let mut add = |signing| {
+        let header = Header {
+            signing,
+            ..header("A", 1, 0)
+        };
+        charts.add(&cell_at(header, 0.0), &Sources::new()).unwrap();
+        let note = charts.file("A", "ONE.TXT").unwrap();
+        let names = BTreeSet::from(["ONE.TXT".to_owned()]);
+        let new = Files::from([("ONE.TXT".to_owned(), b"one".to_vec())]);
+        charts.keep_files("A", &names, &new).unwrap();
+        note.is_some()
+    };
+    assert!(!add(ChartSigning::Unverified));
+    // Becoming verified drops them; staying so keeps them.
+    assert!(!add(ChartSigning::Verified));
+    assert!(add(ChartSigning::Verified));
+}

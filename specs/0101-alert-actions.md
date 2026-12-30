@@ -35,7 +35,7 @@ repeat = 5
 | `priorities` | priorities | all |
 | `kinds` | kinds, or their start up to a dot (`source.`) | all |
 | `subjects` | `own-vessel`, `source`, `target`, `instance`, `output` | all |
-| `on` | transitions of SPEC-0100 | `raised`, `returned`, `escalated`, `silence ended` |
+| `on` | transitions of SPEC-0100 | `raised`, `returned`, `escalated`, `silence ended`, `worsened` |
 | `action` | `sound` or `command` | refused |
 | `command` | a program and its arguments, for `command` only | refused |
 | `repeat` | 2 to 3600 s | once |

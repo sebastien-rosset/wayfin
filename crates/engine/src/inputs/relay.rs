@@ -150,7 +150,7 @@ pub struct Relay {
     ready: Vec<Ready>,
 }
 
-fn identity() -> Identity {
+pub(super) fn identity() -> Identity {
     Identity {
         kind: RELAY_STOPPED.into(),
         subject: Subject::OwnVessel,
@@ -368,6 +368,13 @@ impl Relay {
         self.trouble = self.trouble.filter(holds);
         let stopped =
             self.orphaned || (replaying && !self.channels.is_empty()) || self.trouble.is_some();
+        if alerts.restored(&identity()) {
+            // Judged once there has been time for the trouble to show again (SPEC-0214).
+            if !stopped && now.since(alerts.restored_at()) < TROUBLE_HOLDS {
+                return;
+            }
+            self.cautioned = !stopped;
+        }
         if stopped == self.cautioned {
             return;
         }

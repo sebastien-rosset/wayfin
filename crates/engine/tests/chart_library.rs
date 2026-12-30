@@ -7,11 +7,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use chart::model::{Behind, Cell, Header, Staleness, Value};
 use database::chart::{Charts, Sources};
-use engine_api::{
-    ChartChange, ChartImportError, ChartImported, ChartOutcome, ChartQueryError, ChartRead, Stop,
-};
 #[cfg(unix)]
-use engine_api::{ChartPermit, PermitError, PermitImported, PermitState};
+use engine_api::{
+    CertificateError, ChartCertificate, ChartPermit, PermitError, PermitImported, PermitState,
+};
+use engine_api::{
+    ChartChange, ChartImportError, ChartImported, ChartOutcome, ChartQueryError, ChartRead,
+    ChartSigning, Stop,
+};
 
 struct Dir(PathBuf);
 
@@ -36,6 +39,7 @@ impl Dir {
             scale: Value::Given(20_000),
             vertical_datum: Value::Absent,
             sounding_datum: Value::Absent,
+            signing: ChartSigning::Verified,
         };
         let cell = Cell::new(header, vec![], vec![], vec![], vec![]).unwrap();
         Charts::open(&self.0)
@@ -279,4 +283,33 @@ mod with_a_stand_in {
             Err(ChartImportError::Store("damaged".into()))
         );
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn the_certificate_is_asked_of_the_compiler() {
+    // SPEC-0213, criteria 9 and 10.
+    let dir = Dir::new();
+    let compiler = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/stand-in-compiler.sh");
+    let mut library = engine::chart_library(&dir.0, Some(&compiler));
+    let iho = ChartCertificate {
+        subject: "CN=IHO".into(),
+        expires: (2040, 1, 2),
+        expired: false,
+    };
+    assert_eq!(library.certificate(), Ok(Some(iho.clone())));
+    assert_eq!(library.install_certificate(Path::new("good")), Ok(iho));
+    assert_eq!(
+        library.install_certificate(Path::new("notes")),
+        Err(CertificateError::NotACertificate("not one".into()))
+    );
+    assert_eq!(
+        library.install_certificate(Path::new("no-store")),
+        Err(CertificateError::Store("damaged".into()))
+    );
+    // An answer that names no certificate is not an installation.
+    assert!(matches!(
+        library.install_certificate(Path::new("nothing")),
+        Err(CertificateError::Stopped(_))
+    ));
 }

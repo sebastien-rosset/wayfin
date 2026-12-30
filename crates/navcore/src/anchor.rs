@@ -114,7 +114,9 @@ impl Watcher {
         if watch == self.watch {
             return;
         }
-        let moved = watch.map(|w| w.anchor) != self.watch.map(|w| w.anchor);
+        // The first watch after a restart is the one that a restored alarm is of.
+        let taken_up = self.watch.is_none() && alerts.restored(&identity(DRAG));
+        let moved = watch.map(|w| w.anchor) != self.watch.map(|w| w.anchor) && !taken_up;
         self.watch = watch;
         self.outside_since = None;
         self.inside_since = None;
@@ -139,6 +141,10 @@ impl Watcher {
     pub fn step(&mut self, position: Option<Position>, alerts: &mut Alerts, now: Monotonic) {
         self.blind(position.is_some(), alerts, now);
         let Some(watch) = self.watch else {
+            // Restored with no watch to judge it: it is over, unless the document cannot be read.
+            if !self.unreadable && alerts.restored(&identity(DRAG)) {
+                alerts.end(&identity(DRAG), now);
+            }
             return;
         };
         let Some(position) = position else {
@@ -178,13 +184,18 @@ impl Watcher {
         // What was acknowledged was another reason.
         let another = (lost && !before.0) || (self.unreadable && !before.1);
         let alarm = live(alerts, BLIND);
+        let restored = alerts.restored(&identity(BLIND));
         if !lost && !self.unreadable {
-            if alarm.is_some() {
+            // Restored, the watch can tell only once it has had a position.
+            let judged = !restored || position || self.watch.is_none();
+            if alarm.is_some() && judged {
                 alerts.end(&identity(BLIND), now);
             }
             return;
         }
         match alarm {
+            // Said again, it is the same alarm.
+            Some(_) if restored => self.raise(BLIND, Details::default(), alerts, now),
             Some((_, _, acknowledged)) if !(acknowledged && another) => {}
             found => {
                 if found.is_some() {
@@ -228,6 +239,11 @@ impl Watcher {
         };
         if !outside && due {
             alerts.end(&identity(DRAG), now);
+            return;
+        }
+        // Restored and back inside, it is not said again: it ends once it has been in long enough.
+        let restored = alerts.restored(&identity(DRAG));
+        if restored && !outside {
             return;
         }
         if condition == Condition::Unknown {
