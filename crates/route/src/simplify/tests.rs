@@ -1090,7 +1090,9 @@ fn a_route_leg_bends_more_further_north_and_as_a_great_circle() {
         assert!((circle - expected(1.5, at_most)).abs() < 1e-12, "{circle}");
     }
     // No further than a little past the latitude where the flat map stops being used.
-    let far = bend(LegMethod::Rhumb, f64::to_radians(80.0));
+    let north = bend(LegMethod::Rhumb, f64::to_radians(80.0));
+    assert!((north - expected(0.5, 81.5)).abs() < 1e-12, "{north}");
+    let far = bend(LegMethod::Rhumb, f64::to_radians(88.0));
     assert!((far - expected(0.5, (POLAR + 0.03).to_degrees())).abs() < 1e-12);
     // At 45°, a leg of 100 km stays within 206 m of its chord, and one half as long a quarter.
     let whole = sag(LegMethod::Rhumb, f64::to_radians(45.0), 100_000.0);
@@ -1149,5 +1151,137 @@ fn how_long_a_new_leg_is_does_not_depend_on_the_flat_map() {
         assert_eq!(cut.too_long(LegMethod::Rhumb, 0, 1), long);
         cut.flat = false;
         assert_eq!(cut.too_long(LegMethod::Rhumb, 0, 1), long);
+    }
+}
+
+// --- SPEC-0175, criteria 11 and 12: above 75 degrees ------------------------------------------------
+
+/// How many new legs a search measured.
+fn legs_measured(line: &Line<'_>, tolerance: f64) -> usize {
+    let cut = Cut::new(line);
+    let forced = cut.forced(&[]);
+    let mut known = HashMap::new();
+    fewest(&cut, &forced, tolerance, &[], &mut all, Some(&mut known));
+    known.len()
+}
+
+// SPEC-0175, criterion 11.
+#[test]
+fn a_line_far_north_is_not_tried_leg_by_leg() {
+    // A coastal route of 400 points some 450 m apart, at 76 and at 83 degrees.
+    for latitude in [76.0, 83.0] {
+        let points: Vec<Point> = (0..400)
+            .map(|i| {
+                let i = f64::from(i);
+                let north = 0.004 * i + 0.001 * (i * 0.9).sin();
+                point(
+                    latitude + north / 4.0,
+                    10.0 + 0.01 * i + 0.05 * (i / 20.0).sin(),
+                )
+            })
+            .collect();
+        let legs = vec![LegMethod::Rhumb; points.len() - 1];
+        for legs in [Some(&legs[..]), None] {
+            let line = Line {
+                points: &points,
+                legs,
+            };
+            // Without the early stop every one of the 79 000 pairs is measured.
+            let measured = legs_measured(&line, 100.0);
+            assert!(measured < 30_000, "{latitude}: {measured}");
+        }
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(128))]
+
+    // SPEC-0175, criterion 12.
+    #[test]
+    fn stopping_early_changes_no_result_far_north_and_south(
+        points in walk(2..50),
+        latitude in 74.0..83.9f64,
+        south in any::<bool>(),
+        scale in 0.05..10.0f64,
+        kind in 0..3u8,
+        tolerance in 1.0..5_000.0f64,
+    ) {
+        let latitude = if south { -latitude } else { latitude };
+        let points = scaled(&points, latitude, scale);
+        if points.iter().all(|p| p.position.latitude_degrees().abs() < 84.0) {
+            let method = if kind == 1 { LegMethod::GreatCircle } else { LegMethod::Rhumb };
+            let legs = vec![method; points.len() - 1];
+            let line = Line { points: &points, legs: (kind > 0).then_some(&legs[..]) };
+            let kept = simplify(&line, tolerance, &[], &[], &mut all);
+            prop_assert_eq!(&kept, &exhaustive(&line, tolerance, &[], &[], &mut all));
+        }
+    }
+
+    // SPEC-0175, criterion 12: long legs that turn, where how legs bend counts most.
+    #[test]
+    fn stopping_early_changes_no_result_on_long_curves_far_north(
+        latitude in 75.0..82.0f64,
+        longitude in -180.0..180.0f64,
+        start in 0.0..360.0f64,
+        steps in prop::collection::vec((2_000.0..40_000.0f64, -0.3..0.3f64), 2..24),
+        circle in any::<bool>(),
+        tolerance in 1.0..3_000.0f64,
+    ) {
+        let mut here = at(latitude, longitude);
+        let mut course = start;
+        let mut points = vec![Point { position: here, time: None }];
+        for (length, wobble) in steps {
+            course += wobble;
+            let along = geodesy::Distance::from_metres(length);
+            let next = geodesic::direct(here, geodesy::Angle::from_degrees(course), along)
+                .expect("direct")
+                .end;
+            if next.latitude_degrees().abs() > 83.5 {
+                break;
+            }
+            here = next;
+            points.push(Point { position: here, time: None });
+        }
+        let method = if circle { LegMethod::GreatCircle } else { LegMethod::Rhumb };
+        let legs = vec![method; points.len().saturating_sub(1)];
+        let line = Line { points: &points, legs: Some(&legs) };
+        let kept = simplify(&line, tolerance, &[], &[], &mut all);
+        prop_assert_eq!(&kept, &exhaustive(&line, tolerance, &[], &[], &mut all));
+    }
+}
+
+// SPEC-0175, criterion 12: how much the two flat maps can differ.
+#[test]
+fn a_distance_can_be_longer_on_the_map_about_another_latitude() {
+    let (equator, sixty) = (at(0.0, 0.0), at(60.0, 0.0));
+    assert!((apart(equator, sixty) - 2.0).abs() < 1e-9);
+    assert!((apart(sixty, equator) - 2.0).abs() < 1e-9);
+    assert!((apart(sixty, sixty) - 1.0).abs() < 1e-12);
+}
+
+// SPEC-0175, criterion 12: a leg is ruled out only past its bend, measured on the point's map.
+#[test]
+fn a_leg_is_ruled_out_just_past_how_far_it_bends() {
+    let points = [at(70.0, 10.0), at(70.35, 10.3), at(70.6, 11.0)].map(|position| Point {
+        position,
+        time: None,
+    });
+    let legs = [LegMethod::Rhumb; 2];
+    let line = Line {
+        points: &points,
+        legs: Some(&legs),
+    };
+    let cut = Cut::new(&line);
+    let (from, point, to) = (points[0].position, points[1].position, points[2].position);
+    let (east, north) = offset(from, to);
+    let longest = east.hypot(north) * STRETCH;
+    let bent = sag(LegMethod::Rhumb, from.latitude_radians(), longest) * apart(from, point);
+    let off = from_piece(point, from, to);
+    for (past, ruled) in [(0.5, true), (-0.5, false)] {
+        // The tolerance that leaves the point this far beyond the bend.
+        let tolerance = (off - bent - past - 0.01) / 1.02;
+        assert!(tolerance > 0.0);
+        let found = cut.ruled_out(LegMethod::Rhumb, 0, 2, 1, tolerance);
+        assert_eq!(found, ruled, "{past}");
     }
 }

@@ -41,10 +41,12 @@ const PIECES: f64 = 1_000.0;
 /// A mark nearer than this to a new leg is on it, and no side.
 const ON_LEG: f64 = 0.5;
 /// A flat map about one end of a leg no longer than [`MAX_NEW_LEG`] gets its length wrong by less
-/// than this factor, below [`POLAR`].
+/// than this factor, below [`POLAR`]: at 84° the cosine of the latitude changes by 1.18 over the
+/// 0.9° that such a leg can reach.
 const STRETCH: f64 = 1.2;
-/// Above this latitude, 75°, no leg is ruled out by direction.
-const POLAR: f64 = 1.309;
+/// Above this latitude, 84°, no leg is ruled out by direction (SPEC-0175): a new leg can reach
+/// where the flat map about its end is wrong by more than [`STRETCH`].
+const POLAR: f64 = 1.466;
 /// Sums of squared errors this close are the same, in square metres.
 const TIE: f64 = 1e-6;
 /// How far a point may be for the direction to it to rule out later legs.
@@ -151,6 +153,13 @@ fn bend(method: LegMethod, latitude: f64) -> f64 {
 /// stays within that angle times a quarter of its length, and the angle grows with the length.
 fn sag(method: LegMethod, latitude: f64, length: f64) -> f64 {
     bend(method, latitude) * length * length / (4.0 * MAX_NEW_LEG)
+}
+
+/// How much more a distance can be on the flat map about `at` than on the one about `of`: the
+/// maps differ only in how long a degree of longitude is.
+fn apart(of: Position, at: Position) -> f64 {
+    let (of, at) = (of.latitude_radians().cos(), at.latitude_radians().cos());
+    (of / at).max(at / of).max(1.0)
 }
 
 /// The tolerance with the margin for measuring on a flat map about another place.
@@ -390,7 +399,9 @@ impl<'a> Cut<'a> {
         let (from, to) = (self.position(a), self.position(b));
         let (east, north) = offset(from, to);
         let sag = sag(method, from.latitude_radians(), east.hypot(north) * STRETCH);
-        from_piece(self.position(first), from, to) > slack(tolerance) + sag
+        // The bend is measured on the map about `from`, the distance on the one about the point.
+        let point = self.position(first);
+        from_piece(point, from, to) > slack(tolerance) + sag * apart(from, point)
     }
 
     /// The sum of squared errors of the new leg from `a` to `b` if it may be used, `None` if not.
@@ -504,7 +515,8 @@ impl<'a> Cut<'a> {
                 // No leg from `i` can go on once no direction passes all its points, or once one
                 // is further than a new leg of a route reaches.
                 if flat {
-                    let near = slack(tolerance);
+                    // A point is judged on the map about itself, the directions on this one.
+                    let near = slack(tolerance) * apart(self.position(i), self.position(j));
                     if route.is_some() && out_of_reach(distance, near) {
                         break;
                     }

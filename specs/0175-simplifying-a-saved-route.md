@@ -89,8 +89,12 @@ early) takes 0.02 s.
 Refusing a count that is too low takes longer than meeting one, since the search has to try every tolerance:
 17 s for 2,000 points to 5, where the fewest is 11.
 
-These figures are for a line that stays below 75° of latitude. Above it there is no early stop, and a route
-of 2,000 points takes about a minute to cut to 250 (#679).
+These figures are for a line that stays below 75° of latitude. The early stop holds up to 84°, with a
+margin for how much the flat maps about two places differ there. Above 84° there is none: a new leg can
+reach a latitude where the map about its end is too far wrong to rule anything out, and no boat's route
+goes there but over the ice.
+Measured on 2026-12-30 on a 4-core x86 cloud machine, release build: a coastal route of 2,000 points cut to
+250 took 0.8 s at 40°, 0.7 s at 76° and 1.0 s at 83°.
 
 ## Acceptance criteria
 
@@ -111,6 +115,9 @@ of 2,000 points takes about a minute to cut to 250 (#679).
    than 100 km.
 10. **Given** any route of rhumb and great circle legs, **then** the early stop changes no result (property,
    against the search without it).
+11. **Given** a route or a track between 75° and 84° of latitude, **then** `route::simplify` stops early as
+    it does below 75°.
+12. **Given** such a line, **then** the result is the one without the early stop (property).
 
 ## Design
 
@@ -161,10 +168,10 @@ Ordered by cost of changing later. Merging accepts them as written.
 | --- | --- | --- |
 | 1 to 8 | `crates/route/src/library/tests/simplified.rs` | unit |
 | 1, 2, 6 to 8 | `crates/engine/tests/library.rs` | integration |
-| 9, 10 | `route::simplify::tests` | property |
+| 9 to 12 | `route::simplify::tests` | property |
 
 ## Out of scope
 
 - Checking the new legs against land and depth: #667.
-- The same speed above 75° of latitude: #679.
+- Stopping early above 84° of latitude: not wanted (see Speed).
 - Simplifying and re-timing a weather route: #655.
