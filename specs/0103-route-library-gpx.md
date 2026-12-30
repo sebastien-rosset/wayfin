@@ -3,7 +3,7 @@
 - **Charter job:** Plan
 - **Owner:** product owner
 - **Decision records:** ADR-0032, ADR-0033, ADR-0003, ADR-0014, ADR-0023, ADR-0030
-- **Issues:** #391
+- **Issues:** #391, #396
 - **Builds on:** SPEC-0086 (engine-api and the `cli` client)
 
 ## User story
@@ -24,6 +24,12 @@ blank, and names and notes hold only characters that XML allows.
 
 The first point has no leg. A route point has its own position and name, also when it came from a
 waypoint.
+
+**Kept for other tools.** The engine does nothing with these; a client reads and sets them, and they
+come back in an export. A waypoint and a route point have: elevation (m), time, symbol, type (both to
+200 characters), comment and links; a route point also a note. A route has type, comment and links.
+A comment and a route point's note are up to 10 000 characters. There are at most 16 links, each an
+address (not blank, to 2 000 characters), a text and a media type (both to 200, may be empty).
 
 ## Operations
 
@@ -49,11 +55,16 @@ on one line, without control characters.
 | --- | --- |
 | `wpt` with `lat`, `lon`, `name`, `desc` (else `cmt`) | waypoint: position, name, note |
 | `rte` with `name`, `desc` | route: name, note |
-| `rtept` with `lat`, `lon`, `name` | route point |
+| `rtept` with `lat`, `lon`, `name`, `desc` | route point: position, name, its note |
+| `ele`, `time`, `sym`, `type`, `cmt`, `link` | the fields kept for other tools; a `url` and `urlname` of 1.0 are a link |
 | `extensions`, namespace `urn:x-marine:gpx:1` | the ids, the link of a point to its waypoint, the leg settings |
 
-Another tool may drop the extensions; what is lost then is the ids, the links and the leg settings.
-`desc` of a route point is not kept. A file written has positions as they are kept, not rounded, longitudes from
+Another tool may drop the extensions; what is lost then is the ids, the waypoint links and the leg
+settings. A kept field that is over its limit or cannot be read (an elevation that is no number, a
+time that is no date and time) is left out and counted as not kept; the rest of the thing is taken.
+A time is read with any fraction of a second and any offset, and written in UTC to the millisecond.
+Not kept, and counted: `src`, `number`, `magvar`, `geoidheight`, the fix fields of a waypoint, and
+the elements of other tools inside `extensions`. A file written has positions as they are kept, not rounded, longitudes from
 -180 up to 180, and `creator="engine"`.
 
 ## Acceptance criteria
@@ -96,6 +107,14 @@ Another tool may drop the extensions; what is lost then is the ids, the links an
     `library.db-wal` and `library.db-shm` are removed.
 14. **Given** the `cli` commands, **then** import, the two lists, export and delete do what the
     operations do, and a failure ends the command with a failure.
+15. **Given** a file with the fields kept for other tools on waypoints, routes and route points,
+    **when** it is imported, saved, exported and imported into an empty library, **then** they are the
+    same, also after the library is opened again and on an active course.
+16. **Given** such a field that is over its limit or cannot be read, **then** the thing is imported
+    without it and it is counted as not kept; **given** it in a save, **then** the save is refused and
+    says which field.
+17. **Given** two waypoints or routes of a file that differ only in such a field, **then** both are
+    added.
 
 ## Storage
 
@@ -133,6 +152,10 @@ Ordered by cost of changing later. Merging accepts them as written.
 5. **No migration before pre-release (ADR-0030).** A new schema version makes an old library unreadable
    to the engine: export before updating. Alternative: migrate from the start, against that record.
    Cost if wrong: routes a tester has to import again.
+6a. **The standard GPX fields are kept; other tools' extensions are not.** The extensions are XML of
+   any shape and size that the engine would have to hold and write back without understanding.
+   Alternative: keep each as text, with a size limit. Cost if wrong: colours and display hints of
+   other tools are lost on a round trip.
 6. **The limits** (names 200, notes 10 000, 10 000 points a route, files 100 MB and 100 000 points) are
    far above any passage and keep a hostile file from filling the card.
 
@@ -149,6 +172,6 @@ Ordered by cost of changing later. Merging accepts them as written.
 ## Out of scope
 
 - Tracks: #344. The active route and *go to*: #392. Routes received from devices: #257.
-- IEC 61174 RTZ: #395. Other GPX fields, such as symbols: #396. A route's routing profile: #397.
+- IEC 61174 RTZ: #395. A route's routing profile: #397.
 - Undo and sync: #398. The library over the network and what a remote client may do: #311, #317.
 - Route check against the chart and a route editor on screen: they come with charts and a head.

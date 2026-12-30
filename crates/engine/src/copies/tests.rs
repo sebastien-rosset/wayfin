@@ -13,6 +13,7 @@ use super::*;
 
 fn waypoint(name: &str) -> Waypoint {
     Waypoint {
+        extras: Default::default(),
         name: name.to_owned(),
         position: Position::from_degrees(1.0, 2.0).expect("position"),
         note: String::new(),

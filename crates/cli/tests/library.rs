@@ -156,7 +156,7 @@ fn a_name_cannot_write_to_the_terminal() {
 fn an_import_says_only_what_there_is_to_say() {
     let data = directory("report");
     let file = data.join("in.gpx");
-    let with_more = FILE.replace("<name>Buoy</name>", "<name>Buoy</name><sym>Flag</sym>");
+    let with_more = FILE.replace("<name>Buoy</name>", "<name>Buoy</name><src>chart</src>");
     std::fs::write(&file, with_more).expect("write");
     let file = file.to_str().expect("UTF-8");
     let first = done(&data, &["import", file]);

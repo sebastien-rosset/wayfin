@@ -9,6 +9,7 @@ use engine_api::{
 };
 use geodesy::{Leg as Line, LegKind};
 
+use crate::extras;
 use crate::margins::kind_name;
 use crate::simplify::{self, Point};
 
@@ -20,7 +21,7 @@ pub const MAX_NOTE: usize = 10_000;
 pub const MAX_POINTS: usize = 10_000;
 
 /// Whether XML can carry the text: GPX is how it leaves (SPEC-0103).
-fn writable(text: &str) -> bool {
+pub(crate) fn writable(text: &str) -> bool {
     text.chars().all(|c| {
         matches!(c, '\t' | '\n' | '\r') || (c >= ' ' && !matches!(c, '\u{fffe}' | '\u{ffff}'))
     })
@@ -53,7 +54,10 @@ fn distance(value: Option<f64>, field: &'static str) -> Result<(), Invalid> {
 /// The first field that is outside the limits of SPEC-0103.
 pub fn check_waypoint(waypoint: &Waypoint) -> Result<(), Invalid> {
     name(&waypoint.name)?;
-    text(&waypoint.note, MAX_NOTE, "note")
+    text(&waypoint.note, MAX_NOTE, "note")?;
+    extras::check(&waypoint.extras)?;
+    // A waypoint's note is its own.
+    text(&waypoint.extras.note, 0, "point note")
 }
 
 /// Whether a route may be saved.
@@ -64,6 +68,14 @@ pub fn check_waypoint(waypoint: &Waypoint) -> Result<(), Invalid> {
 pub fn check_route(route: &Route) -> Result<(), Invalid> {
     name(&route.name)?;
     text(&route.note, MAX_NOTE, "note")?;
+    extras::check(&route.extras)?;
+    // A route has a class, a comment and links, and nothing of a place.
+    let of_a_place = &route.extras;
+    if of_a_place.elevation.is_some() || of_a_place.time.is_some() {
+        return Err(Invalid("elevation or time of a route"));
+    }
+    text(&of_a_place.symbol, 0, "symbol")?;
+    text(&of_a_place.note, 0, "point note")?;
     if route.points.is_empty() || route.points.len() > MAX_POINTS {
         return Err(Invalid("points"));
     }
@@ -90,6 +102,7 @@ pub fn check_route(route: &Route) -> Result<(), Invalid> {
         text(&point.name, MAX_NAME, "point name")?;
         distance(point.leg.arrival_radius, "arrival radius")?;
         distance(point.leg.cross_track_limit, "cross-track limit")?;
+        extras::check(&point.extras)?;
     }
     Ok(())
 }
@@ -259,6 +272,7 @@ fn simplified_where(
         route: Route {
             name: saved.data.name.clone(),
             note: saved.data.note.clone(),
+            extras: saved.data.extras.clone(),
             points: kept
                 .iter()
                 .enumerate()

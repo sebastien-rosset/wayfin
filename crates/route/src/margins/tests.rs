@@ -44,6 +44,7 @@ fn route(of: [Option<LegMargins>; 3]) -> Route {
         .into_iter()
         .zip([-122.3, -122.2, -122.1])
         .map(|(margins, longitude)| RoutePoint {
+            extras: Default::default(),
             position: place(longitude),
             name: String::new(),
             waypoint: None,
@@ -52,6 +53,7 @@ fn route(of: [Option<LegMargins>; 3]) -> Route {
         })
         .collect();
     Route {
+        extras: Default::default(),
         name: "Out".to_owned(),
         note: String::new(),
         points,

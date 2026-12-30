@@ -6,10 +6,13 @@ use quick_xml::events::{BytesStart, Event};
 use quick_xml::name::{Namespace, ResolveResult};
 use quick_xml::reader::NsReader;
 
-use super::{Document, Item, MAX_BYTES, MAX_FILE_POINTS, NAMESPACE, Refused};
+use super::{Document, Item, MAX_BYTES, MAX_FILE_POINTS, NAMESPACE, Refused, time};
+use crate::extras;
 use crate::library::{MAX_POINTS, check_route, check_waypoint};
 use crate::margins::{set_named, warning};
-use engine_api::{Id, Leg, LegMargins, LegMethod, MAX_FINDINGS, Route, RoutePoint, Waypoint};
+use engine_api::{
+    Extras, Id, Leg, LegMargins, LegMethod, Link, MAX_FINDINGS, Route, RoutePoint, Waypoint,
+};
 
 /// The most elements inside one another.
 const MAX_DEPTH: usize = 64;
@@ -29,11 +32,42 @@ enum Tag {
     Name,
     Desc,
     Cmt,
+    Ele,
+    Time,
+    Sym,
+    Type,
+    Link,
+    LinkText,
+    LinkType,
+    Url,
+    UrlName,
     OwnId,
     OwnWaypoint,
     Margins,
     /// An element of which only the content is not wanted.
     Other,
+}
+
+impl Tag {
+    /// Whether the text inside is kept.
+    fn holds_text(self) -> bool {
+        matches!(
+            self,
+            Self::Name
+                | Self::Desc
+                | Self::Cmt
+                | Self::Ele
+                | Self::Time
+                | Self::Sym
+                | Self::Type
+                | Self::LinkText
+                | Self::LinkType
+                | Self::Url
+                | Self::UrlName
+                | Self::OwnId
+                | Self::OwnWaypoint
+        )
+    }
 }
 
 /// The waypoint, route or route point that is being read.
@@ -47,6 +81,28 @@ struct Fields {
     waypoint: Option<Id>,
     leg: Leg,
     margins: Option<LegMargins>,
+    extras: Extras,
+    url: String,
+    url_name: String,
+    /// Fields kept for other tools that could not be read.
+    unread: usize,
+}
+
+impl Fields {
+    /// The extras, without what may not be saved, which is counted in `dropped`.
+    fn extras(&mut self, dropped: &mut usize) -> Extras {
+        let mut extras = std::mem::take(&mut self.extras);
+        let href = std::mem::take(&mut self.url);
+        if !href.is_empty() {
+            extras.links.push(Link {
+                href,
+                text: std::mem::take(&mut self.url_name),
+                kind: String::new(),
+            });
+        }
+        *dropped += self.unread + extras::keep(&mut extras);
+        extras
+    }
 }
 
 #[derive(Debug, Default)]
@@ -152,9 +208,16 @@ impl Walk {
         }
         let parent = self.open.last().copied();
         // Attributes are looked at on every element, so that a malformed one is refused.
-        let [lat, lon, method, radius, limit] = attributes(
+        let [lat, lon, method, radius, limit, href] = attributes(
             start,
-            ["lat", "lon", "method", "arrivalRadius", "crossTrackLimit"],
+            [
+                "lat",
+                "lon",
+                "method",
+                "arrivalRadius",
+                "crossTrackLimit",
+                "href",
+            ],
         )?;
         let tag = match (parent, local) {
             (None, "gpx") => {
@@ -195,8 +258,33 @@ impl Walk {
                 Tag::Other
             }
             (Some(Tag::Wpt | Tag::Rte), "name") | (Some(Tag::Rtept), "name") => Tag::Name,
-            (Some(Tag::Wpt | Tag::Rte), "desc") => Tag::Desc,
-            (Some(Tag::Wpt), "cmt") => Tag::Cmt,
+            (Some(Tag::Wpt | Tag::Rte | Tag::Rtept), "desc") => Tag::Desc,
+            (Some(Tag::Wpt | Tag::Rte | Tag::Rtept), "cmt") => Tag::Cmt,
+            (Some(Tag::Wpt | Tag::Rtept), "ele") => Tag::Ele,
+            (Some(Tag::Wpt | Tag::Rtept), "time") => Tag::Time,
+            (Some(Tag::Wpt | Tag::Rtept), "sym") => Tag::Sym,
+            (Some(Tag::Wpt | Tag::Rte | Tag::Rtept), "type") => Tag::Type,
+            (Some(Tag::Wpt | Tag::Rte | Tag::Rtept), "link") => {
+                // One that cannot be kept is not held at all: a file may have millions.
+                let href = href.unwrap_or_default();
+                if self.fields().extras.links.len() < extras::MAX_LINKS
+                    && extras::address_fits(&href)
+                {
+                    self.fields().extras.links.push(Link {
+                        href,
+                        ..Link::default()
+                    });
+                    Tag::Link
+                } else {
+                    self.document.dropped += 1;
+                    Tag::Other
+                }
+            }
+            // GPX 1.0 has one link, as two elements.
+            (Some(Tag::Wpt | Tag::Rte | Tag::Rtept), "url") => Tag::Url,
+            (Some(Tag::Wpt | Tag::Rte | Tag::Rtept), "urlname") => Tag::UrlName,
+            (Some(Tag::Link), "text") => Tag::LinkText,
+            (Some(Tag::Link), "type") => Tag::LinkType,
             (Some(Tag::Wpt | Tag::Rte | Tag::Rtept), "extensions") => Tag::Extensions,
             (Some(Tag::Extensions), "id") if own && !self.in_point() => Tag::OwnId,
             (Some(Tag::Extensions), "waypoint") if own && self.in_point() => Tag::OwnWaypoint,
@@ -245,10 +333,7 @@ impl Walk {
             }
             _ => Tag::Other,
         };
-        if matches!(
-            tag,
-            Tag::Name | Tag::Desc | Tag::Cmt | Tag::OwnId | Tag::OwnWaypoint
-        ) {
+        if tag.holds_text() {
             self.text.clear();
         }
         self.open.push(tag);
@@ -264,9 +349,7 @@ impl Walk {
             return Err(bad("a character that XML does not allow"));
         }
         match self.open.last() {
-            Some(Tag::Name | Tag::Desc | Tag::Cmt | Tag::OwnId | Tag::OwnWaypoint) => {
-                self.text.push_str(text);
-            }
+            Some(tag) if tag.holds_text() => self.text.push_str(text),
             None if !text.trim_start_matches('\u{feff}').trim().is_empty() => {
                 return Err(bad("text outside the root"));
             }
@@ -295,6 +378,28 @@ impl Walk {
             Tag::Name => self.fields().name = text,
             Tag::Desc => self.fields().desc = Some(text),
             Tag::Cmt => self.fields().cmt = Some(text),
+            Tag::Ele => match text.trim().parse() {
+                Ok(metres) => self.fields().extras.elevation = Some(metres),
+                Err(_) => self.fields().unread += 1,
+            },
+            Tag::Time => match time::millis(&text) {
+                Some(at) => self.fields().extras.time = Some(at),
+                None => self.fields().unread += 1,
+            },
+            Tag::Sym => self.fields().extras.symbol = text,
+            Tag::Type => self.fields().extras.kind = text,
+            Tag::LinkText => {
+                if let Some(link) = self.fields().extras.links.last_mut() {
+                    link.text = text;
+                }
+            }
+            Tag::LinkType => {
+                if let Some(link) = self.fields().extras.links.last_mut() {
+                    link.kind = text;
+                }
+            }
+            Tag::Url => self.fields().url = text,
+            Tag::UrlName => self.fields().url_name = text,
             Tag::OwnId => self.fields().id = Id::parse(text.trim()),
             Tag::OwnWaypoint => self.point.waypoint = Id::parse(text.trim()),
             Tag::Wpt => self.take_waypoint(),
@@ -306,20 +411,28 @@ impl Walk {
     }
 
     fn take_waypoint(&mut self) {
-        let fields = std::mem::take(&mut self.waypoint);
+        let mut fields = std::mem::take(&mut self.waypoint);
         let number = self.waypoints_seen;
-        // The comment stands for the note only where there is no description.
-        if fields.desc.is_some() && fields.cmt.is_some() {
-            self.document.dropped += 1;
-        }
         let Some(position) = fields.position else {
             self.skip(format!("waypoint {number}: no usable position"));
             return;
         };
+        let mut extras = fields.extras(&mut self.document.dropped);
+        // The comment stands for the note only where there is no description.
+        let cmt = fields.cmt.unwrap_or_default();
+        let note = match fields.desc {
+            Some(desc) => {
+                extras.comment = cmt;
+                self.document.dropped += extras::keep(&mut extras);
+                desc
+            }
+            None => cmt,
+        };
         let data = Waypoint {
             name: named(fields.name, "Waypoint", number),
             position,
-            note: fields.desc.or(fields.cmt).unwrap_or_default(),
+            note,
+            extras,
         };
         match check_waypoint(&data) {
             Ok(()) => self.document.waypoints.push(Item {
@@ -331,7 +444,7 @@ impl Walk {
     }
 
     fn take_point(&mut self) {
-        let fields = std::mem::take(&mut self.point);
+        let mut fields = std::mem::take(&mut self.point);
         let Some(position) = fields.position else {
             self.broken = Some("a point has no usable position");
             return;
@@ -345,23 +458,32 @@ impl Walk {
         } else {
             fields.leg
         };
-        let margins = fields.margins.filter(|_| !self.points.is_empty());
+        let margins = fields.margins.take().filter(|_| !self.points.is_empty());
+        let mut extras = fields.extras(&mut self.document.dropped);
+        extras.comment = fields.cmt.unwrap_or_default();
+        extras.note = fields.desc.unwrap_or_default();
+        self.document.dropped += extras::keep(&mut extras);
         self.points.push(RoutePoint {
             position,
             name: fields.name,
             waypoint: fields.waypoint,
             leg,
             margins,
+            extras,
         });
     }
 
     fn take_route(&mut self) {
-        let fields = std::mem::take(&mut self.route);
+        let mut fields = std::mem::take(&mut self.route);
         let number = self.routes_seen;
+        let mut extras = fields.extras(&mut self.document.dropped);
+        extras.comment = fields.cmt.take().unwrap_or_default();
+        self.document.dropped += extras::keep(&mut extras);
         let data = Route {
             name: named(fields.name, "Route", number),
             note: fields.desc.unwrap_or_default(),
             points: std::mem::take(&mut self.points),
+            extras,
         };
         let checked = match self.broken.take() {
             Some(why) => Err(why.to_owned()),

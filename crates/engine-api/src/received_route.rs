@@ -60,6 +60,7 @@ impl ReceivedRoute {
             .iter()
             .map(|point| {
                 Some(RoutePoint {
+                    extras: Default::default(),
                     position: point.position?,
                     name: point.name.clone(),
                     waypoint: None,
@@ -69,6 +70,7 @@ impl ReceivedRoute {
             })
             .collect::<Option<_>>()?;
         (!points.is_empty()).then(|| Route {
+            extras: Default::default(),
             name: self
                 .name
                 .clone()

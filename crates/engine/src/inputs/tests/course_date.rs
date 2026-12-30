@@ -25,6 +25,7 @@ fn followed(computer: i64) -> (Option<i64>, Option<i64>) {
     p.set_built(BUILT);
     p.set_computer_clock(computer, ms(0));
     let point = |latitude| RoutePoint {
+        extras: Default::default(),
         position: Position::from_degrees(latitude, 11.5).expect("a position"),
         name: String::new(),
         waypoint: None,
@@ -35,6 +36,7 @@ fn followed(computer: i64) -> (Option<i64>, Option<i64>) {
         id: Id::parse(&"a".repeat(32)).expect("an id"),
         revision: 1,
         data: Route {
+            extras: Default::default(),
             name: "North".to_owned(),
             note: String::new(),
             points: vec![point(48.2), point(48.3)],

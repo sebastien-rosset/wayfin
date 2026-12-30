@@ -129,6 +129,7 @@ fn a_track_is_added_renamed_exported_and_deleted() {
     // Everything is waypoints and routes; a track is asked for.
     library
         .add_waypoint(&Waypoint {
+            extras: Default::default(),
             name: "Buoy".to_owned(),
             position: point(48.0, 0).position,
             note: String::new(),

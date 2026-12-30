@@ -57,6 +57,36 @@ pub struct Leg {
     pub cross_track_limit: Option<f64>,
 }
 
+/// A link to a page or a file about a thing.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Link {
+    /// Where it points.
+    pub href: String,
+    /// What it is called; may be empty.
+    pub text: String,
+    /// Its media type; may be empty.
+    pub kind: String,
+}
+
+/// What is kept of a thing for other tools (SPEC-0103). The engine does nothing with it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Extras {
+    /// Elevation in metres. Not on a route.
+    pub elevation: Option<f64>,
+    /// When it was made or seen, in milliseconds since 1970-01-01 UTC. Not on a route.
+    pub time: Option<i64>,
+    /// The name of its symbol; may be empty. Not on a route.
+    pub symbol: String,
+    /// Its class, as the user or the tool sorts things; may be empty.
+    pub kind: String,
+    /// A comment beside the note; may be empty.
+    pub comment: String,
+    /// The note of a route point; may be empty. A waypoint and a route have their own.
+    pub note: String,
+    /// Links about it.
+    pub links: Vec<Link>,
+}
+
 /// What a waypoint holds.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Waypoint {
@@ -66,6 +96,8 @@ pub struct Waypoint {
     pub position: Position,
     /// What the user wrote about it.
     pub note: String,
+    /// What is kept for other tools.
+    pub extras: Extras,
 }
 
 /// One point of a route.
@@ -82,6 +114,8 @@ pub struct RoutePoint {
     /// The margins of that leg, where a route check or the router gave them; none for a leg
     /// drawn by hand (SPEC-0203, criterion 14).
     pub margins: Option<LegMargins>,
+    /// What is kept for other tools.
+    pub extras: Extras,
 }
 
 /// The set that a leg is judged by and where it does not keep a wanted margin, as they are kept
@@ -114,6 +148,8 @@ pub struct Route {
     pub note: String,
     /// Its points in order.
     pub points: Vec<RoutePoint>,
+    /// What is kept for other tools: its class, comment and links.
+    pub extras: Extras,
 }
 
 /// Where the boat was.

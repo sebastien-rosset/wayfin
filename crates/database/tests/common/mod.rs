@@ -18,6 +18,7 @@ fn at(latitude: f64, longitude: f64) -> Position {
 
 pub fn waypoint(name: &str, latitude: f64, longitude: f64) -> Waypoint {
     Waypoint {
+        extras: Default::default(),
         name: name.to_owned(),
         position: at(latitude, longitude),
         note: String::new(),
@@ -26,11 +27,13 @@ pub fn waypoint(name: &str, latitude: f64, longitude: f64) -> Waypoint {
 
 pub fn route(name: &str, points: &[(f64, f64)]) -> Route {
     Route {
+        extras: Default::default(),
         name: name.to_owned(),
         note: String::new(),
         points: points
             .iter()
             .map(|&(latitude, longitude)| RoutePoint {
+                extras: Default::default(),
                 position: at(latitude, longitude),
                 name: String::new(),
                 waypoint: None,
