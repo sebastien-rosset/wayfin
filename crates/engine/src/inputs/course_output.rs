@@ -206,7 +206,7 @@ impl Default for CourseOutput {
     }
 }
 
-fn identity() -> Identity {
+pub(super) fn identity() -> Identity {
     Identity {
         kind: OUTPUT_STOPPED.into(),
         subject: Subject::OwnVessel,
@@ -402,6 +402,13 @@ impl CourseOutput {
         self.failed = self.failed.filter(holds);
         self.trouble = self.trouble.filter(holds);
         let stopped = self.orphaned || self.replayed || self.trouble.is_some();
+        if alerts.restored(&identity()) {
+            // Judged once there has been time for the trouble to show again (SPEC-0214).
+            if !stopped && now.since(alerts.restored_at()) < TROUBLE_HOLDS {
+                return;
+            }
+            self.cautioned = !stopped;
+        }
         if stopped == self.cautioned {
             return;
         }

@@ -25,6 +25,7 @@
 
 mod actions;
 mod active_course;
+mod alert_log;
 mod anchor;
 mod charts;
 mod config;
@@ -104,6 +105,12 @@ pub fn chart_library(
 /// changes nothing, and works beside an engine that writes them.
 pub fn values(data: &Path) -> impl engine_api::KeptValues + std::fmt::Debug + use<> {
     values::Kept::new(data)
+}
+
+/// The history of the alerts of a data directory (SPEC-0214). It starts no connection, changes
+/// nothing, and works beside an engine that writes it.
+pub fn alert_history(data: &Path) -> impl engine_api::AlertHistory + std::fmt::Debug + use<> {
+    alert_log::History::new(data)
 }
 
 /// The magnetic variation at any place and date (SPEC-0148), from the model of a data directory. It

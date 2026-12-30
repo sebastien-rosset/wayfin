@@ -194,6 +194,7 @@ dependencies = [
  "geodesy",
  "route",
  "rusqlite",
+ "serde_json",
 ]
 
 [[package]]

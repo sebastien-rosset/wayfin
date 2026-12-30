@@ -44,6 +44,7 @@ fn stopped() -> Handle {
         // Nobody takes what is asked.
         asks: std::sync::mpsc::channel().0,
         origin: Instant::now(),
+        base: Duration::ZERO,
         shared: Arc::new(Mutex::new(shared)),
         zones: local_time::Zones::load(&std::env::temp_dir().join("no-such-directory")).0,
         magnetic: magnetic::Store::load(&std::env::temp_dir().join("no-such-directory")).0,

@@ -98,6 +98,8 @@ struct Watched {
     seen: Monotonic,
     /// The numbers are new: the next value is assessed with no delay.
     changed: bool,
+    /// When its first value was there.
+    first: Option<Monotonic>,
     not_a_number: bool,
     /// The alerts that may be live.
     raised: bool,
@@ -140,6 +142,7 @@ impl Watched {
             back: None,
             seen: now,
             changed: false,
+            first: None,
             not_a_number: false,
             raised: false,
             blind: false,
@@ -227,6 +230,17 @@ impl Watched {
             }
         };
         let at_once = std::mem::take(&mut self.changed);
+        let first = *self.first.get_or_insert(now);
+        // Restored and not past it, it is not said again. A rate cannot be judged before there are
+        // values from as long as it is taken over.
+        let restored = self.raised && alerts.restored(&identity(LIMIT, &self.limit.name));
+        let too_early = matches!(self.limit.bound, Bound::Falls { over, .. }
+            | Bound::Rises { over, .. } if now.since(first) < over);
+        if restored && too_early && !past {
+            self.past = None;
+            self.back = None;
+            return;
+        }
         self.past = past.then(|| self.past.unwrap_or(now));
         self.back = back.then(|| self.back.unwrap_or(now));
         let lasted = |since: Option<Monotonic>| {
@@ -235,7 +249,8 @@ impl Watched {
         // After new numbers, anything that is not past them ends it.
         if self.raised && (lasted(self.back) || at_once && !past) {
             self.end(alerts, now);
-        } else if self.raised || lasted(self.past) {
+        } else if (self.raised || lasted(self.past)) && !(restored && !past && self.back.is_some())
+        {
             self.raise(values, alerts, now);
         }
     }
@@ -321,7 +336,9 @@ impl Monitor {
                     watched.told = None;
                 }
                 None => {
-                    let watched = Watched::new(limit.clone(), now);
+                    let mut watched = Watched::new(limit.clone(), now);
+                    watched.raised = alerts.restored(&identity(LIMIT, &limit.name));
+                    watched.blind = alerts.restored(&identity(BLIND, &limit.name));
                     self.watched.insert(limit.name.clone(), watched);
                 }
             }
@@ -350,6 +367,25 @@ impl Monitor {
         };
         for gone in self.unread.iter().filter(|s| !unread.contains(s)) {
             alerts.end(&of(gone), now);
+        }
+        // A restored alert of a limit that is no longer there is over.
+        if !folder {
+            let gone: Vec<Identity> = alerts
+                .cell()
+                .load()
+                .iter()
+                .map(|alert| &alert.identity)
+                .filter(|identity| identity.origin == ORIGIN && alerts.restored(identity))
+                .filter(|identity| {
+                    let known = matches!(&identity.subject, Subject::Instance(name)
+                        if self.watched.contains_key(&**name));
+                    !known && !unread.contains(&identity.subject)
+                })
+                .cloned()
+                .collect();
+            for identity in gone {
+                alerts.end(&identity, now);
+            }
         }
         for new in unread.iter().filter(|s| !self.unread.contains(s)) {
             let raise = Raise {
