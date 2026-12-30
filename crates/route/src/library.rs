@@ -156,7 +156,8 @@ pub fn simplified_checked(
         let found = simplified_where(saved, &asked, &mut |a, b| !refused.contains(&(a, b)));
         let found = match found {
             Ok(found) => found,
-            Err(LibraryError::CannotFit { .. }) if !too_few => {
+            // Only a count can fail to fit, so this is met once: a tolerance always fits.
+            Err(LibraryError::CannotFit { .. }) => {
                 too_few = true;
                 asked.fit = Fit::Within(f64::INFINITY);
                 continue;

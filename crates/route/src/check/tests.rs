@@ -1442,4 +1442,19 @@ fn a_shortcut_takes_on_nothing_that_the_legs_it_replaces_were_clear_of() {
     assert!(may(with([area(Class::CautionArea)]), 0.0));
     // A note of another kind than those of the rules does not hold a shortcut back.
     assert!(may(sea("B", 20.0, 4), 500.0));
+    // Nor does one that only the shortcut has: a patch of a poor survey on the straight line.
+    let mut patch = sea("C", 20.0, 4);
+    for part in &mut patch {
+        part.shape = square(900.0, -100.0, 1100.0, 100.0);
+    }
+    let straight = check(&line(0.0), &LIMITS, &Chart(with(patch.clone()))).unwrap();
+    assert!(
+        straight
+            .findings
+            .iter()
+            .any(|f| f.kind == FindingKind::LowQuality),
+        "{:?}",
+        straight.findings
+    );
+    assert!(may(with(patch), 500.0));
 }
