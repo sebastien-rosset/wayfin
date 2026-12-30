@@ -8,8 +8,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use chart::model::{Behind, Cell, Header, Staleness, Value};
 use database::chart::{Charts, Sources};
 use engine_api::{
-    ChartChange, ChartImportError, ChartImported, ChartOutcome, ChartQueryError, ChartRead,
+    ChartChange, ChartImportError, ChartImported, ChartOutcome, ChartQueryError, ChartRead, Stop,
 };
+#[cfg(unix)]
+use engine_api::{ChartPermit, PermitError, PermitImported, PermitState};
 
 struct Dir(PathBuf);
 
@@ -88,10 +90,17 @@ fn a_compiler_that_is_not_there_is_said() {
     let dir = Dir::new();
     let missing = dir.0.join("no-compiler");
     let mut library = engine::chart_library(&dir.0, Some(&missing));
+    let stop = Stop::default();
     assert!(matches!(
-        library.add_set(&dir.0),
+        library.add_set(&dir.0, &mut |_| {}, &stop),
         Err(ChartImportError::NoCompiler(_))
     ));
+    // SPEC-0198, criterion 9: a stop told before the call runs no compiler.
+    stop.stop();
+    assert_eq!(
+        library.add_set(&dir.0, &mut |_| {}, &stop),
+        Err(ChartImportError::Cancelled { done: vec![] })
+    );
 }
 
 #[cfg(unix)]
@@ -101,7 +110,11 @@ mod with_a_stand_in {
     fn add(set: &str) -> Result<Vec<ChartImported>, ChartImportError> {
         let dir = Dir::new();
         let compiler = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/stand-in-compiler.sh");
-        engine::chart_library(&dir.0, Some(&compiler)).add_set(&dir.0.join(set))
+        engine::chart_library(&dir.0, Some(&compiler)).add_set(
+            &dir.0.join(set),
+            &mut |_| {},
+            &Stop::default(),
+        )
     }
 
     fn a() -> ChartImported {
@@ -151,6 +164,107 @@ mod with_a_stand_in {
             matches!(&stopped, Err(ChartImportError::Stopped { done, .. }) if done.is_empty()),
             "{stopped:?}"
         );
+        assert!(began.elapsed() < std::time::Duration::from_secs(20));
+    }
+
+    #[test]
+    fn permits_are_asked_of_the_compiler() {
+        // SPEC-0218, criteria 1 and 2.
+        let dir = Dir::new();
+        let compiler = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/stand-in-compiler.sh");
+        let mut library = engine::chart_library(&dir.0, Some(&compiler));
+        assert_eq!(library.user_permit(), Ok(Some("ABC".into())));
+        let permit = ChartPermit {
+            cell: "A".into(),
+            server: "PM".into(),
+            expires: (2026, 1, 2),
+            state: PermitState::Expired,
+        };
+        assert_eq!(library.permits(), Ok(vec![permit]));
+        let record = |cell: &str, refused: Option<&str>| PermitImported {
+            cell: cell.into(),
+            refused: refused.map(str::to_owned),
+        };
+        assert_eq!(
+            library.add_permits(Path::new("good")),
+            Ok(vec![record("A", None), record("B", Some("no good"))])
+        );
+        assert_eq!(
+            library.add_permits(Path::new("notes")),
+            Err(PermitError::NotAPermitFile("no list".into()))
+        );
+        assert_eq!(
+            library.add_permits(Path::new("unknown")),
+            Err(PermitError::Credentials("none".into()))
+        );
+        assert_eq!(
+            library.add_permits(Path::new("no-store")),
+            Err(PermitError::Store("damaged".into()))
+        );
+        // One that is cut short is not taken for a whole answer.
+        assert!(matches!(
+            library.add_permits(Path::new("cut")),
+            Err(PermitError::Stopped(_))
+        ));
+    }
+
+    #[test]
+    fn each_cell_is_told_as_it_is_done_and_the_import_can_be_stopped() {
+        // Criteria 8 and 9: the stand-in says one cell and then stays.
+        let dir = Dir::new();
+        let compiler = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/stand-in-compiler.sh");
+        let mut library = engine::chart_library(&dir.0, Some(&compiler));
+        let began = std::time::Instant::now();
+        let stop = Stop::default();
+        let mut told = Vec::new();
+        let stopped = library.add_set(
+            &dir.0.join("slow"),
+            &mut |cell| {
+                told.push(cell.clone());
+                stop.stop();
+            },
+            &stop,
+        );
+        assert_eq!(told, [a()]);
+        assert_eq!(
+            stopped,
+            Err(ChartImportError::Cancelled { done: vec![a()] })
+        );
+        assert!(began.elapsed() < std::time::Duration::from_secs(20));
+    }
+
+    #[test]
+    fn what_the_compiler_had_said_before_a_stop_is_done() {
+        // Criterion 9: three cells are in the store when the client stops at the first.
+        let dir = Dir::new();
+        let compiler = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/stand-in-compiler.sh");
+        let mut library = engine::chart_library(&dir.0, Some(&compiler));
+        let stop = Stop::default();
+        let stopped = library.add_set(&dir.0.join("slow-three"), &mut |_| stop.stop(), &stop);
+        assert_eq!(
+            stopped,
+            Err(ChartImportError::Cancelled {
+                done: vec![a(), a(), a()]
+            })
+        );
+    }
+
+    #[test]
+    fn a_compiler_that_hangs_can_be_stopped_from_another_thread() {
+        // Criterion 9.
+        let dir = Dir::new();
+        let compiler = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/stand-in-compiler.sh");
+        let mut library = engine::chart_library(&dir.0, Some(&compiler));
+        let began = std::time::Instant::now();
+        let stop = Stop::default();
+        let stopped = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                stop.stop();
+            });
+            library.add_set(&dir.0.join("hangs"), &mut |_| {}, &stop)
+        });
+        assert_eq!(stopped, Err(ChartImportError::Cancelled { done: vec![] }));
         assert!(began.elapsed() < std::time::Duration::from_secs(20));
     }
 

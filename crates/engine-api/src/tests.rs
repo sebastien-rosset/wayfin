@@ -376,3 +376,25 @@ fn a_time_that_is_written_is_read_back_and_no_other_date_is_taken() {
         assert_eq!(utc_millis(bad), None, "{bad}");
     }
 }
+
+#[test]
+fn a_cut_route_that_could_not_be_checked_says_why() {
+    // SPEC-0175, criterion 15.
+    use crate::{ChartQueryError, CheckedSimplifyError, LibraryError};
+    let library = LibraryError::CannotFit { fewest: 3 };
+    assert_eq!(
+        CheckedSimplifyError::Library(library.clone()).to_string(),
+        library.to_string()
+    );
+    assert_eq!(
+        CheckedSimplifyError::Chart(ChartQueryError::Stopped).to_string(),
+        ChartQueryError::Stopped.to_string()
+    );
+}
+
+#[test]
+fn a_stopped_import_says_how_far_it_got() {
+    // SPEC-0198, criterion 9.
+    let stopped = crate::ChartImportError::Cancelled { done: vec![] };
+    assert_eq!(stopped.to_string(), "the import was stopped after 0 cells");
+}

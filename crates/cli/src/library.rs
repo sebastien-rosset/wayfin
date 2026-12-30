@@ -162,9 +162,13 @@ pub fn run(data: &Path, command: &Command) -> Result<(), String> {
 
 /// What an import did, then what it left out or changed, a line each.
 fn write_report(out: &mut impl Write, report: &Report) -> io::Result<()> {
+    let tracks = match report.tracks {
+        0 => String::new(),
+        tracks => format!(", {}", count(tracks, "track")),
+    };
     writeln!(
         out,
-        "added: {}, {}",
+        "added: {}, {}{tracks}",
         count(report.waypoints, "waypoint"),
         count(report.routes, "route")
     )?;
@@ -180,9 +184,6 @@ fn write_report(out: &mut impl Write, report: &Report) -> io::Result<()> {
     }
     for why in &report.skipped {
         writeln!(out, "left out: {}", shown(why))?;
-    }
-    if report.tracks > 0 {
-        writeln!(out, "not kept: {}", count(report.tracks, "track"))?;
     }
     if report.dropped > 0 {
         writeln!(out, "not kept: {}", count(report.dropped, "other element"))?;

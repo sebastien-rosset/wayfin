@@ -948,6 +948,62 @@ fn look(
     false
 }
 
+/// Whether what the check only notes, and a shortcut is not to take on anew (SPEC-0175).
+const fn heeded(kind: &FindingKind) -> bool {
+    matches!(
+        kind,
+        FindingKind::Restricted
+            | FindingKind::LaneAngle
+            | FindingKind::TrafficZone
+            | FindingKind::OutsideChannel
+            | FindingKind::InFairway
+            | FindingKind::PortSideOfFairway
+            | FindingKind::NearScheme
+    )
+}
+
+/// Whether one leg from the first point of `replaced` to its last may take the place of its legs
+/// (SPEC-0175): nothing on it blocks, and it says nothing of the rules about a thing that none of
+/// them says of that thing.
+///
+/// # Errors
+///
+/// As [`check`].
+pub fn may_replace(
+    replaced: &[CheckPoint],
+    limits: &CheckLimits,
+    source: &dyn Source,
+) -> Result<bool, ChartQueryError> {
+    let (Some(&from), Some(&to)) = (replaced.first(), replaced.last()) else {
+        return Err(ChartQueryError::BadRequest);
+    };
+    let new = check(&[from, to], limits, source)?;
+    if !new.clear {
+        return Ok(false);
+    }
+    // One area to take care in is not another, so the thing counts as well as the kind.
+    let of = |finding: &Finding| {
+        (
+            discriminant(&finding.kind),
+            finding.cell.clone(),
+            finding.place,
+        )
+    };
+    let noted: Vec<_> = new
+        .findings
+        .iter()
+        .filter(|finding| heeded(&finding.kind))
+        .map(of)
+        .collect();
+    if noted.is_empty() {
+        return Ok(true);
+    }
+    let old = check(replaced, limits, source)?;
+    Ok(noted
+        .iter()
+        .all(|noted| old.findings.iter().any(|f| of(f) == *noted)))
+}
+
 /// Checks the line of points against the chart at the limits.
 ///
 /// # Errors

@@ -21,7 +21,7 @@ does not stop the engine (ADR-0006). It needs no running engine, only the data d
 | Operation | Does |
 | --- | --- |
 | `installed()` (`ChartRead`) | each stored cell with what SPEC-0191 gives of it: edition, update, issue date, scale, and whether it is behind; in the order of names |
-| `add_set(folder)` (`ChartChange`) | compiles the exchange set into the store (SPEC-0187) and answers for each cell |
+| `add_set(folder, progress, stop)` (`ChartChange`) | compiles the exchange set into the store (SPEC-0187), tells each cell's entry as it is done, can be stopped, and answers for each cell |
 | `remove(name)` (`ChartChange`) | removes a cell, and forgets a cancellation of it; says whether there was one |
 
 `add_set` answers with one entry a cell: its name, what became of it (added, replaced, older,
@@ -33,7 +33,12 @@ store cannot be used, or the compiler stops before it has finished. The last car
 the cells it had finished, which stay in the store; the cell it was at is as before (SPEC-0187,
 criterion 7).
 
-The call returns when the compiler has ended. Progress and cancelling are #790.
+The call returns when the compiler has ended or been stopped. It gives `progress` each cell's
+entry as soon as the compiler has said it, on the caller's thread, so a client that runs the call
+on a thread of its own can read the cells done so far. Once `stop` is told, from any thread, the
+engine ends the compiler within a second, whether or not it says anything, and `add_set` fails as
+cancelled with the entries of the cells done. Those cells stay in the store, and the cell the
+compiler was at is as before.
 
 ## The compiler as a process
 
@@ -59,6 +64,11 @@ is one line.
    reading it does not panic.
 7. **Given** the compiler itself and a set with a refused file, **then** its lines read back as the
    outcomes of the cells and it ends with the last line.
+8. **Given** an import that is running, **then** `progress` has each cell's entry before the
+   compiler has ended.
+9. **Given** a stop, **when** the compiler is at work or hangs, **then** it is ended and `add_set`
+   fails as cancelled with the cells done; **given** a stop told before the call, **then** the
+   compiler is not run.
 
 ## Design
 
@@ -72,11 +82,12 @@ None in `goals/budgets.toml`. Compile times are in SPEC-0187.
 
 Ordered by cost of changing later. Merging accepts them as written.
 
-1. **The call blocks until the set is compiled.** Alternative: a job with progress and cancel. A
-   library client runs it on its own thread; the job can be added around the same lines (#790).
+1. **The call blocks, and takes a progress function and a stop.** Alternative: a job object that
+   the engine holds and a client polls. A library client runs the call on its own thread, and a
+   head or a server can make a job of it.
 2. **No time or memory limit on the compiler.** A compiler that hangs blocks the caller, not the
-   engine. A limit short enough to be useful could stop a large set on a small computer. Cost if
-   wrong: a client waits until it is closed (#790 adds cancelling).
+   engine, until the caller stops it. A limit short enough to be useful could stop a large set on a small computer. Cost if
+   wrong: a client that never stops it waits.
 3. **The report is lines of text on the compiler's output.** Alternative: the engine compares the
    store before and after, which loses why a cell was refused and what was warned.
 4. **`add_set` reads a folder, not a zip file.** The NOAA downloads are zips; unpacking needs a
@@ -87,12 +98,11 @@ Ordered by cost of changing later. Merging accepts them as written.
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
 | 1, 5 | `crates/engine/tests/chart_library.rs` | integration |
-| 2 to 4 | `crates/engine/tests/chart_library.rs`, with a stand-in compiler | integration (Unix) |
+| 2 to 4, 8, 9 | `crates/engine/tests/chart_library.rs`, with a stand-in compiler | integration (Unix) |
 | 6 | `chart::report::tests`, fuzz target `report` | unit, property and fuzz |
 | 7 | `crates/chart-compiler/tests/report.rs` | integration |
 
 ## Out of scope
 
-- Progress and cancelling: #790.
 - Commands for this in the headless program, and any screen.
 - Downloading charts, and zip files.

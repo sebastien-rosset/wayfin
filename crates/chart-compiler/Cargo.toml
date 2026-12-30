@@ -20,6 +20,9 @@ flate2.workspace = true
 quick-xml.workspace = true
 aws-lc-rs.workspace = true
 x509-cert.workspace = true
+blowfish.workspace = true
+dsa.workspace = true
+toml.workspace = true
 
 [dev-dependencies]
 criterion.workspace = true

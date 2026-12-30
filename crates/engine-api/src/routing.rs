@@ -269,6 +269,7 @@ impl PlannedRoute {
             .map(|(index, point)| {
                 let leg = index.checked_sub(1);
                 RoutePoint {
+                    extras: Default::default(),
                     position: point.position,
                     name: String::new(),
                     waypoint: None,
@@ -366,13 +367,13 @@ pub enum Clearance {
     Marks,
 }
 
-/// A client's word to a solve that it is no longer wanted (SPEC-0206): given to the solve, and
-/// told from any thread.
+/// A client's word to long work, such as a solve (SPEC-0206) or a chart import (SPEC-0198), that
+/// it is no longer wanted: given to the work, and told from any thread.
 #[derive(Debug, Default)]
 pub struct Stop(AtomicBool);
 
 impl Stop {
-    /// Ends the solve that was given this.
+    /// Ends the work that was given this.
     pub fn stop(&self) {
         self.0.store(true, Ordering::Relaxed);
     }

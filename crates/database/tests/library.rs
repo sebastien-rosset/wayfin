@@ -11,7 +11,7 @@ use common::{directory, route, waypoint};
 use database::library::{BACKUP, FILE, Library};
 use engine_api::{
     FindingKind, Id, Invalid, LegMargins, LegMethod, LegSet, LegWarning, LibraryChange,
-    LibraryError, LibraryRead, Points, SavedCourse, SavedRoute,
+    LibraryError, LibraryRead, Link, Points, SavedCourse, SavedRoute, Times,
 };
 use geodesy::Distance;
 
@@ -446,4 +446,111 @@ fn the_margins_of_a_leg_are_there_when_opened_again() {
     assert_eq!(library.route(&saved.id).expect("get"), saved);
     assert_eq!(library.route(&saved.id).expect("get").data, plan);
     assert_eq!(library.active_course(), Ok(Some(course)));
+}
+
+#[test]
+fn what_is_kept_for_other_tools_is_saved_and_exported() {
+    // SPEC-0103, criteria 15 to 17.
+    let data = directory("extras");
+    let mut library = Library::open(&data).expect("open");
+    let mut mark = waypoint("Mark", 1.0, 2.0);
+    mark.extras.symbol = "Flag".to_owned();
+    mark.extras.elevation = Some(2.5);
+    mark.extras.links.push(Link {
+        href: "a".to_owned(),
+        ..Link::default()
+    });
+    let mut plan = route("Plan", &[(1.0, 2.0), (3.0, 4.0)]);
+    plan.extras.kind = "passage".to_owned();
+    plan.points[1].extras.note = "leave to port".to_owned();
+    let saved_mark = library.add_waypoint(&mark).expect("waypoint");
+    let saved_plan = library.add_route(&plan).expect("route");
+    library
+        .set_active_course(Some(&SavedCourse {
+            points: plan.points.clone(),
+            route: None,
+            index: 1,
+            leg_start: plan.points[0].position,
+            arrived: false,
+            short: false,
+            held: false,
+        }))
+        .expect("course");
+    drop(library);
+
+    let mut library = Library::open(&data).expect("open");
+    assert_eq!(library.waypoint(&saved_mark.id).expect("get").data, mark);
+    assert_eq!(library.route(&saved_plan.id).expect("get").data, plan);
+    let course = library.active_course().expect("read").expect("course");
+    assert_eq!(course.points, plan.points);
+
+    let file = library.export(&[], Times::default()).expect("export");
+    let other = directory("extras-other");
+    let mut other = Library::open(&other).expect("open");
+    other.import(file.as_bytes()).expect("import");
+    assert_eq!(other.waypoint(&saved_mark.id).expect("get").data, mark);
+    assert_eq!(other.route(&saved_plan.id).expect("get").data, plan);
+
+    // Replacing changes them, and one outside the limits is refused and named.
+    mark.extras.symbol = "Anchor".to_owned();
+    plan.extras.comment = "by night".to_owned();
+    library
+        .replace_waypoint(&saved_mark.id, 1, &mark, Points::Keep)
+        .expect("replace");
+    library
+        .replace_route(&saved_plan.id, 1, &plan)
+        .expect("replace");
+    assert_eq!(library.waypoint(&saved_mark.id).expect("get").data, mark);
+    assert_eq!(library.route(&saved_plan.id).expect("get").data, plan);
+    mark.extras.symbol = "x".repeat(201);
+    assert_eq!(
+        library.add_waypoint(&mark),
+        Err(LibraryError::Invalid(Invalid("symbol")))
+    );
+    plan.extras.elevation = Some(1.0);
+    assert!(matches!(
+        library.add_route(&plan),
+        Err(LibraryError::Invalid(_))
+    ));
+}
+
+#[test]
+fn waypoints_that_differ_only_in_what_is_kept_are_both_added() {
+    // SPEC-0103, criterion 17.
+    let data = directory("differ");
+    let mut library = Library::open(&data).expect("open");
+    let file = r#"<gpx version="1.1" creator="x" xmlns="http://www.topografix.com/GPX/1/1">
+        <wpt lat="1" lon="2"><name>n</name><sym>A</sym></wpt>
+        <wpt lat="1" lon="2"><name>n</name><sym>B</sym></wpt></gpx>"#;
+    library.import(file.as_bytes()).expect("import");
+    assert_eq!(library.waypoints().expect("list").len(), 2);
+}
+
+#[test]
+fn a_route_keeps_the_profile_it_names() {
+    // SPEC-0103, criterion 21.
+    let data = directory("profile");
+    let mut library = Library::open(&data).expect("open");
+    let mut plan = route("Plan", &[(1.0, 2.0), (3.0, 4.0)]);
+    // No file of this name is there, which the library does not mind.
+    plan.profile = Some("cruise".to_owned());
+    let saved = library.add_route(&plan).expect("route");
+    drop(library);
+    let mut library = Library::open(&data).expect("open");
+    assert_eq!(library.route(&saved.id).expect("get").data, plan);
+    plan.profile = Some("night_2".to_owned());
+    let next = library.replace_route(&saved.id, 1, &plan).expect("replace");
+    assert_eq!(library.route(&saved.id).expect("get"), next);
+    assert_eq!(next.data.profile.as_deref(), Some("night_2"));
+    plan.profile = None;
+    library.replace_route(&saved.id, 2, &plan).expect("replace");
+    assert_eq!(library.route(&saved.id).expect("get").data.profile, None);
+    for bad in ["", "a b", "../x"] {
+        plan.profile = Some(bad.to_owned());
+        assert_eq!(
+            library.add_route(&plan),
+            Err(LibraryError::Invalid(Invalid("routing profile"))),
+            "{bad}"
+        );
+    }
 }

@@ -1419,3 +1419,45 @@ fn a_scheme_far_off_is_noted_as_far_as_the_distance_to_keep() {
     assert!(noted(true));
     assert!(!noted(false));
 }
+
+#[test]
+fn a_shortcut_takes_on_nothing_that_the_legs_it_replaces_were_clear_of() {
+    // SPEC-0175, criterion 13. The line goes round, 500 m north, of a place 1 km along.
+    let line = |north: f64| {
+        [(0.0, 0.0), (1000.0, north), (2000.0, 0.0)].map(|(x, y)| CheckPoint {
+            position: at(x, y),
+            method: LegMethod::Rhumb,
+            set: None,
+        })
+    };
+    let area = |class| thing("B", class, square(900.0, -100.0, 1100.0, 100.0));
+    let may =
+        |things: Vec<Thing>, north| may_replace(&line(north), &LIMITS, &Chart(things)).unwrap();
+    assert!(may(with([]), 500.0));
+    // What blocks, and what is only noted.
+    for class in [Class::Land, Class::CautionArea] {
+        assert!(!may(with([area(class)]), 500.0), "{class:?}");
+    }
+    // The line itself is in the area to take care in, so the shortcut takes on nothing.
+    assert!(may(with([area(Class::CautionArea)]), 0.0));
+    // Another area to take care in is not the one that the legs cross.
+    let north = thing("B", Class::CautionArea, square(900.0, 400.0, 1100.0, 600.0));
+    assert!(!may(with([north, area(Class::CautionArea)]), 500.0));
+    // A note of another kind than those of the rules does not hold a shortcut back.
+    assert!(may(sea("B", 20.0, 4), 500.0));
+    // Nor does one that only the shortcut has: a patch of a poor survey on the straight line.
+    let mut patch = sea("C", 20.0, 4);
+    for part in &mut patch {
+        part.shape = square(900.0, -100.0, 1100.0, 100.0);
+    }
+    let straight = check(&line(0.0), &LIMITS, &Chart(with(patch.clone()))).unwrap();
+    assert!(
+        straight
+            .findings
+            .iter()
+            .any(|f| f.kind == FindingKind::LowQuality),
+        "{:?}",
+        straight.findings
+    );
+    assert!(may(with(patch), 500.0));
+}
