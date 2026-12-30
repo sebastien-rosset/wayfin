@@ -25,6 +25,7 @@ use navcore::collision::{ApproachCell, Limits};
 use navcore::date::DateKeeper;
 use navcore::devices::DevicesCell;
 use navcore::radar::RadarCell;
+use navcore::received_routes::ReceivedRoutesCell;
 use navcore::receivers::ReceiversCell;
 use navcore::store::SnapshotCell;
 
@@ -123,6 +124,7 @@ pub fn start(data: &Path) -> Result<Handle, String> {
     let approaches = inputs.pipeline().approaches();
     let receivers = inputs.pipeline().receivers();
     let devices = inputs.pipeline().devices();
+    let received_routes = inputs.pipeline().received_routes();
     let radar = inputs.pipeline().radar();
     let (asks, asked) = mpsc::channel();
     let origin = inputs.origin();
@@ -179,6 +181,7 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         approaches,
         receivers,
         devices,
+        received_routes,
         radar,
         asks,
         origin,
@@ -201,6 +204,7 @@ pub struct Handle {
     approaches: ApproachCell,
     receivers: ReceiversCell,
     devices: DevicesCell,
+    received_routes: ReceivedRoutesCell,
     radar: RadarCell,
     asks: Sender<Ask>,
     origin: Instant,
@@ -541,7 +545,13 @@ impl Engine for Handle {
         } else {
             self.devices.load()
         };
+        let routes = if self.has_failed() {
+            Arc::default()
+        } else {
+            self.received_routes.load()
+        };
         View::new(data, now)
+            .with_received_routes(routes)
             .with_devices(devices)
             .with_approaches(approaches)
             .with_date(date)

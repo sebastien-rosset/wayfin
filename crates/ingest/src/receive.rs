@@ -9,6 +9,7 @@ use engine_api::DatumReport;
 use engine_api::FaultReport;
 use engine_api::MobReport;
 use engine_api::Priority;
+use engine_api::RouteReport;
 use engine_api::{Basis, Content, Context, Monotonic, Record, SourceId, Statement};
 use engine_api::{DeviceReport, DeviceSays};
 use geodesy::Angle;
@@ -27,8 +28,8 @@ use crate::n2k::stream::{GatewayFormat, GatewayReader};
 use crate::n2k::typed::{Typed, typed};
 use crate::n2k::wrapped::{Wrapped, parse_wrapped};
 use crate::nmea0183::dsc::{CallEvent, DscAssembler};
-use crate::nmea0183::message::{AisAssembler, Assembled};
-use crate::nmea0183::parse::{Sentence, parse};
+use crate::nmea0183::message::{AisAssembler, Assembled, RouteAssembler};
+use crate::nmea0183::parse::{RouteMode, Sentence, WaypointId, parse};
 use crate::nmea0183::tag;
 use crate::nmea0183::{ais, assemble};
 use engine_api::StatusReport;
@@ -131,6 +132,8 @@ pub enum Received {
     Alert(Box<DeviceReport>),
     /// The alerts a device lists as its own (SPEC-0180), never none.
     AlertList(Vec<DeviceReport>),
+    /// What a sender says of its routes (SPEC-0069).
+    Route(SourceId, RouteReport),
     /// A sentence of an AIS message that needs more of them.
     Waiting,
     /// A gateway line that completes no message, or an address claim that changes nothing.
@@ -176,6 +179,7 @@ impl Received {
                 entries.push(own(source, Record::EngineStatus { device, report }));
                 entries
             }
+            Self::Route(source, report) => vec![own(source, Record::Route(report))],
             Self::Alert(report) => {
                 let source = SourceId::new(&report.device);
                 vec![own(source, Record::DeviceAlert(report))]
@@ -206,6 +210,7 @@ pub struct Sentences {
     calls: DscAssembler,
     alert_texts: alerts::Pairs,
     parts: sky::Parts,
+    routes: RouteAssembler,
     quality: maker::Quality,
 }
 
@@ -231,6 +236,7 @@ impl Sentences {
             calls: DscAssembler::new(assemble::Limits::default()),
             alert_texts: alerts::Pairs::default(),
             parts: sky::Parts::default(),
+            routes: RouteAssembler::new(assemble::Limits::default()),
             quality: maker::Quality::default(),
         }
     }
@@ -253,6 +259,43 @@ impl Sentences {
                 return Ok(told_of(self.calls.push_expansion(at, expansion)));
             }
             Sentence::Alr(alr) => return device_alert(&alr, &self.origin),
+            Sentence::Wpl(wpl) => {
+                let source = source(&self.origin, wpl.talker.as_str(), "RTE");
+                let named = wpl.name.as_ref().map(|name| name.as_str().to_owned());
+                let (Some(name), Some(position)) = (named, wpl.position) else {
+                    return Err(Rejection::NoValues);
+                };
+                return Ok(Received::Route(
+                    source,
+                    RouteReport::Waypoint { name, position },
+                ));
+            }
+            Sentence::Rte(part) => {
+                let source = source(&self.origin, part.talker.as_str(), "RTE");
+                return match self.routes.push(at, part) {
+                    Assembled::Complete(route) => Ok(Received::Route(
+                        source,
+                        RouteReport::Route {
+                            name: route.route_id.map(|id| id.as_str().to_owned()),
+                            active: route.mode == Some(RouteMode::Working),
+                            points: names(&route.waypoints),
+                        },
+                    )),
+                    Assembled::Pending => Ok(Received::Waiting),
+                    Assembled::Inconsistent | Assembled::Rejected(_) => Err(Rejection::Invalid),
+                };
+            }
+            Sentence::R00(active) => {
+                let source = source(&self.origin, active.talker.as_str(), "RTE");
+                return Ok(Received::Route(
+                    source,
+                    RouteReport::Route {
+                        name: None,
+                        active: true,
+                        points: names(&active.waypoints),
+                    },
+                ));
+            }
             Sentence::Gsv(gsv) => {
                 let source = source(&self.origin, gsv.talker.as_str(), "GSV");
                 return match self.parts.satellites(at, gsv) {
@@ -347,6 +390,7 @@ impl Sentences {
     /// whose expansion did not come.
     pub fn expire(&mut self, at: Duration) -> Vec<CallNews> {
         self.ais.expire(at);
+        self.routes.expire(at);
         dsc::news(self.calls.expire(at))
     }
 
@@ -362,6 +406,10 @@ impl Sentences {
         .into_iter()
         .fold(0, u64::saturating_add)
     }
+}
+
+fn names(waypoints: &[WaypointId]) -> Vec<String> {
+    waypoints.iter().map(|w| w.as_str().to_owned()).collect()
 }
 
 fn record(source: SourceId, subject: Context, record: Record) -> Statement {

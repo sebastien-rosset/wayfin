@@ -306,6 +306,8 @@ pub enum Record {
     Call(Box<CallNews>),
     /// A man overboard notification.
     ManOverboard(MobReport),
+    /// What a sender says of the routes it has (SPEC-0069).
+    Route(crate::RouteReport),
     /// The datum a sender says its positions are in.
     Datum(DatumReport),
     /// The status words of an engine or its transmission.

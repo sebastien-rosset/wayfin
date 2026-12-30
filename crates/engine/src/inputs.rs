@@ -51,6 +51,7 @@ use navcore::history::History;
 use navcore::limits::{Limit, Monitor, Sample};
 use navcore::own_mmsi::Check;
 use navcore::radar::{Radar, RadarCell};
+use navcore::received_routes::{ReceivedRoutes, ReceivedRoutesCell};
 use navcore::receivers::{Receivers, ReceiversCell};
 use navcore::store::{ChangeReason, SnapshotCell, Store};
 use navcore::targets::raise_safety_text;
@@ -241,6 +242,7 @@ pub struct Pipeline {
     device_alerts: DeviceAlerts,
     receivers: Receivers,
     devices: Devices,
+    routes_heard: ReceivedRoutes,
     radar: Radar,
     /// The connections that dropped since the last tick, as the names of their sources start.
     dropped: Vec<String>,
@@ -329,6 +331,7 @@ impl Pipeline {
             device_alerts: DeviceAlerts::default(),
             receivers: Receivers::default(),
             devices: Devices::default(),
+            routes_heard: ReceivedRoutes::default(),
             radar: Radar::default(),
             dropped: Vec::new(),
             device_problems: Vec::new(),
@@ -935,6 +938,7 @@ impl Pipeline {
             }
             Record::Call(news) => self.dsc_calls.take(*news, &mut self.alerts, at),
             Record::Sky(report) => self.receivers.sky(source, report, at),
+            Record::Route(report) => self.routes_heard.take(source, report, at),
             Record::Radar(report) => self.radar.take(source, *report, at),
             Record::ReceiverText(text) => {
                 self.receivers.text(source, &text, &mut self.alerts, at);
@@ -1005,6 +1009,9 @@ impl Pipeline {
         self.receivers.lost(&dropped, &mut self.alerts, now);
         self.receivers.tick(now);
         self.publish_devices();
+        self.routes_heard.withdraw(&self.withdrawn);
+        self.routes_heard.withdraw(&dropped);
+        self.routes_heard.publish();
         self.radar.lost(&self.withdrawn);
         self.radar.lost(&dropped);
         self.radar.tick(now);
@@ -1318,6 +1325,11 @@ impl Pipeline {
             .flatten()
             .collect();
         self.devices.publish(devices);
+    }
+
+    /// Where readers load the routes that other devices send.
+    pub fn received_routes(&self) -> ReceivedRoutesCell {
+        self.routes_heard.cell()
     }
 
     /// Where readers load the bus devices.
