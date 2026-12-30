@@ -51,6 +51,7 @@ pull request. Full context for each is in `docs/plan.md`.
 | [0040](0040-documents-edited-through-toml-edit.md) | The engine edits saved documents through `toml_edit` |
 | [0041](0041-triangulation-through-spade.md) | The routing mesh is triangulated by the `spade` crate |
 | [0042](0042-routing-decisions-are-settings.md) | Every routing decision is a setting; one that is off runs no code |
+| [0044](0044-s100-signatures-through-ring-and-x509-cert.md) | S-100 signatures are checked with `ring`, certificates read with `x509-cert` |
 
 Ideas that shaped these records are GitHub issues labelled `idea`; `arch-now` marks the ones that
 affect a data model or interface the basics define now.
