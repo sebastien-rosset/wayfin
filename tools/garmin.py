@@ -118,7 +118,8 @@ def simulate(sdk, program: str, device: str, platform, execute, start, wait) -> 
             start([tool(sdk, "connectiq", platform)])
         wait(2)
     print(done.stdout, done.stderr, sep="")
-    if done.returncode != 0 or not passed(done.stdout):
+    # monkeydo's exit status says nothing about the tests: it is not zero on a Mac when all pass.
+    if not passed(done.stdout):
         raise Problem("the tests did not pass")
 
 

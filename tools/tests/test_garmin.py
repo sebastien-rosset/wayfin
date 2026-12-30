@@ -99,13 +99,13 @@ class Sdk(unittest.TestCase):
             garmin.run("test", garmin.DEVICE, env, self.home, "linux", execute=failing)
         self.assertEqual(len(calls), 1)
 
-    def simulator(self, reports):
+    def simulator(self, reports, status=0):
         """Runs the tests against a monkeydo that prints `reports` in turn."""
         left, started = list(reports), []
 
         def execute(command, **_):
             out = left.pop(0) if command[0].endswith("monkeydo") else ""
-            return types.SimpleNamespace(returncode=0, stdout=out, stderr="")
+            return types.SimpleNamespace(returncode=status, stdout=out, stderr="")
 
         garmin.run("test", garmin.DEVICE, {"CONNECTIQ_SDK": str(self.sdk)}, self.home, "linux",
                    execute=execute, start=started.append, wait=lambda _: None)
@@ -123,6 +123,9 @@ class Sdk(unittest.TestCase):
     def test_a_failing_report_is_not_tried_again(self):
         with self.assertRaises(garmin.Problem):
             self.simulator(["FAILED (passed=3, failed=1, errors=0)", "PASSED"])
+
+    def test_the_report_decides_not_monkeydos_exit_status(self):
+        self.simulator(["PASSED (passed=4, failed=0, errors=0)"], status=1)
 
     def test_a_simulator_that_never_answers_fails(self):
         with self.assertRaises(garmin.Problem):
