@@ -62,6 +62,12 @@ const DETAILED: u8 = 4;
 /// The widest margin of position that data quality adds.
 const WIDEST: f64 = 500.0;
 
+#[cfg(test)]
+thread_local! {
+    /// The margins of position worked out on this thread.
+    static ASKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The least margin of position that zones C, D and U may be given: that of zone B.
 const LEAST_ZONE_MARGIN: f64 = 50.0;
 
@@ -334,6 +340,8 @@ impl<'b> Around<'_, 'b> {
     /// The margin of position for a thing `distance` from the leg at the part `at`: what it states,
     /// up to the widest margin, else what the worst zone of its cell that near does.
     fn position_margin(&self, feature: &Stored<'_>, at: f64, distance: f64) -> f64 {
+        #[cfg(test)]
+        ASKED.set(ASKED.get() + 1);
         let stated = feature
             .record
             .qualities
@@ -368,6 +376,14 @@ impl<'b> Around<'_, 'b> {
             1..=3 => margins(zone).0,
             _ => self.limits.zone_margin,
         }
+    }
+
+    /// Whether the thing comes within `clear_by` of the leg and its margin of position. The margin
+    /// is worked out only where it decides: none is wider than [`WIDEST`].
+    fn within(&self, feature: &Stored<'_>, at: f64, distance: f64, clear_by: f64) -> bool {
+        distance <= clear_by
+            || (distance <= clear_by + WIDEST
+                && distance <= clear_by + self.position_margin(feature, at, distance))
     }
 
     /// Whether the depth is too little, and whether only the margin of depth makes it so.
@@ -427,12 +443,11 @@ fn hazard(around: &Around<'_, '_>, feature: &Stored<'_>, lit: &[Position]) -> Op
                         };
                         let (distance, at) =
                             nearest(&around.plane, &Shape::Point(point), around.a, around.b);
-                        let margin = around.position_margin(feature, at, distance);
-                        let beyond = distance > clear_by + margin;
+                        let beyond = !around.within(feature, at, distance, clear_by);
                         let worse = found.is_none_or(|(d, _, far, by, out)| {
                             (beyond, by_depth, depth, distance) < (out, by, d, far)
                         });
-                        if distance <= (clear_by + margin).max(NEAR_HAZARDS) && worse {
+                        if (!beyond || distance <= NEAR_HAZARDS) && worse {
                             found = Some((depth, at, distance, by_depth, beyond));
                         }
                     }
@@ -774,7 +789,6 @@ fn look(
             }
         }
         if let Some(hazard) = hazard(&around, feature, &lit) {
-            let margin = around.position_margin(feature, hazard.at, hazard.distance);
             let clear_by = hull + hazard.clearance;
             let hazardous = matches!(
                 hazard.kind,
@@ -784,7 +798,7 @@ fn look(
                     | FindingKind::Unsurveyed
             );
             let near = hazardous && hazard.distance <= hull + NEAR_HAZARDS;
-            let within = hazard.distance <= clear_by + margin;
+            let within = around.within(feature, hazard.at, hazard.distance, clear_by);
             if !(near || within) || (less_detailed && superseded(hazard.distance)) {
                 continue;
             }
@@ -807,8 +821,7 @@ fn look(
             continue;
         }
         let (distance, at) = around.distance(feature);
-        let margin = around.position_margin(feature, at, distance);
-        if distance <= hull + margin
+        if around.within(feature, at, distance, hull)
             && !(less_detailed && superseded(distance))
             && let Some(kind) = under(&around, feature, bearing)
         {
