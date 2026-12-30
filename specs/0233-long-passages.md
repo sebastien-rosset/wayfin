@@ -1,4 +1,4 @@
-# SPEC-0232: Long passages solved in pieces
+# SPEC-0233: Long passages solved in pieces
 
 - **Charter job:** Plan
 - **Owner:** product owner
