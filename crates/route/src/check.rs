@@ -961,7 +961,8 @@ const fn heeded(kind: &FindingKind) -> bool {
 }
 
 /// Whether one leg from the first point of `replaced` to its last may take the place of its legs
-/// (SPEC-0175): nothing on it blocks, and it says nothing of the rules that none of them says.
+/// (SPEC-0175): nothing on it blocks, and it says nothing of the rules about a thing that none of
+/// them says of that thing.
 ///
 /// # Errors
 ///
@@ -978,11 +979,19 @@ pub fn may_replace(
     if !new.clear {
         return Ok(false);
     }
+    // One area to take care in is not another, so the thing counts as well as the kind.
+    let of = |finding: &Finding| {
+        (
+            discriminant(&finding.kind),
+            finding.cell.clone(),
+            finding.place,
+        )
+    };
     let noted: Vec<_> = new
         .findings
         .iter()
         .filter(|finding| heeded(&finding.kind))
-        .map(|finding| discriminant(&finding.kind))
+        .map(of)
         .collect();
     if noted.is_empty() {
         return Ok(true);
@@ -990,7 +999,7 @@ pub fn may_replace(
     let old = check(replaced, limits, source)?;
     Ok(noted
         .iter()
-        .all(|kind| old.findings.iter().any(|f| discriminant(&f.kind) == *kind)))
+        .all(|noted| old.findings.iter().any(|f| of(f) == *noted)))
 }
 
 /// Checks the line of points against the chart at the limits.

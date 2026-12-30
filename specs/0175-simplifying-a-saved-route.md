@@ -57,8 +57,9 @@ check of SPEC-0193 at the night margins of the profile, which are never less saf
 
 The check says some things that do not block: an area to take care in, a traffic zone, a lane
 crossed at a slant, a fairway used or run along on its port side, a lateral mark passed outside its
-channel, a traffic scheme passed too near. No new leg has one of these that none of the legs it
-replaces has.
+channel, a traffic scheme passed too near. No new leg has one of these, about a charted thing,
+that none of the legs it replaces has about that thing: crossing one area to take care in does not
+allow a shortcut into another.
 
 A leg where no chart covers the water blocks, so with no charts nothing is taken out. When the
 check refuses so much that `AtMost` cannot be met, the answer is `CannotFit` with the fewest points

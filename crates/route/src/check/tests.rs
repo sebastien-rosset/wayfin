@@ -1440,6 +1440,9 @@ fn a_shortcut_takes_on_nothing_that_the_legs_it_replaces_were_clear_of() {
     }
     // The line itself is in the area to take care in, so the shortcut takes on nothing.
     assert!(may(with([area(Class::CautionArea)]), 0.0));
+    // Another area to take care in is not the one that the legs cross.
+    let north = thing("B", Class::CautionArea, square(900.0, 400.0, 1100.0, 600.0));
+    assert!(!may(with([north, area(Class::CautionArea)]), 500.0));
     // A note of another kind than those of the rules does not hold a shortcut back.
     assert!(may(sea("B", 20.0, 4), 500.0));
     // Nor does one that only the shortcut has: a patch of a poor survey on the straight line.
