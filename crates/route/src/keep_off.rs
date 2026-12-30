@@ -9,6 +9,9 @@ use geodesy::Position;
 
 use crate::check::nearest;
 
+#[cfg(test)]
+mod tests;
+
 /// The most places that a leg is looked at along, and that an edge is given.
 const SAMPLES: f64 = 256.0;
 

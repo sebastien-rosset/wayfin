@@ -1393,3 +1393,29 @@ fn a_leg_near_a_scheme_that_is_avoided_says_so() {
     assert!(!noted(300.0, Some(200.0)));
     assert!(!noted(100.0, None));
 }
+
+// SPEC-0205, criteria 4, 16 and 17: a scheme is looked for as far as the distance to keep from
+// it, however far that is, and not at all with the traffic rules off.
+#[test]
+fn a_scheme_far_off_is_noted_as_far_as_the_distance_to_keep() {
+    let noted = |traffic_rules: bool| {
+        let lane = thing(
+            "B",
+            Class::TrafficLane,
+            square(500.0, 3250.0, 1500.0, 3350.0),
+        );
+        let limits = CheckLimits {
+            traffic_rules,
+            scheme_distance: Some(3000.0),
+            ..LIMITS
+        };
+        let chart = Chart(with([lane.attribute(117, "90")]));
+        check(&line(&[origin(), at(2000.0, 0.0)]), &limits, &chart)
+            .unwrap()
+            .findings
+            .iter()
+            .any(|f| f.kind == FindingKind::NearScheme)
+    };
+    assert!(noted(true));
+    assert!(!noted(false));
+}
