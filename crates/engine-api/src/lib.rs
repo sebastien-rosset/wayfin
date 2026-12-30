@@ -19,6 +19,7 @@ mod dsc;
 mod engine;
 mod history;
 mod library;
+mod limits;
 mod local_time;
 mod magnetic;
 mod output;
@@ -56,6 +57,7 @@ pub use geodesy::magnetic::{Date, LegCourse, MagneticCourse, NoCourse, NoVariati
 pub use geodesy::{Angle, Distance, Leg as LegLine, LegKind};
 pub use history::*;
 pub use library::*;
+pub use limits::*;
 pub use local_time::*;
 pub use magnetic::*;
 pub use output::*;

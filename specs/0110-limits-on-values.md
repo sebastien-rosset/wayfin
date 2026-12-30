@@ -38,6 +38,13 @@ cannot be read is a notice, and the limit that was running stays.
 A path that turns out to hold no number (a position, a time, a word) is named in a notice and is as one
 with no value. A changed limit is assessed against the new numbers with no delay.
 
+**Through `engine-api`** (#425). `Engine::limits` lists the limits in force. `LimitControl`, of the
+*safety* group (ADR-0003) and so named for one client, sets a limit, which writes its document whole
+and applies it at once, and removes one, which deletes its document. A limit that is set is refused,
+with every field that is wrong, when its document would be; a new one also when there are 64 documents,
+or when its name is not 1 to 64 ASCII letters, digits, `-` or `_`. Each change is a notice that names
+the client.
+
 **What cannot be read.** A document that no limit runs from because it has never been read well, and a
 `limits/` folder that cannot be read, each raise a `limit.blind` warning at once, ended when it can be
 read. The values of a live `limit` are told anew at most once a second.
@@ -62,6 +69,14 @@ read. The values of a live `limit` are told anew at most once a second.
 12. **Given** a live alert, **then** a change that leaves the numbers alone ends nothing, and time with no
     value does not count towards its end.
 
+13. **Given** a running engine, **when** a client sets a limit, **then** its document holds it, it is
+    listed, and it is watched at once; setting it again replaces it.
+14. **Given** a limit, **when** a client removes it, **then** its document is gone, it is not listed and a
+    live alert of it ends. Removing one there is no document of is refused.
+15. **Given** a limit that is not valid, a new name outside the rule, or a 65th document, **then** it is
+    refused and nothing is written.
+16. **Given** a limit set or removed, **then** a notice names it and the client.
+
 ## Budgets
 
 No new entry. A tick reads one value for each limit, at most 64.
@@ -73,13 +88,14 @@ No new entry. A tick reads one value for each limit, at most 64.
 | 1 to 6, 8 | `navcore::limits::tests` | unit, manual clock |
 | 7, 10 | `engine::limits::tests` | unit |
 | 9 | `crates/engine/fuzz` (`limit_file`) | fuzz |
+| 13 to 16 | `crates/engine/tests/limits.rs` | integration |
 | 1, 3 | `engine::inputs::tests` | from sentences |
 
 ## Out of scope
 
 - The crew's own rules in CEL (ADR-0008), which need a new dependency: #422.
 - Rates of change (falling pressure) and angles (wind direction): #424.
-- Creating limits through `engine-api`, and screens: #425.
+- Screens for limits: see #20 and the `ui` issues.
 - Condition sets that tighten limits: #20. Look-ahead on the chart: #372.
 
 ## Decisions
@@ -96,3 +112,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 4. **`limit.blind` is a warning**, which becomes an alarm after 5 minutes unacknowledged. Alternative: a
    caution, which lets a dead sounder go unnoticed. Cost if wrong: noise when instruments are switched off;
    removing or acknowledging it stops that.
+5. **Setting a limit writes the whole document**, so comments and layout a person wrote in it are lost.
+   Alternative: change only the fields, which keeps them and is more code. Cost if wrong: lost comments.
+6. **Limits are of the *safety* group**, since changing one changes what alarms. Alternative: *change*, with
+   routes; a client allowed to edit routes could then silence a depth alarm by removing it.
