@@ -946,6 +946,53 @@ fn look(
     false
 }
 
+/// Whether what the check only notes, and a shortcut is not to take on anew (SPEC-0175).
+const fn heeded(kind: &FindingKind) -> bool {
+    matches!(
+        kind,
+        FindingKind::Restricted
+            | FindingKind::LaneAngle
+            | FindingKind::TrafficZone
+            | FindingKind::OutsideChannel
+            | FindingKind::InFairway
+            | FindingKind::PortSideOfFairway
+            | FindingKind::NearScheme
+    )
+}
+
+/// Whether one leg from the first point of `replaced` to its last may take the place of its legs
+/// (SPEC-0175): nothing on it blocks, and it says nothing of the rules that none of them says.
+///
+/// # Errors
+///
+/// As [`check`].
+pub fn may_replace(
+    replaced: &[CheckPoint],
+    limits: &CheckLimits,
+    source: &dyn Source,
+) -> Result<bool, ChartQueryError> {
+    let (Some(&from), Some(&to)) = (replaced.first(), replaced.last()) else {
+        return Err(ChartQueryError::BadRequest);
+    };
+    let new = check(&[from, to], limits, source)?;
+    if !new.clear {
+        return Ok(false);
+    }
+    let noted: Vec<_> = new
+        .findings
+        .iter()
+        .filter(|finding| heeded(&finding.kind))
+        .map(|finding| discriminant(&finding.kind))
+        .collect();
+    if noted.is_empty() {
+        return Ok(true);
+    }
+    let old = check(replaced, limits, source)?;
+    Ok(noted
+        .iter()
+        .all(|kind| old.findings.iter().any(|f| discriminant(&f.kind) == *kind)))
+}
+
 /// Checks the line of points against the chart at the limits.
 ///
 /// # Errors

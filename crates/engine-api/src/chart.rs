@@ -7,7 +7,8 @@ use std::path::Path;
 use geodesy::{Angle, Distance, Position};
 
 use crate::{
-    Area, BoatDimensions, CheckPoint, CheckedRoute, RouteAnswer, RouteTiming, RoutingProblem, Stop,
+    Area, BoatDimensions, CheckPoint, CheckedRoute, CheckedSimplifyError, Route, RouteAnswer,
+    RouteTiming, RoutingProblem, Saved, Simplified, Simplify, Stop,
 };
 
 /// The most features that one query of an area gives.
@@ -83,6 +84,23 @@ pub trait ChartRead {
         profile: Option<&str>,
         timing: &RouteTiming,
     ) -> Result<CheckedRoute, ChartQueryError>;
+
+    /// A saved route with fewer points, as [`crate::LibraryRead::simplified_route`] gives it,
+    /// with no new leg that the check of this boat and profile blocks or that takes on something
+    /// of the rules anew (SPEC-0175). The night margins count. Nothing is saved.
+    ///
+    /// # Errors
+    ///
+    /// As the library says of the request, as [`ChartRead::check_route`] says of the check, and
+    /// [`ChartQueryError::Stopped`] once `stop` is called.
+    fn simplify_checked(
+        &self,
+        saved: &Saved<Route>,
+        request: &Simplify,
+        boat: Option<&BoatDimensions>,
+        profile: Option<&str>,
+        stop: &Stop,
+    ) -> Result<Simplified, CheckedSimplifyError>;
 }
 
 /// Adding and removing charts (SPEC-0198).

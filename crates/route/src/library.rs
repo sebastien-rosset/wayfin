@@ -1,9 +1,11 @@
 //! The limits of waypoints and routes and what is computed from them (ADR-0032, SPEC-0103). Pure:
 //! the types are in `engine-api`, and the `database` crate stores them.
 
+use std::collections::HashSet;
+
 use engine_api::{
-    Fit, Invalid, Leg, LegMethod, LegWarning, LibraryError, MAX_FINDINGS, MAX_MARKS, Route, Saved,
-    Simplified, Simplify, Track, Waypoint,
+    ChartQueryError, CheckedSimplifyError, Fit, Invalid, Leg, LegMethod, LegWarning, LibraryError,
+    MAX_FINDINGS, MAX_MARKS, Route, RoutePoint, Saved, Simplified, Simplify, Track, Waypoint,
 };
 use geodesy::{Leg as Line, LegKind};
 
@@ -127,6 +129,74 @@ pub fn check_track_name(text: &str) -> Result<(), Invalid> {
 ///
 /// A field of the request is not valid, or the route cannot be cut to as few points as asked.
 pub fn simplified(saved: &Saved<Route>, request: &Simplify) -> Result<Simplified, LibraryError> {
+    simplified_where(saved, request, &mut |_, _| true)
+}
+
+/// [`simplified`], with no new leg for which `passes` says no. It is given the points that the leg
+/// would replace, its two ends among them.
+///
+/// `passes` is asked only of the new legs of an answer. Those it refuses are left out and the line
+/// is cut again: an answer that passes is then as good as one found by asking of every leg, since
+/// nothing better was there even with more legs to choose from.
+///
+/// # Errors
+///
+/// As [`simplified`], and what `passes` says.
+pub fn simplified_checked(
+    saved: &Saved<Route>,
+    request: &Simplify,
+    passes: &mut dyn FnMut(&[RoutePoint]) -> Result<bool, ChartQueryError>,
+) -> Result<Simplified, CheckedSimplifyError> {
+    let mut refused: HashSet<(usize, usize)> = HashSet::new();
+    let mut passed: HashSet<(usize, usize)> = HashSet::new();
+    let mut asked = request.clone();
+    // Set once the count cannot be met: the fewest that can is then looked for.
+    let mut too_few = false;
+    loop {
+        let found = simplified_where(saved, &asked, &mut |a, b| !refused.contains(&(a, b)));
+        let found = match found {
+            Ok(found) => found,
+            Err(LibraryError::CannotFit { .. }) if !too_few => {
+                too_few = true;
+                asked.fit = Fit::Within(f64::INFINITY);
+                continue;
+            }
+            Err(error) => return Err(CheckedSimplifyError::Library(error)),
+        };
+        let mut blocked = false;
+        for pair in found.kept.windows(2) {
+            let &[a, b] = pair else { continue };
+            if b - a < 2 || passed.contains(&(a, b)) {
+                continue;
+            }
+            let Some(part) = saved.data.points.get(a..=b) else {
+                continue;
+            };
+            if passes(part).map_err(CheckedSimplifyError::Chart)? {
+                passed.insert((a, b));
+            } else {
+                refused.insert((a, b));
+                blocked = true;
+            }
+        }
+        if !blocked {
+            return if too_few {
+                Err(CheckedSimplifyError::Library(LibraryError::CannotFit {
+                    fewest: found.kept.len(),
+                }))
+            } else {
+                Ok(found)
+            };
+        }
+    }
+}
+
+/// [`simplified`] with no new leg from a point to another that `allowed` refuses.
+fn simplified_where(
+    saved: &Saved<Route>,
+    request: &Simplify,
+    allowed: &mut dyn FnMut(usize, usize) -> bool,
+) -> Result<Simplified, LibraryError> {
     let points = &saved.data.points;
     let invalid = |field| Err(LibraryError::Invalid(Invalid(field)));
     match request.fit {
@@ -167,19 +237,17 @@ pub fn simplified(saved: &Saved<Route>, request: &Simplify) -> Result<Simplified
         legs: Some(&legs),
     };
     let marks = &request.marks;
-    // Nothing is refused yet: there is no route check (#667).
-    let mut all = |_, _| true;
     let (kept, tolerance) = match request.fit {
         Fit::Within(tolerance) => (
-            simplify::simplify(&line, tolerance, &keep, marks, &mut all),
+            simplify::simplify(&line, tolerance, &keep, marks, allowed),
             tolerance,
         ),
         // Short enough already: nothing is taken out, not even what lies on the line.
         Fit::AtMost(count) if points.len() <= count => ((0..points.len()).collect(), 0.0),
-        Fit::AtMost(count) => match simplify::limit(&line, count, &keep, marks, &mut all) {
+        Fit::AtMost(count) => match simplify::limit(&line, count, &keep, marks, allowed) {
             Some(found) => found,
             None => {
-                let fewest = simplify::simplify(&line, f64::INFINITY, &keep, marks, &mut all);
+                let fewest = simplify::simplify(&line, f64::INFINITY, &keep, marks, allowed);
                 return Err(LibraryError::CannotFit {
                     fewest: fewest.len(),
                 });

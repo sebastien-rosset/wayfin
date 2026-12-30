@@ -178,6 +178,26 @@ impl fmt::Display for Invalid {
 
 impl std::error::Error for Invalid {}
 
+/// Why a route was not cut down against the chart.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CheckedSimplifyError {
+    /// What the library's own cutting down says of the request.
+    Library(LibraryError),
+    /// The chart check could not be done, or was stopped.
+    Chart(crate::ChartQueryError),
+}
+
+impl fmt::Display for CheckedSimplifyError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Library(error) => error.fmt(f),
+            Self::Chart(error) => error.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for CheckedSimplifyError {}
+
 /// Why an operation was not done.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LibraryError {
