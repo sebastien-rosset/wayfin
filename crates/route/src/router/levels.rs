@@ -11,20 +11,23 @@ pub(crate) const MINIMUM: u8 = 4;
 pub(crate) const CLOSE: u8 = 5;
 
 /// The lowest level at sea: nothing kept but the boat's own width and draft.
-pub(crate) const LOWEST_AT_SEA: u8 = 8;
+pub(crate) const LOWEST_AT_SEA: u8 = 12;
 
 /// The first level of a berth: near an end, a charted depth of an area may be less than the draft.
-pub(super) const BERTH: u8 = 9;
+pub(super) const BERTH: u8 = 13;
 
 /// The lowest level.
-pub(super) const LOWEST: u8 = 12;
+pub(super) const LOWEST: u8 = 16;
 
 /// The part of the draft that the charted depth of an area has at least, at each level of a berth;
 /// at the last any depth, drying, unknown or unsurveyed.
 const FLOORS: [f64; (LOWEST - BERTH) as usize] = [0.75, 0.5, 0.25];
 
-/// The part of the minimum that is left at each level below it.
-const BELOW: [f64; (LOWEST_AT_SEA - CLOSE) as usize] = [0.5, 0.25, 0.0];
+/// The part of the minimum that is left at each level below it. The steps are fine so that the
+/// highest one with a way leaves little room to stray from the middle of a narrow pass, also where
+/// a zone's margin of position is added to a clearance (#852).
+const BELOW: [f64; (LOWEST_AT_SEA - CLOSE) as usize] =
+    [0.5, 0.375, 0.25, 0.1875, 0.125, 0.0625, 0.0];
 
 /// The least charted depth of an area at a level of a berth, in metres; none above those levels,
 /// where the boat's draft and margins say.

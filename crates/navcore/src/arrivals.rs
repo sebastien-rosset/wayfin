@@ -22,6 +22,7 @@ pub fn in_order(route: &Route, reversed: bool) -> Vec<RoutePoint> {
     stops(route, reversed)
         .into_iter()
         .map(|stop| RoutePoint {
+            extras: Default::default(),
             position: stop.point.position,
             name: stop.point.name,
             waypoint: None,

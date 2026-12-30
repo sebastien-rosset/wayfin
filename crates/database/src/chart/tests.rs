@@ -862,3 +862,5 @@ fn a_dredged_area_with_no_depth_takes_the_shallowest_beside_it() {
     assert_eq!(values(5).depth_taken, Value::Absent);
     assert_eq!(values(0).depth_taken, Value::Absent);
 }
+
+mod protected;
