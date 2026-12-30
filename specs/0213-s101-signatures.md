@@ -36,10 +36,13 @@ as the IHO publishes it. It is not shipped with the program.
   is reported as `Unverified`.
 
 A refused base cell is refused as `Signature`, a refused update counts as missing, a refused support
-file is not kept, and a refused catalogue refuses the set. An S-57 set is not concerned.
+file is not kept, and a refused catalogue refuses the set.
 
 A certificate that is past its date does not refuse: the cells are reported with the warning
-`CertificateExpired`.
+`CertificateExpired`, every cell of the set when it is the catalogue's or a support file's.
+
+An S-57 set is not signed. So that it cannot stand in for a signed cell, an S-57 cell that is named
+as an S-101 one (`101` first), by its file or inside it, is refused as another product.
 
 ## Acceptance criteria
 
@@ -56,6 +59,8 @@ A certificate that is past its date does not refuse: the cells are reported with
    `CertificateExpired`.
 6. **Given** an installed file that is not a certificate, **then** an S-100 set is refused.
 7. **Given** any bytes as a certificate, a signature or a `CATALOG.SIGN`, **then** there is no panic.
+8. **Given** an S-57 cell named as an S-101 one, **then** it is refused and the stored cell is as it
+   was.
 
 ## Budgets
 
@@ -76,6 +81,7 @@ None in `goals/budgets.toml`.
 | Criterion | Test | Kind |
 | --- | --- | --- |
 | 1 to 3, 5, 6 | `chart-compiler::compile::tests::signatures` | unit, on sets signed in the test |
+| 8 | `chart-compiler::compile::tests::signatures` | unit |
 | 4 | `chart-compiler::compile::tests::signatures`; `chart-compiler::s100::signature::tests` | unit |
 | 7 | `chart-compiler::s100::signature::tests`; fuzz `s100_signature` | unit, fuzz |
 

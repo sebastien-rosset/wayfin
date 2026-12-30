@@ -82,6 +82,8 @@ pub struct CellFile {
 
 #[derive(Clone)]
 pub struct Dsid {
+    /// DSNM, the name of the data set.
+    pub name: &'static str,
     pub exchange_purpose: u8,
     pub product: u8,
     pub edition: &'static str,
@@ -144,6 +146,7 @@ impl Default for CellFile {
     fn default() -> Self {
         Self {
             dsid: Dsid {
+                name: "XX5TEST1.000",
                 exchange_purpose: 1,
                 product: 1,
                 edition: "03.1",
@@ -231,7 +234,7 @@ impl CellFile {
         let mut id = vec![10];
         id.extend(1_u32.to_le_bytes());
         id.extend([d.exchange_purpose, d.usage]);
-        for text in ["XX5TEST1.000", "3", d.update] {
+        for text in [d.name, "3", d.update] {
             id.extend(text.bytes());
             id.push(UT);
         }

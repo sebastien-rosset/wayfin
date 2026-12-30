@@ -54,6 +54,8 @@ struct Fault {
     catalogue_changed: bool,
     no_catalogue_signature: bool,
     compressed: bool,
+    /// These are signed by a certificate that ran out in 2021.
+    old: Option<&'static str>,
 }
 
 fn set(dir: &Dir, scheme: &Scheme, fault: Fault) -> PathBuf {
@@ -66,9 +68,20 @@ fn set(dir: &Dir, scheme: &Scheme, fault: Fault) -> PathBuf {
         (UPDATE, cell("3.1")),
         (NOTE, b"note".to_vec()),
     ];
+    let old = certify("old", Some(&scheme.root), false, 21);
     let mut listed = String::new();
     for (name, bytes) in files {
-        let signature = base64(&scheme.server.key.sign(&bytes));
+        let signer = if fault.old == Some(name) {
+            "old"
+        } else {
+            "server"
+        };
+        let key = if signer == "old" {
+            &old.key
+        } else {
+            &scheme.server.key
+        };
+        let signature = base64(&key.sign(&bytes));
         let mut bytes = if fault.compressed {
             zipped("x", &bytes, 8)
         } else {
@@ -96,7 +109,7 @@ fn set(dir: &Dir, scheme: &Scheme, fault: Fault) -> PathBuf {
         } else {
             format!(
                 "<digitalSignatureReference>{algorithm}</digitalSignatureReference>\
-                 <digitalSignatureValue><S100_SE_SignatureOnData certificateRef=\"server\" \
+                 <digitalSignatureValue><S100_SE_SignatureOnData certificateRef=\"{signer}\" \
                  dataStatus=\"unencrypted\" id=\"s\">{signature}</S100_SE_SignatureOnData>\
                  </digitalSignatureValue>"
             )
@@ -117,13 +130,25 @@ fn set(dir: &Dir, scheme: &Scheme, fault: Fault) -> PathBuf {
     let certificates = format!(
         "<certificates><schemeAdministrator id=\"IHO\"/>\
          <certificate id=\"coordinator\" issuer=\"IHO\">{}</certificate>\
-         <certificate id=\"server\" issuer=\"IHO\">{}</certificate></certificates>",
+         <certificate id=\"server\" issuer=\"IHO\">{}</certificate>\
+         <certificate id=\"old\" issuer=\"IHO\">{}</certificate></certificates>",
         base64(&scheme.coordinator.der),
-        base64(&scheme.server.der)
+        base64(&scheme.server.der),
+        base64(&old.der)
     );
     let catalogue =
         format!("<S100_ExchangeCatalogue>{certificates}{listed}</S100_ExchangeCatalogue>");
-    let signature = base64(&scheme.server.key.sign(catalogue.as_bytes()));
+    let signer = if fault.old == Some("CATALOG.XML") {
+        "old"
+    } else {
+        "server"
+    };
+    let key = if signer == "old" {
+        &old.key
+    } else {
+        &scheme.server.key
+    };
+    let signature = base64(&key.sign(catalogue.as_bytes()));
     let written = if fault.catalogue_changed {
         catalogue.replace("2026-04-01", "2026-04-02")
     } else {
@@ -133,7 +158,7 @@ fn set(dir: &Dir, scheme: &Scheme, fault: Fault) -> PathBuf {
     if !fault.no_catalogue_signature {
         let standalone = format!(
             "<StandaloneDigitalSignature><filename>CATALOG.XML</filename>{certificates}\
-             <digitalSignature certificateRef=\"server\" id=\"c\">{signature}</digitalSignature>\
+             <digitalSignature certificateRef=\"{signer}\" id=\"c\">{signature}</digitalSignature>\
              </StandaloneDigitalSignature>"
         );
         std::fs::write(root.join("CATALOG.SIGN"), standalone).unwrap();
@@ -308,6 +333,51 @@ fn an_expired_certificate_warns() {
     install(&dir, &scheme.root);
     let report = compiled(&dir, &scheme, Fault::default()).unwrap();
     assert_eq!(result(&dir, &report), added(&[Warning::CertificateExpired]));
+    // The catalogue's signer or a support file's alone says it too.
+    let current = self::scheme(false, true, 40);
+    install(&dir, &current.root);
+    for name in ["CATALOG.XML", NOTE, UPDATE] {
+        let fault = Fault {
+            old: Some(name),
+            ..Fault::default()
+        };
+        let report = compiled(&dir, &current, fault).unwrap();
+        let expected = added(&[Warning::CertificateExpired]);
+        assert_eq!(result(&dir, &report), expected, "{name}");
+    }
+}
+
+#[test]
+fn an_s57_cell_cannot_take_the_name_of_an_s101_one() {
+    // Criterion 8: an S-57 set is not signed, and must not stand in for a signed cell.
+    let dir = Dir::new();
+    let scheme = scheme(false, true, 40);
+    install(&dir, &scheme.root);
+    compile(&set(&dir, &scheme, Fault::default()), &dir.data()).unwrap();
+    // Listed under the name, and named so only inside the file.
+    let mut inside = crate::s57::tests::update::base();
+    inside.dsid.name = "101XX00TEST1.000";
+    for (file, bytes) in [
+        (format!("XX5TEST1/{NAME}.000"), inside.bytes()),
+        ("XX5TEST1/XX5OTHER.000".to_owned(), inside.bytes()),
+    ] {
+        let root = dir.set(&[(&file, Some(bytes))]);
+        let report = compile(&root, &dir.data()).unwrap();
+        assert_eq!(
+            report.cells[0].outcome,
+            Outcome::Refused {
+                why: Why::Product,
+                marked: false
+            },
+            "{file}"
+        );
+        let charts = Charts::open(&dir.data()).unwrap();
+        let header = charts.header(NAME).unwrap().unwrap();
+        assert_eq!(
+            (header.edition, header.update, header.behind.is_none()),
+            (3, 1, true)
+        );
+    }
 }
 
 #[test]

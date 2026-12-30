@@ -1,5 +1,8 @@
 //! SPEC-0213, criteria 4 and 7.
 
+use crate::s57::{MAX_BYTES, Refusal};
+use crate::s100::catalogue::read_standalone;
+
 use super::signing::{Key, base64 as encode, certify, pem};
 use super::*;
 
@@ -113,4 +116,65 @@ fn with_an_installed_certificate_only_what_leads_to_it_passes() {
         );
     }
     assert!(!signers.judge(None).check.passes(b""));
+}
+
+#[test]
+fn what_is_longer_than_is_read_is_no_certificate() {
+    // Criterion 7.
+    let root = certify("root", None, true, 40);
+    let mut padded = pem(&root.der).into_bytes();
+    padded.resize(LONGEST, b'\n');
+    assert!(installed(&padded).is_some());
+    padded.push(b'\n');
+    assert!(installed(&padded).is_none());
+    // As long as is read, and longer.
+    let long = |length: usize| certify(&"x".repeat(length), None, false, 40).der;
+    let fits = long(7_000);
+    assert!(fits.len() <= LONGEST && certificate(&fits).is_some());
+    let over = long(9_000);
+    assert!(over.len() > LONGEST && certificate(&over).is_none());
+}
+
+#[test]
+fn a_certificate_holds_to_its_last_second() {
+    // Criterion 5.
+    let root = certify("root", None, true, 40);
+    let server = certify("server", Some(&root), false, 21);
+    let listed = vec![("server".to_owned(), encode(&server.der))];
+    let installed = installed(&root.der).unwrap();
+    // 2021-01-01 00:00:00.
+    let last = 1_609_459_200;
+    for (now, expired) in [(last, false), (last + 1, true)] {
+        let signers = Signers::new(Some(&installed), &listed, now);
+        let signature = Signature {
+            algorithm: ECDSA.to_owned(),
+            certificate: "server".to_owned(),
+            value: String::new(),
+        };
+        assert_eq!(signers.judge(Some(&signature)).expired, expired);
+    }
+}
+
+#[test]
+fn a_signature_file_that_is_not_one_is_refused() {
+    // Criterion 7.
+    let whole = "<StandaloneDigitalSignature><certificates><certificate id=\"a\">AAAA\
+                 </certificate></certificates><digitalSignature certificateRef=\"a\">AAAA\
+                 </digitalSignature></StandaloneDigitalSignature>";
+    assert!(read_standalone(whole.as_bytes()).is_ok());
+    for end in 0..whole.len() {
+        assert!(read_standalone(&whole.as_bytes()[..end]).is_err(), "{end}");
+    }
+    let unsigned = "<StandaloneDigitalSignature/>";
+    assert!(read_standalone(unsigned.as_bytes()).is_err());
+    // An attribute and a file of the longest that is read, and one byte more.
+    let named =
+        |length: usize| whole.replace("id=\"a\"", &format!("id=\"{}\"", "a".repeat(length)));
+    assert!(read_standalone(named(4096).as_bytes()).is_ok());
+    assert!(read_standalone(named(4097).as_bytes()).is_err());
+    let mut padded = whole.as_bytes().to_vec();
+    padded.resize(MAX_BYTES, b' ');
+    assert!(read_standalone(&padded).is_ok());
+    padded.push(b' ');
+    assert_eq!(read_standalone(&padded), Err(Refusal::TooLarge));
 }
