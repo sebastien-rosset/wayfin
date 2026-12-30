@@ -4,6 +4,8 @@ use std::fmt::Write as _;
 
 use engine_api::{Measured, Value};
 
+use super::point_values::PointValues;
+
 /// The paths that [`PointFix::of`] reads.
 pub const PATHS: [&str; 11] = [
     ALTITUDE, VARIATION, SEPARATION, METHOD, DIMENSION, SATELLITES, HDOP, VDOP, PDOP, AGE, STATION,
@@ -38,6 +40,7 @@ pub struct PointFix {
     pdop: Option<f64>,
     age: Option<f64>,
     station: Option<f64>,
+    more: PointValues,
 }
 
 impl PointFix {
@@ -86,6 +89,7 @@ impl PointFix {
             pdop: number(PDOP),
             age: number(AGE),
             station: count(STATION).filter(|n| *n <= LAST_STATION),
+            more: PointValues::of(values),
         }
     }
 
@@ -106,6 +110,7 @@ impl PointFix {
         number(out, "pdop", self.pdop);
         number(out, "ageofdgpsdata", self.age);
         number(out, "dgpsid", self.station);
+        self.more.write(out);
     }
 }
 

@@ -3,10 +3,12 @@
 use engine_api::{Id, Route, Waypoint};
 
 mod point_fix;
+mod point_values;
 mod reader;
 mod writer;
 
 pub use point_fix::{PATHS as FIX_PATHS, PointFix};
+pub use point_values::PATHS as VALUE_PATHS;
 pub use reader::read;
 pub use writer::{with_tracks, write};
 

@@ -569,6 +569,7 @@ fn fixes(store: &ValuesStore, track: &Track) -> BTreeMap<i64, PointFix> {
     };
     let paths: Vec<Signal> = gpx::FIX_PATHS
         .iter()
+        .chain(&gpx::VALUE_PATHS)
         .filter_map(|path| Signal::new(path).ok())
         .collect();
     let times = Times {

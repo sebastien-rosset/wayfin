@@ -5,6 +5,7 @@ use std::fmt::Write as _;
 
 use geodesy::Position;
 
+use super::point_values::GARMIN;
 use super::{Item, NAMESPACE, PointFix};
 use engine_api::{Leg, LegMargins, LegMethod, Route, Track, Waypoint, utc_text};
 
@@ -99,10 +100,10 @@ pub fn write(waypoints: &[Item<Waypoint>], routes: &[Item<Route>]) -> String {
         concat!(
             r#"<?xml version="1.0" encoding="UTF-8"?>"#,
             "\n",
-            r#"<gpx version="1.1" creator="engine" xmlns="http://www.topografix.com/GPX/1/1" xmlns:x="{}">"#,
+            r#"<gpx version="1.1" creator="engine" xmlns="http://www.topografix.com/GPX/1/1" xmlns:x="{}" xmlns:gpxtpx="{}">"#,
             "\n"
         ),
-        NAMESPACE
+        NAMESPACE, GARMIN
     );
     let own_id = |id: &Option<engine_api::Id>| {
         id.as_ref()
