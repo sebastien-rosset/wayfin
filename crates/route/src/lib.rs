@@ -6,6 +6,7 @@
 mod buoyage;
 pub mod check;
 pub mod extent;
+mod fairway;
 pub mod gpx;
 pub mod library;
 pub mod margins;

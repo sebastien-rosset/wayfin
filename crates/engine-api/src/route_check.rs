@@ -132,6 +132,8 @@ pub enum FindingKind {
     /// A fairway is used or crossed: keep out of the way of vessels that can use only the channel
     /// (Rule 9, SPEC-0205).
     InFairway,
+    /// A leg runs along a fairway on the port side of its middle line (Rule 9, SPEC-0205).
+    PortSideOfFairway,
     /// Water that no chart covers.
     NoCoverage,
     /// Hazards near the leg, with no chart detailed enough to show all of them.

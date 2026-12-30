@@ -235,7 +235,53 @@ impl Graph {
                 }
             }
         }
+        graph.keep_to_sides(water, &floats, floor, most)?;
         Some(graph)
+    }
+
+    /// Adds the places along the fairways that lie within water that floats the boat, each linked
+    /// with the places of its triangle.
+    fn keep_to_sides(
+        &mut self,
+        water: &Water,
+        floats: &CheckLimits,
+        floor: Option<f64>,
+        most: usize,
+    ) -> Option<()> {
+        let mut waiting = water.fairway_places();
+        if waiting.is_empty() {
+            return Some(());
+        }
+        waiting.sort_by(|a, b| a.longitude_degrees().total_cmp(&b.longitude_degrees()));
+        for (number, triangle) in water.triangles().iter().enumerate() {
+            if !Water::navigable(triangle, floats, floor) {
+                continue;
+            }
+            let longitudes = triangle.corners.map(|corner| corner.longitude_degrees());
+            let west = longitudes.into_iter().fold(f64::INFINITY, f64::min);
+            let east = longitudes.into_iter().fold(f64::NEG_INFINITY, f64::max);
+            let first = waiting.partition_point(|p| p.longitude_degrees() < west);
+            let held = waiting
+                .iter()
+                .skip(first)
+                .take_while(|p| p.longitude_degrees() <= east)
+                .filter(|&&p| holds(triangle, p));
+            let own = u32::try_from(number).ok()?;
+            for &place in held {
+                if self.places.len() >= most {
+                    return None;
+                }
+                let node = u32::try_from(self.places.len()).ok()?;
+                self.places.push(place);
+                self.borders.push([own, own]);
+                if let Some(around) = self.around.get_mut(number) {
+                    // No edge of the triangle, so that it is linked with every other place of it.
+                    let apart = 4 + u8::try_from(around.len() % 250).ok()?;
+                    around.push((node, apart));
+                }
+            }
+        }
+        Some(())
     }
 
     /// The triangles that the place borders.
@@ -700,8 +746,12 @@ pub(super) fn way(
             problem.channel_preference,
             // Where the water beside a channel has less than this, the channel is preferred.
             problem.day.draft + problem.day.under_keel + TO_SPARE,
-            // Of two ways as long, the one that leaves a lateral mark on its side.
-            problem.day.lit_marks.max(problem.day.unlit_marks),
+            // Of two ways as long, the one that leaves a lateral mark on its side; and the margin
+            // that a fairway must hold on each side of its middle to have a side.
+            (
+                problem.day.lit_marks.max(problem.day.unlit_marks),
+                problem.day.dangers,
+            ),
         )
     };
     let of = |from: Position, to: Position, so_far: f64, close_by: [bool; 2]| {

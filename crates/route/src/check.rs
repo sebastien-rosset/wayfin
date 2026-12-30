@@ -23,6 +23,7 @@ use engine_api::{
 use geodesy::{Distance, Position, geodesic, rhumb_line};
 
 use crate::buoyage::sides;
+use crate::fairway::{fairways, port_side};
 
 /// A state of the features of a [`Source`]; only whether two are equal means anything.
 pub type Revision = (i64, i64);
@@ -876,6 +877,15 @@ fn look(
             }
             let kind = FindingKind::OutsideChannel;
             found.add(finding(kind, at, distance, Some(feature), false));
+        }
+    }
+
+    if limits.traffic_rules {
+        let decided = fairways(features, &|f| around.decides(f.cell));
+        let port = port_side(&decided, &around.plane, b, limits.beam, limits.dangers);
+        if port.along {
+            let kind = FindingKind::PortSideOfFairway;
+            found.add(finding(kind, port.at, 0.0, None, false));
         }
     }
 

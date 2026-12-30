@@ -13,6 +13,7 @@ use chart::plane::{Plane, Xy, between};
 use chart::query::{Stored, marks};
 
 use crate::buoyage::{Side, sides};
+use crate::fairway::{Fairway, fairways, port_side};
 use engine_api::{Area, ChartQueryError, CheckLimits, Finding, NoRoute};
 use geodesy::{Position, rhumb_line};
 
@@ -68,6 +69,10 @@ impl Barrier {
         spans.iter().map(positions_of).sum()
     }
 }
+
+/// How much longer a way may be to stay to starboard along a fairway, as a share of the length
+/// that it would run on the port side.
+const FAIRWAY_PORT: f64 = 0.1;
 
 /// The sides of the lateral marks, in the order of their west ends.
 #[derive(Debug)]
@@ -187,6 +192,8 @@ pub(super) struct Built {
     coverage: Vec<Covered>,
     /// What a leg passes outside of the lateral marks, from west to east.
     sides: Sides,
+    /// The fairways, along which a side is kept to.
+    fairways: Vec<Fairway>,
     /// About the memory that all of this takes.
     bytes: usize,
 }
@@ -411,6 +418,11 @@ impl Water {
                                 Vec::new()
                             }),
                             coverage: coverage(features),
+                            fairways: if traffic {
+                                fairways(features, &|_| true)
+                            } else {
+                                Vec::new()
+                            },
                         })
                     }
                     Err(Refused::Area) => Err(NoRoute::TooFar),
@@ -451,6 +463,15 @@ impl Water {
             let middle = Position::from_degrees(middle(key.0), middle(key.1)).unwrap_or(at);
             self.built.index.zone(middle)
         })
+    }
+
+    /// The places that let a search keep to a side of the fairways.
+    pub(super) fn fairway_places(&self) -> Vec<Position> {
+        self.built
+            .fairways
+            .iter()
+            .flat_map(Fairway::places)
+            .collect()
     }
 
     /// How many lanes, separation zones and lines are held to bar a leg.
@@ -732,9 +753,15 @@ impl Water {
         beside: f64,
         preference: f64,
         below: f64,
-        wrong_side: f64,
+        (wrong_side, margin): (f64, f64),
     ) -> f64 {
-        let marks = self.built.sides.outside(from, to) as f64 * wrong_side;
+        let mut marks = self.built.sides.outside(from, to) as f64 * wrong_side;
+        if !self.built.fairways.is_empty() {
+            let plane = Plane::at(from);
+            let to = plane.xy(point(to));
+            let port = port_side(&self.built.fairways, &plane, to, 2.0 * beside, margin);
+            marks += FAIRWAY_PORT * port.metres;
+        }
         if preference <= 0.0 || !self.built.index.has_dredged(below) {
             return marks;
         }
