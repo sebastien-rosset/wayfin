@@ -707,6 +707,15 @@ fn sector(own: &[Attribute], group: &[Attribute]) -> LightSector {
     }
 }
 
+/// The category of water turbulence that the attributes state, as a `CATWAT` code.
+#[must_use]
+pub fn turbulence_category(attributes: &[Attribute]) -> Option<u8> {
+    match read(attributes, 69, &["categoryOfWaterTurbulence"], one_code) {
+        Value::Given(code) => Some(code),
+        Value::Absent | Value::Unknown => None,
+    }
+}
+
 /// A distance written in nautical miles.
 fn miles(written: &str) -> Option<Distance> {
     not_negative(written).map(|miles| Distance::from_metres(miles * NAUTICAL_MILE))

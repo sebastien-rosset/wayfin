@@ -601,6 +601,8 @@ pub enum ChartClass {
     BuoyageSystem,
     /// Where the direction of buoyage is stated (SPEC-0205).
     LocalDirectionOfBuoyage,
+    /// Charted overfalls, tide rips, eddies, breakers and bombora (SPEC-0230).
+    WaterTurbulence,
     /// Any other class; the feature keeps its source code.
     Other,
 }
@@ -634,7 +636,7 @@ pub enum ChartGroup {
 
 impl ChartClass {
     /// Every class.
-    pub const ALL: [Self; 77] = [
+    pub const ALL: [Self; 78] = [
         Self::DepthArea,
         Self::DredgedArea,
         Self::DepthContour,
@@ -711,6 +713,7 @@ impl ChartClass {
         Self::VerticalDatumArea,
         Self::BuoyageSystem,
         Self::LocalDirectionOfBuoyage,
+        Self::WaterTurbulence,
         Self::Other,
     ];
 
@@ -797,7 +800,7 @@ impl ChartClass {
             | C::VerticalDatumArea
             | C::BuoyageSystem
             | C::LocalDirectionOfBuoyage => ChartGroup::Datum,
-            C::Other => ChartGroup::Other,
+            C::WaterTurbulence | C::Other => ChartGroup::Other,
         }
     }
 }

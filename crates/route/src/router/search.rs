@@ -804,7 +804,7 @@ pub(super) fn way(
                 problem.day.lit_marks.max(problem.day.unlit_marks),
                 problem.day.dangers,
             ),
-        )
+        ) + water.rough(first, second, problem.day.turbulence_detour)
     };
     let of = |from: Position, to: Position, so_far: f64, close_by: [bool; 2]| {
         // With no leg taken the search soon ends; the caller then asks why.

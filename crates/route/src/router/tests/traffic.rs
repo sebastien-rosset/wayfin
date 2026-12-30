@@ -163,6 +163,7 @@ fn with_the_rules_off_nothing_is_built_for_them() {
             traffic,
             avoid_channels: false,
             scheme_distance: None,
+            turbulence: false,
         };
         let water = Water::read(&area, chart, &Kept::default(), heeded, &|| None)
             .unwrap()

@@ -84,6 +84,9 @@ pub struct ProfileSettings {
     /// How much longer a way may be to stay in a dredged channel, as a part of its length
     /// (SPEC-0204): 0 to 1.
     pub channel_preference: f64,
+    /// How much longer a way may be to keep clear of charted water turbulence, as a part of the
+    /// length that it would run through it (SPEC-0230): 0 to 5, and 0 for none of it.
+    pub turbulence_detour: f64,
     /// Whether the traffic rules are heeded; they are in Standard.
     pub traffic_rules: bool,
     /// Whether to keep out of fairways where there is water outside; not in Standard.
