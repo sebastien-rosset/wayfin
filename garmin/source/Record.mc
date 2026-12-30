@@ -5,10 +5,10 @@ import Toybox.Lang;
 const RECORD_LENGTH = 20;
 
 // A mean, rounded and held to what two bytes hold.
-function meanOfTwoBytes(values as Array, from as Number, to as Number, scale as Number) as Number {
+function meanOfTwoBytes(values as Array<Number> or Array<Float>, from as Number, to as Number, scale as Number) as Number {
     var sum = 0.0;
     for (var i = from; i < to; i++) {
-        sum += values[i];
+        sum += (values[i] as Numeric).toFloat();
     }
     var mean = sum * scale / (to - from);
     var rounded = (mean + (mean < 0 ? -0.5 : 0.5)).toNumber();
