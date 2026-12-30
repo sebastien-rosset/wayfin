@@ -8,6 +8,7 @@ mod active_course;
 mod aid_area;
 mod alert;
 mod anchor;
+mod approach;
 mod arrivals;
 mod beacons;
 mod chart;
@@ -38,6 +39,7 @@ pub use alert::*;
 // A client that gives a position makes it with this, and needs no other crate.
 pub use aid_area::{AidArea, AidAreaPart, AidShape};
 pub use anchor::*;
+pub use approach::*;
 pub use arrivals::*;
 pub use beacons::*;
 pub use chart::*;

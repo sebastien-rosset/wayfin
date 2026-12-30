@@ -21,7 +21,7 @@ use geodesy::magnetic::{Date, LegCourse, Variation};
 use geodesy::{Distance, Leg, Position};
 use navcore::alerts::{AlertsCell, RefusedCell};
 use navcore::anchor::{Watch, ahead, radius_in_range};
-use navcore::collision::Limits;
+use navcore::collision::{ApproachCell, Limits};
 use navcore::date::DateKeeper;
 use navcore::radar::RadarCell;
 use navcore::receivers::ReceiversCell;
@@ -119,6 +119,7 @@ pub fn start(data: &Path) -> Result<Handle, String> {
     let cell = inputs.pipeline().cell();
     let alerts = inputs.pipeline().alerts();
     let alerts_refused = inputs.pipeline().alerts_refused();
+    let approaches = inputs.pipeline().approaches();
     let receivers = inputs.pipeline().receivers();
     let radar = inputs.pipeline().radar();
     let (asks, asked) = mpsc::channel();
@@ -173,6 +174,7 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         cell,
         alerts,
         alerts_refused,
+        approaches,
         receivers,
         radar,
         asks,
@@ -193,6 +195,7 @@ pub struct Handle {
     cell: SnapshotCell,
     alerts: AlertsCell,
     alerts_refused: RefusedCell,
+    approaches: ApproachCell,
     receivers: ReceiversCell,
     radar: RadarCell,
     asks: Sender<Ask>,
@@ -524,7 +527,13 @@ impl Engine for Handle {
         } else {
             (self.receivers.load(), self.radar.load())
         };
+        let approaches = if self.has_failed() {
+            Arc::default()
+        } else {
+            self.approaches.load()
+        };
         View::new(data, now)
+            .with_approaches(approaches)
             .with_date(date)
             .with_alerts(alerts)
             .with_alerts_refused(*self.alerts_refused.load())

@@ -1,5 +1,6 @@
 //! The live state at one instant: what holds it, and how it is read.
 
+use std::collections::BTreeMap;
 use std::fmt::Debug;
 use std::sync::Arc;
 use std::time::Duration;
@@ -55,6 +56,7 @@ pub struct View {
     now: Monotonic,
     alerts: Arc<Vec<Alert>>,
     alerts_refused: u64,
+    approaches: Arc<BTreeMap<u32, crate::Approach>>,
     anchor: Option<AnchorWatch>,
     course: Option<ActiveCourse>,
     date: EngineDate,
@@ -70,6 +72,7 @@ impl View {
             now,
             alerts: Arc::default(),
             alerts_refused: 0,
+            approaches: Arc::default(),
             anchor: None,
             course: None,
             date: EngineDate::default(),
@@ -94,6 +97,18 @@ impl View {
     #[must_use]
     pub fn with_alerts_refused(mut self, refused: u64) -> Self {
         self.alerts_refused = refused;
+        self
+    }
+
+    /// How close the target with this MMSI will come, if it can be assessed (SPEC-0108).
+    pub fn approach(&self, mmsi: u32) -> Option<crate::Approach> {
+        self.approaches.get(&mmsi).copied()
+    }
+
+    /// The same view with these approaches, by MMSI.
+    #[must_use]
+    pub fn with_approaches(mut self, approaches: Arc<BTreeMap<u32, crate::Approach>>) -> Self {
+        self.approaches = approaches;
         self
     }
 

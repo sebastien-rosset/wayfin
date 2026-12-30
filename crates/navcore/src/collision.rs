@@ -3,15 +3,18 @@
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use std::time::Duration;
 
 use engine_api::{
-    Condition, Details, Identity, Kind, Monotonic, Motion, Origin, Priority, Subject, Target,
+    Approach, Condition, Details, Identity, Kind, Monotonic, Motion, Origin, Priority, Subject,
+    Target,
 };
 use geodesy::cpa::{self, Velocity};
 use geodesy::{Angle, Position};
 
 use crate::alerts::{Alerts, Raise};
+use crate::store::SnapshotCell;
 
 /// The kind of the alarm for a vessel that will pass too close.
 pub const CPA: &str = "ais.cpa";
@@ -75,6 +78,9 @@ pub struct Own {
     pub course: Option<Angle>,
 }
 
+/// Where readers load the approaches, by MMSI.
+pub type ApproachCell = SnapshotCell<BTreeMap<u32, Approach>>;
+
 /// What is remembered of one target.
 #[derive(Debug, Default, Clone)]
 struct Followed {
@@ -99,7 +105,7 @@ const AT_LOST: usize = 1;
 const AT_GUARD: usize = 2;
 
 /// What is remembered between assessments.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Assessor {
     limits: Limits,
     followed: BTreeMap<u32, Followed>,
@@ -107,6 +113,7 @@ pub struct Assessor {
     /// Whether the caution that it is not watching may be live.
     blind: bool,
     last: Option<Monotonic>,
+    approaches: ApproachCell,
 }
 
 fn identity(kind: &'static str, subject: Subject) -> Identity {
@@ -155,10 +162,28 @@ fn is_vessel(kind: Kind) -> bool {
     )
 }
 
+impl Default for Assessor {
+    fn default() -> Self {
+        Self {
+            limits: Limits::default(),
+            followed: BTreeMap::new(),
+            blind_since: None,
+            blind: false,
+            last: None,
+            approaches: SnapshotCell::new(Arc::default()),
+        }
+    }
+}
+
 impl Assessor {
     /// Takes the limits in force.
     pub fn set_limits(&mut self, limits: Limits) {
         self.limits = limits;
+    }
+
+    /// Where readers load what the last assessment found for each target it could assess.
+    pub fn approaches(&self) -> ApproachCell {
+        self.approaches.clone()
     }
 
     /// Raises and ends what is due, at most once in [`EVERY`].
@@ -191,10 +216,13 @@ impl Assessor {
             others.push(target);
         }
         let any = !others.is_empty();
+        let mut approaches = BTreeMap::new();
         // Every collision first: where there is room for few alerts, they are the ones that count.
         for target in &others {
             let mut followed = self.followed.remove(&target.mmsi).unwrap_or_default();
-            self.cpa(target, &mut followed, own.zip(way), alerts, now);
+            if let Some(found) = self.cpa(target, &mut followed, own.zip(way), alerts, now) {
+                approaches.insert(target.mmsi, found);
+            }
             self.followed.insert(target.mmsi, followed);
         }
         for target in others {
@@ -203,6 +231,7 @@ impl Assessor {
             self.lost(target, &mut followed, own, alerts, now);
             self.followed.insert(target.mmsi, followed);
         }
+        self.approaches.store(Arc::new(approaches));
         self.forget(unheard, alerts, now);
         self.watching(any && way.is_none(), any, alerts, now);
     }
@@ -214,7 +243,7 @@ impl Assessor {
         own: Option<(Own, Velocity)>,
         alerts: &mut Alerts,
         now: Monotonic,
-    ) {
+    ) -> Option<Approach> {
         let other = fresh(target, now)
             .filter(|_| is_vessel(target.kind))
             .and_then(|m| m.position.zip(velocity(m.speed, m.course)));
@@ -226,7 +255,7 @@ impl Assessor {
         let Some((approach, position)) = found else {
             followed.cpa_clear = None;
             cannot_tell(followed, AT_CPA, target.mmsi, alerts, now);
-            return;
+            return None;
         };
         let time = approach.time.filter(|_| approach.relative_speed >= STILL);
         let danger = approach.distance < self.limits.cpa
@@ -252,6 +281,12 @@ impl Assessor {
                 follow(followed, AT_CPA, target.mmsi, details, alerts, now);
             }
         }
+        Some(Approach {
+            distance: approach.range,
+            cpa: approach.distance,
+            tcpa: time,
+            at: now,
+        })
     }
 
     fn guard(
