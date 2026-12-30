@@ -500,6 +500,7 @@ dependencies = [
  "proptest",
  "route",
  "rusqlite",
+ "serde_json",
 ]
 
 [[package]]

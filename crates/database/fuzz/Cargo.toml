@@ -1,6 +1,6 @@
 [package]
 name = "database-fuzz"
-description = "Any bytes as a file of kept values (SPEC-0167). Not part of the workspace."
+description = "Any bytes as a file of kept values (SPEC-0167) or a saved alert (SPEC-0214). Not part of the workspace."
 version = "0.0.0"
 edition = "2024"
 license = "MPL-2.0"
@@ -17,6 +17,13 @@ libfuzzer-sys = "0.4"
 [[bin]]
 name = "values_file"
 path = "fuzz_targets/values_file.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "alert_record"
+path = "fuzz_targets/alert_record.rs"
 test = false
 doc = false
 bench = false

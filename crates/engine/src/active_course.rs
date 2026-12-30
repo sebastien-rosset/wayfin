@@ -66,7 +66,13 @@ impl Keeper {
             }
         }
         let restored = keeper.kept.clone();
-        inputs.navigate(|navigator, _, _, _| navigator.restore(restored));
+        let unread = problem.is_some();
+        inputs.navigate(|navigator, _, _, _| {
+            if unread {
+                navigator.cannot_read();
+            }
+            navigator.restore(restored);
+        });
         (keeper, problem)
     }
 
