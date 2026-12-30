@@ -26,7 +26,7 @@ fn problems(engine: &engine::Handle) -> Vec<String> {
 }
 
 // SPEC-0232, criterion 11.
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 #[test]
 fn a_system_without_support_is_told_why_and_everything_else_runs() {
     let data = directory("unsupported", Some("schema = 1\nreceive = true\n"));
@@ -37,6 +37,30 @@ fn a_system_without_support_is_told_why_and_everything_else_runs() {
             .any(|why| why.contains("watch") && why.contains("not supported")),
         "{said:?}"
     );
+    assert!(!engine.has_failed());
+}
+
+// SPEC-0232, criterion 11: a Linux computer with no Bluetooth, as a build server is. One that has
+// an adapter would offer the service instead, so there is nothing to check on it.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_computer_without_bluetooth_is_told_why_and_everything_else_runs() {
+    let adapters = std::fs::read_dir("/sys/class/bluetooth").map_or(0, Iterator::count);
+    if adapters > 0 {
+        return;
+    }
+    let data = directory("no-bluetooth", Some("schema = 1\nreceive = true\n"));
+    let engine = engine::start(&data).expect("an engine");
+    let started = std::time::Instant::now();
+    let told = |why: &String| why.contains("watch") && why.contains("Bluetooth cannot be used");
+    while !problems(&engine).iter().any(told) {
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(30),
+            "{:?}",
+            problems(&engine)
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
     assert!(!engine.has_failed());
 }
 
