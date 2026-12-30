@@ -50,9 +50,12 @@ Option 1.
 - A contributor without the SDK can change everything else. Whoever changes `garmin/` runs
   `mise run build:garmin` and `test:garmin` and says so in the pull request.
 - CI compiles the app for every device in its manifest, and does not run its tests, which need the
-  simulator. It signs in with a saved browser sign-in of an account kept for CI, a repository secret,
+  simulator. It signs in with a saved browser sign-in of the maintainer's own Garmin account, the
+  one their watch is on, a secret of the GitHub environment `garmin`,
   because the download tool cannot fill in Garmin's sign-in form. The sign-in can expire, and a
-  person then renews it. Any branch of the repository can use it before review.
+  person then renews it. A reviewer approves each run
+  before it can read the sign-in. That account also holds the watch's health and location data, so
+  whoever gets hold of the sign-in may reach them.
 - A Connect IQ app cannot read back what its sensor logger writes, so sending while sailing needs the
   watch to collect the samples itself.
 - A Connect IQ app can only connect out over Bluetooth, so the boat's computer is the peripheral that

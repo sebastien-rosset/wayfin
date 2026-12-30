@@ -407,6 +407,7 @@ impl Navigator {
                 .stops
                 .iter()
                 .map(|stop| RoutePoint {
+                    extras: Default::default(),
                     position: stop.point.position,
                     name: stop.point.name.clone(),
                     waypoint: None,

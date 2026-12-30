@@ -27,3 +27,11 @@ function aLatePressStartsOver(logger as Test.Logger) as Boolean {
     presses.press(1000);
     return !presses.press(4000) && presses.press(4100);
 }
+
+(:test)
+function aStoppedSessionIsNotShownAsRecording(logger as Test.Logger) as Boolean {
+    return statusText(true, true, false, 5).equals("REC 0:05")
+        && statusText(true, false, false, 5).equals("STOPPED")
+        && statusText(true, false, true, 5).equals("Not saved")
+        && statusText(false, false, false, 0).equals("START to record");
+}

@@ -29,6 +29,7 @@ fn at(latitude: f64, longitude: f64) -> Position {
 /// A route north from Munich to the sea off Iceland: two zones.
 fn route(data: &Path) -> (Id, Vec<RoutePoint>) {
     let point = |position, name: &str| RoutePoint {
+        extras: Default::default(),
         position,
         name: name.to_owned(),
         waypoint: None,
@@ -41,6 +42,8 @@ fn route(data: &Path) -> (Id, Vec<RoutePoint>) {
         point(at(51.5, -0.1), "Three"),
     ];
     let plan = Route {
+        profile: None,
+        extras: Default::default(),
         name: "North".to_owned(),
         note: String::new(),
         points: points.clone(),

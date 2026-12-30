@@ -1,10 +1,10 @@
 //! The lines in which `chart-compiler compile --report` says what it did (SPEC-0198). The engine
-//! reads them from the compiler's process.
+//! reads them from the compiler's process. So are its answers about S-63 permits (SPEC-0218).
 
 #[cfg(test)]
 mod tests;
 
-use engine_api::{ChartImported, ChartOutcome};
+use engine_api::{ChartImported, ChartOutcome, ChartPermit, PermitImported, PermitState};
 
 use crate::model::{Behind, Staleness};
 
@@ -19,15 +19,32 @@ pub enum Line {
     NotASet(String),
     /// The store cannot be used.
     Store(String),
+    /// The user permit of the system.
+    UserPermit(String),
+    /// An installed permit.
+    Permit(ChartPermit),
+    /// A record of an added permit file.
+    Record(PermitImported),
+    /// The credentials are not there or cannot be read.
+    Credentials(String),
+    /// The file is not a permit file.
+    NotAPermitFile(String),
 }
 
-const STALENESS: [Staleness; 6] = [
+const STATES: [(PermitState, &str); 3] = [
+    (PermitState::Valid, "valid"),
+    (PermitState::Expiring, "expiring"),
+    (PermitState::Expired, "expired"),
+];
+
+const STALENESS: [Staleness; 7] = [
     Staleness::Missing,
     Staleness::Sequence,
     Staleness::Checksum,
     Staleness::Damaged,
     Staleness::OtherCell,
     Staleness::NewEdition,
+    Staleness::PermitExpired,
 ];
 
 /// A field as it stands in a line: no tab or line end in it.
@@ -64,6 +81,23 @@ pub fn write(line: &Line) -> String {
         Line::Done => return "done".to_owned(),
         Line::NotASet(why) => return format!("set\t{}", escaped(why)),
         Line::Store(why) => return format!("store\t{}", escaped(why)),
+        Line::UserPermit(permit) => return format!("user-permit\t{}", escaped(permit)),
+        Line::Credentials(why) => return format!("credentials\t{}", escaped(why)),
+        Line::NotAPermitFile(why) => return format!("permit-file\t{}", escaped(why)),
+        Line::Record(record) => {
+            let refused = record.refused.as_deref().unwrap_or_default();
+            return format!("record\t{}\t{}", escaped(&record.cell), escaped(refused));
+        }
+        Line::Permit(permit) => {
+            let (year, month, day) = permit.expires;
+            let state = STATES.iter().find(|(one, _)| *one == permit.state);
+            return format!(
+                "permit\t{}\t{}\t{year}\t{month}\t{day}\t{}",
+                escaped(&permit.cell),
+                escaped(&permit.server),
+                state.map_or("expired", |(_, name)| name)
+            );
+        }
         Line::Cell(cell) => cell,
     };
     let (outcome, marked, why) = match &cell.outcome {
@@ -100,6 +134,30 @@ pub fn read(text: &str) -> Option<Line> {
         "done" => Line::Done,
         "set" => Line::NotASet(unescaped(fields.next()?)?),
         "store" => Line::Store(unescaped(fields.next()?)?),
+        "user-permit" => Line::UserPermit(unescaped(fields.next()?)?),
+        "credentials" => Line::Credentials(unescaped(fields.next()?)?),
+        "permit-file" => Line::NotAPermitFile(unescaped(fields.next()?)?),
+        "record" => {
+            let cell = unescaped(fields.next()?)?;
+            let why = unescaped(fields.next()?)?;
+            Line::Record(PermitImported {
+                cell,
+                refused: (!why.is_empty()).then_some(why),
+            })
+        }
+        "permit" => Line::Permit(ChartPermit {
+            cell: unescaped(fields.next()?)?,
+            server: unescaped(fields.next()?)?,
+            expires: (
+                fields.next()?.parse().ok()?,
+                fields.next()?.parse().ok()?,
+                fields.next()?.parse().ok()?,
+            ),
+            state: {
+                let name = fields.next()?;
+                STATES.iter().find(|(_, one)| *one == name)?.0
+            },
+        }),
         "cell" => return cell(fields).map(Line::Cell),
         _ => return None,
     };

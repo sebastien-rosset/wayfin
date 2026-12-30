@@ -105,10 +105,11 @@ fn the_report_passes_on_what_the_file_lost() {
     let mut library = library("report");
     let report = import(
         &mut library,
-        r#"<gpx><wpt lat="99" lon="0"/><wpt lat="1" lon="1"><sym>x</sym></wpt><trk/></gpx>"#,
+        r#"<gpx><wpt lat="99" lon="0"/><wpt lat="1" lon="1"><magvar>1</magvar></wpt><trk/></gpx>"#,
     );
-    assert_eq!((report.waypoints, report.tracks, report.dropped), (1, 1, 1));
-    assert_eq!(report.skipped.len(), 1);
+    // The track has no point, so it is reported and not added.
+    assert_eq!((report.waypoints, report.tracks, report.dropped), (1, 0, 1));
+    assert_eq!(report.skipped.len(), 2);
 }
 
 #[test]
@@ -217,4 +218,57 @@ fn an_id_held_by_the_other_kind_is_added_only_once() {
     assert_eq!((report.waypoints, report.routes), (1, 1));
     let report = import(&mut library, &text);
     assert_eq!((report.waypoints, report.routes, report.present), (0, 0, 2));
+}
+
+#[test]
+fn a_track_is_saved_already_only_under_its_own_id_and_with_the_same_points() {
+    // SPEC-0103, criterion 19.
+    let file = |id: &str, latitude: f64| {
+        format!(
+            r#"<gpx version="1.1" creator="x" xmlns="http://www.topografix.com/GPX/1/1" xmlns:e="urn:x-marine:gpx:1"><trk><name>Home</name><extensions><e:id>{id}</e:id></extensions><trkseg><trkpt lat="{latitude}" lon="2"/></trkseg></trk></gpx>"#
+        )
+    };
+    let (one, two) = ("1".repeat(32), "2".repeat(32));
+    let mut library = library("track-identity");
+    assert_eq!(import(&mut library, &file(&one, 1.0)).tracks, 1);
+    assert_eq!(import(&mut library, &file(&one, 1.0)).present, 1);
+    // Another id with the same points is another track, and so are other points under the id.
+    assert_eq!(import(&mut library, &file(&two, 1.0)).tracks, 1);
+    assert_eq!(import(&mut library, &file(&one, 3.0)).tracks, 1);
+    assert_eq!(library.tracks().expect("tracks").len(), 3);
+}
+
+#[test]
+fn a_renumbered_track_is_not_added_again_and_an_export_holds_no_more_tracks_than_a_file_may() {
+    // SPEC-0103, criteria 6, 19 and 20.
+    let track = |id: &str, latitude: f64| {
+        format!(
+            r#"<trk><name>Home</name><extensions><e:id>{id}</e:id></extensions><trkseg><trkpt lat="{latitude}" lon="2"/></trkseg></trk>"#
+        )
+    };
+    let file = |tracks: &str| {
+        format!(
+            r#"<gpx version="1.1" creator="x" xmlns="http://www.topografix.com/GPX/1/1" xmlns:e="urn:x-marine:gpx:1">{tracks}</gpx>"#
+        )
+    };
+    let one = "1".repeat(32);
+    let mut library = library("track-renumbered");
+    assert_eq!(import(&mut library, &file(&track(&one, 1.0))).tracks, 1);
+    assert_eq!(import(&mut library, &file(&track(&one, 3.0))).tracks, 1);
+    assert_eq!(import(&mut library, &file(&track(&one, 3.0))).present, 1);
+
+    let many: String = (0..999)
+        .map(|n| track(&format!("{:032x}", 0x1000 + n), 5.0))
+        .collect();
+    assert_eq!(import(&mut library, &file(&many)).tracks, 999);
+    let ids: Vec<Id> = library
+        .tracks()
+        .expect("tracks")
+        .into_iter()
+        .map(|track| track.id)
+        .collect();
+    assert_eq!(ids.len(), 1001);
+    let export = |ids: &[Id]| library.export(ids, engine_api::Times::default());
+    assert_eq!(export(&ids), Err(LibraryError::TooLarge));
+    assert!(export(&ids[..1000]).is_ok());
 }

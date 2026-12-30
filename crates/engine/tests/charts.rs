@@ -1,5 +1,5 @@
 //! SPEC-0191, criteria 1 to 3 and 10 to 12: queries of a compiled store through `engine-api`.
-//! SPEC-0193, criterion 13.
+//! SPEC-0193, criterion 13. SPEC-0175, criteria 13 and 15.
 
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
@@ -13,7 +13,8 @@ use chart::model::{
 use database::chart::{Charts, Sources};
 use engine_api::{
     Area, BoatDimensions, ChartQueryError, ChartRead, ChartShape, ChartedDepth, CheckPoint,
-    Distance, FindingKind, LegMethod, MAX_CHART_FEATURES, Position, RouteTiming,
+    CheckedSimplifyError, Distance, FindingKind, Fit, Id, Leg, LegMethod, MAX_CHART_FEATURES,
+    Position, Route, RoutePoint, RouteTiming, Saved, Simplify, Stop,
 };
 
 #[path = "charts/profiles.rs"]
@@ -555,4 +556,83 @@ fn a_route_is_checked_against_a_compiled_store() {
     assert_eq!(over.cells[0].name, "C1");
     let away = check(&dir, 50.6);
     assert!(away.clear, "{:?}", away.findings);
+}
+
+#[test]
+fn a_simplified_route_is_checked_against_the_chart() {
+    // SPEC-0175, criteria 13 and 15: a route that goes round the east end of the rocks.
+    let dir = Dir::new();
+    dir.profile(
+        "test",
+        "schema = 1\nname = \"Test\"\ndangers = 40\nlit_marks = 30\nunlit_marks = 60\n",
+    );
+    dir.add(&cell("C1", 10.0, 50.0, 20.0, 100, None));
+    let saved = Saved {
+        id: Id::parse(&"0".repeat(32)).unwrap(),
+        revision: 1,
+        data: Route {
+            profile: None,
+            extras: Default::default(),
+            name: "Round".to_owned(),
+            note: String::new(),
+            points: [(10.005, 50.495), (10.02, 50.5), (10.005, 50.505)]
+                .into_iter()
+                .map(|(longitude, latitude)| RoutePoint {
+                    extras: Default::default(),
+                    position: at(longitude, latitude),
+                    name: String::new(),
+                    waypoint: None,
+                    leg: Leg::default(),
+                    margins: None,
+                })
+                .collect(),
+        },
+    };
+    let boat = BoatDimensions {
+        draft: 2.0,
+        air_draft: 15.0,
+        beam: 4.0,
+    };
+    let request = |fit| Simplify {
+        fit,
+        keep_named: true,
+        keep: Vec::new(),
+        marks: Vec::new(),
+    };
+    let charts = open(&dir);
+    let simplified = |fit, stop: &Stop| {
+        charts.simplify_checked(&saved, &request(fit), Some(&boat), Some("test"), stop)
+    };
+    let found = simplified(Fit::Within(5000.0), &Stop::default()).unwrap();
+    assert_eq!(found.kept, [0, 1, 2]);
+    assert!(matches!(
+        simplified(Fit::AtMost(2), &Stop::default()),
+        Err(CheckedSimplifyError::Library(
+            engine_api::LibraryError::CannotFit { fewest: 3 }
+        ))
+    ));
+    // SPEC-0175, criterion 16: the route's own profile, which is not there, unless the request
+    // names one.
+    let mut named = saved.clone();
+    named.data.profile = Some("missing".to_owned());
+    let with = |profile| {
+        charts.simplify_checked(
+            &named,
+            &request(Fit::Within(5000.0)),
+            Some(&boat),
+            profile,
+            &Stop::default(),
+        )
+    };
+    assert!(matches!(
+        with(None),
+        Err(CheckedSimplifyError::Chart(ChartQueryError::Profile(_)))
+    ));
+    assert_eq!(with(Some("test")).unwrap().kept, [0, 1, 2]);
+    let stop = Stop::default();
+    stop.stop();
+    assert_eq!(
+        simplified(Fit::Within(5000.0), &stop),
+        Err(CheckedSimplifyError::Chart(ChartQueryError::Stopped))
+    );
 }
