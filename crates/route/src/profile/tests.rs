@@ -171,6 +171,7 @@ fn the_limits_of_a_check_are_the_boat_and_the_profile() {
         lane_angle: 0.2,
         cable_margin: None,
         channel_preference: 1.0,
+        turbulence_detour: 2.5,
         traffic_rules: false,
         avoid_ship_channels: true,
         avoid_schemes: true,
@@ -193,6 +194,7 @@ fn the_limits_of_a_check_are_the_boat_and_the_profile() {
         traffic_rules: false,
         avoid_ship_channels: true,
         scheme_distance: Some(350.0),
+        turbulence_detour: 2.5,
     };
     assert_eq!(limits(&boat, &settings), expected);
     // With no scheme avoided there is no distance to keep.
@@ -516,4 +518,17 @@ fn a_profile_states_what_it_keeps_clear_of() {
         assert_eq!(settings.scheme_distance, 500.0);
     }
     assert_eq!(read.less_safe, Vec::<String>::new());
+}
+
+// SPEC-0230, criterion 9: Standard keeps clear of water turbulence, a document that states
+// nothing does too, and one that states 0 is listed as less safe.
+#[test]
+fn turbulence_is_heeded_unless_a_profile_says_not() {
+    assert!((standard().settings.turbulence_detour - 1.0).abs() < 1e-9);
+    let silent = cruise("").unwrap();
+    assert!((silent.night.turbulence_detour - 1.0).abs() < 1e-9);
+    let off = cruise("turbulence_detour = 0.0").unwrap();
+    assert!(off.settings.turbulence_detour.abs() < 1e-9);
+    assert!(off.night.turbulence_detour.abs() < 1e-9);
+    assert_eq!(off.less_safe, ["turbulence_detour"]);
 }

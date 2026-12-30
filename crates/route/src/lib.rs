@@ -17,4 +17,5 @@ pub mod router;
 pub mod sets;
 pub mod simplify;
 pub mod timing;
+mod turbulence;
 pub mod vtk;

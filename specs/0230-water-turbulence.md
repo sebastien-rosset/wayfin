@@ -41,8 +41,6 @@ The switch.
 9. **Given** a profile that does not say, **then** it is 1; a profile with 0 is listed as less safe
    than Standard.
 
-Not implemented: #896
-
 ## Design
 
 Backend only; a client reads the findings from the check and route answers, and the time the boat is
