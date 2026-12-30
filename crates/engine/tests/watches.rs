@@ -1,5 +1,7 @@
 //! Whether the engine listens for the crew's watches (SPEC-0232).
 
+#![allow(clippy::expect_used)]
+
 use engine_api::{Engine, Event};
 
 fn directory(name: &str, settings: Option<&str>) -> std::path::PathBuf {
