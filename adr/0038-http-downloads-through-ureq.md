@@ -2,6 +2,7 @@
 
 - **Date:** 2026-12-26
 - **Decider:** product owner
+- **Amended by:** ADR-0044 (rustls is given `aws-lc-rs`, not `ring`)
 
 ## Context
 
