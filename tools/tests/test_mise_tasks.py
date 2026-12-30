@@ -6,7 +6,11 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-TASKS = tomllib.loads((ROOT / "mise.toml").read_text(encoding="utf-8"))["tasks"]
+def tasks_of(name: str) -> dict:
+    return tomllib.loads((ROOT / name).read_text(encoding="utf-8")).get("tasks", {})
+
+
+TASKS = tasks_of("mise.toml")
 
 
 def called(task: str) -> list[str]:
@@ -44,8 +48,13 @@ class MiseTaskTests(unittest.TestCase):
     def test_every_task_a_workflow_runs_exists(self):
         for workflow in (ROOT / ".github" / "workflows").glob("*.yml"):
             text = workflow.read_text(encoding="utf-8")
+            # A workflow that sets MISE_ENV also has that environment's tasks.
+            known = dict(TASKS)
+            for env in re.findall(r"MISE_ENV(?:: *|=)([a-z0-9]+)", text):
+                if (ROOT / f"mise.{env}.toml").is_file():
+                    known |= tasks_of(f"mise.{env}.toml")
             for task in re.findall(r"mise run (?:-q )?([a-z0-9][a-z0-9:-]*)", text):
-                self.assertIn(task, TASKS, f"{workflow.name} runs it")
+                self.assertIn(task, known, f"{workflow.name} runs it")
 
 
 if __name__ == "__main__":

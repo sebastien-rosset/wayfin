@@ -39,6 +39,7 @@ With `MISE_ENV=garmin`:
 
 ```sh
 mise run build:garmin              # fenix847mm; or name a device of the manifest
+mise run build                     # everything, the app included
 mise run test:garmin               # unit tests; starts the simulator if none is running
 mise run package:garmin            # the .iq for the store
 ```
