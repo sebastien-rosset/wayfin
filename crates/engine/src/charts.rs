@@ -39,6 +39,27 @@ impl Charts {
     }
 }
 
+impl Charts {
+    /// The boat the client gives, else the one of the settings as they are saved now.
+    fn boat(&self, given: Option<&BoatDimensions>) -> Result<BoatDimensions, ChartQueryError> {
+        if let Some(boat) = given {
+            return Ok(*boat);
+        }
+        let registry = crate::config::registry()
+            .map_err(|_| ChartQueryError::Failed("the settings are badly defined".to_owned()))?;
+        let saved = crate::config::load(&registry, &self.data).map_err(ChartQueryError::Failed)?;
+        let metres = |key| match saved.get(key) {
+            Some((::config::Value::Number(metres), _)) => Ok(*metres),
+            _ => Err(ChartQueryError::NoDimension(key)),
+        };
+        Ok(BoatDimensions {
+            draft: metres(navcore::settings::DESIGN_DRAFT)?,
+            air_draft: metres(navcore::settings::DESIGN_AIR_HEIGHT)?,
+            beam: metres(navcore::settings::DESIGN_BEAM)?,
+        })
+    }
+}
+
 fn told(error: ChartError) -> ChartQueryError {
     match error {
         ChartError::BadArea => ChartQueryError::BadRequest,
@@ -120,12 +141,13 @@ impl ChartRead for Charts {
         let began = Instant::now();
         let profile = routing_profiles::resolve(&self.data, problem.profile.as_deref())
             .map_err(ChartQueryError::Profile)?;
+        let boat = self.boat(problem.boat.as_ref())?;
         let wanted = route::router::Problem {
             channel_preference: profile.settings.channel_preference,
             start: problem.start,
             goal: problem.goal,
-            day: route::profile::limits(&problem.boat, &profile.settings),
-            night: route::profile::limits(&problem.boat, &profile.night),
+            day: route::profile::limits(&boat, &profile.settings),
+            night: route::profile::limits(&boat, &profile.night),
             minimum: profile.minimum,
             close: profile.close_quarters,
             timing: problem.timing,
@@ -167,15 +189,16 @@ impl ChartRead for Charts {
     fn check_route(
         &self,
         points: &[CheckPoint],
-        boat: &BoatDimensions,
+        boat: Option<&BoatDimensions>,
         profile: Option<&str>,
         timing: &RouteTiming,
     ) -> Result<CheckedRoute, ChartQueryError> {
         let profile =
             routing_profiles::resolve(&self.data, profile).map_err(ChartQueryError::Profile)?;
+        let boat = self.boat(boat)?;
         let margins = route::sets::Margined {
-            day: route::profile::limits(boat, &profile.settings),
-            night: route::profile::limits(boat, &profile.night),
+            day: route::profile::limits(&boat, &profile.settings),
+            night: route::profile::limits(&boat, &profile.night),
             minimum: profile.minimum,
             close: profile.close_quarters,
         };

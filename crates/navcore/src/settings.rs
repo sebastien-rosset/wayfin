@@ -52,6 +52,18 @@ pub const VALUES_LIMIT: &str = "values.limit";
 /// The bytes of that file when the settings say none.
 pub const DEFAULT_VALUES_LIMIT: i64 = 1_000_000_000;
 
+/// The key of the boat's draft, named as Signal K names it (SPEC-0194).
+pub const DESIGN_DRAFT: &str = "design.draft";
+
+/// The key of the boat's height above the water, Signal K's `design.airHeight`.
+pub const DESIGN_AIR_HEIGHT: &str = "design.air_height";
+
+/// The key of the boat's width.
+pub const DESIGN_BEAM: &str = "design.beam";
+
+/// The key of the boat's length.
+pub const DESIGN_LENGTH: &str = "design.length";
+
 /// The definitions of this crate.
 pub const DEFINITIONS: &[Definition] = &[
     Definition {
@@ -119,6 +131,50 @@ pub const DEFINITIONS: &[Definition] = &[
         default: Some(Literal::Number(900.0)),
         applies: Applies::AtOnce,
         description: "How far ahead a close pass is an alarm.",
+    },
+    Definition {
+        key: DESIGN_AIR_HEIGHT,
+        kind: Kind::Number {
+            unit: "m",
+            min: 0.1,
+            max: 100.0,
+        },
+        default: None,
+        applies: Applies::AtOnce,
+        description: "The boat's height above the water.",
+    },
+    Definition {
+        key: DESIGN_BEAM,
+        kind: Kind::Number {
+            unit: "m",
+            min: 0.1,
+            max: 40.0,
+        },
+        default: None,
+        applies: Applies::AtOnce,
+        description: "The boat's width.",
+    },
+    Definition {
+        key: DESIGN_DRAFT,
+        kind: Kind::Number {
+            unit: "m",
+            min: 0.1,
+            max: 30.0,
+        },
+        default: None,
+        applies: Applies::AtOnce,
+        description: "The boat's draft.",
+    },
+    Definition {
+        key: DESIGN_LENGTH,
+        kind: Kind::Number {
+            unit: "m",
+            min: 0.1,
+            max: 500.0,
+        },
+        default: None,
+        applies: Applies::AtOnce,
+        description: "The boat's length overall.",
     },
     Definition {
         key: DISPLAY_TIME_OFFSET,

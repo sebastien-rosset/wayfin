@@ -79,7 +79,7 @@ pub trait ChartRead {
     fn check_route(
         &self,
         points: &[CheckPoint],
-        boat: &BoatDimensions,
+        boat: Option<&BoatDimensions>,
         profile: Option<&str>,
         timing: &RouteTiming,
     ) -> Result<CheckedRoute, ChartQueryError>;
@@ -198,6 +198,8 @@ pub enum ChartQueryError {
     Failed(String),
     /// The routing profile asked for cannot be used; the text says why.
     Profile(String),
+    /// The request gives no boat and this setting of it has no value.
+    NoDimension(&'static str),
     /// The client stopped the solve.
     Stopped,
 }
@@ -210,6 +212,9 @@ impl fmt::Display for ChartQueryError {
             Self::Unreadable(why) => write!(f, "the chart store cannot be read: {why}"),
             Self::Failed(why) => write!(f, "reading the chart store failed: {why}"),
             Self::Profile(why) => write!(f, "the routing profile cannot be used: {why}"),
+            Self::NoDimension(key) => {
+                write!(f, "no boat is given and the setting {key} has no value")
+            }
             Self::Stopped => f.write_str("the solve was stopped"),
         }
     }
