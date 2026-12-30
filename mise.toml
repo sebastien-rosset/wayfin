@@ -171,10 +171,17 @@ run = "cargo test -p geodesy --target aarch64-unknown-linux-gnu"
 [tasks.mutants]
 description = "Mutation testing, whole packages (MISE_ENV=nightly)"
 run = [
-  # cargo-mutants exits 2 when a mutant survives and 3 on a timeout; tools/mutation-score.py decides.
-  "rc=0; cargo mutants --package ingest --package transport --no-shuffle || rc=$?; [ $rc -eq 0 ] || [ $rc -eq 2 ] || [ $rc -eq 3 ] || exit $rc",
+  "mise run mutants:run",
   "python3 tools/mutation-score.py",
 ]
+
+# The run without the gate; one part when SHARD=k/n is set (k from 0), spread over every file. The
+# nightly workflow runs a few parts and judges them together.
+[tasks."mutants:run"]
+hide = true
+description = "The run of `mutants` without the gate, for the nightly shards"
+# cargo-mutants exits 2 when a mutant survives and 3 on a timeout; tools/mutation-score.py decides.
+run = "rc=0; cargo mutants --package ingest --package transport --no-shuffle --profile mutants ${SHARD:+--shard $SHARD --sharding round-robin} || rc=$?; [ $rc -eq 0 ] || [ $rc -eq 2 ] || [ $rc -eq 3 ] || exit $rc"
 
 # The diff against BASE (default origin/main); one shard when SHARD=k/n is set (k from 0). CI runs the
 # shards in parallel and judges them together.
