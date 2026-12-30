@@ -35,7 +35,7 @@ Option 1.
   Bluetooth to a computer on the boat that runs the engine, periodically, and the analysis is the engine's, not the watch's
   or a script beside it. Until there is a way to send, the watch's activity file is copied by hand
   and read there.
-- It is built with the Connect IQ SDK through `tools/garmin.py` and the `garmin:*` tasks of
+- It is built with the Connect IQ SDK through `tools/garmin.py` and the `sdk:garmin`, `build:garmin`, `test:garmin` and `package:garmin` tasks of
   `mise.garmin.toml` (ADR-0024). `MISE_ENV=garmin mise install` installs Java and
   [`connect-iq-sdk-manager`](https://github.com/lindell/connect-iq-sdk-manager-cli), a community tool
   (Apache-2.0, not Garmin's) that downloads the SDK and device files into Garmin's usual folders. The
@@ -49,7 +49,7 @@ Option 1.
 - The download tool handles a Garmin sign-in. It is pinned by version and checksum, and signing in
   through the browser keeps the password out of it.
 - A contributor without the SDK can change everything else. Whoever changes `garmin/` runs
-  `mise run garmin:build` and `garmin:test` and says so in the pull request, until CI can.
+  `mise run build:garmin` and `test:garmin` and says so in the pull request, until CI can.
 - CI runs the tests of the build script, not the watch code.
 - A Connect IQ app cannot read back what its sensor logger writes, so sending while sailing needs the
   watch to collect the samples itself.
