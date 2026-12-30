@@ -95,6 +95,23 @@ pub(crate) fn identity(bytes: &[u8], checksum: Option<u32>) -> Option<Identity> 
     })
 }
 
+/// The day a base or an update file says it was issued, read from its identification alone.
+pub(crate) fn issued(bytes: &[u8]) -> Option<(u16, u8, u8)> {
+    let all = iso8211::records(bytes).ok()?;
+    // The first record describes the fields, and names DSID too.
+    let fields = all
+        .iter()
+        .skip(1)
+        .find(|fields| field(fields, b"DSID").is_some())?;
+    let data = field(fields, b"DSID")?;
+    let structure = field(fields, b"DSSI")?;
+    // A base file says 1 of its purpose and an update 2.
+    [1, REVISION]
+        .into_iter()
+        .find_map(|purpose| identification(1, data, structure, purpose).ok())
+        .map(|found| found.issued)
+}
+
 /// Applies `updates` to the records of a base cell, which read as `read`.
 pub(super) fn apply(records: Records, read: Read, updates: &[Update<'_>]) -> Result<Read, Refusal> {
     let Some(base) = records.identification.clone() else {

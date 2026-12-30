@@ -178,6 +178,7 @@ fn arrival_is_read_from_the_saved_course_in_the_order_followed() {
     )
     .expect("settings");
     let point = |latitude, longitude| RoutePoint {
+        extras: Default::default(),
         position: at(latitude, longitude),
         name: String::new(),
         waypoint: None,

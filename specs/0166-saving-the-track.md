@@ -69,7 +69,7 @@ In `engine-api`, beside those for waypoints and routes (ADR-0003):
 ## Out of scope
 
 - Thinning old tracks, and reading a track by area with less detail (SPEC-0163, #599).
-- Importing GPX tracks (#408).
+- Importing GPX tracks: SPEC-0103, criteria 18 to 20.
 - Tracks of other vessels. Other values over time are SPEC-0167.
 - A screen.
 

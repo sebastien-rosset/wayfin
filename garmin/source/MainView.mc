@@ -27,12 +27,8 @@ class MainView extends WatchUi.View {
     function onUpdate(dc as Graphics.Dc) as Void {
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
         dc.clear();
-        var text = "START to record";
-        if (mRecorder.hasFailed()) {
-            text = "Recording failed";
-        } else if (mRecorder.isRecording()) {
-            text = "REC " + formatElapsed(mRecorder.seconds());
-        }
+        var text = statusText(mRecorder.hasRecording(), mRecorder.isRecording(),
+            mRecorder.hasFailed(), mRecorder.seconds());
         dc.drawText(dc.getWidth() / 2, dc.getHeight() / 2, Graphics.FONT_MEDIUM, text,
             Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
     }

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use proptest::prelude::*;
 
-use super::super::{PointFix, with_tracks, write};
+use super::super::{Item, PointFix, with_tracks, write};
 use super::at;
 use engine_api::{LoggedPoint, Measured, Path, SourceId, Track, Value};
 
@@ -52,7 +52,16 @@ fn document(values: &[Measured]) -> String {
         }]],
     };
     let fixes = BTreeMap::from([(0, PointFix::of(values))]);
-    with_tracks(write(&[], &[]), &[(track, fixes)])
+    with_tracks(
+        write(&[], &[]),
+        &[(
+            Item {
+                id: None,
+                data: track,
+            },
+            fixes,
+        )],
+    )
 }
 
 /// What is between the tags of the track point.

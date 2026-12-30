@@ -57,6 +57,36 @@ pub struct Leg {
     pub cross_track_limit: Option<f64>,
 }
 
+/// A link to a page or a file about a thing.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Link {
+    /// Where it points.
+    pub href: String,
+    /// What it is called; may be empty.
+    pub text: String,
+    /// Its media type; may be empty.
+    pub kind: String,
+}
+
+/// What is kept of a thing for other tools (SPEC-0103). The engine does nothing with it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Extras {
+    /// Elevation in metres. Not on a route.
+    pub elevation: Option<f64>,
+    /// When it was made or seen, in milliseconds since 1970-01-01 UTC. Not on a route.
+    pub time: Option<i64>,
+    /// The name of its symbol; may be empty. Not on a route.
+    pub symbol: String,
+    /// Its class, as the user or the tool sorts things; may be empty.
+    pub kind: String,
+    /// A comment beside the note; may be empty.
+    pub comment: String,
+    /// The note of a route point; may be empty. A waypoint and a route have their own.
+    pub note: String,
+    /// Links about it.
+    pub links: Vec<Link>,
+}
+
 /// What a waypoint holds.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Waypoint {
@@ -66,6 +96,8 @@ pub struct Waypoint {
     pub position: Position,
     /// What the user wrote about it.
     pub note: String,
+    /// What is kept for other tools.
+    pub extras: Extras,
 }
 
 /// One point of a route.
@@ -82,6 +114,8 @@ pub struct RoutePoint {
     /// The margins of that leg, where a route check or the router gave them; none for a leg
     /// drawn by hand (SPEC-0203, criterion 14).
     pub margins: Option<LegMargins>,
+    /// What is kept for other tools.
+    pub extras: Extras,
 }
 
 /// The set that a leg is judged by and where it does not keep a wanted margin, as they are kept
@@ -114,6 +148,10 @@ pub struct Route {
     pub note: String,
     /// Its points in order.
     pub points: Vec<RoutePoint>,
+    /// What is kept for other tools: its class, comment and links.
+    pub extras: Extras,
+    /// The id of the routing profile it is for (SPEC-0194). The profile may not be there.
+    pub profile: Option<String>,
 }
 
 /// Where the boat was.
@@ -177,6 +215,26 @@ impl fmt::Display for Invalid {
 }
 
 impl std::error::Error for Invalid {}
+
+/// Why a route was not cut down against the chart.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CheckedSimplifyError {
+    /// What the library's own cutting down says of the request.
+    Library(LibraryError),
+    /// The chart check could not be done, or was stopped.
+    Chart(crate::ChartQueryError),
+}
+
+impl fmt::Display for CheckedSimplifyError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Library(error) => error.fmt(f),
+            Self::Chart(error) => error.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for CheckedSimplifyError {}
 
 /// Why an operation was not done.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -261,7 +319,7 @@ pub struct Report {
     pub renumbered: Vec<String>,
     /// Why each thing was left out.
     pub skipped: Vec<String>,
-    /// Tracks, which are not taken.
+    /// Tracks added.
     pub tracks: usize,
     /// Other elements that are not kept.
     pub dropped: usize,
@@ -498,7 +556,8 @@ pub trait LibraryChange {
     /// When there is nothing with this id.
     fn delete(&mut self, id: &Id) -> Result<(), LibraryError>;
 
-    /// Adds what a GPX document holds, all of it in one change.
+    /// Adds what a GPX document holds: the waypoints and routes in one change, then each track
+    /// whole.
     ///
     /// # Errors
     ///
