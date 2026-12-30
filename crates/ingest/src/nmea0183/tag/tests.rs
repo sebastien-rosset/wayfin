@@ -426,3 +426,17 @@ fn keys_of_nmea_4_00() {
         assert_eq!(block(bad), Some(Err(TagError::InvalidKey)), "{bad}");
     }
 }
+
+// SPEC-0095, criterion 14: the recorder's sender entry; anyone else's `a` is left alone.
+#[test]
+fn an_address_is_read_and_anything_else_under_its_letter_is_only_unknown() {
+    let block = only("a:192.168.1.2");
+    assert_eq!(
+        block.address,
+        Some("192.168.1.2".parse().expect("an address"))
+    );
+    assert!(block.unknown_keys.is_empty());
+    let block = only("a:north");
+    assert_eq!(block.address, None);
+    assert_eq!(block.unknown_keys, ['a']);
+}

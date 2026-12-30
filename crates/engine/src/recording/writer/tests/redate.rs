@@ -35,7 +35,7 @@ fn log(seconds: u64) -> String {
 }
 
 fn nmea(wall: Duration) -> String {
-    String::from_utf8(tagged(wall, "gps", b"$GPGLL")).expect("text")
+    String::from_utf8(tagged(wall, "gps", None, b"$GPGLL")).expect("text")
 }
 
 #[test]

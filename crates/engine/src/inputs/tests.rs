@@ -23,6 +23,7 @@ mod magnetic;
 mod priority;
 mod radar;
 mod receivers;
+mod recorded_senders;
 mod safety;
 mod senders;
 

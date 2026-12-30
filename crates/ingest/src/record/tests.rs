@@ -174,7 +174,7 @@ fn a_line_that_is_no_frame_writes_nothing() {
 #[test]
 fn a_sentence_is_written_after_a_tag_block_with_time_and_connection() {
     let sentence = b"$GPGLL,4807.038,N,01131.000,E,123519,A*00";
-    let written = tagged(AT, "gps", sentence);
+    let written = tagged(AT, "gps", None, sentence);
     assert!(written.ends_with(sentence), "bad checksums are kept");
     let text = std::str::from_utf8(&written).expect("text");
     let split = tag::split(text).expect("a tag block");
@@ -189,7 +189,7 @@ fn a_sentence_is_written_after_a_tag_block_with_time_and_connection() {
 #[test]
 fn a_line_with_a_tag_block_gets_no_second_one() {
     let line = b"\\s:other,c:1*00\\$GPGLL,A*00";
-    assert_eq!(tagged(AT, "gps", line), line);
+    assert_eq!(tagged(AT, "gps", None, line), line);
 }
 
 proptest! {
@@ -204,7 +204,7 @@ proptest! {
         ] {
             let _ = Candump::new(format, None).lines(AT, "x", &line);
         }
-        prop_assert!(tagged(AT, "x", &line).ends_with(&line));
+        prop_assert!(tagged(AT, "x", None, &line).ends_with(&line));
     }
 
     #[test]
@@ -256,10 +256,10 @@ fn the_time_of_a_candump_line_is_moved() {
 
 #[test]
 fn the_time_of_the_recorders_tag_block_is_moved() {
-    let line = tagged(AT, "gps", b"$GPGLL,x*00");
+    let line = tagged(AT, "gps", None, b"$GPGLL,x*00");
     assert_eq!(
         retimed(&line, HOUR).expect("moved"),
-        tagged(AT + Duration::from_secs(3600), "gps", b"$GPGLL,x*00")
+        tagged(AT + Duration::from_secs(3600), "gps", None, b"$GPGLL,x*00")
     );
 }
 
@@ -282,5 +282,21 @@ proptest! {
         shift in any::<i64>(),
     ) {
         let _ = retimed(&line, shift);
+    }
+}
+
+// SPEC-0095, criterion 14.
+#[test]
+fn the_tag_block_of_a_line_with_a_sender_carries_its_address_and_is_retimed() {
+    for address in ["10.0.0.7", "fe80::1"] {
+        let from = Some(address.parse().expect("an address"));
+        let written = tagged(AT, "wifi", from, b"$GPGLL,x*00");
+        let text = std::str::from_utf8(&written).expect("text");
+        let block = tag::split(text).expect("a tag block").tag;
+        assert_eq!(block.expect("a block").expect("good").address, from);
+        assert_eq!(
+            retimed(&written, 3_600_000).expect("moved"),
+            tagged(AT + Duration::from_secs(3600), "wifi", from, b"$GPGLL,x*00")
+        );
     }
 }
