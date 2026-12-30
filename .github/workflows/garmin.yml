@@ -50,6 +50,10 @@ jobs:
           printf '%s' "$GARMIN_TOKEN" > "$HOME/.Garmin/ConnectIQ/token.json"
       - name: Download the SDK and the devices
         run: mise run sdk:garmin
+      # Nothing after the download needs the sign-in, so the build does not find it on disk.
+      - name: Remove the sign-in
+        if: always()
+        run: rm -f "$HOME/.Garmin/ConnectIQ/token.json"
       # Only proves that the app compiles, so a key made for this run is enough.
       - name: Make a signing key
         run: |
