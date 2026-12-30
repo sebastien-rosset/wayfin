@@ -57,6 +57,7 @@ fn the_listed_datasets_and_support_files_are_read() {
         [Support {
             file: "S-101/SUPPORT_FILES/A&B.TXT".to_owned(),
             compressed: false,
+            signature: None,
         }]
     );
 }

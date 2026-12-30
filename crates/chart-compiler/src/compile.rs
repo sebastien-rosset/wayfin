@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use chart::model::{Behind, Header, Staleness};
 use database::chart::{Added, ChartError, Charts, MAX_FILE, Sources};
@@ -14,6 +15,8 @@ use engine_api::{ChartImported, ChartOutcome};
 
 use crate::s57::crc::crc32;
 use crate::s57::{CatalogueEntry, Identity, MAX_BYTES, Read, Refusal, Update, Warning};
+use crate::s100::catalogue::read_standalone;
+use crate::s100::signature::{self, Certificate, Judged, Signers};
 use crate::{s57, s100, s101};
 
 /// Why a cell of the set was not taken.
@@ -31,6 +34,8 @@ pub enum Why {
     Protected,
     /// It is compressed and does not unpack.
     Compressed,
+    /// It is not signed as it has to be (SPEC-0213).
+    Signature,
     /// It is withdrawn without a day, so what is withdrawn cannot be told.
     Undated,
 }
@@ -112,6 +117,10 @@ pub enum CompileError {
     Catalogue(Refusal),
     /// The store did not take a cell.
     Store(ChartError),
+    /// The catalogue is not signed as it has to be (SPEC-0213).
+    Signature,
+    /// The installed certificate cannot be read (SPEC-0213).
+    Certificate,
 }
 
 impl From<ChartError> for CompileError {
@@ -194,6 +203,11 @@ fn read_most(root: &Path, name: &str, most: usize) -> Option<Vec<u8>> {
 /// The most that the records of an archive add to its file: two names and two comments.
 const ARCHIVE: usize = 1 << 18;
 
+/// The signature of an S-100 catalogue, beside it.
+const CATALOGUE_SIGNATURE: &str = "CATALOG.SIGN";
+/// The certificate of the Scheme Administrator, in the data directory.
+const INSTALLED: &str = "IHO.PEM";
+
 /// A file of a cell as the catalogue lists it.
 struct Listed {
     /// Its name from the root of the set, with `/`.
@@ -201,11 +215,18 @@ struct Listed {
     checksum: Option<u32>,
     /// Whether the file is a ZIP archive of it (S-100 Part 15).
     compressed: bool,
+    /// What the file, unpacked, has to pass, and who signed it (SPEC-0213).
+    judged: Judged,
 }
 
 /// The bytes of a listed file, unpacked if it is compressed; as [`read_most`] says of one that is
 /// not. An archive of more than `most` bytes does not unpack.
 fn read_listed(root: &Path, listed: &Listed, most: usize) -> Option<Vec<u8>> {
+    read_unchecked(root, listed, most).filter(|bytes| listed.judged.check.passes(bytes))
+}
+
+/// As [`read_listed`], whatever the file's signature says.
+fn read_unchecked(root: &Path, listed: &Listed, most: usize) -> Option<Vec<u8>> {
     if !listed.compressed {
         return read_most(root, &listed.file, most);
     }
@@ -246,6 +267,8 @@ struct Files {
     withdrawn: Option<(u16, u8, u8)>,
     /// Why nothing of the cell can be read.
     barred: Option<Why>,
+    /// What the set rests on is signed by a certificate that is past its date.
+    expired: bool,
 }
 
 /// The cells of a catalogue: files with the same name and a number of three digits.
@@ -266,6 +289,7 @@ fn cells(catalogue: Vec<CatalogueEntry>) -> BTreeMap<String, Files> {
             file,
             checksum: entry.checksum,
             compressed: false,
+            judged: Judged::default(),
         };
         let cell = cells.entry(name).or_default();
         if number == 0 {
@@ -287,7 +311,7 @@ fn numbered(leaf: &str) -> Option<(&str, u32)> {
 }
 
 /// The cells of an S-100 catalogue.
-fn datasets(listed: Vec<s100::catalogue::Dataset>) -> BTreeMap<String, Files> {
+fn datasets(listed: Vec<s100::catalogue::Dataset>, signers: &Signers) -> BTreeMap<String, Files> {
     let mut cells: BTreeMap<String, Files> = BTreeMap::new();
     for dataset in listed {
         let leaf = dataset.file.rsplit('/').next().unwrap_or_default();
@@ -319,6 +343,7 @@ fn datasets(listed: Vec<s100::catalogue::Dataset>) -> BTreeMap<String, Files> {
             file,
             checksum: None,
             compressed: dataset.compressed,
+            judged: signers.judge(dataset.signature.as_ref()),
         };
         if number == 0 {
             cell.barred = why.or(cell.barred);
@@ -350,6 +375,7 @@ fn others(catalogue: &[CatalogueEntry]) -> Others {
                 file,
                 checksum,
                 compressed: false,
+                judged: Judged::default(),
             };
             (split(&listed.file), listed)
         })
@@ -580,6 +606,9 @@ fn compile_cell(
     name: String,
     files: &Files,
 ) -> Result<Entry, ChartError> {
+    if files.product == Product::S57 && named_as_s101(&name) {
+        return Ok(entry(name, NOT_THIS_PRODUCT));
+    }
     // A withdrawal holds whatever else the set says of the cell.
     let removed = match files.withdrawn {
         Some(on) => charts.cancel(&name, 0, on)?,
@@ -594,7 +623,10 @@ fn compile_cell(
         };
         return Ok(entry(name, outcome));
     }
-    let done = compile_listed(charts, root, name, files)?;
+    let mut done = compile_listed(charts, root, name, files)?;
+    if matches!(done.outcome, Outcome::Added | Outcome::Replaced) {
+        done.warnings.extend(signed(files));
+    }
     // The removal is not passed over in silence when nothing took the cell's place.
     Ok(
         if removed && !matches!(done.outcome, Outcome::Added | Outcome::Replaced) {
@@ -603,6 +635,74 @@ fn compile_cell(
             done
         },
     )
+}
+
+/// The refusal of an S-57 cell that is named as an S-101 one. The stored cell is not marked: the
+/// file says nothing of it.
+const NOT_THIS_PRODUCT: Outcome = Outcome::Refused {
+    why: Why::Product,
+    marked: false,
+};
+
+/// Whether the name is that of an S-101 dataset: `101` and the producer's two letters. An S-57
+/// cell's begins with the letters. An S-57 set is not signed, so it must not take such a name.
+fn named_as_s101(name: &str) -> bool {
+    name.starts_with("101")
+}
+
+/// What is to be said of who signed a cell's files.
+fn signed(files: &Files) -> impl Iterator<Item = Warning> {
+    let any = |holds: fn(&Judged) -> bool| {
+        let mut listed = files.base.iter().chain(files.updates.values());
+        listed.any(|one| holds(&one.judged))
+    };
+    let unverified = any(|judged| judged.unverified).then_some(Warning::Unverified);
+    let expired =
+        (files.expired || any(|judged| judged.expired)).then_some(Warning::CertificateExpired);
+    unverified.into_iter().chain(expired)
+}
+
+/// The certificate that the user installed in the data directory, if one is there.
+fn anchor(data: &Path) -> Result<Option<Certificate>, CompileError> {
+    match std::fs::read(data.join(INSTALLED)) {
+        Ok(bytes) => signature::installed(&bytes)
+            .map(Some)
+            .ok_or(CompileError::Certificate),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        // One that cannot be read is not one that was never installed.
+        Err(_) => Err(CompileError::Certificate),
+    }
+}
+
+/// The certificates of an S-100 set, once its catalogue has passed (SPEC-0213).
+fn signers(
+    root: &Path,
+    catalogue: &[u8],
+    listed: &s100::catalogue::Catalogue,
+    data: &Path,
+) -> Result<(Signers, bool), CompileError> {
+    let installed = anchor(data)?;
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+    let standalone = read(root, CATALOGUE_SIGNATURE).and_then(|bytes| read_standalone(&bytes).ok());
+    let own = match &standalone {
+        Some(found) => {
+            Signers::new(installed.as_ref(), &found.certificates, now).judge(Some(&found.signature))
+        }
+        None => Signers::new(installed.as_ref(), &[], now).judge(None),
+    };
+    if !own.check.passes(catalogue) {
+        return Err(CompileError::Signature);
+    }
+    let signers = Signers::new(installed.as_ref(), &listed.certificates, now);
+    // What the whole set rests on: its catalogue, and the files that any of its cells may name.
+    let expired = own.expired
+        || listed
+            .support
+            .iter()
+            .any(|file| signers.judge(file.signature.as_ref()).expired);
+    Ok((signers, expired))
 }
 
 /// What becomes of a cell from the files the set has of it.
@@ -619,8 +719,13 @@ fn compile_listed(
         return updates_only(charts, root, name, files);
     };
     let Some(bytes) = read_listed(root, base, MAX_BYTES) else {
-        let there = base.compressed && read(root, &base.file).is_some();
-        let why = if there { Why::Compressed } else { Why::NoFile };
+        let why = match read_unchecked(root, base, MAX_BYTES) {
+            // Over the size, of which only the start was read.
+            Some(bytes) if bytes.len() > MAX_BYTES => Why::Read(Refusal::TooLarge),
+            Some(_) => Why::Signature,
+            None if base.compressed && read(root, &base.file).is_some() => Why::Compressed,
+            None => Why::NoFile,
+        };
         return refused(charts, name, why);
     };
     let held = read_updates(
@@ -643,6 +748,9 @@ fn compile_listed(
         Ok(Read { cell, warnings }) => {
             let header = cell.header();
             let (name, mut behind) = (header.name.clone(), header.behind);
+            if files.product == Product::S57 && named_as_s101(&name) {
+                return Ok(entry(name, NOT_THIS_PRODUCT));
+            }
             let update = header.update;
             let held = held.into_iter().map(|(number, bytes, _)| (number, bytes));
             let outcome = match charts.add(&cell, &kept(bytes, held.collect(), update)) {
@@ -741,7 +849,7 @@ pub fn compile_each(
     // Every catalogue is read before any cell is stored.
     let sets = roots
         .into_iter()
-        .map(|(root, product)| Set::open(root, product))
+        .map(|(root, product)| Set::open(root, product, data))
         .collect::<Result<Vec<_>, _>>()?;
     let mut charts = Charts::open(data)?;
     for set in sets {
@@ -759,7 +867,7 @@ struct Set {
 }
 
 impl Set {
-    fn open(root: PathBuf, product: Product) -> Result<Self, CompileError> {
+    fn open(root: PathBuf, product: Product, data: &Path) -> Result<Self, CompileError> {
         // The files that are not cells are found beside a cell's in S-57, and anywhere in S-100.
         let (cells, others) = match product {
             Product::S57 => {
@@ -769,9 +877,10 @@ impl Set {
                 (cells(catalogue), others)
             }
             Product::S101 => {
-                let catalogue = read(&root, S100_CATALOGUE).ok_or(CompileError::NoCatalogue)?;
+                let bytes = read(&root, S100_CATALOGUE).ok_or(CompileError::NoCatalogue)?;
                 let catalogue =
-                    s100::catalogue::read_catalogue(&catalogue).map_err(CompileError::Catalogue)?;
+                    s100::catalogue::read_catalogue(&bytes).map_err(CompileError::Catalogue)?;
+                let (signers, expired) = signers(&root, &bytes, &catalogue, data)?;
                 let others = catalogue
                     .support
                     .into_iter()
@@ -781,11 +890,16 @@ impl Set {
                             file: support.file,
                             checksum: None,
                             compressed: support.compressed,
+                            judged: signers.judge(support.signature.as_ref()),
                         };
                         ((String::new(), name), listed)
                     })
                     .collect();
-                (datasets(catalogue.datasets), others)
+                let mut cells = datasets(catalogue.datasets, &signers);
+                for files in cells.values_mut() {
+                    files.expired = expired;
+                }
+                (cells, others)
             }
         };
         Ok(Self {

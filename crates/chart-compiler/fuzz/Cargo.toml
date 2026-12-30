@@ -28,6 +28,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "s100_signature"
+path = "fuzz_targets/s100_signature.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "s101_cell"
 path = "fuzz_targets/s101_cell.rs"
 test = false
