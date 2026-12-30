@@ -28,6 +28,11 @@ nothing, and one already raised by it ends. One that says *off* or *cancelled* e
 alert stays until acknowledged. PGN
 127233 *test mode* raises nothing, and *not active* ends.
 
+**The way back.** `engine-api` gives the way from the boat to the place of any alert that has one: the
+place, the distance and the bearing to it on a rhumb line, true, and magnetic too when the variation is
+fresh. It is worked out when asked, from a position that may be shown as live, and there is none without
+one. A client steers there with *go to* (SPEC-0143), which the autopilot output then follows.
+
 **The place.** For a beacon or an emitter, the alert has its latest position, updated as it is heard. For
 the button, it has the fresh own position at the press and is never updated; with no fresh position the
 alert is raised all the same, without one. The values are the MMSI or emitter number, where there is one.
@@ -66,6 +71,8 @@ ended by hand. A second press while a button alert is live changes nothing and s
    alerts above.
 10. **Given** more beacons than the manager holds, **then** its limit applies and nothing panics.
 11. **Given** `--interactive`, **then** `mob` raises and `end N` ends.
+12. **Given** an alert with a place and a fresh position, **then** the way to it has the place, the distance
+    and the bearing from the boat. With no fresh position, no place or no such alert, there is none.
 
 ## Budgets
 
@@ -77,6 +84,7 @@ No new entry.
 | --- | --- | --- |
 | 1 to 5, 7, 8, 10 | `navcore::beacons::tests` | unit, manual clock |
 | 5, 6, 9 | `engine` pipeline tests | unit, replay |
+| 12 | `engine` `inputs::tests::way_back` | unit |
 | 6, 7, 11 | `crates/engine/tests/api.rs`, `crates/cli/tests/binary.rs` | integration |
 
 The decoders that feed this have their fuzz targets (SPEC-0049, SPEC-0066).
@@ -84,7 +92,7 @@ The decoders that feed this have their fuzz targets (SPEC-0049, SPEC-0066).
 ## Out of scope
 
 - DSC distress calls: #287 (SPEC-0109).
-- Guiding the boat back to the place (a route or bearing to it), and screens: #418.
+- Screens for the way back: #947.
 - Sending the alarm to other devices: #368. Keeping it over a restart: #403.
 - A man overboard raised by a wearable that is not on AIS or NMEA 2000: #443.
 
