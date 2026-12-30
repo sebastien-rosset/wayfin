@@ -658,4 +658,8 @@ fn a_danger_is_poorly_surveyed_by_the_zones_of_its_own_cell_where_it_lies() {
         let danger = index.distance(here, here, Hazard::Danger { required: 2.0 }, 1.0);
         assert_eq!(danger, Some(0.0), "{east}");
     }
+    // A rock just as deep as is needed is no danger.
+    let here = at(30.0, 41.0);
+    let just = index.distance(here, here, Hazard::PoorDanger { required: 1.0 }, 1.0);
+    assert_eq!(just, None);
 }
