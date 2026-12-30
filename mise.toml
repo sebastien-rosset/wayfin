@@ -2,14 +2,16 @@
 # lists the tasks; `mise run check` runs the checks CI runs on a pull request. CI calls these same tasks,
 # so a green `mise run check` locally means a green CI job.
 #
-# Rust itself is not listed here: rustup reads rust-toolchain.toml, the single place its version
-# is pinned. Install rustup from https://rustup.rs first.
+# Rust is not listed under [tools]: rust-toolchain.toml is the single place its version is pinned.
+# mise reads that file and installs it through rustup, installing rustup first if there is none.
 
-min_version = "2026.12.0"
+min_version = "2026.12.8"
 
 [settings]
 lockfile = true                          # mise.lock holds versions, URLs and checksums (written by the mise lock workflow)
 lockfile_platforms = ["linux-x64", "linux-arm64", "macos-arm64", "windows-x64"]   # no Intel Mac: cargo-deny has no build for it
+idiomatic_version_file_enable_tools = ["rust"]   # `mise install` gets the Rust of rust-toolchain.toml
+lockfile_idiomatic_version_files = false             # so a Rust bump edits that file and nothing else
 
 [tools]
 python = "3.15.3"                        # tools/*.py and their tests
@@ -27,147 +29,187 @@ run = ["mise lock --check", "MISE_ENV=fuzz mise lock --check", "MISE_ENV=nightly
 description = "Tools in mise.toml and mise.fuzz.toml with a newer release (Dependabot cannot check them)"
 run = "mise outdated"
 
-[tasks.fmt]
-description = "Check formatting"
-run = "cargo fmt --all -- --check"
+# Names (CONTRIBUTING.md): `build`, `test` and `lint` are the everyday tasks; their parts are named
+# `build:<part>`, `test:<part>` and `lint:<part>`. `build` and `test` run every part that is loaded,
+# so a platform with its own environment file joins them by naming its tasks `build:<platform>` and
+# `test:<platform>`.
 
-[tasks."fmt:fix"]
-description = "Format the code"
-run = "cargo fmt --all"
+[tasks.build]
+description = "Build everything"
+run = [{ task = "build:*" }]
 
-[tasks.clippy]
-description = "Lints, warnings are errors"
-run = "cargo clippy --workspace --all-targets -- -D warnings"
+[tasks."build:rust"]
+description = "Build the Rust workspace, debug (add --release to optimise)"
+run = "cargo build --workspace"
 
 [tasks.test]
+description = "Run all tests"
+run = [{ task = "test:*" }]
+
+[tasks."test:rust"]
 description = "Workspace tests"
 run = "cargo test --workspace"
 
-[tasks.deps]
-description = "Crate boundaries and the dependency allowlist (ADR-0003, ADR-0014)"
-run = "python3 tools/check-deps.py"
-
-[tasks.tools-test]
+[tasks."test:tools"]
 description = "Tests for the scripts in tools/"
 run = "python3 -m unittest discover -s tools/tests"
 
-[tasks.unsafe]
-description = "Only allowlisted crates may use unsafe"
+# Listed one by one so they run in this order, cheapest first; tools/tests checks none is left out.
+[tasks.lint]
+description = "All static checks: format, Clippy and the repository's rules"
+run = [
+  { task = "lint:fmt" },
+  { task = "lint:deps" },
+  { task = "lint:unsafe" },
+  { task = "lint:name" },
+  { task = "spec-status:check" },
+  { task = "data:verify" },
+  { task = "lock:check" },
+  { task = "lint:clippy" },
+]
+
+[tasks."lint:fmt"]
+description = "Check formatting (`fmt` fixes it)"
+run = "cargo fmt --all -- --check"
+
+[tasks.fmt]
+description = "Format the code"
+run = "cargo fmt --all"
+
+[tasks."lint:clippy"]
+description = "Clippy, warnings are errors"
+run = "cargo clippy --workspace --all-targets -- -D warnings"
+
+# ADR-0003, ADR-0014
+[tasks."lint:deps"]
+description = "Crate boundaries and the dependency allowlist"
+run = "python3 tools/check-deps.py"
+
+[tasks."lint:unsafe"]
+description = "Only allowlisted crates use unsafe"
 run = "sh tools/check-unsafe.sh"
 
-[tasks.name]
-description = "The working project name stays in its allowed places"
+[tasks."lint:name"]
+description = "The working project name stays out of code and docs"
 run = "sh tools/check-name.sh"
 
 [tasks.spec-status]
-description = "Which acceptance criteria of the specs have tests; give spec numbers to list every criterion"
+description = "Which spec acceptance criteria have tests"
 usage = 'arg "[specs]..." var=#true'
 run = "python3 tools/spec-status.py ${usage_specs:-}"
 
 [tasks."spec-status:check"]
-description = "Every new acceptance criterion has a test or a `Not implemented: #N` line"
+description = "New acceptance criteria have a test or a `Not implemented: #N`"
 run = "python3 tools/spec-status.py --check"
 
 [tasks."data:verify"]
-description = "Committed third-party data matches third-party-data/sources.json (offline)"
+description = "Committed third-party data matches its manifest (offline)"
 run = "python3 tools/fetch_third_party_data.py verify"
 
 [tasks."data:snapshot-dry-run"]
-description = "Download NOAA's catalogue and cells to a temp folder and report what a snapshot would keep"
+description = "Report what a NOAA snapshot would keep, changing nothing"
 run = "python3 tools/fetch_third_party_data.py snapshot --dry-run"
 
+# The third-party-data workflow runs this on GitHub.
 [tasks."data:snapshot"]
-description = "Refresh NOAA snapshots (all, or the ids given). The third-party-data workflow runs this on GitHub"
+description = "Refresh NOAA snapshots (all, or the ids given)"
 usage = 'arg "[ids]..." var=#true'
 run = "python3 tools/fetch_third_party_data.py snapshot ${usage_ids:-}"
 
 [tasks.s57-status]
-description = "Which S-57 object classes (or --attributes) the engine supports, against the full catalogue"
+description = "Which S-57 object classes (or --attributes) are supported"
 usage = 'arg "[args]..." var=#true'
 run = "python3 tools/s57-status.py ${usage_args:-}"
 
 [tasks.deny]
-description = "Licences and advisories for the workspace and every fuzz package (ADR-0023)"
+description = "Licences and advisories, workspace and fuzz packages"
 run = [
   "cargo deny check",
   "python3 tools/fuzz-targets.py deny",
 ]
 
+# CI calls `check:code`, `deny`, `aarch64` and `fuzz-build` by these names (.github/workflows/ci.yml).
+# `check:code` names its tests, so a check never needs another platform's tools.
 [tasks."check:code"]
-description = "Format, lints, tests and the repository's own checks (CI's main job)"
+description = "`lint` and the tests (CI's main job)"
 run = [
-  { task = "fmt" },
-  { task = "clippy" },
-  { task = "test" },
-  { task = "deps" },
-  { task = "tools-test" },
-  { task = "unsafe" },
-  { task = "name" },
-  { task = "spec-status:check" },
-  { task = "data:verify" },
-  { task = "lock:check" },
+  { task = "lint" },
+  { task = "test:rust" },
+  { task = "test:tools" },
 ]
 
 [tasks.check]
-description = "Everything CI runs on a pull request except aarch64 and fuzzing. Run this before pushing."
+description = "Run before pushing: what CI runs, except aarch64 and fuzzing"
 run = [
   { task = "check:code" },
   { task = "deny" },
   { task = "fuzz-build" },
 ]
 
+# Fuzz packages (crates/*/fuzz) are not workspace members, ADR-0023.
 [tasks.fuzz-build]
-description = "Every fuzz package (crates/*/fuzz) still compiles; they are not workspace members, ADR-0023"
+description = "Check that every fuzz package compiles"
 run = "python3 tools/fuzz-targets.py build"
 
+# SPEC-0004 criterion 10. Needs qemu-user and gcc-aarch64-linux-gnu.
 [tasks.aarch64]
-description = "Geodesy tests on aarch64 under qemu (SPEC-0004 criterion 10). Needs qemu-user and gcc-aarch64-linux-gnu"
+description = "Geodesy tests on aarch64 under qemu"
 env = { CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER = "aarch64-linux-gnu-gcc", CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER = "qemu-aarch64 -L /usr/aarch64-linux-gnu" }
 run = "cargo test -p geodesy --target aarch64-unknown-linux-gnu"
 
+# ADR-0025: fails when a package's score is below its minimum in goals/budgets.toml; surviving mutants
+# alone do not fail it. Add crates as they gain code.
 [tasks.mutants]
-description = "Mutation testing: fails when a package's score is below its minimum in goals/budgets.toml (ADR-0025); surviving mutants alone do not fail it. Add crates as they gain code. Needs `MISE_ENV=nightly mise install` (cargo-mutants)"
+description = "Mutation testing, whole packages (MISE_ENV=nightly)"
 run = [
   # cargo-mutants exits 2 when a mutant survives and 3 on a timeout; tools/mutation-score.py decides.
   "rc=0; cargo mutants --package ingest --package transport --no-shuffle || rc=$?; [ $rc -eq 0 ] || [ $rc -eq 2 ] || [ $rc -eq 3 ] || exit $rc",
   "python3 tools/mutation-score.py",
 ]
 
+# The diff against BASE (default origin/main); one shard when SHARD=k/n is set (k from 0). CI runs the
+# shards in parallel and judges them together.
 [tasks."mutants:diff:run"]
-description = "The mutation run of `mutants:diff` without the gate: the diff against BASE (default origin/main) and cargo mutants, one shard of it when SHARD=k/n is set (k from 0). CI runs the shards in parallel and judges them together"
+hide = true
+description = "The run of `mutants:diff` without the gate, for CI's shards"
 run = [
   "git diff -U0 ${BASE:-origin/main}...HEAD -- crates > mutants.diff",
   "rc=0; cargo mutants --in-diff mutants.diff --no-shuffle -j 2 ${SHARD:+--shard $SHARD} --exclude 'crates/chart-render/**' --exclude 'crates/head/**' || rc=$?; [ $rc -eq 0 ] || [ $rc -eq 2 ] || [ $rc -eq 3 ] || exit $rc",
 ]
 
+# As CI does for a pull request (ADR-0025): against BASE (default origin/main), failing below a
+# package's minimum once 10 mutants are tested.
 [tasks."mutants:diff"]
-description = "Mutation testing on the lines a branch changed against BASE (default origin/main), as CI does for a pull request (ADR-0025). Fails below a package's minimum once 10 mutants are tested. Needs `MISE_ENV=nightly mise install`"
+description = "Mutation testing on the lines this branch changed (MISE_ENV=nightly)"
 run = [
   "mise run mutants:diff:run",
   "python3 tools/mutation-score.py --allow-empty --min-tested 10",
 ]
 
+# ADR-0025: fails only below a crate's floor in goals/budgets.toml. Needs the llvm-tools component.
 [tasks.coverage]
-description = "Line coverage per crate (ADR-0025): reports, and fails only below a crate's floor in goals/budgets.toml. Needs `MISE_ENV=coverage mise install` (cargo-llvm-cov) and the llvm-tools-preview component"
+description = "Line coverage per crate (MISE_ENV=coverage)"
 run = [
   "cargo llvm-cov --workspace --exclude chart-render --exclude head --ignore-filename-regex '(/tests/|/tests\\.rs$)' --json --summary-only --output-path target/coverage.json",
   "python3 tools/coverage-report.py target/coverage.json",
 ]
 
 [tasks.bench]
-description = "Benchmarks: geodesy (criterion) and the navcore store. Report the numbers in the pull request"
+description = "Benchmarks; report the numbers in the pull request"
 run = ["cargo bench -p geodesy", "cargo bench -p navcore --bench store"]
 
+# Seconds are per target. Needs what `fuzz` needs.
 [tasks.fuzz-crate]
-description = "Fuzz every target of one crate in turn, e.g. `mise run fuzz-crate ingest 60` (seconds each). Needs what `fuzz` needs"
+description = "Fuzz every target of a crate, e.g. `fuzz-crate ingest 60` (MISE_ENV=fuzz)"
 run = "python3 tools/fuzz-targets.py run-crate ${usage_crate} ${usage_seconds:-60}"
 usage = '''
 arg "<crate>"
 arg "[seconds]" default="60"
 '''
 
+# `python3 tools/fuzz-targets.py list` shows the targets. Needs nightly Rust and cargo-fuzz.
 [tasks.fuzz]
-description = "Fuzz one target, e.g. `mise run fuzz geodesy geodesy 60` (crate, target, seconds). `python3 tools/fuzz-targets.py list` shows them. Needs nightly Rust and cargo-fuzz (`MISE_ENV=fuzz mise install`)"
+description = "Fuzz one target, e.g. `fuzz geodesy geodesy 60` (MISE_ENV=fuzz)"
 run = "python3 tools/fuzz-targets.py run ${usage_crate} ${usage_target} ${usage_seconds:-60}"
 usage = '''
 arg "<crate>"

@@ -35,6 +35,11 @@ cover a criterion, not that the test is good.
 
 Before pushing, run `mise run check` (see the README for setup).
 
+The everyday tasks in `mise.toml` are `build`, `test` and `lint`, and their parts are named
+`build:<part>`, `test:<part>` and `lint:<part>`. A new static check is a `lint:` task listed in
+`lint`. `build` and `test` pick up their parts by name, including those of an environment file that
+is loaded (`MISE_ENV`).
+
 ## Definition of done
 
 - [ ] Spec item linked; acceptance tests written first and approved
