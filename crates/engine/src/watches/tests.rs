@@ -114,3 +114,44 @@ fn what_is_heard_is_kept_and_notified() {
         assert!(matches!(reporting, Ok(Event::WatchReporting { watch: 5 })));
     });
 }
+
+// SPEC-0232, criterion 4: nothing more is taken or confirmed after a record was lost.
+#[test]
+fn after_a_record_could_not_be_written_nothing_is_confirmed() {
+    let data = directory("failed");
+    let blocker = data.join("watch-sessions");
+    std::fs::write(&blocker, b"").expect("written");
+    let (send, heard) = mpsc::channel();
+    let (notified, notifications) = mpsc::channel();
+    let (said, events) = mpsc::channel();
+    let stop = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        let stop = &stop;
+        let session = Session::new(&data, 42);
+        scope.spawn(move || {
+            serve(
+                session,
+                &heard,
+                |value| {
+                    let _ = notified.send(value);
+                },
+                |event| {
+                    let _ = said.send(event);
+                },
+                stop,
+            );
+        });
+        let wait = std::time::Duration::from_secs(5);
+        send.send(Heard::Written(record(5, 1, true).to_vec()))
+            .expect("sent");
+        let problem = events.recv_timeout(wait);
+        std::fs::remove_file(&blocker).expect("removed");
+        send.send(Heard::Written(record(5, 2, true).to_vec()))
+            .expect("sent");
+        let notification = notifications.recv_timeout(CONFIRM_EVERY * 3);
+        stop.store(true, Ordering::Release);
+        assert!(matches!(problem, Ok(Event::Problem(why)) if why.contains("cannot be written")));
+        assert!(notification.is_err());
+    });
+    assert!(!blocker.exists());
+}

@@ -163,3 +163,34 @@ proptest::proptest! {
         }
     }
 }
+
+// SPEC-0232, criterion 7: what a watch can send again is remembered.
+#[test]
+fn the_newest_records_of_a_watch_are_remembered_and_no_more() {
+    let mut received = Received::default();
+    let kept = u16::try_from(REMEMBERED).expect("small");
+    for sequence in 0..kept {
+        received.take(&record(1, sequence));
+    }
+    assert!(!received.take(&record(1, 0)));
+    received.take(&record(1, kept));
+    assert!(!received.take(&record(1, 1)));
+    assert!(received.take(&record(1, 0)));
+}
+
+// SPEC-0232, criterion 4: records of one tenth of a second.
+#[test]
+fn a_record_of_the_same_time_as_the_oldest_is_confirmed_after_it() {
+    let mut received = Received::default();
+    let same = |sequence: u16| Record {
+        second: 2000,
+        tenth: 0,
+        ..record(1, sequence)
+    };
+    received.take(&Record {
+        oldest: true,
+        ..same(0)
+    });
+    received.take(&same(1));
+    assert_eq!(confirmed(&received, 1), Some(1));
+}
