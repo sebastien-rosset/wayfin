@@ -113,6 +113,7 @@ pub fn default_on() -> Vec<Change> {
         Change::Returned,
         Change::Escalated,
         Change::SilenceEnded,
+        Change::Worsened,
     ]
 }
 
@@ -190,6 +191,7 @@ impl Due {
                     | Change::Returned
                     | Change::Escalated
                     | Change::SilenceEnded
+                    | Change::Worsened
                     | Change::Updated
                     | Change::Unknown
             )
