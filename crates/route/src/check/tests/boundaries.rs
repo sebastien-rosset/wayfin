@@ -251,10 +251,14 @@ fn a_depth_is_too_little_below_what_the_boat_and_the_zone_need() {
     let around = around_piece(&cells, Vec::new(), 1);
     let needed = 2.5;
     let with_margin = needed + 0.5 + 0.01 * needed;
-    assert_eq!(around.too_shallow("B", with_margin), None);
-    assert_eq!(around.too_shallow("B", with_margin - 0.001), Some(true));
-    assert_eq!(around.too_shallow("B", needed), Some(true));
-    assert_eq!(around.too_shallow("B", needed - 0.001), Some(false));
+    let area = thing("B", Class::DepthArea, square(0.0, -10.0, 10.0, 10.0));
+    let pieces = piece(&area);
+    let area = stored(&area, &pieces);
+    let too_shallow = |depth| around.too_shallow(&area, depth, (0.0, 0.0));
+    assert_eq!(too_shallow(with_margin), None);
+    assert_eq!(too_shallow(with_margin - 0.001), Some(true));
+    assert_eq!(too_shallow(needed), Some(true));
+    assert_eq!(too_shallow(needed - 0.001), Some(false));
 }
 
 fn sounded(things: &[(f64, f64, f64)]) -> Option<(FindingKind, bool, f64)> {
