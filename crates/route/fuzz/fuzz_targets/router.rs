@@ -75,6 +75,7 @@ fuzz_target!(|input: (u8, (i16, i16), u8, &[u8], Vec<(u8, Vec<u8>)>)| {
             scale: Value::Unknown,
             vertical_datum: Value::Unknown,
             sounding_datum: Value::Unknown,
+            signing: Default::default(),
         },
     };
     // Up to about a tenth of a degree apart, so that a run is short.

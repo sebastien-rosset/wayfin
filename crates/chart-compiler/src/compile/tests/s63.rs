@@ -5,6 +5,7 @@ use blowfish::Blowfish;
 use blowfish::cipher::{Array, BlockCipherEncrypt, KeyInit};
 use dsa::signature::hazmat::PrehashSigner;
 use dsa::{BoxedUint, Components, SigningKey, VerifyingKey};
+use engine_api::ChartSigning;
 use engine_api::{PermitError, PermitState};
 
 use super::*;
@@ -282,6 +283,11 @@ fn records_are_installed_or_refused_one_by_one() {
     ));
 }
 
+fn signing(dir: &Dir) -> ChartSigning {
+    let cells = Charts::open(&dir.data()).unwrap().cells().unwrap();
+    cells[0].signing
+}
+
 #[test]
 fn a_protected_set_is_compiled_like_a_plain_one() {
     // SPEC-0218, criterion 3.
@@ -323,6 +329,8 @@ fn a_file_that_is_not_signed_as_it_has_to_be_is_refused() {
     let report = dir.add(&[base_file()]);
     assert_eq!(outcomes(&report), one(Outcome::Added));
     assert!(report.cells[0].warnings.is_empty(), "{report:?}");
+    // SPEC-0213, criterion 11.
+    assert_eq!(signing(&dir), ChartSigning::Verified);
     let (name, bytes, signature) = base_file();
     let mut changed = bytes.clone();
     changed[0] ^= 1;
@@ -354,6 +362,7 @@ fn without_the_certificate_a_cell_is_unverified_but_still_checked() {
     dir.permitted("99991231");
     let report = dir.add(&[base_file()]);
     assert_eq!(report.cells[0].warnings, [Warning::Unverified]);
+    assert_eq!(signing(&dir), ChartSigning::Unverified);
     let (name, mut bytes, signature) = base_file();
     bytes[0] ^= 1;
     assert_eq!(

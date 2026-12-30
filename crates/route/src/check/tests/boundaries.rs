@@ -36,6 +36,7 @@ fn header(name: &str, usage: u8) -> Header {
         scale: Value::Given(20_000),
         vertical_datum: Value::Given(17),
         sounding_datum: Value::Given(12),
+        signing: Default::default(),
     }
 }
 

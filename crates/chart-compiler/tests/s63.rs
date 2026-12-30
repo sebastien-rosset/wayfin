@@ -262,3 +262,23 @@ fn the_iho_cell_without_a_permit_is_refused() {
     });
     assert!(refused, "{report:?}");
 }
+
+#[test]
+fn the_compiler_answers_about_the_certificate() {
+    // SPEC-0213, criteria 9 and 10.
+    let dir = Dir::new();
+    assert_eq!(run(&["certificate"], &dir.0), [Line::Done]);
+    let notes = dir.0.join("notes.txt");
+    std::fs::write(&notes, "hello").unwrap();
+    let refused = run(&["install-certificate", notes.to_str().unwrap()], &dir.0);
+    assert!(
+        matches!(refused[..], [Line::NotACertificate(_)]),
+        "{refused:?}"
+    );
+    std::fs::write(dir.0.join("IHO.PEM"), "not one").unwrap();
+    let refused = run(&["certificate"], &dir.0);
+    assert!(
+        matches!(refused[..], [Line::NotACertificate(_)]),
+        "{refused:?}"
+    );
+}

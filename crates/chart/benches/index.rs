@@ -148,6 +148,7 @@ fn index(c: &mut Criterion) {
             scale: ChartValue::Given(20_000),
             vertical_datum: ChartValue::Absent,
             sounding_datum: ChartValue::Given(12),
+            signing: Default::default(),
         })
         .collect();
     let area = Area {
