@@ -24,15 +24,19 @@ interface for this: Core Bluetooth, BlueZ over D-Bus, and WinRT.
 
 ## Decision
 
-Option 1, in the `transport` crate (ADR-0028), for macOS targets only until Linux and Windows are
-done (#1021). Its types and its runtime stay inside that crate: `engine` is given records and sends
+Option 1, in the `transport` crate (ADR-0028), for macOS and Linux targets; Windows waits for
+#1021. Its types and its runtime stay inside that crate: `engine` is given records and sends
 confirmations, as it does lines from a serial port. Core crates do not depend on it (ADR-0014).
 
 ## Consequences
 
-- `tools/allowed-deps.txt` lists `ble-peripheral-rust`, and `tokio` for its runtime.
-- A build for Linux or Windows gets neither until #1021. On Linux the crate needs the system's D-Bus
-  library to build, which #1021 has to weigh.
+- `tools/allowed-deps.txt` lists `ble-peripheral-rust`, `tokio` for its runtime, `uuid` for the
+  identifiers in its interface, and on Linux `libdbus-sys`.
+- A build for Windows gets none of them until #1021.
+- On Linux the crate reaches BlueZ through the D-Bus library. It is built from the source that
+  `libdbus-sys` carries (its `vendored` feature) and linked into the program, so that a build needs no
+  system package. That source is offered under AFL-2.1 or GPL-2.0-or-later, and is taken under
+  AFL-2.1. A security fix to it arrives with a new `libdbus-sys`, not with the system's updates.
 - What a watch writes is checked by the project's own reader, with a fuzz target (SPEC-0232).
 - A Mac asks its user to allow Bluetooth for the program.
 

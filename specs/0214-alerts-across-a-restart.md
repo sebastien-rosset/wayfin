@@ -35,7 +35,9 @@ one once it has the inputs to judge and finds the condition gone, and says it ag
 there, which is the same alert. Until it can judge, the alert stays unknown.
 
 **History.** Every transition is kept with the alert as it then was, the wall clock time, and who did it
-for an acknowledgement or a silence. The last 100 000 are kept; older ones go. A client reads them
+for an acknowledgement or a silence, except an `updated` that changes only values: one that leaves the
+priority, condition, acknowledgement, keys, sender's text and DSC call as last kept. A value that moves every second
+would otherwise push out the rest of the history. The last 100 000 are kept; older ones go. A client reads them
 through `engine-api`, newest first, by time range, kind or alert id, at most 1000 in a page.
 
 **When it cannot save.** A caution `alerts.not-saved` says so once, with why, and ends when saving works
@@ -43,8 +45,6 @@ again. A database that cannot be read, or of another schema version, is left as 
 same way; the engine starts with no alerts and saves nothing until it is moved away.
 
 ## Acceptance criteria
-
-Not implemented: #955
 
 1. **Given** a live alert, acknowledged or not, **when** the engine restarts, **then** it is listed with
    the same id, priority, times and acknowledgement, and a new alert gets an id never used before.
@@ -63,6 +63,10 @@ Not implemented: #955
 10. **Given** transitions, **then** they can be read back newest first, filtered by time, kind and id, with
     who acknowledged or silenced.
 11. **Given** more than 100 000 transitions, **then** the oldest are gone and the newest 100 000 are there.
+12. **Given** a restored alert, **then** the engine's clock goes on from where it was, plus the time that
+    the computer's clock says the engine was off and never less, so the alert's times are as long ago
+    as they were.
+13. **Given** an alert whose values alone change, **then** the history gains no entry.
 
 ## Budgets
 
@@ -72,14 +76,19 @@ No new entry.
 
 | Criterion | Test | Kind |
 | --- | --- | --- |
-| 1 to 5 | `navcore::alerts::tests` | unit, manual clock |
-| 6 | the tests of each producer | unit |
-| 7 to 11 | `engine` `tests/api.rs` | integration |
+| 1 to 5 | `navcore::alerts::tests::restore` | unit, manual clock |
+| 6 | `navcore::alerts::tests::producers`, `engine` `inputs/tests/restart.rs` | unit |
+| 7 to 9 | `engine` `tests/alerts_restart.rs` | integration |
+| 10, 11 | `database` `tests/alerts.rs`, `engine` `tests/alerts_restart.rs` | integration |
+| 12 | `engine` `tests/alerts_restart.rs` | integration |
+| 13 | `engine` `alert_log` tests | unit |
+
 
 ## Out of scope
 
 Exporting the history and showing it with the track: Review, in #373. Sounds and telling other places
-(#314).
+(#314). Remembering what a person ended and then acknowledged (#1023).
+Ending the alerts of a connection that was removed while the engine was off (#1024).
 
 ## Decisions
 

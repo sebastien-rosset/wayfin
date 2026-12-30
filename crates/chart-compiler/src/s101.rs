@@ -134,6 +134,7 @@ fn build(records: &Records, behind: Option<Behind>) -> Result<Read, Refusal> {
         scale: built.scale.map_or(Value::Absent, Value::Given),
         vertical_datum: Value::Absent,
         sounding_datum,
+        signing: Default::default(),
     };
     let cell = Cell::new(
         header,

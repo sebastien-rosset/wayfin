@@ -66,7 +66,13 @@ impl Check {
             subject: Subject::OwnVessel,
             origin: ORIGIN,
         };
+        let restored = alerts.restored(&identity);
+        self.raised |= restored;
         let set = self.set;
+        // Restored, and no transponder has said anything yet: nothing to judge by.
+        if restored && set.is_some() && self.heard.is_empty() {
+            return;
+        }
         let mut others = self
             .heard
             .values()
