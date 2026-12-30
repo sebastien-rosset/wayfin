@@ -1,0 +1,29 @@
+# The Garmin watch app's tools (ADR-0043), so `mise install` stays fast for everyone else.
+# Use with `MISE_ENV=garmin mise install` and `MISE_ENV=garmin mise run build:garmin` (ADR-0024).
+[tools]
+java = "temurin-21"                      # monkeyc runs on it
+"github:lindell/connect-iq-sdk-manager-cli" = "0.8.4"   # downloads the SDK and device files
+
+[env]
+CONNECTIQ_SDK_VERSION = "9.3.1"          # the pinned Connect IQ SDK
+
+[tasks."sdk:garmin"]
+description = "Download the pinned SDK and the devices of the manifest. Sign in and accept the licence first (garmin/README.md)"
+run = [
+  "connect-iq-sdk-manager sdk set $CONNECTIQ_SDK_VERSION",
+  "connect-iq-sdk-manager device download --manifest=garmin/manifest.xml",
+]
+
+[tasks."build:garmin"]
+description = "Compile the watch app for a device"
+usage = 'arg "[device]"'
+run = "python3 tools/garmin.py build ${usage_device:-}"
+
+[tasks."test:garmin"]
+description = "Watch app unit tests, in the simulator"
+usage = 'arg "[device]"'
+run = "python3 tools/garmin.py test ${usage_device:-}"
+
+[tasks."package:garmin"]
+description = "The .iq package of the watch app for the Connect IQ store"
+run = "python3 tools/garmin.py package"

@@ -178,6 +178,9 @@ end-to-end chart conformance) · `cli` (the headless binary, a client of `engine
 (native UI) · `signalk` (the Signal K server, a client of `engine-api` that `cli` starts; ADR-0039) · `transport` (serial ports, sockets and log files as lines; threads and I/O; only `engine`
 may use it; ADR-0028) · `database` (the SQLite stores; only `engine` and `chart-compiler` may use it; ADR-0032, ADR-0006).
 
+Outside the crates: `garmin/` (the Garmin watch app in Monkey C, a client of the engine; `*:garmin`
+tasks of `mise.garmin.toml`; ADR-0043).
+
 Test behaviour in the core crate that owns it, never through a head or a rendered frame.
 
 Worked example of the workflow: `specs/0002-nmea0183-checksum.md` and
