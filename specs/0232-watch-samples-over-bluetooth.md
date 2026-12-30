@@ -21,13 +21,17 @@ than that carries, so the watch sends averages: one record every 0.5 s, the wind
 averages turning over.
 
 A record is 20 bytes, little-endian: the watch's number (1 byte, from its unique identifier), the
-record's sequence number (2), the UTC second (4), the tenth of a second (1), the mean acceleration on
+record's sequence number (2), the UTC second (4), the tenth of a second (1, with the top bit set when the watch keeps no older record), the mean acceleration on
 three axes in mg (3 × 2) and the mean turning rate on three axes in 0.1 deg/s (3 × 2). That is 40
 bytes a second for each watch.
 
 A confirmation is 3 bytes: the watch's number (1) and the sequence number of the newest record the
 boat has received with none missing before it (2). Every watch connected sees it and ignores the
 others' numbers.
+
+A record with the top bit set tells the boat that nothing before it is still to come: the watch has
+dropped older records, or was restarted, or the boat was. Without it a gap that can never be filled
+would stop the confirmations for good. The boat confirms nothing for a watch until it has had one.
 
 The boat's computer is the Bluetooth peripheral: one service with two characteristics.
 
