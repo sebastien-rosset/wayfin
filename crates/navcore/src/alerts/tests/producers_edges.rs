@@ -19,6 +19,7 @@ use crate::device_alerts::{self, DeviceAlerts};
 use crate::dsc_calls::{self, DscCalls};
 use crate::engine_warnings::EngineWarnings;
 use crate::limits::Monitor;
+use engine_api::AlertId;
 
 fn codes(listed: &[u32]) -> FaultReport {
     FaultReport {
@@ -398,4 +399,23 @@ fn a_restored_compass_caution_ends_once_it_can_be_judged() {
         condition(&alerts, crate::variation::UNRELIABLE),
         Condition::Ended
     );
+}
+
+// SPEC-0110, criterion 22: an alert returns under its old id only when that is free.
+#[test]
+fn an_id_is_reopened_only_when_it_is_free() {
+    let mut alerts = Alerts::default();
+    let a = raised(named("a", engine("x")), Priority::Alarm);
+    let first = alerts.raise(a.clone(), secs(1)).expect("raised");
+    let b = raised(named("b", engine("x")), Priority::Alarm);
+    // Taken by another, and never given.
+    assert_ne!(alerts.reopen(first, b.clone(), secs(2)), Some(first));
+    let c = raised(named("c", engine("x")), Priority::Alarm);
+    let never = AlertId(90);
+    assert_ne!(alerts.reopen(never, c, secs(2)), Some(never));
+    // The identity is live.
+    assert_eq!(alerts.reopen(never, a.clone(), secs(2)), Some(first));
+    alerts.acknowledge(first, "crew", secs(3)).expect("taken");
+    alerts.end(&a.identity, secs(4));
+    assert_eq!(alerts.reopen(first, a, secs(5)), Some(first));
 }

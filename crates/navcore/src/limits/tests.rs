@@ -619,3 +619,149 @@ fn a_restart_keeps_the_worst_of_a_rate() {
     after.during(164, 170, Some(7.0));
     assert_eq!(repeats(&after).worst, 4.0);
 }
+
+fn worst_excess(watch: &Watch) -> f64 {
+    repeats(watch).worst_excess
+}
+
+fn told(watch: &Watch) -> f64 {
+    watch.of(LIMIT).unwrap().details.values[0].1
+}
+
+fn taken(watch: &Watch) -> bool {
+    watch.of(LIMIT).unwrap().acknowledged.is_some()
+}
+
+// SPEC-0110, criterion 23: how far past is counted the same way for every kind of limit.
+#[test]
+fn each_kind_of_limit_is_worse_the_further_past_it_is() {
+    let over = Duration::from_secs(600);
+    // The bound, where it starts, what raises it, what is no worse, and what is.
+    for (bound, start, past, near, worse, excess) in [
+        (Bound::Above(3.0), 0.0, 3.25, 3.5, 4.0, 1.0),
+        (Bound::Falls { by: 1.0, over }, 10.0, 8.75, 8.5, 8.0, 1.0),
+        (Bound::Rises { by: 1.0, over }, 10.0, 11.25, 11.5, 12.0, 1.0),
+        // An arc from 1 to 3: past its end, and past its start.
+        (
+            Bound::Outside { from: 1.0, to: 3.0 },
+            2.0,
+            3.25,
+            3.5,
+            4.0,
+            1.0,
+        ),
+        (
+            Bound::Outside { from: 3.0, to: 5.0 },
+            4.0,
+            2.75,
+            2.5,
+            2.0,
+            1.0,
+        ),
+    ] {
+        let mut watch = Watch::new(Limit {
+            bound,
+            delay: Duration::ZERO,
+            ..shallow()
+        });
+        watch.at(1, Some(start));
+        watch.during(2, 4, Some(past));
+        acknowledge(&mut watch, 5);
+        watch.during(6, 8, Some(past));
+        watch.during(9, 11, Some(near));
+        assert!(taken(&watch), "{bound:?}");
+        watch.at(12, Some(worse));
+        assert!(!taken(&watch), "{bound:?}");
+        assert_eq!(worst_excess(&watch), excess, "{bound:?}");
+    }
+}
+
+// SPEC-0110, criterion 21: back inside an arc, though not yet by the margin, is nothing worse.
+#[test]
+fn inside_the_arc_within_the_margin_is_not_past() {
+    let mut watch = Watch::new(Limit {
+        bound: Bound::Outside { from: 1.0, to: 3.0 },
+        delay: Duration::ZERO,
+        ..shallow()
+    });
+    watch.at(1, Some(3.125));
+    watch.at(3, Some(2.75));
+    watch.at(5, Some(1.25));
+    assert_eq!(worst_excess(&watch), 0.125);
+    assert_eq!(repeats(&watch).worst, 3.125);
+}
+
+// SPEC-0110, criterion 23: more than the margin, not as much.
+#[test]
+fn worse_by_just_the_margin_stays_quiet() {
+    let mut watch = Watch::new(shallow());
+    watch.during(1, 6, Some(2.75));
+    acknowledge(&mut watch, 7);
+    watch.during(8, 10, Some(2.75));
+    watch.at(11, Some(2.25));
+    assert!(taken(&watch));
+}
+
+// SPEC-0110, criterion 21: the worst is the first that got that far.
+#[test]
+fn as_far_past_the_other_way_is_not_worse() {
+    let mut watch = Watch::new(Limit {
+        bound: Bound::Above(2.0),
+        magnitude: true,
+        delay: Duration::ZERO,
+        ..shallow()
+    });
+    watch.at(1, Some(3.0));
+    watch.at(3, Some(-3.0));
+    assert_eq!(repeats(&watch).worst, 3.0);
+}
+
+// SPEC-0110, criterion 1: the values are told at most once a second.
+#[test]
+fn the_values_of_a_live_alert_are_told_once_a_second() {
+    let mut watch = Watch::new(Limit {
+        delay: Duration::ZERO,
+        ..shallow()
+    });
+    let step = |watch: &mut Watch, millis, value| {
+        watch.monitor.step(
+            |_| Sample::Fresh(value),
+            &mut watch.alerts,
+            Monotonic::from_millis(millis),
+        );
+        told(watch)
+    };
+    assert_eq!(step(&mut watch, 1000, 2.0), 2.0);
+    assert_eq!(step(&mut watch, 1500, 1.9), 2.0);
+    assert_eq!(step(&mut watch, 2000, 1.8), 1.8);
+}
+
+// SPEC-0110, criterion 24: taken just before a restart, it is measured from what was saved.
+#[test]
+fn taken_just_before_a_restart_it_is_measured_from_the_saved_value() {
+    let limit = Limit {
+        bound: Bound::Falls {
+            by: 1.0,
+            over: Duration::from_secs(60),
+        },
+        delay: Duration::ZERO,
+        ..shallow()
+    };
+    let mut watch = Watch::new(limit.clone());
+    watch.at(1, Some(10.0));
+    watch.during(2, 4, Some(6.0));
+    acknowledge(&mut watch, 5);
+    let saved = watch.alerts.cell().load().to_vec();
+    let mut after = Watch {
+        monitor: Monitor::default(),
+        alerts: Alerts::default(),
+    };
+    after
+        .alerts
+        .restore(saved, watch.alerts.last_id(), secs(100));
+    after.monitor.set(&[limit], &mut after.alerts, secs(100));
+    after.at(101, Some(10.0));
+    // A fall of 3.5 is 2.5 past, which is less than the 3 that was taken.
+    after.during(102, 104, Some(6.5));
+    assert!(taken(&after));
+}
