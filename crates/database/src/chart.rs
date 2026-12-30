@@ -779,6 +779,10 @@ impl Charts {
                     });
                 }
             }
+            // Files kept while who signed was not established do not go with a verified cell.
+            if header.signing == Signing::Verified && old.signing != Signing::Verified {
+                delete_files(change, &header.name)?;
+            }
             delete(change, &header.name)?;
             insert(change, cell, &header, newest, sources)?;
             protect(change, &header.name, permit)?;

@@ -1,8 +1,9 @@
 //! Installing and reading the certificate that signatures lead to (SPEC-0213).
 
 use std::fs::File;
-use std::io::Read as _;
+use std::io::{Read as _, Write as _};
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use database::chart::civil;
@@ -39,13 +40,31 @@ pub fn install_certificate(file: &Path, data: &Path) -> Result<ChartCertificate,
     let bytes =
         start(file).map_err(|error| CertificateError::NotACertificate(error.to_string()))?;
     let read = told(&bytes)?;
+    if !signature::installed(&bytes).is_some_and(|certificate| certificate.checks_s100()) {
+        return Err(CertificateError::NotACertificate(
+            "its key is not one that checks S-100 signatures (P-384)".into(),
+        ));
+    }
     let store = |error: std::io::Error| CertificateError::Store(error.to_string());
     std::fs::create_dir_all(data).map_err(store)?;
-    // Written beside it and moved over it, so that there is never half of one.
-    let new = data.join(format!("{INSTALLED}.new"));
-    std::fs::write(&new, &bytes).map_err(store)?;
-    std::fs::rename(&new, data.join(INSTALLED)).map_err(store)?;
+    replace(data, &bytes).map_err(store)?;
     Ok(read)
+}
+
+/// Puts the bytes in place of the installed file, so that there is never half of one.
+fn replace(data: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    // A name of its own, so that no other installation writes into it.
+    let new = data.join(format!("{INSTALLED}.{}-{n}.new", std::process::id()));
+    let written = File::create_new(&new)
+        .and_then(|mut file| file.write_all(bytes).and_then(|()| file.sync_all()))
+        .and_then(|()| std::fs::rename(&new, data.join(INSTALLED)));
+    if written.is_err() {
+        // What could not be written or moved is not left behind.
+        let _ = std::fs::remove_file(&new);
+    }
+    written
 }
 
 fn start(file: &Path) -> std::io::Result<Vec<u8>> {
@@ -64,6 +83,7 @@ fn told(bytes: &[u8]) -> Result<ChartCertificate, CertificateError> {
     Ok(ChartCertificate {
         subject: read.subject().to_owned(),
         expires: civil(read.until() / 86_400),
-        expired: now > read.until(),
+        // By the day, as `expires` says it: it is not past on its last day.
+        expired: now / 86_400 > read.until() / 86_400,
     })
 }

@@ -18,6 +18,9 @@ const MOST: usize = 64;
 /// The most bytes of an installed certificate or of a listed one.
 const LONGEST: usize = 1 << 14;
 
+/// The bytes of an uncompressed point on P-384.
+const P384_POINT: usize = 97;
+
 /// The algorithm of S-100 files, as a catalogue names it.
 pub const ECDSA: &str = "ECDSA-384-SHA2";
 
@@ -94,6 +97,12 @@ pub struct Certificate {
 }
 
 impl Certificate {
+    /// Whether its key is a P-384 point, which S-100 signatures are checked with.
+    #[must_use]
+    pub fn checks_s100(&self) -> bool {
+        self.key.len() == P384_POINT && self.key.first() == Some(&4)
+    }
+
     /// Whom it was issued to.
     #[must_use]
     pub fn subject(&self) -> &str {

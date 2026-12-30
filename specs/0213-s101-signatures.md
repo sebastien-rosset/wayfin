@@ -48,13 +48,15 @@ as an S-101 one (`101` first), by its file or inside it, is refused as another p
 
 A client can install the certificate from a file it names, and read the installed one: the name it
 was issued to, its last day, and whether that day is past. Installing copies the file to `IHO.PEM`,
-and replaces the one there only with a file that is a certificate.
+and replaces the one there only with a certificate that can check S-100 signatures, one with a
+P-384 key. It is not the S-63 certificate (`IHO.CRT`, SPEC-0218).
 
 Each stored cell says whether who signed its data was established: `Verified`, `Unverified`, or
 `NotSigned` for an S-57 cell that is not protected, which carries no signature. A cell is `Verified`
 only if every file it was built from was: an update applied to an unverified cell leaves it
 unverified, and is reported as `Unverified`. Installing the certificate does not change stored
-cells; adding the set again does.
+cells; adding the set again does, and a cell that becomes `Verified` keeps none of the support files
+it kept before. The text and picture files of an S-63 set carry no signature and do not count.
 
 ## Acceptance criteria
 

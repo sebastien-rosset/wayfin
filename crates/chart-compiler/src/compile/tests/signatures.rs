@@ -511,3 +511,34 @@ fn a_signed_update_does_not_make_an_unverified_cell_verified() {
     assert_eq!(report.cells[0].warnings, vec![Warning::Unverified]);
     assert_eq!(signing(&dir), ChartSigning::Unverified);
 }
+
+#[test]
+fn a_verified_cell_keeps_no_file_that_was_not_verified() {
+    // Criterion 11.
+    let dir = Dir::new();
+    let scheme = scheme(false, true, 40);
+    compiled(&dir, &scheme, Fault::default()).unwrap();
+    install(&dir, &scheme.root);
+    let fault = Fault {
+        unsigned: Some(NOTE),
+        ..Fault::default()
+    };
+    let report = compile(&set(&dir, &scheme, fault), &dir.data()).unwrap();
+    assert_eq!(report.cells[0].outcome, Outcome::Replaced);
+    assert_eq!(signing(&dir), ChartSigning::Verified);
+    let charts = Charts::open(&dir.data()).unwrap();
+    assert_eq!(charts.file(NAME, "file::NOTE.TXT").unwrap(), None);
+}
+
+#[test]
+fn a_certificate_that_cannot_check_s100_signatures_is_not_installed() {
+    // Criterion 10: the S-63 administrator's certificate is a DSA one.
+    let dir = Dir::new();
+    let file = dir.0.join("given");
+    std::fs::write(&file, include_str!("s63/s63-sa.pem")).unwrap();
+    assert!(matches!(
+        install_certificate(&file, &dir.data()),
+        Err(CertificateError::NotACertificate(_))
+    ));
+    assert_eq!(installed_certificate(&dir.data()), Ok(None));
+}
