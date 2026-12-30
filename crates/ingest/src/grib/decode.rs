@@ -313,8 +313,8 @@ pub(super) fn ccsds_holds(five: &[u8], data: &[u8]) -> bool {
 }
 
 /// A JPEG 2000 code stream of the plain kind GRIB2 files hold: one tile of one tile part, one
-/// component of as many samples as values, one layer and the default precincts. What else the
-/// format allows lets a short stream make the decoder allocate gigabytes.
+/// component of as many samples as values, one layer and the default precincts. Nothing else the
+/// format allows is needed.
 pub(super) fn jpeg2000_holds(data: &[u8], values: usize) -> bool {
     jpeg2000_plain(data, values).is_some()
 }

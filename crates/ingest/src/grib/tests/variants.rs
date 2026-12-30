@@ -150,7 +150,7 @@ fn marker(seven: &[u8], code: u8) -> usize {
 }
 
 /// SPEC-0219, criterion 9: a JPEG 2000 stream that asks for more than GRIB2 files use is refused
-/// before it reaches the decoder. Layers and precincts let a few hundred bytes take gigabytes.
+/// before it reaches the decoder.
 #[test]
 fn a_jpeg_2000_stream_with_layers_or_precincts_is_refused() {
     let jpeg = message("gfs-wave", 0);
