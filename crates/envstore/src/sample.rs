@@ -1,0 +1,310 @@
+//! What a dataset says of a place and time (SPEC-0220, "Interpolation").
+
+use std::f64::consts::TAU;
+
+use engine_api::{Amount, ForecastQuality, Measure, Position, Sampled};
+
+use crate::grid::Grid;
+
+/// What a stored field holds: a measure, or one component of the wind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Component {
+    /// Wind towards the east, m/s.
+    WindEastward,
+    /// Wind towards the north, m/s.
+    WindNorthward,
+    /// Any measure but the wind. Directions are in radians.
+    Scalar(Measure),
+}
+
+/// One time step of one component. Times are in milliseconds since 1970 UTC.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Step {
+    /// What the store knows the field as.
+    pub field: u64,
+    /// What it holds.
+    pub component: Component,
+    /// The valid time; for an interval, its end.
+    pub valid: i64,
+    /// The start of the interval the value covers; `None` for a value at one time.
+    pub interval_start: Option<i64>,
+    /// Where its values are.
+    pub grid: Grid,
+}
+
+/// Where the values of fields come from.
+pub trait Values {
+    /// Why reading fails.
+    type Error;
+
+    /// The value of one point, or `None` when the field has none there.
+    ///
+    /// # Errors
+    ///
+    /// When the store fails.
+    fn value(&mut self, field: u64, row: usize, column: usize) -> Result<Option<f64>, Self::Error>;
+}
+
+/// What the steps of one dataset say of a place and time, in the order of [`Measure`]; empty when
+/// none of its grids covers the place.
+///
+/// # Errors
+///
+/// When a value cannot be read.
+pub fn sample<V: Values>(
+    steps: &[Step],
+    values: &mut V,
+    position: Position,
+    time: i64,
+) -> Result<Vec<Sampled>, V::Error> {
+    let mut sampled = Vec::new();
+    for measure in MEASURES {
+        let kind = Kind::of(measure);
+        let times = times_of(steps, measure, position);
+        if times.is_empty() {
+            continue;
+        }
+        let (mut quality, mut amount) = (ForecastQuality::Missing, None);
+        match choose(&times, time) {
+            Chosen::Outside => quality = ForecastQuality::BeyondHorizon,
+            Chosen::Gap => {}
+            Chosen::One(at) => {
+                if let Some((value, on_point)) = in_space(at, kind, values, position)? {
+                    amount = kind.amount(value);
+                    if amount.is_some() {
+                        quality = if on_point {
+                            ForecastQuality::Exact
+                        } else {
+                            ForecastQuality::Interpolated
+                        };
+                    }
+                }
+            }
+            Chosen::Between(before, after, part) => {
+                let first = in_space(before, kind, values, position)?;
+                let second = in_space(after, kind, values, position)?;
+                if let (Some((first, _)), Some((second, _))) = (first, second) {
+                    let mix = |k: usize| first[k] + (second[k] - first[k]) * part;
+                    amount = kind.amount([mix(0), mix(1)]);
+                    if amount.is_some() {
+                        quality = ForecastQuality::Interpolated;
+                    }
+                }
+            }
+        }
+        sampled.push(Sampled {
+            measure,
+            quality,
+            amount,
+        });
+    }
+    Ok(sampled)
+}
+
+/// Every measure, in their order.
+const MEASURES: [Measure; 9] = [
+    Measure::Wind,
+    Measure::Gust,
+    Measure::Pressure,
+    Measure::WaveHeight,
+    Measure::PrimaryWaveDirection,
+    Measure::MeanWaveDirection,
+    Measure::PrimaryWavePeriod,
+    Measure::MeanWavePeriod,
+    Measure::PeakWavePeriod,
+];
+
+/// How the two numbers that a measure is interpolated as are made and read.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    /// A number and nothing.
+    Number,
+    /// The sine and cosine of a direction.
+    Direction,
+    /// The eastward and northward components of the wind.
+    Wind,
+}
+
+impl Kind {
+    fn of(measure: Measure) -> Self {
+        match measure {
+            Measure::Wind => Self::Wind,
+            Measure::PrimaryWaveDirection | Measure::MeanWaveDirection => Self::Direction,
+            _ => Self::Number,
+        }
+    }
+
+    /// `None` where directions cancel each other out.
+    fn amount(self, [a, b]: [f64; 2]) -> Option<Amount> {
+        let turn = |angle: f64| {
+            let angle = angle.rem_euclid(TAU);
+            // A hair under no angle rounds to a whole turn.
+            if angle < TAU { angle } else { 0.0 }
+        };
+        match self {
+            Self::Number => Some(Amount::Number(a)),
+            Self::Direction => (a.hypot(b) > 1e-6).then(|| Amount::From(turn(a.atan2(b)))),
+            Self::Wind => Some(Amount::Wind {
+                speed: a.hypot(b),
+                from: turn((-a).atan2(-b)),
+            }),
+        }
+    }
+}
+
+/// One time of one measure: its step, and for the wind the northward one beside it.
+#[derive(Clone, Copy)]
+struct At<'a> {
+    first: &'a Step,
+    north: Option<&'a Step>,
+}
+
+/// The times of a measure on the grids that cover the place, one step each: where there are
+/// several, the finest, and of those the one kept last.
+fn times_of(steps: &[Step], measure: Measure, position: Position) -> Vec<At<'_>> {
+    let covering = |component: Component| {
+        steps.iter().filter(move |step| {
+            step.component == component && step.grid.stencil(position).is_some()
+        })
+    };
+    let key = |step: &Step| (step.valid, step.interval_start);
+    let mut times: Vec<At<'_>> = if measure == Measure::Wind {
+        let mut north: Vec<&Step> = covering(Component::WindNorthward).collect();
+        north.sort_by_key(|step| key(step));
+        covering(Component::WindEastward)
+            .filter_map(|east| {
+                let from = north.partition_point(|step| key(step) < key(east));
+                let north = north
+                    .get(from..)?
+                    .iter()
+                    .take_while(|step| key(step) == key(east))
+                    .find(|step| step.grid == east.grid)?;
+                Some(At {
+                    first: east,
+                    north: Some(north),
+                })
+            })
+            .collect()
+    } else {
+        covering(Component::Scalar(measure))
+            .map(|first| At { first, north: None })
+            .collect()
+    };
+    let size = |grid: Grid| grid.latitude_step * grid.longitude_step;
+    times.sort_by(|a, b| {
+        key(a.first)
+            .cmp(&key(b.first))
+            .then_with(|| size(a.first.grid).total_cmp(&size(b.first.grid)))
+            .then_with(|| b.first.field.cmp(&a.first.field))
+    });
+    times.dedup_by_key(|at| key(at.first));
+    times
+}
+
+enum Chosen<'a> {
+    /// Before the first time or after the last.
+    Outside,
+    /// Within them, where no step applies.
+    Gap,
+    One(At<'a>),
+    /// Two steps around the time, and how far it is from the first toward the second.
+    Between(At<'a>, At<'a>, f64),
+}
+
+/// The step at the time itself, else the shortest interval that holds it, else the steps around it.
+fn choose<'a>(times: &[At<'a>], time: i64) -> Chosen<'a> {
+    let instant = |at: &&At<'_>| at.first.interval_start.is_none();
+    if let Some(at) = times
+        .iter()
+        .filter(instant)
+        .find(|at| at.first.valid == time)
+    {
+        return Chosen::One(*at);
+    }
+    let holding = times
+        .iter()
+        .filter_map(|at| Some((at.first.interval_start?, at)))
+        .filter(|(start, at)| *start <= time && time <= at.first.valid)
+        .min_by_key(|(start, at)| (at.first.valid.saturating_sub(*start), at.first.valid));
+    if let Some((_, at)) = holding {
+        return Chosen::One(*at);
+    }
+    let instants = times.iter().filter(instant);
+    let before = instants
+        .clone()
+        .filter(|at| at.first.valid < time)
+        .max_by_key(|at| at.first.valid);
+    let after = instants
+        .filter(|at| at.first.valid > time)
+        .min_by_key(|at| at.first.valid);
+    if let (Some(before), Some(after)) = (before, after) {
+        // Times are far nearer to each other than 2^52 ms.
+        #[allow(clippy::cast_precision_loss)]
+        let part = time.saturating_sub(before.first.valid) as f64
+            / after.first.valid.saturating_sub(before.first.valid) as f64;
+        return Chosen::Between(*before, *after, part);
+    }
+    let start = times
+        .iter()
+        .map(|at| at.first.interval_start.unwrap_or(at.first.valid))
+        .min();
+    let end = times.iter().map(|at| at.first.valid).max();
+    if start.is_some_and(|start| time >= start) && end.is_some_and(|end| time <= end) {
+        Chosen::Gap
+    } else {
+        Chosen::Outside
+    }
+}
+
+/// The value of one step at the place, and whether it is on a grid point; `None` where the step
+/// has no value there.
+fn in_space<V: Values>(
+    at: At<'_>,
+    kind: Kind,
+    values: &mut V,
+    position: Position,
+) -> Result<Option<([f64; 2], bool)>, V::Error> {
+    let Some(stencil) = at.first.grid.stencil(position) else {
+        return Ok(None);
+    };
+    let (mut sum, mut total) = ([0.0; 2], 0.0);
+    for (index, &(row, column, weight)) in stencil.points.iter().enumerate() {
+        if weight == 0.0 {
+            continue;
+        }
+        let first = values.value(at.first.field, row, column)?;
+        let point = match (kind, at.north) {
+            (Kind::Wind, Some(north)) => {
+                let second = values.value(north.field, row, column)?;
+                first.zip(second).map(|(u, v)| [u, v])
+            }
+            (Kind::Direction, _) => first.map(|angle| [angle.sin(), angle.cos()]),
+            _ => first.map(|value| [value, 0.0]),
+        };
+        match point {
+            Some(point) => {
+                sum[0] += weight * point[0];
+                sum[1] += weight * point[1];
+                total += weight;
+            }
+            None if index == stencil.nearest => return Ok(None),
+            None => {}
+        }
+    }
+    if total <= 0.0 {
+        return Ok(None);
+    }
+    let mut value = [sum[0] / total, sum[1] / total];
+    if kind == Kind::Direction {
+        // Each step counts alike in time, however much its points differ.
+        let length = value[0].hypot(value[1]);
+        if length <= 1e-6 {
+            return Ok(None);
+        }
+        value = [value[0] / length, value[1] / length];
+    }
+    Ok(Some((value, stencil.on_point)))
+}
+
+#[cfg(test)]
+mod tests;

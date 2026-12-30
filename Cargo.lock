@@ -494,6 +494,7 @@ version = "0.0.0"
 dependencies = [
  "chart",
  "engine-api",
+ "envstore",
  "flate2",
  "geodesy",
  "proptest",
@@ -612,7 +613,8 @@ name = "envstore"
 version = "0.0.0"
 dependencies = [
  "engine-api",
- "navcore",
+ "geodesy",
+ "proptest",
 ]
 
 [[package]]

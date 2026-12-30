@@ -39,6 +39,7 @@ const STORE: Store = Store {
     // 9: a protected cell has its data server and its permit's last day.
     version: 9,
     shrinks: true,
+    checked: true,
     schema: "
         CREATE TABLE meta(changes INTEGER NOT NULL);
         INSERT INTO meta VALUES (0);
