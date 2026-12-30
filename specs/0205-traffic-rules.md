@@ -72,8 +72,6 @@ The switch (ADR-0042).
 18. **Given** a profile that does not say, **then** the rules are on; one that says off is listed as
     less safe than Standard.
 
-Not implemented: #804, criteria 15
-
 ## Design
 
 Backend only; the client reads the rules on each leg from the route answer.
@@ -124,6 +122,6 @@ after. Route memory stays within SPEC-0199 criterion 17.
 ## Out of scope
 
 - The boat's length and whether it sails or motors on a leg: every boat is taken as under 20 m, so
-  it may use inshore traffic zones (#804).
+  it may use inshore traffic zones (#1004).
 - Race courses with marks to be left on a given side (#806).
-- The user marking an area as a narrow channel, or not one (#804).
+- The user marking an area as a narrow channel, or not one (#1004).

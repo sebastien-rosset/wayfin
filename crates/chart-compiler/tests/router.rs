@@ -7,7 +7,7 @@
 
 use std::time::Instant;
 
-use engine_api::CheckLimits;
+use engine_api::{CheckLimits, FindingKind};
 use geodesy::Position;
 use route::router::Solved;
 
@@ -123,5 +123,44 @@ fn a_route_from_a_marina_berth_is_found() {
             assert!(!warnings.is_empty());
         }
         Solved::NoRoute(why) => panic!("{why:?}"),
+    }
+}
+
+/// SPEC-0205, criterion 15: along the Strait of Juan de Fuca, between Port Angeles and Port
+/// Townsend both ways, the route runs neither against a lane nor along a separation zone.
+///
+/// The zone margin is the smallest that a profile allows: with Standard's 500 m the overview
+/// charts' rocks leave no way into Port Townsend at the wanted values, and the search for the
+/// least bad one takes minutes (#895). The western end is off Port Angeles, whose harbour has no
+/// chart here that is detailed enough to enter on.
+#[test]
+#[ignore = "compiles the NOAA cells of Washington; run in release"]
+fn a_route_along_the_strait_keeps_the_traffic_schemes() {
+    let (_dir, store) = compiled("enc-wa");
+    let (angeles, townsend) = ((48.16, -123.40), (48.12, -122.72));
+    let limits = CheckLimits {
+        zone_margin: 50.0,
+        ..standard()
+    };
+    for pair in [(angeles, townsend), (townsend, angeles)] {
+        match solved(&store, pair, limits) {
+            Solved::Route { check, .. } => {
+                assert!(check.clear, "{pair:?}");
+                let wrong: Vec<_> = check
+                    .findings
+                    .iter()
+                    .filter(|finding| {
+                        matches!(
+                            finding.kind,
+                            FindingKind::AgainstLane
+                                | FindingKind::LaneAngle
+                                | FindingKind::TrafficZone
+                        )
+                    })
+                    .collect();
+                assert!(wrong.is_empty(), "{pair:?}: {wrong:?}");
+            }
+            Solved::NoRoute(why) => panic!("{pair:?}: {why:?}"),
+        }
     }
 }
