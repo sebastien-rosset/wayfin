@@ -64,6 +64,15 @@ pub const DESIGN_BEAM: &str = "design.beam";
 /// The key of the boat's length.
 pub const DESIGN_LENGTH: &str = "design.length";
 
+/// The greatest height above the water of a boat, in metres.
+pub const MAX_AIR_DRAFT: f64 = 100.0;
+
+/// The greatest width of a boat, in metres.
+pub const MAX_BEAM: f64 = 40.0;
+
+/// The greatest draft of a boat, in metres.
+pub const MAX_DRAFT: f64 = 30.0;
+
 /// The definitions of this crate.
 pub const DEFINITIONS: &[Definition] = &[
     Definition {
@@ -137,7 +146,7 @@ pub const DEFINITIONS: &[Definition] = &[
         kind: Kind::Number {
             unit: "m",
             min: 0.1,
-            max: 100.0,
+            max: MAX_AIR_DRAFT,
         },
         default: None,
         applies: Applies::AtOnce,
@@ -148,7 +157,7 @@ pub const DEFINITIONS: &[Definition] = &[
         kind: Kind::Number {
             unit: "m",
             min: 0.1,
-            max: 40.0,
+            max: MAX_BEAM,
         },
         default: None,
         applies: Applies::AtOnce,
@@ -159,7 +168,7 @@ pub const DEFINITIONS: &[Definition] = &[
         kind: Kind::Number {
             unit: "m",
             min: 0.1,
-            max: 30.0,
+            max: MAX_DRAFT,
         },
         default: None,
         applies: Applies::AtOnce,
