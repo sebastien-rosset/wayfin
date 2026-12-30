@@ -2,6 +2,7 @@
 //! is read or written, nothing panics.
 
 use std::collections::BTreeMap;
+use std::net::IpAddr;
 use std::time::Duration;
 
 use crate::n2k::candump::{CandumpLine, parse_candump, write_line};
@@ -133,11 +134,14 @@ fn written(
 
 /// A sentence behind a tag block with the time it was received and its connection, byte for byte. A
 /// line that has a tag block keeps it and gets no second one.
-pub fn tagged(time: Duration, source: &str, line: &[u8]) -> Vec<u8> {
+pub fn tagged(time: Duration, source: &str, sender: Option<IpAddr>, line: &[u8]) -> Vec<u8> {
     if line.starts_with(b"\\") {
         return line.to_vec();
     }
-    let block = format!("s:{source},c:{}", time.as_millis());
+    let mut block = format!("s:{source},c:{}", time.as_millis());
+    if let Some(address) = sender {
+        block.push_str(&format!(",a:{address}"));
+    }
     let mut out = format!("\\{block}*{:02X}\\", checksum(&block)).into_bytes();
     out.extend_from_slice(line);
     out
@@ -187,7 +191,11 @@ fn retimed_tagged(line: &[u8], shift: i64) -> Option<Vec<u8>> {
     let block = std::str::from_utf8(inner.get(..close)?).ok()?;
     let sentence = inner.get(close + 1..)?;
     let (fields, sum) = block.rsplit_once('*')?;
-    let (source, time) = fields.strip_prefix("s:")?.rsplit_once(",c:")?;
+    let (source, rest) = fields.strip_prefix("s:")?.rsplit_once(",c:")?;
+    let (time, sender) = match rest.split_once(",a:") {
+        Some((time, address)) => (time, Some(address.parse().ok()?)),
+        None => (rest, None),
+    };
     let time = number(time)?;
     let ours = sum == format!("{:02X}", checksum(fields)) && !source.contains(',');
     if !ours {
@@ -196,6 +204,7 @@ fn retimed_tagged(line: &[u8], shift: i64) -> Option<Vec<u8>> {
     Some(tagged(
         Duration::from_millis(moved(time, shift)),
         source,
+        sender,
         sentence,
     ))
 }
