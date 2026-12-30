@@ -67,7 +67,11 @@ fn every_line_reads_back() {
             refused: Some("its checksum is not this system's".into()),
         }),
     ]);
-    for state in [PermitState::Valid, PermitState::Expiring, PermitState::Expired] {
+    for state in [
+        PermitState::Valid,
+        PermitState::Expiring,
+        PermitState::Expired,
+    ] {
         lines.push(Line::Permit(ChartPermit {
             cell: "XX5TEST1".into(),
             server: String::new(),

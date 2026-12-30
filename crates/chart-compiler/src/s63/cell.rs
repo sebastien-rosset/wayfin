@@ -15,8 +15,8 @@ pub(super) fn decrypt(key: &[u8], bytes: &[u8]) -> Option<Vec<u8>> {
     }
     let cipher: Blowfish = Blowfish::new_from_slice(key).ok()?;
     let mut out = bytes.to_vec();
-    for block in out.chunks_exact_mut(BLOCK) {
-        let mut one = Array::try_from(&*block).ok()?;
+    for block in out.as_chunks_mut::<BLOCK>().0 {
+        let mut one = Array::from(*block);
         cipher.decrypt_block(&mut one);
         block.copy_from_slice(&one);
     }
@@ -35,8 +35,8 @@ pub(super) fn encrypt(key: &[u8], bytes: &[u8]) -> Option<Vec<u8>> {
     let pad = BLOCK - bytes.len() % BLOCK;
     let mut out = bytes.to_vec();
     out.resize(bytes.len() + pad, u8::try_from(pad).ok()?);
-    for block in out.chunks_exact_mut(BLOCK) {
-        let mut one = Array::try_from(&*block).ok()?;
+    for block in out.as_chunks_mut::<BLOCK>().0 {
+        let mut one = Array::from(*block);
         cipher.encrypt_block(&mut one);
         block.copy_from_slice(&one);
     }

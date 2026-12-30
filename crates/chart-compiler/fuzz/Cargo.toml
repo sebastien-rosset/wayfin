@@ -1,6 +1,6 @@
 [package]
 name = "chart-compiler-fuzz"
-description = "Fuzz targets for the chart readers (SPEC-0185, SPEC-0201, SPEC-0207, SPEC-0208). Not part of the workspace."
+description = "Fuzz targets for the chart readers (SPEC-0185, SPEC-0201, SPEC-0207, SPEC-0208, SPEC-0218). Not part of the workspace."
 version = "0.0.0"
 edition = "2024"
 license = "MPL-2.0"
@@ -72,6 +72,20 @@ bench = false
 [[bin]]
 name = "s57_updates"
 path = "fuzz_targets/s57_updates.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "s63_permit"
+path = "fuzz_targets/s63_permit.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "s63_signature"
+path = "fuzz_targets/s63_signature.rs"
 test = false
 doc = false
 bench = false

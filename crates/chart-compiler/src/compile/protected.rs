@@ -39,7 +39,11 @@ fn signature_file(file: &str) -> Option<String> {
         return None;
     }
     let letter = char::from(b'I' + (purpose - b'1'));
-    Some(format!("{}{letter}{}", file.get(..at)?, file.get(at + 1..)?))
+    Some(format!(
+        "{}{letter}{}",
+        file.get(..at)?,
+        file.get(at + 1..)?
+    ))
 }
 
 /// A catalogue may list the signature files, whose names look like those of cells.
@@ -62,9 +66,8 @@ pub(super) fn is_protected(
     files: &Files,
 ) -> Result<bool, ChartError> {
     let mut listed = files.base.iter().chain(files.updates.values());
-    let signed = listed.any(|listed| {
-        signature_file(&listed.file).is_some_and(|file| root.join(file).is_file())
-    });
+    let signed = listed
+        .any(|listed| signature_file(&listed.file).is_some_and(|file| root.join(file).is_file()));
     Ok(signed || (files.base.is_none() && charts.protection(name)?.is_some()))
 }
 

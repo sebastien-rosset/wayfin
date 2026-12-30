@@ -4,11 +4,11 @@
 #[cfg(test)]
 mod tests;
 
-use std::time::{SystemTime, UNIX_EPOCH};
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read as _, Write as _};
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use chart::model::{Behind, Cell, Class, Code, Header, Staleness, Value};
 use chart::pieces::{Piece, decode, encode, pieces, qualities};

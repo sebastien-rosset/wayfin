@@ -10,7 +10,8 @@ use chart_compiler::compile::{CompileError, Report, compile, compile_each, impor
 use chart_compiler::s63::{add_permits, permits, user_permit};
 use engine_api::PermitError;
 
-const USAGE: &str = "usage: chart-compiler compile [--report] <exchange set folder> <data directory>
+const USAGE: &str =
+    "usage: chart-compiler compile [--report] <exchange set folder> <data directory>
        chart-compiler user-permit <data directory>
        chart-compiler add-permits <PERMIT.TXT> <data directory>
        chart-compiler permits <data directory>";
@@ -63,8 +64,9 @@ fn permit_command(args: &[OsString]) -> Option<ExitCode> {
     let lines = match args {
         [command, data] if command == "user-permit" => user_permit(Path::new(data))
             .map(|permit| permit.into_iter().map(Line::UserPermit).collect::<Vec<_>>()),
-        [command, data] if command == "permits" => permits(Path::new(data))
-            .map(|all| all.into_iter().map(Line::Permit).collect()),
+        [command, data] if command == "permits" => {
+            permits(Path::new(data)).map(|all| all.into_iter().map(Line::Permit).collect())
+        }
         [command, file, data] if command == "add-permits" => {
             add_permits(Path::new(file), Path::new(data))
                 .map(|all| all.into_iter().map(Line::Record).collect())

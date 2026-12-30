@@ -8,8 +8,8 @@ use dsa::{BoxedUint, Components, SigningKey, VerifyingKey};
 use engine_api::{PermitError, PermitState};
 
 use super::*;
-use crate::s100::archive::tests::zipped;
 use crate::s63::{add_permits, permits, user_permit};
+use crate::s100::archive::tests::zipped;
 
 /// The parameters of the test keys: those that Java has long given for 512 bits.
 const P: &str = "FCA682CE8E12CABA26EFCCF7110E526DB078B05EDECBCD1EB4A208F3AE1617AE01F35B91A47E6DF63413C5E12ED0899BCD132ACD50D99151BDC43EE737592E17";
@@ -53,8 +53,8 @@ fn encrypted(key: &[u8], bytes: &[u8]) -> Vec<u8> {
     let pad = 8 - bytes.len() % 8;
     let mut out = bytes.to_vec();
     out.resize(bytes.len() + pad, pad as u8);
-    for block in out.chunks_exact_mut(8) {
-        let mut one = Array::try_from(&block[..]).unwrap();
+    for block in out.as_chunks_mut::<8>().0 {
+        let mut one = Array::from(*block);
         cipher.encrypt_block(&mut one);
         block.copy_from_slice(&one);
     }
@@ -71,7 +71,8 @@ fn number(text: &str) -> BoxedUint {
 
 /// R and S of the signature that the key gives of the bytes.
 fn signed(key: (&str, &str), bytes: &[u8]) -> (String, String) {
-    let components = Components::from_components_unchecked(number(P), number(Q), number(G)).unwrap();
+    let components =
+        Components::from_components_unchecked(number(P), number(Q), number(G)).unwrap();
     let public = VerifyingKey::from_components(components, number(key.1)).unwrap();
     let private = SigningKey::from_components(public, number(key.0)).unwrap();
     let hash = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA1_FOR_LEGACY_USE_ONLY, bytes);
@@ -189,7 +190,11 @@ impl Dir {
     }
 }
 
-fn cell_file(name: &'static str, plain: Option<Vec<u8>>, key: [u8; 5]) -> (&'static str, Vec<u8>, Vec<u8>) {
+fn cell_file(
+    name: &'static str,
+    plain: Option<Vec<u8>>,
+    key: [u8; 5],
+) -> (&'static str, Vec<u8>, Vec<u8>) {
     let leaf = name.rsplit('/').next().unwrap();
     let (bytes, signature) = protected(leaf, &plain.unwrap(), key);
     (name, bytes, signature)
@@ -225,7 +230,10 @@ fn the_user_permit_is_the_one_iho_gives_for_its_test_credentials() {
         user_permit(&dir.data()),
         Ok(Some("66B5CBFDF7E4139D5B6086C23130".to_owned()))
     );
-    for text in ["m_id = 1", "m_id = \"10\"\nm_key = \"1012\"\nhw_id = \"12345\"\n"] {
+    for text in [
+        "m_id = 1",
+        "m_id = \"10\"\nm_key = \"1012\"\nhw_id = \"12345\"\n",
+    ] {
         std::fs::write(dir.data().join("s63.toml"), text).unwrap();
         assert!(matches!(
             user_permit(&dir.data()),
@@ -342,7 +350,10 @@ fn without_the_certificate_a_cell_is_unverified_but_still_checked() {
     assert_eq!(report.cells[0].warnings, [Warning::Unverified]);
     let (name, mut bytes, signature) = base_file();
     bytes[0] ^= 1;
-    assert_eq!(refusal(&dir.add(&[(name, bytes, signature)])), Why::Signature);
+    assert_eq!(
+        refusal(&dir.add(&[(name, bytes, signature)])),
+        Why::Signature
+    );
 }
 
 #[test]
@@ -406,5 +417,9 @@ fn any_bytes_are_refused_without_a_panic() {
     let text = "\u{e9}".repeat(100);
     let file = dir.0.join("PERMIT.TXT");
     std::fs::write(&file, format!(":ENC\r\n{text}\r\n")).unwrap();
-    assert!(add_permits(&file, &dir.data()).unwrap()[0].refused.is_some());
+    assert!(
+        add_permits(&file, &dir.data()).unwrap()[0]
+            .refused
+            .is_some()
+    );
 }

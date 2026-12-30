@@ -5,8 +5,6 @@
 - **Decision records:** ADR-0006, ADR-0014, ADR-0023, ADR-0045
 - **Issues:** #823 (tracker #715). Builds on SPEC-0185 to SPEC-0187, SPEC-0198 and SPEC-0213.
 
-Not implemented: #823
-
 ## User story
 
 As a skipper who buys official charts from a reseller, I want to add their encrypted chart sets and
@@ -81,7 +79,8 @@ A permit's expiry ends the right to newer data, not the use of the chart (S-63 1
   cell is never hidden or removed for it. Adding a later permit ends this without adding the set
   again.
 
-The date is the system's.
+The date is the system's. Where the store knows of an update that it does not hold, the cell is
+reported as behind for that, which says more.
 
 ## Acceptance criteria
 
@@ -105,8 +104,8 @@ The date is the system's.
    and no answer or message holds `M_KEY`, `HW_ID` or a cell key.
 9. **Given** any bytes as a permit file, signature file, certificate or cell file, **then** there is
    no panic, and no more is held than a cell file may be.
-10. **Given** IHO's S-63 test data set, **then** its valid permits and cells are taken and each of its
-    erroneous ones is refused.
+10. **Given** IHO's S-63 test data set, **then** its valid permits and cells are taken, and its
+    erroneous permits, certificates, signature files and archives are refused.
 
 ## Design
 
@@ -142,9 +141,10 @@ Ordered by cost of changing later. Merging accepts them as written.
 
 | Criterion | Test | Kind |
 | --- | --- | --- |
-| 1 to 9 | `chart-compiler::s63` and `chart-compiler::compile::tests::s63` | unit, on sets built in the test |
+| 1 to 9 | `chart-compiler::compile::tests::s63` | unit, on sets built in the test |
+| 1, 2 | `crates/engine/tests/chart_library.rs`; `chart::report::tests` | integration, unit |
 | 9 | fuzz `s63_permit`, `s63_signature` | fuzz |
-| 10 | `crates/chart-compiler/tests/s63.rs` | integration, on the downloaded test data |
+| 10 | `crates/chart-compiler/tests/s63.rs` (`mise run data:s63`) | integration, on the downloaded test data |
 
 ## Out of scope
 

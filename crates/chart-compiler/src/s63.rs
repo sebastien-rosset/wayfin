@@ -48,9 +48,13 @@ fn unhex<const N: usize>(text: &[u8]) -> Option<[u8; N]> {
     if text.len() != 2 * N {
         return None;
     }
-    let digit = |b: u8| char::from(b).to_digit(16).and_then(|d| u8::try_from(d).ok());
+    let digit = |b: u8| {
+        char::from(b)
+            .to_digit(16)
+            .and_then(|d| u8::try_from(d).ok())
+    };
     let mut out = [0; N];
-    for (byte, two) in out.iter_mut().zip(text.chunks_exact(2)) {
+    for (byte, two) in out.iter_mut().zip(text.as_chunks::<2>().0) {
         *byte = digit(two[0])? << 4 | digit(two[1])?;
     }
     Some(out)
@@ -109,7 +113,9 @@ pub fn user_permit(data: &Path) -> Result<Option<String>, PermitError> {
         return Ok(None);
     };
     let Some(sealed) = cell::encrypt(&ours.m_key, &ours.hw_id) else {
-        return Err(PermitError::Credentials("the key cannot be used".to_owned()));
+        return Err(PermitError::Credentials(
+            "the key cannot be used".to_owned(),
+        ));
     };
     let sealed = hex(&sealed);
     Ok(Some(format!(
@@ -124,6 +130,26 @@ pub fn user_permit(data: &Path) -> Result<Option<String>, PermitError> {
 struct Permit {
     expires: (u16, u8, u8),
     keys: [[u8; 5]; 2],
+}
+
+/// Reads any bytes as a permit file, for the fuzz target.
+#[doc(hidden)]
+pub fn fuzz_permits(bytes: &[u8]) {
+    let ours = Credentials {
+        m_id: *b"10",
+        m_key: *b"10121",
+        hw_id: *b"12345",
+    };
+    let _ = records(bytes, &ours);
+}
+
+/// Reads any bytes as a certificate, a signature file and a cell file, for the fuzz target.
+#[doc(hidden)]
+pub fn fuzz_protected(bytes: &[u8], rest: &[u8]) {
+    let certificate = signature::certificate(bytes, 0);
+    let _ = signature::holds(rest, bytes, certificate.as_ref());
+    let _ = signature::holds(bytes, rest, None);
+    let _ = cell::open(b"12345", bytes);
 }
 
 /// The installed permits, by cell and data server.
@@ -216,8 +242,7 @@ fn received(data: &Path) -> Result<Vec<PathBuf>, PermitError> {
 fn installed(data: &Path, ours: &Credentials) -> Result<Permits, PermitError> {
     let mut permits = Permits::new();
     for file in received(data)? {
-        let bytes =
-            start(&file, LONGEST_PERMITS).map_err(|e| PermitError::Store(e.to_string()))?;
+        let bytes = start(&file, LONGEST_PERMITS).map_err(|e| PermitError::Store(e.to_string()))?;
         let read = records(&bytes, ours).unwrap_or_default();
         permits.extend(read.into_iter().filter_map(|(_, record)| record.ok()));
     }
@@ -387,7 +412,7 @@ impl Keys {
         if ours.is_empty() {
             return Err(Refused::NoPermit);
         }
-        ours.sort_by(|a, b| b.1.expires.cmp(&a.1.expires));
+        ours.sort_by_key(|(_, permit)| std::cmp::Reverse(permit.expires));
         ours.into_iter()
             .find_map(|(server, permit)| {
                 let plain = permit.keys.iter().find_map(|key| cell::open(key, file))?;

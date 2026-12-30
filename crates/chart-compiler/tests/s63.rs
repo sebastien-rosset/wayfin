@@ -173,7 +173,9 @@ fn the_iho_certificate_is_the_one_that_signed_the_data_server() {
     // Criterion 10, its test 3.1: the certificate of the data set ran out in 2013.
     let (_dir, outcomes, warnings) = with_certificate(&test_data("3.1").join("IHO.CRT"));
     assert_eq!(outcomes, [Outcome::Added, Outcome::Added]);
-    let expired = warnings.iter().filter(|w| **w == Warning::CertificateExpired);
+    let expired = warnings
+        .iter()
+        .filter(|w| **w == Warning::CertificateExpired);
     assert_eq!(expired.count(), 2, "{warnings:?}");
     assert!(!warnings.contains(&Warning::Unverified), "{warnings:?}");
 }

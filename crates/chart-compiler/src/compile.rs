@@ -16,9 +16,9 @@ use engine_api::{ChartImported, ChartOutcome};
 
 use crate::s57::crc::crc32;
 use crate::s57::{CatalogueEntry, Identity, MAX_BYTES, Read, Refusal, Update, Warning};
+use crate::s63::Keys;
 use crate::s100::catalogue::read_standalone;
 use crate::s100::signature::{self, Certificate, Judged, Signers};
-use crate::s63::Keys;
 use crate::{s57, s100, s101};
 
 /// Why a cell of the set was not taken.
@@ -500,9 +500,7 @@ fn applied(
             };
             let plain: Sources = sources
                 .iter()
-                .filter_map(|(&number, bytes)| {
-                    Some((number, keys?.kept(&stored.name, bytes)?))
-                })
+                .filter_map(|(&number, bytes)| Some((number, keys?.kept(&stored.name, bytes)?)))
                 .collect();
             (base_plain, plain)
         }

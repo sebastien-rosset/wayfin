@@ -1,8 +1,8 @@
 //! Adding and removing charts (SPEC-0198) and S-63 permits (SPEC-0218): the compiler run as its
 //! own process, and its report read.
 
-use std::io::{BufRead as _, BufReader, Read as _};
 use std::ffi::OsStr;
+use std::io::{BufRead as _, BufReader, Read as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 

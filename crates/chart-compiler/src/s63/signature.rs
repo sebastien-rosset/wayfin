@@ -75,10 +75,14 @@ fn elements(text: &str) -> Option<Vec<Vec<u8>>> {
 }
 
 fn bytes(digits: &[u8]) -> Option<Vec<u8>> {
-    digits
-        .len()
-        .is_multiple_of(2)
-        .then(|| digits.chunks_exact(2).map(|two| two[0] << 4 | two[1]).collect())
+    digits.len().is_multiple_of(2).then(|| {
+        digits
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|two| two[0] << 4 | two[1])
+            .collect()
+    })
 }
 
 /// Whether the signature file holds a data server's signature of `file`, by the key that the
