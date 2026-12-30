@@ -1419,3 +1419,27 @@ fn a_scheme_far_off_is_noted_as_far_as_the_distance_to_keep() {
     assert!(noted(true));
     assert!(!noted(false));
 }
+
+#[test]
+fn a_thing_of_a_cell_with_no_zone_beside_the_leg_has_the_zone_stated_where_it_is() {
+    // Criterion 10: "for one thing, those as near the leg as it is". Cell A is surveyed along the
+    // leg; cell B states its zone only from 250 m north of it, where its land is.
+    let north = || square(-3000.0, 250.0, 6000.0, 3000.0);
+    let found = |zone| {
+        let mut things = sea("A", 20.0, 1);
+        things.extend([
+            thing("B", Class::Land, square(900.0, 300.0, 1100.0, 400.0)),
+            thing("B", Class::DataQuality, north())
+                .values(|v| v.zone_of_confidence = Value::Given(zone)),
+        ]);
+        run(things)
+    };
+    let land = |zone| {
+        found(zone)
+            .findings
+            .iter()
+            .any(|one| one.kind == FindingKind::Land)
+    };
+    assert!(!land(1), "{:?}", found(1).findings);
+    assert!(land(6));
+}
