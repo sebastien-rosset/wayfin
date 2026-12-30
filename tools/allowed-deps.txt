@@ -23,3 +23,6 @@ toml_edit          # ADR-0040: changing a saved document in place (engine crate)
 spade              # ADR-0041: the triangulation of the routing mesh (chart crate)
 aws-lc-rs          # ADR-0044: signatures of S-100 exchange sets (chart-compiler), and under TLS (engine)
 x509-cert          # ADR-0044: the certificates of S-100 exchange sets (chart-compiler)
+ble-peripheral-rust # ADR-0047: the boat as a Bluetooth peripheral (transport crate, macOS)
+tokio              # ADR-0047: the runtime that ble-peripheral-rust's interface needs
+uuid               # ADR-0047: the identifiers in ble-peripheral-rust's interface

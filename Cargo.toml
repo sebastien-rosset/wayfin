@@ -13,6 +13,9 @@ publish = false
 # Internal crates. External dependencies must be listed in tools/allowed-deps.txt
 # and justified by a decision record (see adr/).
 [workspace.dependencies]
+ble-peripheral-rust = "=0.2.0"
+tokio = { version = "1", default-features = false, features = ["rt", "sync", "time"] }
+uuid = { version = "1", default-features = false }
 config = { path = "crates/config" }
 database = { path = "crates/database" }
 engine-api = { path = "crates/engine-api" }

@@ -19,3 +19,8 @@ socket2.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 socketcan.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+ble-peripheral-rust.workspace = true
+tokio.workspace = true
+uuid.workspace = true
