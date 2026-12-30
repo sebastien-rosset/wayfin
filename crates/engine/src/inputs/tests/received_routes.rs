@@ -75,3 +75,33 @@ fn a_connection_that_goes_takes_its_routes_with_it() {
     p.tick(ms(2000));
     assert!(p.received_routes().load().is_empty());
 }
+
+// SPEC-0069, criterion 20.
+#[test]
+fn a_sender_follows_one_route_and_only_while_it_says_so() {
+    let followed = |routes: &[ReceivedRoute]| -> Vec<Option<String>> {
+        let on = routes.iter().filter(|r| r.active);
+        on.map(|r| r.name.clone()).collect()
+    };
+    let mut p = pipeline(&["plotter"]);
+    heard(&mut p, 1000, vec![sentence("GPRTE,1,1,w,A,X")]);
+    let routes = heard(&mut p, 2000, vec![sentence("GPRTE,1,1,w,B,Y")]);
+    assert_eq!(routes.len(), 2);
+    assert_eq!(followed(&routes), [Some("B".to_owned())]);
+    // Not said again: no longer the followed one.
+    assert_eq!(followed(&heard(&mut p, 700_000, vec![])), []);
+}
+
+// SPEC-0069, criterion 20.
+#[test]
+fn an_empty_list_is_no_route_and_ends_what_was_followed() {
+    let mut p = pipeline(&["plotter"]);
+    let none = heard(&mut p, 1000, vec![sentence("GPR00,,,,")]);
+    assert!(none.is_empty());
+    let followed = vec![sentence("GPRTE,1,1,w,A,X"), sentence("GPR00,X")];
+    heard(&mut p, 2000, followed);
+    let routes = heard(&mut p, 3000, vec![sentence("GPR00,,,,")]);
+    assert_eq!(routes.len(), 1);
+    assert_eq!(routes[0].name.as_deref(), Some("A"));
+    assert!(!routes[0].active);
+}

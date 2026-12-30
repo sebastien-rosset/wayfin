@@ -1011,7 +1011,7 @@ impl Pipeline {
         self.publish_devices();
         self.routes_heard.withdraw(&self.withdrawn);
         self.routes_heard.withdraw(&dropped);
-        self.routes_heard.publish();
+        self.routes_heard.publish(now);
         self.radar.lost(&self.withdrawn);
         self.radar.lost(&dropped);
         self.radar.tick(now);

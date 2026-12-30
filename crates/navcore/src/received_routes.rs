@@ -20,6 +20,9 @@ pub const MAX_WAYPOINTS: usize = 1024;
 /// route's: a sender may give the name to another place.
 pub const TOGETHER: Duration = Duration::from_secs(10 * 60);
 
+/// A route not heard for this long is no longer said to be the one followed.
+pub const FOLLOWED_FOR: Duration = Duration::from_secs(10 * 60);
+
 /// Where readers load the received routes.
 pub type ReceivedRoutesCell = SnapshotCell<Vec<ReceivedRoute>>;
 
@@ -88,12 +91,39 @@ impl ReceivedRoutes {
                 active,
                 points,
             } => {
-                let key = (sender.clone(), name);
-                room(&mut self.routes, &key, MAX_ROUTES, |v| v.at);
-                self.routes.insert(key, Heard { active, points, at });
+                if points.is_empty() {
+                    self.none(sender, name, active);
+                } else {
+                    let key = (sender.clone(), name);
+                    if active {
+                        self.follows_no_other(&key);
+                    }
+                    room(&mut self.routes, &key, MAX_ROUTES, |v| v.at);
+                    self.routes.insert(key, Heard { active, points, at });
+                }
             }
         }
         self.dirty = true;
+    }
+
+    /// A sender follows one route: the one said to be followed before, in the same form (named, or
+    /// the list of R00, which has no name), is not any longer.
+    fn follows_no_other(&mut self, (sender, name): &(SourceId, Option<String>)) {
+        for ((from, other), heard) in &mut self.routes {
+            if from == sender && other != name && other.is_some() == name.is_some() {
+                heard.active = false;
+            }
+        }
+    }
+
+    /// A sender says that a route has no points, or that it follows none.
+    fn none(&mut self, sender: &SourceId, name: Option<String>, active: bool) {
+        self.routes.remove(&(sender.clone(), name));
+        if active {
+            for ((from, _), heard) in &mut self.routes {
+                heard.active &= from != sender;
+            }
+        }
     }
 
     /// Forgets what came from sources whose names start with one of these.
@@ -109,8 +139,14 @@ impl ReceivedRoutes {
         self.dirty |= before != (self.waypoints.len(), self.routes.len());
     }
 
-    /// Publishes what has changed.
-    pub fn publish(&mut self) {
+    /// Publishes what has changed by `now`.
+    pub fn publish(&mut self, now: Monotonic) {
+        for heard in self.routes.values_mut() {
+            if heard.active && now.since(heard.at) > FOLLOWED_FOR {
+                heard.active = false;
+                self.dirty = true;
+            }
+        }
         if !std::mem::take(&mut self.dirty) {
             return;
         }

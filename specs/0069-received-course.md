@@ -100,12 +100,17 @@ The **method** is great circle for BWC (`courseGreatCircle`), rhumb line for BWR
 18. **Given** any received route, **then** the active course and the alerts are as before, and nothing is
     saved until a client creates the route in the library.
 19. **Given** a connection that is removed, **then** its routes and positions go with it.
+20. **Given** a sender that says it follows another route, sends an empty list, or does not say a followed
+    route again for 10 minutes, **then** the earlier one is no longer marked as followed, and an empty list
+    is not listed as a route.
 
 ## Received routes
 
 RTE, R00 and WPL describe a plan of another device, not what the boat does. They are kept for the user
 to take into the route library. A sender is a connection and a talker. A route with a `w` (working) mode,
-and the R00 list, are the one the sender is following; the mark changes nothing here. A route is offered
+and the R00 list, are the one the sender is following; the mark changes nothing here. A new `w` route
+takes the mark from the sender's other named routes, an empty list from all of them, and the mark lapses
+when the route is not said again for 10 minutes. A route is offered
 (`route()`) only when every point has a position. At most 32 routes and 1024 positions are kept, the one
 heard longest ago making room. Nothing is saved across a restart.
 
@@ -155,7 +160,7 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
 | 12 | `engine::inputs::tests` | unit |
 | 14 | `crates/engine/tests/binary.rs` | integration |
 | 15 | `crates/ingest/tests/recordings.rs` | recorded data |
-| 16 to 19 | `engine` `inputs::tests::received_routes` | unit |
+| 16 to 20 | `engine` `inputs::tests::received_routes` | unit |
 
 ## Out of scope
 
