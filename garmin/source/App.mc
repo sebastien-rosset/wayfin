@@ -13,7 +13,10 @@ class SailingApp extends Application.AppBase {
 
     // The watch reports to the boat as soon as the app is open (SPEC-0232).
     function onStart(state as Dictionary?) as Void {
-        mLink.start();
+        // The simulator has no radio, and on a Mac it crashes when asked for one.
+        if (!SIMULATED) {
+            mLink.start();
+        }
         var sampler = new Sampler(mLink);
         sampler.start();
         mSampler = sampler;

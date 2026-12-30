@@ -94,16 +94,21 @@ def commit(app: pathlib.Path) -> str:
         return "unknown"
 
 
-def build_stamp(revision: str, now: time.struct_time) -> str:
+def simulated(kind: str) -> bool:
+    """Whether what is compiled is for the simulator."""
+    return kind in ("run", "test")
+
+
+def build_stamp(revision: str, now: time.struct_time, in_simulator: bool) -> str:
     """The source file that tells the app which build it is (SPEC-0232)."""
     when = time.strftime("%m-%d %H:%M", now)
-    return f'// Written by tools/garmin.py at each build.\nconst BUILD = "{revision} {when}";\n'
+    return f'// Written by tools/garmin.py at each build.\nconst BUILD = "{revision} {when}";\nconst SIMULATED = {str(in_simulator).lower()};\n'
 
 
-def write_stamp(app: pathlib.Path, revision: str) -> None:
+def write_stamp(app: pathlib.Path, revision: str, in_simulator: bool) -> None:
     folder = app / "source" / "generated"
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / "Build.mc").write_text(build_stamp(revision, time.localtime()), encoding="utf-8")
+    (folder / "Build.mc").write_text(build_stamp(revision, time.localtime(), in_simulator), encoding="utf-8")
 
 
 def compile_command(sdk, key, kind: str, device: str, platform: str) -> list[str]:
@@ -176,7 +181,7 @@ def run(kind: str, device: str, env, home, platform, execute=subprocess.run, sta
     if kind != "package" and device not in known:
         raise Problem(f"{device} is not in the manifest: {', '.join(known)}")
     (APP / "bin").mkdir(exist_ok=True)
-    write_stamp(APP, commit(APP))
+    write_stamp(APP, commit(APP), simulated(kind))
     if execute(compile_command(sdk, key, kind, device, platform)).returncode != 0:
         raise Problem("the compiler failed")
     if kind == "test":
