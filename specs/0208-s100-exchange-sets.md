@@ -31,13 +31,15 @@ not plainly false is true. A document type declaration refuses the catalogue.
 ## Cells
 
 - A dataset of S-101 is a cell, named by its file without the extension, with its updates.
-- Another product, an encrypted or compressed base cell, or a cancellation without a date is refused,
-  with the reason.
-- An encrypted or compressed update counts as missing, so the cell is behind.
+- A file that the catalogue marks as compressed is a ZIP archive of that one file, under DEFLATE
+  (S-100 Part 15, clause 15-5.2), and is unpacked and then read like any other.
+- Another product, an encrypted base cell, a compressed one that does not unpack, or a cancellation
+  without a date is refused, with the reason.
+- An encrypted update, or one that does not unpack, counts as missing, so the cell is behind.
 - A cancellation listed in the catalogue, with or without a file, removes the cell issued up to that
   day, as an S-57 cancellation does, whatever else the set says of the cell. A cancellation update
   file removes only the cell it names.
-- A protected or compressed support file is not kept.
+- A protected support file, or one that does not unpack, is not kept.
 - Support files that features name are kept with the cell.
 
 ## Acceptance criteria
@@ -52,6 +54,11 @@ not plainly false is true. A document type declaration refuses the catalogue.
 5. **Given** an update that cannot be read, **then** the cell is added and behind.
 6. **Given** a cancellation, **then** the cell is removed.
 7. **Given** the IHO test exchange sets, **then** every dataset is added and can be queried.
+8. **Given** compressed cells, updates and support files, **then** they are added as uncompressed
+   ones are.
+9. **Given** an archive that is not one file under DEFLATE or stored, that is encrypted, cut short or
+   wrong by its checksum, or that unpacks to more than the file may be, **then** it does not unpack,
+   and no more than that is held. Any bytes: no panic.
 
 ## Budgets
 
@@ -78,5 +85,5 @@ None in `goals/budgets.toml`.
 
 ## Out of scope
 
-- Digital signatures: #883. Compressed datasets: #884. Encrypted datasets: #714.
+- Digital signatures: #883. Encrypted datasets: #714.
 - Other S-100 products.

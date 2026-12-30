@@ -157,6 +157,7 @@ dependencies = [
  "criterion",
  "database",
  "engine-api",
+ "flate2",
  "geodesy",
  "quick-xml",
  "route",

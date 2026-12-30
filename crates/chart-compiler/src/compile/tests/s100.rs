@@ -291,3 +291,25 @@ fn a_cancellation_with_records_and_a_withdrawal_of_nothing() {
         }
     );
 }
+
+#[test]
+fn a_compressed_cell_and_its_update_are_added() {
+    // Criterion 8.
+    use crate::s100::archive::tests::zipped;
+    let compressed = |file, edition| Listed {
+        extra: "<compressionFlag>true</compressionFlag>",
+        ..listed(file, cell(edition).map(|bytes| zipped("x", &bytes, 8)))
+    };
+    let dir = Dir::new();
+    let report = compiled(&dir, &[compressed(BASE, "3.0"), compressed(UPDATE, "3.1")]);
+    assert_eq!(only(&report), Outcome::Added);
+    assert_eq!(stored(&dir), Some((3, 1, None)));
+    // An update that does not unpack is missing.
+    let broken = Listed {
+        extra: "<compressionFlag>true</compressionFlag>",
+        ..listed(UPDATE, cell("3.1"))
+    };
+    let report = compiled(&dir, &[compressed(BASE, "4.0"), broken]);
+    assert_eq!(only(&report), Outcome::Replaced);
+    assert_eq!(stored(&dir), Some((4, 0, Some(Staleness::Missing))));
+}
