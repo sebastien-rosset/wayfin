@@ -1090,7 +1090,9 @@ fn a_route_leg_bends_more_further_north_and_as_a_great_circle() {
         assert!((circle - expected(1.5, at_most)).abs() < 1e-12, "{circle}");
     }
     // No further than a little past the latitude where the flat map stops being used.
-    let far = bend(LegMethod::Rhumb, f64::to_radians(80.0));
+    let north = bend(LegMethod::Rhumb, f64::to_radians(80.0));
+    assert!((north - expected(0.5, 81.5)).abs() < 1e-12, "{north}");
+    let far = bend(LegMethod::Rhumb, f64::to_radians(88.0));
     assert!((far - expected(0.5, (POLAR + 0.03).to_degrees())).abs() < 1e-12);
     // At 45°, a leg of 100 km stays within 206 m of its chord, and one half as long a quarter.
     let whole = sag(LegMethod::Rhumb, f64::to_radians(45.0), 100_000.0);
@@ -1152,7 +1154,7 @@ fn how_long_a_new_leg_is_does_not_depend_on_the_flat_map() {
     }
 }
 
-// --- SPEC-0175, criteria 12 and 13: above 75 degrees ------------------------------------------------
+// --- SPEC-0175, criteria 11 and 12: above 75 degrees ------------------------------------------------
 
 /// How many new legs a search measured.
 fn legs_measured(line: &Line<'_>, tolerance: f64) -> usize {
@@ -1163,7 +1165,7 @@ fn legs_measured(line: &Line<'_>, tolerance: f64) -> usize {
     known.len()
 }
 
-// SPEC-0175, criterion 12.
+// SPEC-0175, criterion 11.
 #[test]
 fn a_line_far_north_is_not_tried_leg_by_leg() {
     // A coastal route of 400 points some 450 m apart, at 76 and at 83 degrees.
@@ -1172,7 +1174,10 @@ fn a_line_far_north_is_not_tried_leg_by_leg() {
             .map(|i| {
                 let i = f64::from(i);
                 let north = 0.004 * i + 0.001 * (i * 0.9).sin();
-                point(latitude + north / 4.0, 10.0 + 0.01 * i + 0.05 * (i / 20.0).sin())
+                point(
+                    latitude + north / 4.0,
+                    10.0 + 0.01 * i + 0.05 * (i / 20.0).sin(),
+                )
             })
             .collect();
         let legs = vec![LegMethod::Rhumb; points.len() - 1];
@@ -1191,7 +1196,7 @@ fn a_line_far_north_is_not_tried_leg_by_leg() {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(128))]
 
-    // SPEC-0175, criterion 13.
+    // SPEC-0175, criterion 12.
     #[test]
     fn stopping_early_changes_no_result_far_north_and_south(
         points in walk(2..50),
@@ -1212,7 +1217,7 @@ proptest! {
         }
     }
 
-    // SPEC-0175, criterion 13: long legs that turn, where how legs bend counts most.
+    // SPEC-0175, criterion 12: long legs that turn, where how legs bend counts most.
     #[test]
     fn stopping_early_changes_no_result_on_long_curves_far_north(
         latitude in 75.0..82.0f64,
