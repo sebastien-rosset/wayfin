@@ -58,7 +58,8 @@ Not implemented: #915
    the oldest beyond that, and sends what it kept, oldest first, once it is back.
 4. **Given** a record the boat has not confirmed, **then** the watch sends it again; a record is
    dropped from the watch only when the boat has confirmed it.
-5. **Given** the app is open, **then** it says whether it is connected and how many records wait.
+5. **Given** the app is open, **then** it says whether it is connected, how many records wait, and
+   which build of the app it is, so that an old one is seen at once.
 6. **Given** bytes that are not a record, **then** they are refused and nothing panics (fuzz target).
 7. **Given** records of several watches, **then** each is kept under its watch's number, and a record
    received twice is kept once.
