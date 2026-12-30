@@ -70,6 +70,7 @@ impl ReceivedRoute {
             })
             .collect::<Option<_>>()?;
         (!points.is_empty()).then(|| Route {
+            profile: None,
             extras: Default::default(),
             name: self
                 .name

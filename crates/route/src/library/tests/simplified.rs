@@ -29,6 +29,7 @@ fn saved(north: &[f64]) -> Saved<Route> {
         id: Id::parse(&"0".repeat(32)).expect("id"),
         revision: 3,
         data: Route {
+            profile: None,
             extras: Default::default(),
             name: "Home".to_owned(),
             note: "By the outer passage".to_owned(),

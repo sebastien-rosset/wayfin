@@ -571,6 +571,7 @@ fn a_simplified_route_is_checked_against_the_chart() {
         id: Id::parse(&"0".repeat(32)).unwrap(),
         revision: 1,
         data: Route {
+            profile: None,
             extras: Default::default(),
             name: "Round".to_owned(),
             note: String::new(),
@@ -610,6 +611,24 @@ fn a_simplified_route_is_checked_against_the_chart() {
             engine_api::LibraryError::CannotFit { fewest: 3 }
         ))
     ));
+    // SPEC-0175, criterion 16: the route's own profile, which is not there, unless the request
+    // names one.
+    let mut named = saved.clone();
+    named.data.profile = Some("missing".to_owned());
+    let with = |profile| {
+        charts.simplify_checked(
+            &named,
+            &request(Fit::Within(5000.0)),
+            Some(&boat),
+            profile,
+            &Stop::default(),
+        )
+    };
+    assert!(matches!(
+        with(None),
+        Err(CheckedSimplifyError::Chart(ChartQueryError::Profile(_)))
+    ));
+    assert_eq!(with(Some("test")).unwrap().kept, [0, 1, 2]);
     let stop = Stop::default();
     stop.stop();
     assert_eq!(

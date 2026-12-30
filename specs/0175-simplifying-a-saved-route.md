@@ -53,7 +53,8 @@ what the client knows about.
 A client with a chart store asks the charts instead: `simplify_checked(saved, request, boat,
 profile, stop)`. It gives the same answer, except that no new leg has a finding that blocks in the
 check of SPEC-0193 at the night margins of the profile, which are never less safe than the day ones
-(ADR-0017). No profile means Standard. A leg that the saved route already has is not judged.
+(ADR-0017). With no profile in the request the route's own is used (SPEC-0103), else
+Standard. A leg that the saved route already has is not judged.
 
 The check says some things that do not block: an area to take care in, a traffic zone, a lane
 crossed at a slant, a fairway used or run along on its port side, a lateral mark passed outside its
@@ -142,6 +143,8 @@ Measured on 2026-12-30 on a 4-core x86 cloud machine, release build: a coastal r
 14. **Given** a check that refuses so much that the count cannot be met, **then** `CannotFit` with a
     fewest that can be met.
 15. **Given** a stopped request, or a check that fails, **then** that answer and no route.
+16. **Given** a route that names a profile and a request that names none, **then** the route's is used;
+    **given** both, the request's.
 
 ## Design
 

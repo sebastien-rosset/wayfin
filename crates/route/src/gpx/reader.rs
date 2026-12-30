@@ -48,6 +48,7 @@ enum Tag {
     Url,
     UrlName,
     OwnId,
+    OwnProfile,
     OwnWaypoint,
     Margins,
     /// An element of which only the content is not wanted.
@@ -71,6 +72,7 @@ impl Tag {
                 | Self::Url
                 | Self::UrlName
                 | Self::OwnId
+                | Self::OwnProfile
                 | Self::OwnWaypoint
         )
     }
@@ -85,6 +87,7 @@ struct Fields {
     cmt: Option<String>,
     id: Option<Id>,
     waypoint: Option<Id>,
+    profile: Option<String>,
     leg: Leg,
     margins: Option<LegMargins>,
     extras: Extras,
@@ -319,6 +322,7 @@ impl Walk {
             (Some(Tag::Link), "type") => Tag::LinkType,
             (Some(Tag::Wpt | Tag::Rte | Tag::Rtept), "extensions") => Tag::Extensions,
             (Some(Tag::Extensions), "id") if own && !self.in_point() => Tag::OwnId,
+            (Some(Tag::Extensions), "profile") if own && !self.in_point() => Tag::OwnProfile,
             (Some(Tag::Extensions), "waypoint") if own && self.in_point() => Tag::OwnWaypoint,
             (Some(Tag::Extensions), "leg") if own && self.in_point() => {
                 match settings(method.as_deref(), radius.as_deref(), limit.as_deref()) {
@@ -449,6 +453,7 @@ impl Walk {
             Tag::Url => self.fields().url = text,
             Tag::UrlName => self.fields().url_name = text,
             Tag::OwnId => self.fields().id = Id::parse(text.trim()),
+            Tag::OwnProfile => self.fields().profile = Some(text.trim().to_owned()),
             Tag::OwnWaypoint => self.point.waypoint = Id::parse(text.trim()),
             Tag::Wpt => self.take_waypoint(),
             Tag::Rtept => self.take_point(),
@@ -576,6 +581,7 @@ impl Walk {
         extras.comment = fields.cmt.take().unwrap_or_default();
         self.document.dropped += extras::keep(&mut extras);
         let data = Route {
+            profile: fields.profile,
             name: named(fields.name, "Route", number),
             note: fields.desc.unwrap_or_default(),
             points: std::mem::take(&mut self.points),

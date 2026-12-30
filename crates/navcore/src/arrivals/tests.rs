@@ -68,6 +68,7 @@ fn each_point_has_the_summed_legs_on_their_own_paths_and_the_time_at_the_speed()
 #[test]
 fn reversed_takes_points_and_legs_last_to_first() {
     let route = Route {
+        profile: None,
         extras: Default::default(),
         name: "passage".to_owned(),
         note: String::new(),

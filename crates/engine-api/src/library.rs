@@ -150,6 +150,8 @@ pub struct Route {
     pub points: Vec<RoutePoint>,
     /// What is kept for other tools: its class, comment and links.
     pub extras: Extras,
+    /// The id of the routing profile it is for (SPEC-0194). The profile may not be there.
+    pub profile: Option<String>,
 }
 
 /// Where the boat was.

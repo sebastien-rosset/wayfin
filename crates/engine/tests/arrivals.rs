@@ -42,6 +42,7 @@ fn route(data: &Path) -> (Id, Vec<RoutePoint>) {
         point(at(51.5, -0.1), "Three"),
     ];
     let plan = Route {
+        profile: None,
         extras: Default::default(),
         name: "North".to_owned(),
         note: String::new(),

@@ -525,3 +525,32 @@ fn waypoints_that_differ_only_in_what_is_kept_are_both_added() {
     library.import(file.as_bytes()).expect("import");
     assert_eq!(library.waypoints().expect("list").len(), 2);
 }
+
+#[test]
+fn a_route_keeps_the_profile_it_names() {
+    // SPEC-0103, criterion 21.
+    let data = directory("profile");
+    let mut library = Library::open(&data).expect("open");
+    let mut plan = route("Plan", &[(1.0, 2.0), (3.0, 4.0)]);
+    // No file of this name is there, which the library does not mind.
+    plan.profile = Some("cruise".to_owned());
+    let saved = library.add_route(&plan).expect("route");
+    drop(library);
+    let mut library = Library::open(&data).expect("open");
+    assert_eq!(library.route(&saved.id).expect("get").data, plan);
+    plan.profile = Some("night_2".to_owned());
+    let next = library.replace_route(&saved.id, 1, &plan).expect("replace");
+    assert_eq!(library.route(&saved.id).expect("get"), next);
+    assert_eq!(next.data.profile.as_deref(), Some("night_2"));
+    plan.profile = None;
+    library.replace_route(&saved.id, 2, &plan).expect("replace");
+    assert_eq!(library.route(&saved.id).expect("get").data.profile, None);
+    for bad in ["", "a b", "../x"] {
+        plan.profile = Some(bad.to_owned());
+        assert_eq!(
+            library.add_route(&plan),
+            Err(LibraryError::Invalid(Invalid("routing profile"))),
+            "{bad}"
+        );
+    }
+}
