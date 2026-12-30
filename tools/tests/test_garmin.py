@@ -3,6 +3,7 @@
 import pathlib
 import sys
 import tempfile
+import time
 import types
 import unittest
 
@@ -156,6 +157,20 @@ class Sdk(unittest.TestCase):
         env = {"CONNECTIQ_SDK": str(self.sdk)}
         with self.assertRaises(garmin.Problem):
             garmin.run("build", "toaster", env, self.home, "linux", execute=None)
+
+
+# SPEC-0232, criterion 5: the app says which build it is.
+class Build(unittest.TestCase):
+
+    def test_the_stamp_names_the_commit_and_the_time(self):
+        text = garmin.build_stamp("1a2b3c4", time.struct_time((2026, 12, 30, 12, 5, 0, 2, 364, 0)))
+        self.assertIn('const BUILD = "1a2b3c4 12-30 12:05";', text)
+
+    def test_the_stamp_is_written_into_the_sources(self):
+        with tempfile.TemporaryDirectory() as folder:
+            app = pathlib.Path(folder)
+            garmin.write_stamp(app, "abc")
+            self.assertIn('BUILD = "abc ', (app / "source" / "generated" / "Build.mc").read_text())
 
 
 if __name__ == "__main__":

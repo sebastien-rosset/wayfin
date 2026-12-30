@@ -90,9 +90,9 @@ def section(text: str, heading: str) -> str | None:
 def test_code(root: pathlib.Path) -> dict:
     """Path -> the test code in it. Of a source file, only what follows `#[cfg(test)]`."""
     code = {}
-    for folder in ("crates", "tools"):
+    for folder in ("crates", "tools", "garmin/source/tests"):
         for path in (root / folder).rglob("*"):
-            if path.suffix not in (".rs", ".py") or "target" in path.parts:
+            if path.suffix not in (".rs", ".py", ".mc") or "target" in path.parts:
                 continue
             name = path.relative_to(root).as_posix()
             text = path.read_text(encoding="utf-8", errors="replace")

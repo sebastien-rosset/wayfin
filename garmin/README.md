@@ -1,8 +1,9 @@
 # The Garmin watch app
 
-A Connect IQ app, written in Monkey C, for Garmin watches (ADR-0043). Today it records: START begins
-an activity with the raw accelerometer and gyroscope samples in its FIT file, and START twice within
-3 s saves it.
+A Connect IQ app, written in Monkey C, for Garmin watches (ADR-0043). While it is open it reports to
+the boat's computer over Bluetooth (SPEC-0232), and shows whether it is connected, how many records
+wait and which build it is. It can also record: START begins an activity with the raw accelerometer
+and gyroscope samples in its FIT file, and START twice within 3 s saves it.
 
 | Path | Holds |
 | --- | --- |
@@ -52,3 +53,8 @@ uses MTP, so a Mac needs a tool such as OpenMTP.
 
 The app on the boat analyses it, not anything here (ADR-0043, SPEC-0212). Until the watch can send its
 samples, copy the newest file in `GARMIN/Activity` from the watch.
+
+## Reporting to the boat
+
+On the boat's Mac, put `receive = true` in `watch.toml` in the data directory and run the engine. The
+Mac asks once for leave to use Bluetooth. The records of a run are in `watch-sessions/`.

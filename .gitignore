@@ -8,3 +8,4 @@ __pycache__/
 /crates/*/fuzz/target
 /crates/*/fuzz/corpus
 /crates/*/fuzz/artifacts
+/garmin/source/generated/

@@ -52,7 +52,8 @@ the core crates (ADR-0014).
 
 ## Acceptance criteria
 
-Not implemented: #915
+Not implemented: #915, criteria 1 and 10
+Not implemented: #914, criteria 8
 
 1. **Given** the app is started and the boat is in range, **then** a record arrives at least every
    second, with no button pressed after the start and no activity saved.

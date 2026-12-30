@@ -83,6 +83,29 @@ def tool(sdk: pathlib.Path, name: str, platform: str) -> str:
     return str(sdk / "bin" / (name + ".bat" if platform == "win32" else name))
 
 
+def commit(app: pathlib.Path) -> str:
+    """The commit of the sources, with a plus when there are changes on top of it."""
+    try:
+        run = lambda *args: subprocess.run(  # noqa: E731
+            ["git", "-C", str(app), *args], capture_output=True, text=True, check=True
+        ).stdout.strip()
+        return run("rev-parse", "--short", "HEAD") + ("+" if run("status", "--porcelain", "--", ".") else "")
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown"
+
+
+def build_stamp(revision: str, now: time.struct_time) -> str:
+    """The source file that tells the app which build it is (SPEC-0232)."""
+    when = time.strftime("%m-%d %H:%M", now)
+    return f'// Written by tools/garmin.py at each build.\nconst BUILD = "{revision} {when}";\n'
+
+
+def write_stamp(app: pathlib.Path, revision: str) -> None:
+    folder = app / "source" / "generated"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "Build.mc").write_text(build_stamp(revision, time.localtime()), encoding="utf-8")
+
+
 def compile_command(sdk, key, kind: str, device: str, platform: str) -> list[str]:
     """monkeyc for one of: build or run (for a device), test, package (for the store)."""
     name = {"build": f"{device}.prg", "run": f"{device}.prg", "test": f"{device}-test.prg", "package": "app.iq"}[kind]
@@ -153,6 +176,7 @@ def run(kind: str, device: str, env, home, platform, execute=subprocess.run, sta
     if kind != "package" and device not in known:
         raise Problem(f"{device} is not in the manifest: {', '.join(known)}")
     (APP / "bin").mkdir(exist_ok=True)
+    write_stamp(APP, commit(APP))
     if execute(compile_command(sdk, key, kind, device, platform)).returncode != 0:
         raise Problem("the compiler failed")
     if kind == "test":
