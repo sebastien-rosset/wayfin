@@ -35,9 +35,9 @@ program ships none. No operation gives `M_KEY`, `HW_ID` or a cell key back, and 
 
 | Operation | Does |
 | --- | --- |
-| `user_permit()` (`ChartRead`) | the 28 characters to give a reseller, or none without credentials |
+| `user_permit()` (`ChartChange`) | the 28 characters to give a reseller, or none without credentials |
 | `add_permits(file)` (`ChartChange`) | installs the records of a `PERMIT.TXT` and answers for each |
-| `permits()` (`ChartRead`) | each installed permit: cell, data server, expiry date, whether it has expired or expires within 30 days |
+| `permits()` (`ChartChange`) | each installed permit: cell, data server, expiry date, whether it has expired or expires within 30 days |
 
 A permit record is refused, alone, when it is not of the standard's form or its checksum is not this
 system's. Each data server's permits are kept apart; a later one for the same cell and server takes
@@ -76,9 +76,10 @@ A permit's expiry ends the right to newer data, not the use of the chart (S-63 1
 
 - A base cell or update issued after the expiry date is not taken.
 - A cell issued up to it is taken, and stays.
-- While a stored protected cell's permit has expired, every answer that would report the cell as
-  behind (SPEC-0191) also says that its permit has expired. The cell is never hidden or removed for
-  it. Adding a later permit ends this without adding the set again.
+- While a stored protected cell's permit has expired, every answer that uses it reports it as
+  behind (SPEC-0191) because the permit expired, unless it is already behind for another reason. The
+  cell is never hidden or removed for it. Adding a later permit ends this without adding the set
+  again.
 
 The date is the system's.
 
@@ -123,9 +124,9 @@ Ordered by cost of changing later. Merging accepts them as written.
    gives under its OEM agreement to "the Company" that signs it, after it has passed the test data.
    The agreement forbids disclosing `M_KEY` without IHO's written consent, so it cannot be in this
    repository, and in a released binary it can be dug out. It also asks for compiled data that cannot
-   be copied to another system (#970). Recommended: build against the test credentials now, and ask
-   IHO (info@iho.int) whether an open-source program can take part before applying. **Until a key
-   exists, no crew can use bought charts.** Alternative: leave S-63 out and record why on #823.
+   be copied to another system (#970). The product owner chose on 2026-12-30 to build against the
+   test credentials and to decide about applying later. **Until a key exists, no crew can use bought
+   charts.**
 2. **Credentials are a file in the data directory, not settings.** Settings are readable through
    `engine-api`, MCP included. Cost if wrong: one reader moves.
 3. **Without the Administrator's certificate, sets are still taken,** as SPEC-0213 does for S-101.
