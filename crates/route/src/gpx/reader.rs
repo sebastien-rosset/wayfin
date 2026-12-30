@@ -10,7 +10,7 @@ use super::{
     Document, Item, MAX_BYTES, MAX_FILE_POINTS, MAX_FILE_TRACKS, NAMESPACE, Refused, time,
 };
 use crate::extras;
-use crate::library::{MAX_POINTS, MAX_TRACK_POINTS, check_route, check_track, check_waypoint};
+use crate::library::{MAX_POINTS, check_route, check_track, check_waypoint};
 use crate::margins::{set_named, warning};
 use engine_api::{
     Extras, Id, Leg, LegMargins, LegMethod, Link, LoggedPoint, MAX_FINDINGS, Route, RoutePoint,
@@ -537,10 +537,6 @@ impl Walk {
             position,
             time: fields.extras.time,
         });
-        if self.segment.len() + self.segments.iter().map(Vec::len).sum::<usize>() > MAX_TRACK_POINTS
-        {
-            return Err(Refused::TooManyPoints);
-        }
         Ok(())
     }
 

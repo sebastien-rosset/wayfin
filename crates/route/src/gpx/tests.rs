@@ -395,6 +395,8 @@ fn a_file_of_too_many_tracks_is_refused_and_track_points_are_not_counted_as_othe
     // SPEC-0103, criterion 20.
     let tracks = "<trk/>".repeat(MAX_FILE_TRACKS + 1);
     assert_eq!(read(&gpx(&tracks)), Err(Refused::TooManyTracks));
+    let most = "<trk/>".repeat(MAX_FILE_TRACKS);
+    assert!(read(&gpx(&most)).is_ok());
     let points = r#"<trkpt lat="1" lon="2"/>"#.repeat(MAX_FILE_POINTS + 1);
     let d = read_body(&format!("<trk><trkseg>{points}</trkseg></trk>"));
     assert_eq!(d.tracks[0].data.segments[0].len(), MAX_FILE_POINTS + 1);
