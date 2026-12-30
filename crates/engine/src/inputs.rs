@@ -30,6 +30,7 @@ use ingest::mapping::assigned::Assignment;
 use ingest::mapping::{Origin, source_prefixes, store_config_ranked};
 use ingest::n2k::claim::Identity as BusIdentity;
 use ingest::n2k::stream::GatewayFormat;
+use ingest::nmea0183::tag;
 use ingest::output::OutputPolicy;
 use ingest::receive::senders::Senders;
 use ingest::receive::{Gateway, Received, Rejection, Sentences};
@@ -185,6 +186,12 @@ impl Slot {
             incomplete_of_gone: 0,
         }
     }
+}
+
+/// The sender that the tag block of a recorded line names.
+fn recorded_sender(line: &[u8]) -> Option<IpAddr> {
+    let text = std::str::from_utf8(line).ok()?;
+    tag::split(text).ok()?.tag?.ok()?.address
 }
 
 /// What reads the lines of one sender of `source`, whose sources are named after `origin`.
@@ -826,6 +833,8 @@ impl Pipeline {
             return;
         };
         status.lines += 1;
+        // A recording says who sent each line of a connection that had several (SPEC-0095).
+        let sender = sender.or_else(|| slot.source.log.then(|| recorded_sender(bytes))?);
         let read = Duration::from_nanos(at.as_nanos());
         // What the line says is as old as the connection is late. `None`: from before the engine
         // started, which the store has no time for.
@@ -1795,8 +1804,8 @@ impl Inputs {
             Event::Line {
                 connection,
                 at,
+                sender,
                 bytes,
-                ..
             },
         ) = (&mut self.recorder, event)
         {
@@ -1819,6 +1828,7 @@ impl Inputs {
                         name: &name,
                         format: source.format,
                         interface: source.interface.as_deref(),
+                        sender: *sender,
                         bytes,
                         read: monotonic(*at),
                     },

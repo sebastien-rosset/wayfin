@@ -7,6 +7,7 @@ pub mod redate;
 pub mod writer;
 
 use std::collections::BTreeMap;
+use std::net::IpAddr;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TrySendError};
@@ -45,6 +46,8 @@ pub struct Line<'a> {
     pub format: Option<GatewayFormat>,
     /// The one interface of a `candump` input that the connection reads.
     pub interface: Option<&'a str>,
+    /// Who sent it, on a connection that can have several senders (SPEC-0115).
+    pub sender: Option<IpAddr>,
     /// Its bytes.
     pub bytes: &'a [u8],
     /// When it was received.
@@ -58,6 +61,7 @@ enum Message {
         name: String,
         format: Option<GatewayFormat>,
         interface: Option<String>,
+        sender: Option<IpAddr>,
         wall: Duration,
         at: Duration,
         bytes: Vec<u8>,
@@ -151,6 +155,7 @@ impl Recorder {
                 interface: line.interface.map(str::to_owned),
                 wall,
                 at: elapsed(line.read),
+                sender: line.sender,
                 bytes: line.bytes.to_vec(),
             });
         }
@@ -265,6 +270,7 @@ fn run(mut writer: Writer, receiver: &Receiver<Message>, told: &Told) {
                 name,
                 format,
                 interface,
+                sender,
                 wall,
                 at,
                 bytes,
@@ -272,7 +278,7 @@ fn run(mut writer: Writer, receiver: &Receiver<Message>, told: &Told) {
                 let takers = recordings.iter().filter(|r| takes(r, &connection));
                 match format {
                     None => {
-                        let line = tagged(wall, &name, &bytes);
+                        let line = tagged(wall, &name, sender, &bytes);
                         for r in takers.filter(|r| r.format == Format::Nmea0183) {
                             // It has a tag block of its own, which was kept.
                             if bytes.starts_with(b"\\") {
@@ -364,6 +370,7 @@ mod tests {
             name: "gps",
             format: None,
             interface: None,
+            sender: None,
             bytes: b"$GPGLL",
             read: Monotonic::from_millis(0),
         };
@@ -414,6 +421,7 @@ mod tests {
             name: "gps",
             format,
             interface: None,
+            sender: None,
             bytes,
             read: Monotonic::from_millis(0),
         }

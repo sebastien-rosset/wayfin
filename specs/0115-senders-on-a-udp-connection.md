@@ -111,5 +111,5 @@ Ordered by cost of changing later. Merging accepts them as written.
 ## Out of scope
 
 - Android USB serial and Bluetooth endpoints: #421.
-- Keeping the sender in a recording, so that a replay keeps two senders apart: #423.
+- Keeping the sender in a `candump` recording, and of a line that has a tag block of its own: #933.
 - Showing a sender's address on a settings or diagnostics page: a head's spec.

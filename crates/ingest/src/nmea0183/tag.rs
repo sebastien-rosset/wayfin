@@ -4,6 +4,8 @@
 //! [`split`] separates the block from the sentence and decodes it; the sentence is then validated and
 //! parsed as any other (SPEC-0002, SPEC-0005).
 
+use std::net::IpAddr;
+
 /// Longest tag block accepted, counting the characters between the two backslashes (SPEC-0014,
 /// Decision 6).
 pub const MAX_TAG_BLOCK_LEN: usize = 160;
@@ -45,6 +47,8 @@ pub struct TagBlock {
     pub relative_time: Option<u64>,
     /// `g`: the sentence group.
     pub group: Option<TagGroup>,
+    /// `a`: the address of the sender of a line, as a recording keeps it (SPEC-0095).
+    pub address: Option<IpAddr>,
     /// Single-letter keys that neither 4.00 nor 4.10 defines, in the order they occur.
     pub unknown_keys: Vec<char>,
 }
@@ -181,6 +185,11 @@ fn decode(block: &str) -> Result<TagBlock, TagError> {
                     None => group(value).map_err(|()| invalid)?,
                 }
             }
+            // Another program's `a` is nothing to us, and does not spoil the block.
+            'a' => match value.parse() {
+                Ok(address) => tag.address = Some(address),
+                Err(_) => tag.unknown_keys.push('a'),
+            },
             other => tag.unknown_keys.push(other),
         }
     }
