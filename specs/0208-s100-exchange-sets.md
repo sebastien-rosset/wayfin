@@ -20,7 +20,9 @@ outcomes, its behind marks and the store are the same. A combined set, with `ENC
 ## Sources
 
 IHO [S-100 edition 5.2.0](https://iho.int/uploads/user/pubs/standards/s-100/S-100_5.2.0_Final_Clean.pdf),
-Part 17 (the exchange catalogue), and the IHO S-101 test exchange sets.
+Part 17 (the exchange catalogue), and the IHO S-101 test exchange sets. For ZIP64, PKWARE's
+[APPNOTE](https://pkware.cachefly.net/webdocs/casestudies/APPNOTE.TXT), sections 4.3.14, 4.3.15 and
+4.5.3.
 
 ## Reading the catalogue
 
@@ -61,6 +63,9 @@ not plainly false is true. A document type declaration refuses the catalogue.
    and no more than that is held. Any bytes: no panic.
 10. **Given** updates of a cell that together come to more than a file may be, **then** each that
     would take them over it counts as missing.
+11. **Given** an archive in the ZIP64 form, as `zip -fz` writes one, **then** it unpacks as any other;
+    **given** a ZIP64 record or field that it points to and lacks, or that is out of range, **then**
+    it does not unpack.
 
 ## Budgets
 
@@ -83,9 +88,9 @@ None in `goals/budgets.toml`.
 | 3 to 6 | `chart-compiler::compile::tests::s100` | unit, on sets built in the test |
 | 7 | `crates/chart-compiler/tests/s101.rs` | integration |
 | 8 | `chart-compiler::compile::tests::s100` | unit, on sets built in the test |
-| 9 | `chart-compiler::s100::archive::tests`; fuzz `s100_archive` | unit, fuzz |
+| 9, 11 | `chart-compiler::s100::archive::tests`; fuzz `s100_archive` | unit, fuzz |
 
 ## Out of scope
 
-- Digital signatures: SPEC-0213. ZIP64 archives: #909. Encrypted datasets: #714.
+- Digital signatures: SPEC-0213. Encrypted datasets: #714.
 - Other S-100 products.

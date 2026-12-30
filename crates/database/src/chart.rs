@@ -8,6 +8,7 @@ use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read as _, Write as _};
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use chart::model::{Behind, Cell, Class, Code, Header, Staleness, Value};
 use chart::pieces::{Piece, decode, encode, pieces, qualities};
@@ -35,7 +36,8 @@ const STORE: Store = Store {
     // 6: a dredged area with no charted depth has the depth taken for it.
     // 7: a feature has its S-101 names, and what its S-57 cell wrote.
     // 8: each dredged area has the shallowest depth area beside it.
-    version: 8,
+    // 9: a protected cell has its data server and its permit's last day.
+    version: 9,
     shrinks: true,
     schema: "
         CREATE TABLE meta(changes INTEGER NOT NULL);
@@ -57,7 +59,13 @@ const STORE: Store = Store {
             vertical_datum INTEGER,
             sounding_datum INTEGER,
             -- The highest update of the edition that is known to exist.
-            newest INTEGER NOT NULL);
+            newest INTEGER NOT NULL,
+            -- Of a protected cell (SPEC-0218), whose kept files are as they were received: the
+            -- data server of its permit and the permit's last day.
+            permit_server TEXT,
+            permit_year INTEGER,
+            permit_month INTEGER,
+            permit_day INTEGER);
         -- The latest day on which a producer is known to have withdrawn a cell.
         CREATE TABLE cancelled(
             name TEXT NOT NULL,
@@ -186,6 +194,15 @@ pub struct Found {
     pub pieces: Vec<Piece>,
 }
 
+/// The permit that a protected cell was last opened by (SPEC-0218).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Protection {
+    /// The data server that issued it, or empty.
+    pub server: String,
+    /// Its last day.
+    pub expires: (u16, u8, u8),
+}
+
 /// The chart store of one data directory.
 #[derive(Debug)]
 pub struct Charts {
@@ -219,13 +236,15 @@ fn damaged(what: &str) -> ChartError {
 }
 
 /// The names the reasons to be behind are stored by.
-const WHY: [(Staleness, &str); 6] = [
+const WHY: [(Staleness, &str); 7] = [
     (Staleness::Missing, "missing"),
     (Staleness::Sequence, "sequence"),
     (Staleness::Checksum, "checksum"),
     (Staleness::Damaged, "damaged"),
     (Staleness::OtherCell, "other cell"),
     (Staleness::NewEdition, "new edition"),
+    // Never written: it is said of a cell as it is read.
+    (Staleness::PermitExpired, "permit expired"),
 ];
 
 fn why_name(why: Staleness) -> &'static str {
@@ -253,7 +272,8 @@ fn loaded<T: TryFrom<i64>>(stored: Option<i64>) -> Result<Value<T>, ChartError> 
 }
 
 const CELLS: &str = "SELECT name, agency, edition, updated, year, month, day, behind_next, \
-                     behind_why, usage, scale, vertical_datum, sounding_datum FROM cell";
+                     behind_why, usage, scale, vertical_datum, sounding_datum, permit_year, permit_month, \
+                     permit_day FROM cell";
 
 fn header_of(row: &Row<'_>) -> Result<Header, ChartError> {
     let behind = match (
@@ -283,6 +303,61 @@ fn header_of(row: &Row<'_>) -> Result<Header, ChartError> {
         vertical_datum: loaded(row.get(11)?)?,
         sounding_datum: loaded(row.get(12)?)?,
     })
+}
+
+/// The header as a client is told it (SPEC-0218): a protected cell whose permit has expired is
+/// reported as behind, unless something else already says that it is.
+fn seen(row: &Row<'_>, today: (u16, u8, u8)) -> Result<Header, ChartError> {
+    let mut header = header_of(row)?;
+    let year: Option<u16> = row.get(13)?;
+    let expired = match year {
+        Some(year) => (year, row.get(14)?, row.get(15)?) < today,
+        None => false,
+    };
+    if expired && header.behind.is_none() {
+        header.behind = Some(Behind {
+            next: header.update.saturating_add(1),
+            why: Staleness::PermitExpired,
+        });
+    }
+    Ok(header)
+}
+
+/// The day that many days from now, by the system's clock, as year, month and day.
+#[must_use]
+pub fn day_after(days: u64) -> (u16, u8, u8) {
+    let seconds = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+    civil(seconds / 86_400 + days)
+}
+
+/// The date of the day that many days after 1970-01-01 (Howard Hinnant's `civil_from_days`).
+fn civil(days: u64) -> (u16, u8, u8) {
+    let z = days + 719_468;
+    let era = z / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + u64::from(month <= 2);
+    (
+        u16::try_from(year).unwrap_or(u16::MAX),
+        u8::try_from(month).unwrap_or(1),
+        u8::try_from(day).unwrap_or(1),
+    )
+}
+
+fn seen_in(
+    connection: &Connection,
+    name: &str,
+    today: (u16, u8, u8),
+) -> Result<Option<Header>, ChartError> {
+    let mut statement = connection.prepare(&format!("{CELLS} WHERE name = ?1"))?;
+    let mut rows = statement.query([name])?;
+    rows.next()?.map(|row| seen(row, today)).transpose()
 }
 
 fn header_in(connection: &Connection, name: &str) -> Result<Option<Header>, ChartError> {
@@ -320,6 +395,28 @@ fn known_to(header: &Header) -> u32 {
         Some(behind) if behind.why != Staleness::NewEdition => header.update.max(behind.next),
         _ => header.update,
     }
+}
+
+/// Writes the permit of a protected cell.
+fn protect(
+    connection: &Connection,
+    name: &str,
+    permit: Option<&Protection>,
+) -> Result<(), ChartError> {
+    if let Some(permit) = permit {
+        connection.execute(
+            "UPDATE cell SET permit_server = ?2, permit_year = ?3, permit_month = ?4, \
+             permit_day = ?5 WHERE name = ?1",
+            params![
+                name,
+                permit.server,
+                permit.expires.0,
+                permit.expires.1,
+                permit.expires.2
+            ],
+        )?;
+    }
+    Ok(())
 }
 
 fn delete_files(connection: &Connection, cell: &str) -> Result<(), ChartError> {
@@ -599,6 +696,29 @@ impl Charts {
     ///
     /// The stored cell of the name is another agency's, or the database failed. Nothing is changed.
     pub fn add(&mut self, cell: &Cell, sources: &Sources) -> Result<Added, ChartError> {
+        self.add_with(cell, sources, None)
+    }
+
+    /// As [`Charts::add`], of a protected cell (SPEC-0218), whose `sources` are as received.
+    ///
+    /// # Errors
+    ///
+    /// As [`Charts::add`].
+    pub fn add_protected(
+        &mut self,
+        cell: &Cell,
+        sources: &Sources,
+        permit: &Protection,
+    ) -> Result<Added, ChartError> {
+        self.add_with(cell, sources, Some(permit))
+    }
+
+    fn add_with(
+        &mut self,
+        cell: &Cell,
+        sources: &Sources,
+        permit: Option<&Protection>,
+    ) -> Result<Added, ChartError> {
         let added = store::change(&mut self.connection, |change| {
             let mut header = cell.header().clone();
             if withdrawn(change, &header)? {
@@ -606,6 +726,7 @@ impl Charts {
             }
             let Some(old) = header_in(change, &header.name)? else {
                 insert(change, cell, &header, known_to(&header), sources)?;
+                protect(change, &header.name, permit)?;
                 return Ok(Added::New);
             };
             if old.agency != header.agency {
@@ -643,6 +764,7 @@ impl Charts {
             }
             delete(change, &header.name)?;
             insert(change, cell, &header, newest, sources)?;
+            protect(change, &header.name, permit)?;
             Ok::<_, ChartError>(Added::Replaced)
         })?;
         self.shrink();
@@ -826,17 +948,72 @@ impl Charts {
         header_in(&self.connection, name)
     }
 
+    /// As [`Charts::header`], as a client is told it (SPEC-0218).
+    ///
+    /// # Errors
+    ///
+    /// As [`Charts::header`].
+    pub fn reported(&self, name: &str) -> Result<Option<Header>, ChartError> {
+        seen_in(&self.connection, name, day_after(0))
+    }
+
+    /// Of the stored cell of the name, if it is protected: its permit.
+    ///
+    /// # Errors
+    ///
+    /// The database failed.
+    pub fn protection(&self, name: &str) -> Result<Option<Protection>, ChartError> {
+        let found = self
+            .connection
+            .query_row(
+                "SELECT permit_server, permit_year, permit_month, permit_day FROM cell \
+                 WHERE name = ?1 AND permit_server IS NOT NULL",
+                [name],
+                |row| {
+                    Ok(Protection {
+                        server: row.get(0)?,
+                        expires: (row.get(1)?, row.get(2)?, row.get(3)?),
+                    })
+                },
+            )
+            .optional()?;
+        Ok(found)
+    }
+
+    /// Takes up a new permit for a stored protected cell; whether there was one.
+    ///
+    /// # Errors
+    ///
+    /// The database failed.
+    pub fn set_permit(&mut self, name: &str, permit: &Protection) -> Result<bool, ChartError> {
+        store::change(&mut self.connection, |change| {
+            if header_in(change, name)?.is_none() {
+                return Ok(false);
+            }
+            let protected: bool = change.query_row(
+                "SELECT permit_server IS NOT NULL FROM cell WHERE name = ?1",
+                [name],
+                |row| row.get(0),
+            )?;
+            if protected {
+                protect(change, name, Some(permit))?;
+            }
+            Ok::<_, ChartError>(protected)
+        })
+    }
+
     /// Every cell, in the order of their names.
     ///
     /// # Errors
     ///
     /// A stored value is damaged, or the database failed.
     pub fn cells(&self) -> Result<Vec<Header>, ChartError> {
+        let today = day_after(0);
         let mut statement = self.connection.prepare(&format!("{CELLS} ORDER BY name"))?;
         let mut rows = statement.query([])?;
         let mut cells = Vec::new();
         while let Some(row) = rows.next()? {
-            cells.push(header_of(row)?);
+            cells.push(seen(row, today)?);
         }
         Ok(cells)
     }
@@ -868,11 +1045,12 @@ impl Charts {
     ) -> Result<(Vec<Found>, Vec<Header>), ChartError> {
         let view = self.connection.unchecked_transaction()?;
         let found = find_in(&view, area, classes, also, limit)?;
+        let today = day_after(0);
         let mut cells: Vec<Header> = Vec::new();
         for one in &found {
             // They come in the order of their cells.
             if cells.last().is_none_or(|cell| cell.name != one.cell) {
-                let header = header_in(&view, &one.cell)?;
+                let header = seen_in(&view, &one.cell, today)?;
                 cells.push(header.ok_or_else(|| damaged("cell"))?);
             }
         }

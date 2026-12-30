@@ -125,14 +125,19 @@ pub fn installed(bytes: &[u8]) -> Option<Certificate> {
     if bytes.len() > LONGEST {
         return None;
     }
+    certificate(&der(bytes)?)
+}
+
+/// The DER of a certificate file, which may be in PEM.
+pub(crate) fn der(bytes: &[u8]) -> Option<Vec<u8>> {
     let text = std::str::from_utf8(bytes).ok().and_then(|text| {
         text.trim()
             .strip_prefix("-----BEGIN CERTIFICATE-----")?
             .strip_suffix("-----END CERTIFICATE-----")
     });
     match text {
-        Some(body) => certificate(&base64(body)?),
-        None => certificate(bytes),
+        Some(body) => base64(body),
+        None => Some(bytes.to_vec()),
     }
 }
 

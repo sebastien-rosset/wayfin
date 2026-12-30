@@ -272,6 +272,7 @@ impl PlannedRoute {
             .map(|(index, point)| {
                 let leg = index.checked_sub(1);
                 RoutePoint {
+                    extras: Default::default(),
                     position: point.position,
                     name: String::new(),
                     waypoint: None,
