@@ -2,11 +2,12 @@
 //! leg, when the boat arrives and what comes next. Pure.
 
 use std::borrow::Cow;
+use std::time::Duration;
 
 use engine_api::{
-    ActiveCourse, CoursePoint, CourseRefused, DateSource, Details, EngineDate, FollowedRoute, Id,
-    Identity, LegMargins, LegMethod, LegValues, MagneticLeg, Monotonic, Origin, Priority, Route,
-    RoutePoint, Saved, SavedCourse, SavedRoute, SteerTo, Subject,
+    ActiveCourse, Condition, CoursePoint, CourseRefused, DateSource, Details, EngineDate,
+    FollowedRoute, Id, Identity, LegMargins, LegMethod, LegValues, MagneticLeg, Monotonic, Origin,
+    Priority, Route, RoutePoint, Saved, SavedCourse, SavedRoute, SteerTo, Subject,
 };
 use geodesy::{Angle, Leg, LegKind, Position, geodesic, rhumb_line};
 
@@ -15,6 +16,12 @@ use crate::date::CLOSE;
 
 /// The kind of the caution for an arrival.
 pub const ARRIVAL: &str = "navigation.arrival";
+
+/// The kind of the warning for a boat farther off its leg than the leg allows.
+pub const OFF_COURSE: &str = "navigation.off-course";
+
+/// How long a boat is beyond the limit before the warning, and within it before it ends.
+pub const OFF_COURSE_DELAY: Duration = Duration::from_secs(10);
 
 /// The producer of it.
 pub const ORIGIN: Origin = Origin::Engine(Cow::Borrowed("course"));
@@ -82,6 +89,10 @@ struct State {
     short: bool,
     /// The radius does not count until the boat has been outside it: the skipper chose this point.
     held: bool,
+    /// Since when the boat has been beyond the leg's limit, without a break.
+    off_since: Option<Monotonic>,
+    /// Since when it has been within it, without a break.
+    on_since: Option<Monotonic>,
 }
 
 impl State {
@@ -95,6 +106,8 @@ impl State {
             restored: false,
             short: false,
             held: false,
+            off_since: None,
+            on_since: None,
         }
     }
 }
@@ -129,12 +142,18 @@ pub(crate) fn stops(route: &Route, reversed: bool) -> Vec<Stop> {
         .collect()
 }
 
-fn identity() -> Identity {
+fn identity(kind: &'static str) -> Identity {
     Identity {
-        kind: ARRIVAL.into(),
+        kind: kind.into(),
         subject: Subject::OwnVessel,
         origin: ORIGIN,
     }
+}
+
+/// Ends what was said of the leg that is left.
+fn end_leg(alerts: &mut Alerts, at: Monotonic) {
+    alerts.end(&identity(ARRIVAL), at);
+    alerts.end(&identity(OFF_COURSE), at);
 }
 
 fn leg(from: Position, to: Position, method: LegMethod) -> Leg {
@@ -236,7 +255,7 @@ impl Navigator {
             cross_track_limit: None,
             margins: None,
         };
-        alerts.end(&identity(), at);
+        end_leg(alerts, at);
         self.state = Some(State::new(vec![stop], None, 0, from));
         Ok(())
     }
@@ -255,7 +274,7 @@ impl Navigator {
             return Err(CourseRefused::NoSuchPoint);
         }
         let from = from.ok_or(CourseRefused::NoPosition)?;
-        alerts.end(&identity(), at);
+        end_leg(alerts, at);
         self.replace(route, reversed, first, from)?;
         if let Some(followed) = self.followed() {
             followed.pending = Some(Pending { at, fresh: true });
@@ -312,7 +331,9 @@ impl Navigator {
         state.restored = false;
         state.short = false;
         state.held = true;
-        alerts.end(&identity(), at);
+        state.off_since = None;
+        state.on_since = None;
+        end_leg(alerts, at);
         Ok(())
     }
 
@@ -351,7 +372,16 @@ impl Navigator {
             state.short,
             state.held,
         ));
+        // A leg to the same place may still be another leg to be off.
+        let line = |from: Position, stop: Option<&Stop>| {
+            stop.map(|stop| (from, stop.method, stop.cross_track_limit))
+        };
+        let same_line =
+            line(state.leg_start, state.stops.get(state.index)) == line(start, new.get(index));
         if kept.is_some() {
+            if !same_line {
+                alerts.end(&identity(OFF_COURSE), at);
+            }
             self.replace(route, reversed, index, start)?;
         } else {
             self.follow(route, reversed, index, Some(start), alerts, at)?;
@@ -452,7 +482,7 @@ impl Navigator {
     /// Ends the course.
     pub fn stop(&mut self, alerts: &mut Alerts, at: Monotonic) {
         self.state = None;
-        alerts.end(&identity(), at);
+        end_leg(alerts, at);
     }
 
     /// Takes the engine's date at `now` for an activation that is not yet dated (SPEC-0158).
@@ -506,6 +536,7 @@ impl Navigator {
         if let Some(fix) = fix {
             self.arrive(fix, radius, alerts, now);
         }
+        self.watch(fix, alerts, now);
         let state = self.state.as_ref()?;
         let stop = state.stops.get(state.index)?;
         let leg = leg(state.leg_start, stop.point.position, stop.method);
@@ -530,6 +561,63 @@ impl Navigator {
         })
     }
 
+    /// Warns of a boat farther off its leg than the leg allows, and ends the warning.
+    fn watch(&mut self, fix: Option<Fix>, alerts: &mut Alerts, now: Monotonic) {
+        let Some(state) = self.state.as_mut() else {
+            return;
+        };
+        let stop = state.stops.get(state.index).filter(|_| !state.arrived);
+        let limited = stop.and_then(|stop| {
+            let limit = stop.cross_track_limit?;
+            (limit.is_finite() && limit > 0.0).then_some((stop, limit))
+        });
+        let Some((stop, limit)) = limited else {
+            (state.off_since, state.on_since) = (None, None);
+            alerts.end(&identity(OFF_COURSE), now);
+            return;
+        };
+        let Some(fix) = fix else {
+            (state.off_since, state.on_since) = (None, None);
+            alerts.unknown(&identity(OFF_COURSE), now);
+            return;
+        };
+        let leg = leg(state.leg_start, stop.point.position, stop.method);
+        let distance = leg.offsets(fix.position).cross_track.metres().abs();
+        let off = distance > limit;
+        let since = if off {
+            state.on_since = None;
+            *state.off_since.get_or_insert(now)
+        } else {
+            state.off_since = None;
+            *state.on_since.get_or_insert(now)
+        };
+        let due = now.since(since) >= OFF_COURSE_DELAY;
+        let condition = alerts.condition(&identity(OFF_COURSE));
+        if !off && due {
+            alerts.end(&identity(OFF_COURSE), now);
+            return;
+        }
+        // Off again: what was unknown or over is said anew. Back within, it waits out its ten seconds.
+        let said = condition == Some(Condition::Active);
+        let unknown = condition == Some(Condition::Unknown);
+        if said || !(off && (unknown || due)) {
+            return;
+        }
+        let details = Details {
+            values: vec![("distance".into(), distance), ("limit".into(), limit)],
+            position: Some(fix.position),
+            text: Some(stop.point.name.clone()).filter(|name| !name.is_empty()),
+            ..Details::default()
+        };
+        let raise = Raise {
+            identity: identity(OFF_COURSE),
+            priority: Priority::Warning,
+            details,
+        };
+        // What there is no room for is counted by the manager.
+        let _ = alerts.raise(raise, now);
+    }
+
     /// Raises the arrival and advances, at most one point.
     fn arrive(&mut self, fix: Fix, radius: f64, alerts: &mut Alerts, now: Monotonic) {
         let Some(state) = self.state.as_mut().filter(|state| !state.arrived) else {
@@ -552,14 +640,14 @@ impl Navigator {
             return;
         }
         // Each arrival is a new one.
-        alerts.end(&identity(), now);
+        end_leg(alerts, now);
         let details = Details {
             position: Some(end),
             text: Some(stop.point.name.clone()).filter(|name| !name.is_empty()),
             ..Details::default()
         };
         let raise = Raise {
-            identity: identity(),
+            identity: identity(ARRIVAL),
             priority: Priority::Caution,
             details,
         };
@@ -568,6 +656,8 @@ impl Navigator {
             state.leg_start = end;
             state.index += 1;
             state.short = false;
+            state.off_since = None;
+            state.on_since = None;
         } else {
             state.arrived = true;
         }

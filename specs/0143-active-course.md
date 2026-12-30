@@ -63,6 +63,16 @@ On arrival the alert `navigation.arrival` (caution) is raised, naming the point.
 point the course **advances** to it, at most one point a tick. At the last point, and on a go to, the course
 stays and says it has arrived.
 
+## Off course
+
+A leg may carry a cross-track limit (SPEC-0103). While the boat has a fresh position and has been farther
+from the leg than that limit for 10 s, the alert `navigation.off-course` (warning) is raised, naming the
+point, with the distance off (`distance`) and the limit (`limit`) in metres as they were when raised. It
+ends when the boat has been within the limit for 10 s, and at once when the leg changes or ends: another
+operation on the course, an arrival, or a limit that has been taken away. Without a fresh position a raised
+alert is marked unknown, never ended, and both 10 s start again. A leg with no limit, or one that is not a
+positive number, raises nothing, and neither does a course that has arrived at its last point.
+
 ## Restart
 
 The active course is saved with the library (ADR-0032) and restored at start, marked **restored** until any
@@ -97,6 +107,14 @@ operation changes it.
     was not saved. Any other operation that cannot be saved is refused and leaves the course as it was.
 14. **Given** *previous* inside the arrival radius of that point, **then** the course stays on it until the
     boat has left the radius and come back.
+15. **Given** a leg with a cross-track limit and a boat farther off it than that for 10 s, on either side,
+    **then** one off-course warning is raised, with the distance, the limit and the point; a shorter excursion
+    raises none.
+16. **Given** an off-course warning, **then** it ends when the boat has been within the limit for 10 s, and at
+    once when the leg changes, by any operation or by arriving, or the course is stopped.
+17. **Given** an off-course warning and no fresh position, **then** it is unknown and not ended.
+18. **Given** a leg with no limit, or a course arrived at its last point, **then** no off-course warning is
+    raised.
 
 ## Design
 
@@ -116,7 +134,7 @@ No new entry. A tick computes one leg when a course is active.
 | 10, 11 | `crates/database/tests/library.rs`, `crates/engine/tests/api.rs` | integration |
 | 12 | `cli` `typed::tests`, `report::tests` | unit |
 | 13 | `engine` `active_course::tests` | unit |
-| 14 | `navcore::active_course::tests` | unit |
+| 14 to 18 | `navcore::active_course::tests` | unit |
 
 ## Decisions
 
@@ -140,8 +158,16 @@ Ordered by cost of changing later. Merging accepts them as written.
 6. **Bearings are true only.** Magnetic ones need the variation at the boat; the output spec adds them if a
    sentence needs them. Cost if wrong: two fields.
 
+7. **Off course is a warning after 10 s.** An unacknowledged warning escalates to an alarm (SPEC-0100).
+   The alternative is an alarm at once, as for a dragging anchor: louder, but a tacking boat with a narrow
+   limit would sound it on every board. 10 s is the anchor watch's delay: long enough for a fix that jumps,
+   short enough to matter. Cost if wrong: two constants.
+8. **A restored course is watched like any other**, so a restart under way does not silently stop the
+   watching. A boat left moored with yesterday's course may then get one warning, which stopping the course
+   ends.
+
 ## Out of scope
 
 Sending to an autopilot or any output (#150, #74), accepting a route another device sends (#257), tracks
-(#344), the bow offset from the antenna, XTE alarms against the leg's limit, and laylines or weather
-routing. The XTE alarm is #530, the activation time of a route is #534.
+(#344), the bow offset from the antenna, a cross-track limit for a leg that has none, and laylines or weather
+routing. The activation time of a route is #534.

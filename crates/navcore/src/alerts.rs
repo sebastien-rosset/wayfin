@@ -146,6 +146,12 @@ impl Alerts {
         id
     }
 
+    /// What the condition of the alert of this identity is, when there is one.
+    pub(crate) fn condition(&self, identity: &Identity) -> Option<Condition> {
+        let index = self.find(identity)?;
+        self.list.get(index).map(|alert| alert.condition)
+    }
+
     /// A producer says a condition is over.
     pub fn end(&mut self, identity: &Identity, at: Monotonic) {
         if let Some(index) = self.find(identity) {
