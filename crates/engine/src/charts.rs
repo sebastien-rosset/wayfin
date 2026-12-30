@@ -162,29 +162,35 @@ impl ChartRead for Charts {
                 (began.elapsed() >= most).then_some(Halt::OutOfTime)
             }
         };
-        Ok(
-            match route::router::solve(&wanted, self, &self.kept, &halted)? {
-                route::router::Solved::NoRoute(why) => RouteAnswer::NoRoute(why),
-                route::router::Solved::Route {
-                    points,
-                    length,
+        let solved = match &problem.course {
+            None => route::router::solve(&wanted, self, &self.kept, &halted)?,
+            Some(course) => {
+                // The larger of day and night, which the night is.
+                let clearance = profile.night.course_mark;
+                route::race::solve_course(&wanted, course, clearance, self, &self.kept, &halted)?
+            }
+        };
+        Ok(match solved {
+            route::router::Solved::NoRoute(why) => RouteAnswer::NoRoute(why),
+            route::router::Solved::Route {
+                points,
+                length,
+                legs,
+                check,
+                warnings,
+                cut_short,
+            } => RouteAnswer::Route(Box::new(PlannedRoute {
+                points,
+                length,
+                cut_short,
+                checked: CheckedRoute {
+                    profile,
                     legs,
                     check,
                     warnings,
-                    cut_short,
-                } => RouteAnswer::Route(Box::new(PlannedRoute {
-                    points,
-                    length,
-                    cut_short,
-                    checked: CheckedRoute {
-                        profile,
-                        legs,
-                        check,
-                        warnings,
-                    },
-                })),
-            },
-        )
+                },
+            })),
+        })
     }
 
     fn check_route(

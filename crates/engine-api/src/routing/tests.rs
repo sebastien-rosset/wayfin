@@ -19,6 +19,7 @@ fn profile() -> RoutingProfile {
         cable_margin: None,
         channel_preference: 0.25,
         turbulence_detour: 1.0,
+        course_mark: 100.0,
         traffic_rules: true,
         avoid_ship_channels: false,
         avoid_schemes: false,

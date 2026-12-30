@@ -1,5 +1,6 @@
 //! The boxes that spare looking at charted things far from a leg.
 
+use super::super::walls::Walls;
 use chart::model::Attribute;
 use chart::model::Header;
 use chart::model::{Code, FeatureId, Values};
@@ -107,6 +108,7 @@ fn westbound_lane() -> Water {
         ruled: Vec::new(),
         level: 0,
         ends: Vec::new(),
+        walls: Walls::default(),
     }
 }
 

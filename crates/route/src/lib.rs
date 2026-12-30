@@ -12,6 +12,7 @@ mod keep_off;
 pub mod library;
 pub mod margins;
 pub mod profile;
+pub mod race;
 pub mod router;
 pub mod sets;
 pub mod simplify;
