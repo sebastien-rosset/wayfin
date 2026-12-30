@@ -105,7 +105,8 @@ class Sdk(unittest.TestCase):
 
         def execute(command, **_):
             out = left.pop(0) if command[0].endswith("monkeydo") else ""
-            return types.SimpleNamespace(returncode=status, stdout=out, stderr="")
+            code = status if command[0].endswith("monkeydo") else 0
+            return types.SimpleNamespace(returncode=code, stdout=out, stderr="")
 
         garmin.run("test", garmin.DEVICE, {"CONNECTIQ_SDK": str(self.sdk)}, self.home, "linux",
                    execute=execute, start=started.append, wait=lambda _: None)
