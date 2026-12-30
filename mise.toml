@@ -19,11 +19,11 @@ python = "3.15.3"                        # tools/*.py and their tests
 
 [tasks.lock]
 description = "Rewrite the lock files for every environment. Needs network; the mise lock workflow runs it, so you need not"
-run = ["mise lock", "MISE_ENV=fuzz mise lock", "MISE_ENV=nightly mise lock", "MISE_ENV=coverage mise lock"]
+run = ["mise lock", "MISE_ENV=fuzz mise lock", "MISE_ENV=garmin mise lock", "MISE_ENV=nightly mise lock", "MISE_ENV=coverage mise lock"]
 
 [tasks."lock:check"]
 description = "Lock files match the tool versions (offline)"
-run = ["mise lock --check", "MISE_ENV=fuzz mise lock --check", "MISE_ENV=nightly mise lock --check", "MISE_ENV=coverage mise lock --check"]
+run = ["mise lock --check", "MISE_ENV=fuzz mise lock --check", "MISE_ENV=garmin mise lock --check", "MISE_ENV=nightly mise lock --check", "MISE_ENV=coverage mise lock --check"]
 
 [tasks.outdated]
 description = "Tools in mise.toml and mise.fuzz.toml with a newer release (Dependabot cannot check them)"
