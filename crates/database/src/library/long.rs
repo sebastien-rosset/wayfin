@@ -127,16 +127,20 @@ fn write(change: &Transaction<'_>, line: &TrackRows<'_>, part: &[Part<'_>]) -> R
     Ok(())
 }
 
-/// Adds a track, calling `between` with the number of points written so far after each part but the
+/// Adds a track, under the id asked for or a new one, calling `between` with the number of points written so far after each part but the
 /// last, when the database is free.
 pub(super) fn add(
     connection: &mut Connection,
     data: &Path,
     track: &Track,
+    id: Option<Id>,
     between: &mut dyn FnMut(u64),
 ) -> Result<Id, Failure> {
     let working = working(data)?;
-    let id = new_id(connection)?;
+    let id = match id {
+        Some(id) => id,
+        None => new_id(connection)?,
+    };
     let added = add_parts(connection, &id, track, between);
     if added.is_err() {
         // What cannot be removed now is removed later.

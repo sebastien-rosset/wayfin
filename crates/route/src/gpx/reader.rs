@@ -6,12 +6,15 @@ use quick_xml::events::{BytesStart, Event};
 use quick_xml::name::{Namespace, ResolveResult};
 use quick_xml::reader::NsReader;
 
-use super::{Document, Item, MAX_BYTES, MAX_FILE_POINTS, NAMESPACE, Refused, time};
+use super::{
+    Document, Item, MAX_BYTES, MAX_FILE_POINTS, MAX_FILE_TRACKS, NAMESPACE, Refused, time,
+};
 use crate::extras;
-use crate::library::{MAX_POINTS, check_route, check_waypoint};
+use crate::library::{MAX_POINTS, MAX_TRACK_POINTS, check_route, check_track, check_waypoint};
 use crate::margins::{set_named, warning};
 use engine_api::{
-    Extras, Id, Leg, LegMargins, LegMethod, Link, MAX_FINDINGS, Route, RoutePoint, Waypoint,
+    Extras, Id, Leg, LegMargins, LegMethod, Link, LoggedPoint, MAX_FINDINGS, Route, RoutePoint,
+    Track, Waypoint,
 };
 
 /// The most elements inside one another.
@@ -28,6 +31,9 @@ enum Tag {
     Wpt,
     Rte,
     Rtept,
+    Trk,
+    Trkseg,
+    Trkpt,
     Extensions,
     Name,
     Desc,
@@ -113,6 +119,14 @@ struct Walk {
     route: Fields,
     point: Fields,
     points: Vec<RoutePoint>,
+    track: Fields,
+    segments: Vec<Vec<LoggedPoint>>,
+    segment: Vec<LoggedPoint>,
+    /// The point of a track that is being read.
+    logged: Fields,
+    tracks_seen: usize,
+    /// Whether a point of the track being read was left out.
+    holes: bool,
     /// Why the route being read cannot be taken.
     broken: Option<&'static str>,
     waypoints_seen: usize,
@@ -254,9 +268,29 @@ impl Walk {
                 Tag::Rtept
             }
             (Some(Tag::Gpx), "trk") => {
-                self.document.tracks += 1;
-                Tag::Other
+                self.tracks_seen += 1;
+                if self.tracks_seen > MAX_FILE_TRACKS {
+                    return Err(Refused::TooManyTracks);
+                }
+                self.track = Fields::default();
+                self.segments.clear();
+                self.segment.clear();
+                self.holes = false;
+                Tag::Trk
             }
+            (Some(Tag::Trk), "trkseg") => Tag::Trkseg,
+            (Some(Tag::Trkseg), "trkpt") => {
+                self.logged = Fields {
+                    position: position(lat.as_deref(), lon.as_deref()),
+                    ..Fields::default()
+                };
+                Tag::Trkpt
+            }
+            (Some(Tag::Trk), "name") => Tag::Name,
+            (Some(Tag::Trk), "extensions") => Tag::Extensions,
+            (Some(Tag::Trkpt), "time") => Tag::Time,
+            // What a file says of each fix is not kept, and counting it would say nothing.
+            (Some(Tag::Trkpt), _) => Tag::Other,
             (Some(Tag::Wpt | Tag::Rte), "name") | (Some(Tag::Rtept), "name") => Tag::Name,
             (Some(Tag::Wpt | Tag::Rte | Tag::Rtept), "desc") => Tag::Desc,
             (Some(Tag::Wpt | Tag::Rte | Tag::Rtept), "cmt") => Tag::Cmt,
@@ -327,7 +361,18 @@ impl Walk {
                 }
                 Tag::Other
             }
-            (Some(Tag::Gpx | Tag::Wpt | Tag::Rte | Tag::Rtept | Tag::Extensions), _) => {
+            (
+                Some(
+                    Tag::Gpx
+                    | Tag::Wpt
+                    | Tag::Rte
+                    | Tag::Rtept
+                    | Tag::Trk
+                    | Tag::Trkseg
+                    | Tag::Extensions,
+                ),
+                _,
+            ) => {
                 self.document.dropped += 1;
                 Tag::Other
             }
@@ -360,7 +405,11 @@ impl Walk {
 
     /// The element that the fields of the innermost thing belong to.
     fn fields(&mut self) -> &mut Fields {
-        if self.open.contains(&Tag::Rtept) {
+        if self.open.contains(&Tag::Trkpt) {
+            &mut self.logged
+        } else if self.open.contains(&Tag::Trk) {
+            &mut self.track
+        } else if self.open.contains(&Tag::Rtept) {
             &mut self.point
         } else if self.open.contains(&Tag::Rte) {
             &mut self.route
@@ -405,6 +454,9 @@ impl Walk {
             Tag::Wpt => self.take_waypoint(),
             Tag::Rtept => self.take_point(),
             Tag::Rte => self.take_route(),
+            Tag::Trkpt => self.take_logged()?,
+            Tag::Trkseg => self.end_segment(),
+            Tag::Trk => self.take_track(),
             _ => self.text = text,
         }
         Ok(())
@@ -471,6 +523,55 @@ impl Walk {
             margins,
             extras,
         });
+    }
+
+    fn take_logged(&mut self) -> Result<(), Refused> {
+        let fields = std::mem::take(&mut self.logged);
+        self.document.dropped += fields.unread;
+        let Some(position) = fields.position else {
+            // Nothing is drawn across what is not known.
+            self.holes = true;
+            self.end_segment();
+            return Ok(());
+        };
+        self.segment.push(LoggedPoint {
+            position,
+            time: fields.extras.time,
+        });
+        if self.segment.len() + self.segments.iter().map(Vec::len).sum::<usize>() > MAX_TRACK_POINTS
+        {
+            return Err(Refused::TooManyPoints);
+        }
+        Ok(())
+    }
+
+    fn end_segment(&mut self) {
+        if !self.segment.is_empty() {
+            self.segments.push(std::mem::take(&mut self.segment));
+        }
+    }
+
+    fn take_track(&mut self) {
+        let fields = std::mem::take(&mut self.track);
+        let number = self.tracks_seen;
+        if self.holes {
+            self.skip(format!("track {number}: points with no usable position"));
+        }
+        let data = Track {
+            name: named(fields.name, "Track", number),
+            segments: std::mem::take(&mut self.segments),
+        };
+        if data.segments.is_empty() {
+            self.skip(format!("track {number}: no point"));
+            return;
+        }
+        match check_track(&data) {
+            Ok(()) => self.document.tracks.push(Item {
+                id: fields.id,
+                data,
+            }),
+            Err(invalid) => self.skip(format!("track {number}: {invalid}")),
+        }
     }
 
     fn take_route(&mut self) {
