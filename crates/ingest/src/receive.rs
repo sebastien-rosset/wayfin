@@ -467,6 +467,11 @@ impl Gateway {
         self.mapper.set_own(own);
     }
 
+    /// The devices of the bus that have said what they are.
+    pub fn devices(&self) -> impl Iterator<Item = engine_api::BusDevice> + '_ {
+        self.mapper.devices()
+    }
+
     /// What one line read at `at` gives.
     pub fn receive(&mut self, at: Duration, line: &[u8]) -> Result<Received, Rejection> {
         let before = self.reader.counters();
@@ -500,6 +505,7 @@ fn told(mapper: &mut Mapper, at: Duration, message: Message) -> Result<Received,
             Received::Withdraw(gone)
         });
     }
+    mapper.product(&message);
     if is_ais(message.pgn) {
         let said = said_n2k(&message).ok_or(Rejection::NoValues)?;
         return Ok(Received::Ais(mapper.source(&message), said));

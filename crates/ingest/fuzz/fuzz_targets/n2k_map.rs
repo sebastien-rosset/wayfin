@@ -32,8 +32,9 @@ fuzz_target!(|data: &[u8]| {
             127_488, 127_489, 127_493, 127_505, 127_506, 127_508, 127_501, 127_503, 127_504, 127_507,
             127_509,
         ];
-        // One past all of them is an address claim (SPEC-0081).
-        let pick = usize::from(*row) % (ROWS.len() + AIS.len() + POWER.len() + 1);
+        // Past them come an address claim (SPEC-0081) and, last, product information.
+        let pick = usize::from(*row) % (ROWS.len() + AIS.len() + POWER.len() + 2);
+        let product = pick == ROWS.len() + AIS.len() + POWER.len() + 1;
         let pgn = ROWS
             .get(pick)
             .map_or_else(
@@ -44,6 +45,7 @@ fuzz_target!(|data: &[u8]| {
                 },
                 |row| row.pgn,
             );
+        let pgn = if product { 126_996 } else { pgn };
         let message = Message {
             pgn,
             priority: 2,
@@ -53,6 +55,8 @@ fuzz_target!(|data: &[u8]| {
             data: payload.to_vec(),
         };
         let _ = mapper.claim(&message);
+        mapper.product(&message);
+        let _ = mapper.devices().count();
         let _ = said_n2k(&message);
         for entry in mapper.entries(&message, at) {
             if let Report::Value {

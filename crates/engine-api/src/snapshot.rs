@@ -57,6 +57,7 @@ pub struct View {
     alerts: Arc<Vec<Alert>>,
     alerts_refused: u64,
     approaches: Arc<BTreeMap<u32, crate::Approach>>,
+    devices: Arc<Vec<crate::BusDevice>>,
     anchor: Option<AnchorWatch>,
     course: Option<ActiveCourse>,
     date: EngineDate,
@@ -73,6 +74,7 @@ impl View {
             alerts: Arc::default(),
             alerts_refused: 0,
             approaches: Arc::default(),
+            devices: Arc::default(),
             anchor: None,
             course: None,
             date: EngineDate::default(),
@@ -103,6 +105,25 @@ impl View {
     /// How close the target with this MMSI will come, if it can be assessed (SPEC-0108).
     pub fn approach(&self, mmsi: u32) -> Option<crate::Approach> {
         self.approaches.get(&mmsi).copied()
+    }
+
+    /// The bus devices that have said what they are, by the names of their sources.
+    #[must_use]
+    pub fn devices(&self) -> &[crate::BusDevice] {
+        &self.devices
+    }
+
+    /// The device that `source` belongs to, when it has said what it is.
+    #[must_use]
+    pub fn device_of(&self, source: &crate::SourceId) -> Option<&crate::BusDevice> {
+        self.devices.iter().find(|device| device.owns(source))
+    }
+
+    /// The same view with these bus devices, which the engine publishes beside the snapshot.
+    #[must_use]
+    pub fn with_devices(mut self, devices: Arc<Vec<crate::BusDevice>>) -> Self {
+        self.devices = devices;
+        self
     }
 
     /// The same view with these approaches, by MMSI.

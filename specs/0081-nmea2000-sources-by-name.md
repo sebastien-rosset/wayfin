@@ -45,6 +45,14 @@ not measuring, stays with that device.
    selected at the next tick.
 10. **Given** a fix said to be not live, **then** no claim that takes the name from the address (a short or
     unknown one, 254, another device) makes the 129025 or 129026 of that address live within the 10 s.
+11. **Given** a device's product information (PGN 126996), **then** `engine-api` gives the device with its
+    model identifier as the product's name, and its serial code, under the start of its sources' names, so that
+    a client can name any of its sources. A device that has not said, or whose model identifier is empty, is
+    not given.
+12. **Given** product information heard at an address before its claim, or a device that claims another
+    address, **then** the name stays with the device. A device whose NAME holds no address is not given.
+13. No product information panics, holds a control character in what is given, or grows the list past 512
+    devices on a connection.
 
 ## Decisions
 
@@ -66,6 +74,11 @@ Ordered by cost of changing later. Merging accepts them as written.
    believe the newcomer at once; a competing claim would then make an estimated position live. Cost if wrong: a
    position of a new device is missing for one GNSS message.
 
+5. **A device is named by what it was last heard to say.** The engine does not ask (decision 1), so on a
+   bus where nothing asks, no product name is known. `engine-api` gives the devices beside the values and does
+   not change the sources' names, which priority settings are written against. Alternative: put the product
+   name into the source's name; a setting would then stop matching when the name is first heard.
+
 ## Design
 
 No UI. `ingest::mapping::n2k::Mapper` keeps the names; `ingest::receive::Gateway` hands it the claims.
@@ -80,9 +93,11 @@ None of `goals/budgets.toml` changes.
 | --- | --- | --- |
 | 1 to 6, 8 | `ingest::mapping::n2k::tests` | unit, property |
 | 7 | `ingest::receive::tests` | unit |
+| 11 to 13 | `ingest::mapping::n2k::tests::products`, `engine` `inputs::tests::products` | unit |
+| 13 | the `n2k_map` fuzz target | fuzz |
 | 8 | the `n2k_map` fuzz target | fuzz |
 
 ## Out of scope
 
 - Asking devices for their claims, and keeping names across restarts: #294.
-- Showing a device's product name instead of its NAME: #295.
+- Asking a device for its product information, which is heard only when a device on the bus asks: #942.

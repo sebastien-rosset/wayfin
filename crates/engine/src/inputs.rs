@@ -44,6 +44,7 @@ use navcore::collision::{ApproachCell, Assessor, Limits, Own};
 use navcore::date::DateKeeper;
 use navcore::datum::Datums;
 use navcore::device_alerts::{DeviceAlerts, Refused};
+use navcore::devices::{Devices, DevicesCell};
 use navcore::dsc_calls::DscCalls;
 use navcore::engine_warnings::EngineWarnings;
 use navcore::history::History;
@@ -239,6 +240,7 @@ pub struct Pipeline {
     course: Option<engine_api::ActiveCourse>,
     device_alerts: DeviceAlerts,
     receivers: Receivers,
+    devices: Devices,
     radar: Radar,
     /// The connections that dropped since the last tick, as the names of their sources start.
     dropped: Vec<String>,
@@ -326,6 +328,7 @@ impl Pipeline {
             course: None,
             device_alerts: DeviceAlerts::default(),
             receivers: Receivers::default(),
+            devices: Devices::default(),
             radar: Radar::default(),
             dropped: Vec::new(),
             device_problems: Vec::new(),
@@ -1001,6 +1004,7 @@ impl Pipeline {
         self.receivers.lost(&self.withdrawn, &mut self.alerts, now);
         self.receivers.lost(&dropped, &mut self.alerts, now);
         self.receivers.tick(now);
+        self.publish_devices();
         self.radar.lost(&self.withdrawn);
         self.radar.lost(&dropped);
         self.radar.tick(now);
@@ -1298,6 +1302,27 @@ impl Pipeline {
     /// Where readers load the radar targets (SPEC-0182).
     pub fn radar(&self) -> RadarCell {
         self.radar.cell()
+    }
+
+    /// The bus devices that have said what they are (SPEC-0081), over every connection.
+    fn publish_devices(&mut self) {
+        let devices = self
+            .slots
+            .iter_mut()
+            .flatten()
+            .flat_map(|slot| slot.senders.readers_mut())
+            .filter_map(|reader| match reader {
+                Reader::Gateway(gateway) => Some(gateway.devices()),
+                Reader::Sentences(_) => None,
+            })
+            .flatten()
+            .collect();
+        self.devices.publish(devices);
+    }
+
+    /// Where readers load the bus devices.
+    pub fn devices(&self) -> DevicesCell {
+        self.devices.cell()
     }
 
     /// Where readers load what the GNSS receivers say (SPEC-0181).
