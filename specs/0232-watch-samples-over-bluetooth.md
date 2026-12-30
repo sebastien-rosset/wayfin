@@ -22,9 +22,21 @@ A record is 18 bytes, little-endian: the watch's number (1 byte, from its unique
 UTC second (4), the tenth of a second (1), the mean acceleration on three axes in mg (3 × 2) and the
 mean turning rate on three axes in 0.1 deg/s (3 × 2). That is 36 bytes a second for each watch.
 
-The boat's computer is the Bluetooth peripheral: one service with one writable characteristic. The
-engine adds each record to a file of the session, which `engine wrist` reads in place of an activity
-file.
+The boat's computer is the Bluetooth peripheral: one service with one writable characteristic.
+
+| | UUID |
+| --- | --- |
+| Service | `0bbcbb14-90f9-4097-b989-4d7742c36cbf` |
+| Characteristic the watch writes a record to, with a response | `2fd5e58f-c6f7-4a67-add1-79d215a51150` |
+
+The engine adds each record to a file of the session, which `engine wrist` reads in place of an
+activity file.
+
+## The boat's computer
+
+macOS comes first, then Linux and Windows. The record, the service and everything done with a record
+are the same on each; only the code that makes the computer a peripheral differs, and it stays out of
+the core crates (ADR-0014).
 
 ## Acceptance criteria
 
@@ -46,10 +58,14 @@ Not implemented: #915
    an activity file (SPEC-0212, criteria 3 to 9).
 9. **Given** a record received from a watch, **then** nothing but the session's file changes: no value,
    alarm or autopilot command.
+10. **Given** the engine on a Mac, **then** a watch running the app finds it and connects, with nothing
+    paired or set up on the Mac beforehand but the permission to use Bluetooth.
+11. **Given** a computer whose system is not yet supported, **when** the watches are asked for, **then**
+    the engine says why it cannot and everything else runs.
 
 ## To measure before this is merged
 
-On a fēnix 8, with the boat's computer:
+On a fēnix 8, with a Mac as the boat's computer:
 
 | What | Result |
 | --- | --- |
@@ -64,6 +80,7 @@ None in `goals/budgets.toml` applies.
 
 ## Out of scope
 
+- Linux and Windows computers: #1021.
 - Raw 100 Hz samples while sailing. They stay in the activity file, if the crew saves one.
 - Showing crew activity, or a result in `engine-api`: as in SPEC-0212, these follow from what the
   sessions show.
