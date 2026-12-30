@@ -1,14 +1,14 @@
 //! This computer as a Bluetooth Low Energy peripheral (ADR-0047): one service, a characteristic
 //! that others write to and one that they are notified on. What the bytes mean is the caller's.
 //!
-//! macOS only so far (#1021). The computer's Bluetooth belongs to the process: after a
+//! macOS and Linux (BlueZ); Windows is not done (#1021). The computer's Bluetooth belongs to the process: after a
 //! [`Peripheral`] has been dropped, another cannot be offered until the program starts again.
 
 use std::sync::mpsc::{Receiver, SyncSender};
 
 /// How many writes wait for the caller. A full queue loses the newest, which the writer of a
 /// confirmed protocol sends again.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 const WAITING: usize = 4096;
 
 /// What to offer.
@@ -38,8 +38,8 @@ pub enum Heard {
 pub struct Peripheral {
     heard: Receiver<Heard>,
     notify: SyncSender<Vec<u8>>,
-    #[cfg(target_os = "macos")]
-    _stop: mac::Stop,
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    _stop: radio::Stop,
 }
 
 impl Peripheral {
@@ -61,16 +61,16 @@ impl Peripheral {
 ///
 /// When this system is not supported, or the thread cannot be started. What goes wrong later is
 /// heard.
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub fn offer(_offer: Offer) -> Result<Peripheral, String> {
     Err("Bluetooth is not supported on this system yet".to_owned())
 }
 
-#[cfg(target_os = "macos")]
-pub use mac::offer;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub use radio::offer;
 
-#[cfg(target_os = "macos")]
-mod mac {
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod radio {
     use std::mem::ManuallyDrop;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -153,9 +153,13 @@ mod mac {
         let (sender, mut events) = tokio::sync::mpsc::channel(256);
         // The crate's own thread spins when its channel closes, so the radio is never dropped,
         // however this ends.
-        let mut radio = ManuallyDrop::new(Radio::new(sender).await.map_err(
-            |_| "this program may not use Bluetooth: allow it in the system's settings",
-        )?);
+        // A Mac refuses a program that may not use Bluetooth; Linux, one with no adapter or no
+        // BlueZ service.
+        let mut radio = ManuallyDrop::new(Radio::new(sender).await.map_err(|error| {
+            let error = error.to_string().replace('*', "");
+            let error = error.split_whitespace().collect::<Vec<_>>().join(" ");
+            format!("Bluetooth cannot be used: {error}")
+        })?);
         let started = Instant::now();
         let mut told = false;
         while !radio

@@ -98,7 +98,7 @@ None in `goals/budgets.toml` applies.
 ## Out of scope
 
 - Range, battery and three watches aboard: #1032.
-- Linux and Windows computers: #1021.
+- Windows computers, and trying a Linux computer with a watch: #1021.
 - Raw 100 Hz samples while sailing. They stay in the activity file, if the crew saves one.
 - Showing crew activity, or a result in `engine-api`: as in SPEC-0212, these follow from what the
   sessions show.
