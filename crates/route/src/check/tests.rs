@@ -1342,3 +1342,20 @@ fn a_leg_in_or_across_a_fairway_says_to_keep_out_of_the_way() {
     let checked = check(&line(&[origin(), at(2000.0, 0.0)]), &limits, &Chart(chart)).unwrap();
     assert_eq!(noted(&checked), 0);
 }
+
+// SPEC-0205, criteria 8 and 14: a leg that runs along a wide fairway on its port side says so; one
+// on the starboard side, across it, or in a narrow one does not.
+#[test]
+fn a_leg_on_the_port_side_of_a_fairway_is_noted() {
+    let noted = |shape: Shape| {
+        run(with([thing("B", Class::Fairway, shape)]))
+            .findings
+            .iter()
+            .any(|f| f.kind == FindingKind::PortSideOfFairway)
+    };
+    // The leg goes east along y = 0: port of a middle to its south.
+    assert!(noted(square(-600.0, -300.0, 2600.0, 100.0)));
+    assert!(!noted(square(-600.0, -100.0, 2600.0, 300.0)));
+    assert!(!noted(square(900.0, -900.0, 1100.0, 500.0)));
+    assert!(!noted(square(-600.0, -45.0, 2600.0, 25.0)));
+}
