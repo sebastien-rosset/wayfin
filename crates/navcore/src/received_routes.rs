@@ -182,3 +182,6 @@ impl ReceivedRoutes {
         self.cell.store(Arc::new(routes));
     }
 }
+
+#[cfg(test)]
+mod tests;
