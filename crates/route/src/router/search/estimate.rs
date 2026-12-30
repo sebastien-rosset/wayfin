@@ -30,6 +30,12 @@ pub(super) fn apart(from: Position, to: Position) -> f64 {
     (east * EAST * high.to_radians().cos()).hypot(north * NORTH) * SHORT
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many estimates this thread has worked out.
+    pub(in crate::router) static ESTIMATED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// What is known of the places of one graph.
 pub(super) struct Estimate {
     /// The metres over the graph to the goal of each place that was come to; infinite elsewhere.
@@ -44,6 +50,8 @@ impl Estimate {
     /// The straight leg from start to goal is left out: the search takes it from the start before
     /// anything else, and no other way passes the start again.
     pub(super) fn new(graph: &Graph, halted: &Halted<'_>) -> Self {
+        #[cfg(test)]
+        ESTIMATED.set(ESTIMATED.get() + 1);
         let mut over = vec![f32::INFINITY; graph.places.len()];
         let mut done = vec![false; graph.places.len()];
         let mut open = BinaryHeap::new();

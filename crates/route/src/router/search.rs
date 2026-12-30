@@ -1,6 +1,6 @@
 //! The way through the water: A* over places on the edges of the mesh, then pulled straight.
 
-mod estimate;
+pub(super) mod estimate;
 #[cfg(test)]
 mod tests;
 
@@ -624,14 +624,14 @@ thread_local! {
     pub(super) static BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// The graph of the first search of an attempt, for those made again. They have the same ends and
-/// margins, and what the check blocked is no part of a graph.
+/// The graph of the first search of an attempt and the estimate over it, for those made again.
+/// They have the same ends and margins, and what the check blocked is no part of either.
 #[derive(Default)]
-pub(super) struct Drawn(Option<Graph>);
+pub(super) struct Drawn(Option<(Graph, Estimate)>);
 
 impl Drawn {
-    /// The graph for the ends in the water, built the first time it is asked for; none when it has
-    /// more places than are searched, or the solve is to end.
+    /// The two for the ends in the water, worked out the first time they are asked for; none when
+    /// the graph has more places than are searched, or the solve is to end.
     fn graph(
         &mut self,
         water: &Water,
@@ -639,16 +639,12 @@ impl Drawn {
         ends: [Position; 2],
         lowest: u8,
         halted: &Halted<'_>,
-    ) -> Option<&Graph> {
+    ) -> Option<&(Graph, Estimate)> {
         if self.0.is_none() {
-            self.0 = Some(Graph::new(
-                water,
-                problem,
-                ends,
-                lowest,
-                MOST_PLACES,
-                halted,
-            )?);
+            let graph = Graph::new(water, problem, ends, lowest, MOST_PLACES, halted)?;
+            // One that was halted says only the straight line; the solve is then over.
+            let estimate = Estimate::new(&graph, halted);
+            self.0 = Some((graph, estimate));
         }
         self.0.as_ref()
     }
@@ -691,7 +687,7 @@ pub(super) fn way(
     } else {
         [problem.start, problem.goal]
     };
-    let graph = drawn
+    let (graph, estimate) = drawn
         .graph(water, problem, ends, lowest, halted)
         .ok_or(NoRoute::TooMuch)?;
     // The hull is in the channel, or the leg is outside it.
@@ -749,7 +745,7 @@ pub(super) fn way(
         &level,
         &outside,
         eagerness(lowest, problem.clock().is_some()),
-        &Estimate::new(graph, halted),
+        estimate,
     ) {
         Ok(way) => way,
         Err(reached) => {
