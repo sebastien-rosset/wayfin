@@ -163,7 +163,7 @@ impl ChartRead for Charts {
             }
         };
         let solved = match &problem.course {
-            None => route::router::solve(&wanted, self, &self.kept, &halted)?,
+            None => route::long::solve_long(&wanted, self, &self.kept, &halted)?,
             Some(course) => {
                 // The larger of day and night, which the night is.
                 let clearance = profile.night.course_mark;
