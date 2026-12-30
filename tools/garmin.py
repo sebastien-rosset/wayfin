@@ -49,14 +49,19 @@ def link_devices(home: pathlib.Path, platform: str) -> None:
     """Shows a Mac's compiler the devices and fonts `sdk:garmin` downloaded.
 
     The download tool keeps them under ~/.Garmin, and the SDK looks under ~/Library. What is already
-    there, such as the files of Garmin's own SDK Manager, is left alone.
+    there, such as the files of Garmin's own SDK Manager, is left alone, except an empty directory:
+    the simulator makes one when it finds nothing.
     """
     if platform != "darwin":
         return
     for folder in ("Devices", "Fonts"):
         downloaded = home / MANAGER["linux"] / folder
         wanted = home / MANAGER["darwin"] / folder
-        if downloaded.is_dir() and not wanted.exists() and not wanted.is_symlink():
+        if not downloaded.is_dir() or wanted.is_symlink():
+            continue
+        if wanted.is_dir() and not any(wanted.iterdir()):
+            wanted.rmdir()
+        if not wanted.exists():
             wanted.parent.mkdir(parents=True, exist_ok=True)
             wanted.symlink_to(downloaded, target_is_directory=True)
 

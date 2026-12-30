@@ -51,10 +51,17 @@ class Sdk(unittest.TestCase):
     def test_devices_of_garmins_own_manager_are_left_alone(self):
         (self.home / ".Garmin/ConnectIQ/Devices/fenix847mm").mkdir(parents=True)
         own = self.home / "Library/Application Support/Garmin/ConnectIQ/Devices"
-        own.mkdir(parents=True)
+        (own / "venu").mkdir(parents=True)
         garmin.link_devices(self.home, "darwin")
         self.assertFalse(own.is_symlink())
-        self.assertEqual(list(own.iterdir()), [])
+        self.assertEqual([p.name for p in own.iterdir()], ["venu"])
+
+    def test_an_empty_folder_the_simulator_made_is_replaced(self):
+        (self.home / ".Garmin/ConnectIQ/Fonts/Roboto").mkdir(parents=True)
+        wanted = self.home / "Library/Application Support/Garmin/ConnectIQ/Fonts"
+        wanted.mkdir(parents=True)
+        garmin.link_devices(self.home, "darwin")
+        self.assertTrue((wanted / "Roboto").is_dir())
 
     def test_no_sdk_and_a_wrong_one_are_said(self):
         with self.assertRaises(garmin.Problem):
