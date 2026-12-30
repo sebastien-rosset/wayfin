@@ -28,7 +28,7 @@ fn check(dir: &Dir, north: f64, profile: Option<&str>) -> Result<CheckedRoute, C
     };
     open(dir).check_route(
         &[point(10.001), point(10.02)],
-        &BOAT,
+        Some(&BOAT),
         profile,
         &RouteTiming::Any,
     )
@@ -157,7 +157,7 @@ fn a_profile_changed_while_the_charts_are_open_counts_at_the_next_check() {
         charts
             .check_route(
                 &[point(10.001), point(10.02)],
-                &BOAT,
+                Some(&BOAT),
                 Some(id),
                 &RouteTiming::Any,
             )
@@ -201,7 +201,7 @@ fn an_unlit_mark_is_kept_farther_off_at_night() {
     };
     let check = |timing: RouteTiming| {
         open(&dir)
-            .check_route(&[point(10.001), point(10.02)], &BOAT, None, &timing)
+            .check_route(&[point(10.001), point(10.02)], Some(&BOAT), None, &timing)
             .unwrap()
     };
     let departing = |time: &str| RouteTiming::Departing {
@@ -247,10 +247,46 @@ fn only_the_marks_beside_night_legs_are_kept_farther_off() {
             speed: 2.0,
         };
         let found = open(&dir)
-            .check_route(&points, &BOAT, None, &timing)
+            .check_route(&points, Some(&BOAT), None, &timing)
             .unwrap();
         assert_eq!([found.legs[0].night, found.legs[1].night], night);
         let legs: Vec<usize> = found.check.findings.iter().map(|f| f.leg).collect();
         assert_eq!(legs, [usize::from(night[1])], "{departure}");
     }
+}
+
+// SPEC-0194, criterion 12.
+#[test]
+fn a_check_that_gives_no_boat_takes_the_one_of_the_settings() {
+    let dir = with_rocks();
+    let points = [at(10.001, 50.5), at(10.02, 50.5)].map(|position| CheckPoint {
+        position,
+        method: LegMethod::Rhumb,
+        set: None,
+    });
+    let check = |boat: Option<&BoatDimensions>| {
+        open(&dir).check_route(&points, boat, None, &RouteTiming::Any)
+    };
+    let save = |text: &str| std::fs::write(dir.0.join("design.toml"), text).unwrap();
+    let whole = "draft = 2.0\nair_height = 15.0\nbeam = 4.0\n";
+
+    save(whole);
+    assert_eq!(check(None).unwrap(), check(Some(&BOAT)).unwrap());
+
+    for (missing, key) in [
+        ("draft = 2.0\n", "design.draft"),
+        ("air_height = 15.0\n", "design.air_height"),
+        ("beam = 4.0\n", "design.beam"),
+    ] {
+        save(&whole.replace(missing, ""));
+        assert_eq!(check(None), Err(ChartQueryError::NoDimension(key)));
+        // A boat that is given needs no settings.
+        assert!(check(Some(&BOAT)).is_ok());
+    }
+    // A value outside what a boat can be is not taken.
+    save(&whole.replace("draft = 2.0", "draft = 300.0"));
+    assert_eq!(
+        check(None),
+        Err(ChartQueryError::NoDimension("design.draft"))
+    );
 }
