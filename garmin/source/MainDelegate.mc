@@ -17,7 +17,7 @@ class MainDelegate extends WatchUi.BehaviorDelegate {
         if (event.getKey() != WatchUi.KEY_ENTER) {
             return false;
         }
-        if (!mRecorder.isRecording()) {
+        if (!mRecorder.hasRecording()) {
             mRecorder.start();
         } else if (mStop.press(System.getTimer())) {
             mRecorder.save();

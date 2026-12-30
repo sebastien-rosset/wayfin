@@ -1,8 +1,8 @@
 //! A route with fewer points (SPEC-0175).
 
 use engine_api::{
-    Fit, Id, Invalid, Leg, LegMethod, LibraryError, MAX_MARKS, Route, RoutePoint, Saved,
-    Simplified, Simplify,
+    ChartQueryError, CheckedSimplifyError, Fit, Id, Invalid, Leg, LegMethod, LibraryError,
+    MAX_MARKS, Route, RoutePoint, Saved, Simplified, Simplify,
 };
 
 use super::super::*;
@@ -14,6 +14,7 @@ fn saved(north: &[f64]) -> Saved<Route> {
         .iter()
         .enumerate()
         .map(|(i, north)| RoutePoint {
+            extras: Default::default(),
             position: at(
                 40.0 + north / 111_035.0,
                 -70.0 + i as f64 * 100.0 / 85_394.0,
@@ -28,6 +29,8 @@ fn saved(north: &[f64]) -> Saved<Route> {
         id: Id::parse(&"0".repeat(32)).expect("id"),
         revision: 3,
         data: Route {
+            profile: None,
+            extras: Default::default(),
             name: "Home".to_owned(),
             note: "By the outer passage".to_owned(),
             points,
@@ -192,4 +195,111 @@ fn a_route_of_one_point_is_left_as_it_is() {
     let route = saved(&[0.0]);
     assert_eq!(done(&route, &request(Fit::AtMost(1))).kept, [0]);
     assert_eq!(done(&route, &request(Fit::Within(5.0))).kept, [0]);
+}
+
+/// Whether a new leg in place of `part` keeps clear of the corner of [`bent`]: no leg that spans it
+/// and ends beside it does.
+fn refusing<'a>(
+    refused: &'a [(f64, f64)],
+    asked: &'a mut usize,
+) -> impl FnMut(&[RoutePoint]) -> Result<bool, ChartQueryError> + 'a {
+    move |part| {
+        *asked += 1;
+        assert!(part.len() > 2, "a saved leg is not asked about");
+        let (from, to) = (&part[0], &part[part.len() - 1]);
+        let longitudes = (
+            from.position.longitude_degrees(),
+            to.position.longitude_degrees(),
+        );
+        Ok(!refused
+            .iter()
+            .any(|&(west, east)| longitudes.0 <= west && longitudes.1 >= east))
+    }
+}
+
+/// The longitudes of the points `a` and `b` of [`saved`], as a stretch that no leg may span.
+fn spanning(a: usize, b: usize) -> (f64, f64) {
+    let of = |i: usize| -70.0 + i as f64 * 100.0 / 85_394.0;
+    (of(a) + 1e-7, of(b) - 1e-7)
+}
+
+#[test]
+fn a_new_leg_that_the_check_blocks_is_not_used() {
+    // Criterion 13. No new leg may span the second point to the third, or run from before the
+    // fourth to past it.
+    let route = bent();
+    let free = done(&route, &request(Fit::Within(1000.0)));
+    assert_eq!(free.kept, [0, 8]);
+    let refused = [spanning(1, 2)];
+    let mut asked = 0;
+    let found = simplified_checked(
+        &route,
+        &request(Fit::Within(1000.0)),
+        &mut refusing(&refused, &mut asked),
+    )
+    .expect("simplified");
+    assert!(asked > 0);
+    assert!(
+        found
+            .kept
+            .windows(2)
+            .all(|w| !(w[0] <= 1 && w[1] >= 2) || w[1] - w[0] == 1)
+    );
+    assert!(
+        found.kept.len() < 9 && found.kept.len() > 2,
+        "{:?}",
+        found.kept
+    );
+    assert!(found.kept.contains(&1) && found.kept.contains(&2));
+    // A leg of the saved route that stays is not asked about.
+    let mut asked = 0;
+    let every = [(-180.0, 180.0)];
+    let all = simplified_checked(
+        &route,
+        &request(Fit::Within(0.0)),
+        &mut refusing(&every, &mut asked),
+    )
+    .expect("simplified");
+    assert_eq!(all.kept, (0..9).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_count_that_the_check_does_not_allow_says_the_fewest_that_it_does() {
+    // Criterion 14.
+    let route = bent();
+    let refused = [spanning(1, 2), spanning(6, 7)];
+    let mut asked = 0;
+    let Err(CheckedSimplifyError::Library(LibraryError::CannotFit { fewest })) = simplified_checked(
+        &route,
+        &request(Fit::AtMost(2)),
+        &mut refusing(&refused, &mut asked),
+    ) else {
+        panic!("it fits");
+    };
+    assert!(fewest > 2);
+    let found = simplified_checked(
+        &route,
+        &request(Fit::AtMost(fewest)),
+        &mut refusing(&refused, &mut asked),
+    )
+    .expect("it fits");
+    assert_eq!(found.kept.len(), fewest);
+}
+
+#[test]
+fn a_check_that_fails_and_a_bad_request_give_no_route() {
+    // Criterion 15.
+    let mut failing = |_: &[RoutePoint]| Err(ChartQueryError::Failed("disk".to_owned()));
+    assert_eq!(
+        simplified_checked(&bent(), &request(Fit::Within(1000.0)), &mut failing),
+        Err(CheckedSimplifyError::Chart(ChartQueryError::Failed(
+            "disk".to_owned()
+        )))
+    );
+    assert_eq!(
+        simplified_checked(&bent(), &request(Fit::AtMost(0)), &mut failing),
+        Err(CheckedSimplifyError::Library(LibraryError::Invalid(
+            Invalid("count")
+        )))
+    );
 }

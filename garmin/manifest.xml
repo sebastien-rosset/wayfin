@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <iq:manifest version="3" xmlns:iq="http://www.garmin.com/xml/connectiq">
-    <iq:application id="6f0c2a9b4d3e4f1a8c57b2e91d04a6c3" type="watch-app" name="@Strings.AppName"
+    <iq:application id="cbc380c1c5934df6a55afe1d5de095fd" type="watch-app" name="@Strings.AppName"
                     entry="SailingApp" launcherIcon="@Drawables.LauncherIcon" minApiLevel="3.3.0">
         <iq:products>
             <iq:product id="fenix843mm"/>

@@ -13,9 +13,9 @@ use chart::query::{AREA_CLASSES, DEPTH_CLASSES, Stored, area_answer, depth, sear
 use database::chart::{ChartError, Found};
 use engine_api::{
     Area, BoatDimensions, ChartCell, ChartClass, ChartFeatures, ChartQueryError, ChartRead,
-    CheckPoint, CheckedRoute, DepthAnswer, Distance, MAX_CHART_FEATURES, MAX_DEPTH_RADIUS_METRES,
-    PlannedRoute, Position, ProfileEntry, ProfileRead, RouteAnswer, RouteTiming, RoutingProblem,
-    Stop,
+    CheckPoint, CheckedRoute, CheckedSimplifyError, DepthAnswer, Distance, MAX_CHART_FEATURES,
+    MAX_DEPTH_RADIUS_METRES, PlannedRoute, Position, ProfileEntry, ProfileRead, Route, RouteAnswer,
+    RouteTiming, RoutingProblem, Saved, Simplified, Simplify, Stop,
 };
 use route::check::{Revision, Source};
 
@@ -216,6 +216,35 @@ impl ChartRead for Charts {
             legs: judged.legs,
             check: judged.check,
             warnings: judged.warnings,
+        })
+    }
+
+    fn simplify_checked(
+        &self,
+        saved: &Saved<Route>,
+        request: &Simplify,
+        boat: Option<&BoatDimensions>,
+        profile: Option<&str>,
+        stop: &Stop,
+    ) -> Result<Simplified, CheckedSimplifyError> {
+        let profile = profile.or(saved.data.profile.as_deref());
+        let profile = routing_profiles::resolve(&self.data, profile)
+            .map_err(|why| CheckedSimplifyError::Chart(ChartQueryError::Profile(why)))?;
+        let boat = self.boat(boat).map_err(CheckedSimplifyError::Chart)?;
+        let limits = route::profile::limits(&boat, &profile.night);
+        route::library::simplified_checked(saved, request, &mut |replaced| {
+            if stop.stopped() {
+                return Err(ChartQueryError::Stopped);
+            }
+            let points: Vec<CheckPoint> = replaced
+                .iter()
+                .map(|point| CheckPoint {
+                    position: point.position,
+                    method: point.leg.method,
+                    set: None,
+                })
+                .collect();
+            route::check::may_replace(&points, &limits, self)
         })
     }
 }
