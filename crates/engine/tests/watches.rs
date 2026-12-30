@@ -29,7 +29,7 @@ fn problems(engine: &engine::Handle) -> Vec<String> {
 #[cfg(not(target_os = "macos"))]
 #[test]
 fn a_system_without_support_is_told_why_and_everything_else_runs() {
-    let data = directory("unsupported", Some("receive = true\n"));
+    let data = directory("unsupported", Some("schema = 1\nreceive = true\n"));
     let engine = engine::start(&data).expect("an engine");
     let said = problems(&engine);
     assert!(

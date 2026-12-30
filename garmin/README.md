@@ -56,5 +56,5 @@ samples, copy the newest file in `GARMIN/Activity` from the watch.
 
 ## Reporting to the boat
 
-On the boat's Mac, put `receive = true` in `watch.toml` in the data directory and run the engine. The
+On the boat's Mac, put these two lines in `watch.toml` in the data directory, `schema = 1` and `receive = true`, and run the engine. The
 Mac asks once for leave to use Bluetooth. The records of a run are in `watch-sessions/`.
