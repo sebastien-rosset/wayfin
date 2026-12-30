@@ -538,3 +538,15 @@ fn a_field_of_no_groups_with_data_is_refused() {
     let data = with_section(&message, vec![0, 0, 0, 0, 7, 1]);
     assert_eq!(refusal(&data), Some(Refusal::Malformed));
 }
+
+/// SPEC-0219, criterion 8: a message too short to hold anything is a bad length; one with room for
+/// its end marker and no sections has no content.
+#[test]
+fn a_message_of_no_sections_is_refused() {
+    let empty = assemble(0, &[]);
+    assert_eq!(empty.len(), 20);
+    assert_eq!(read(&empty).err(), Some(Refusal::Malformed));
+    let mut short = empty[..19].to_vec();
+    short[15] = 19;
+    assert_eq!(read(&short).err(), Some(Refusal::BadLength));
+}
