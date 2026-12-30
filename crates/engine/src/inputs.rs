@@ -1736,11 +1736,7 @@ impl Inputs {
         connection: &Connection,
         place: Option<ServerEndpoint>,
     ) -> Result<Handle, String> {
-        let framed = |config: Config| match connection.format {
-            Some(GatewayFormat::ActisenseBinary) => config.with_framing(Framing::ActisenseBinary),
-            Some(_) => config.with_framing(Framing::Text),
-            None => config,
-        };
+        let framed = |config| framed_for(connection.format, config);
         match &connection.kind {
             Kind::Tcp(address) => {
                 self.thread(id, Tcp::new(address.as_str()), framed(Config::tcp()))
@@ -1753,11 +1749,8 @@ impl Inputs {
                 self.thread(id, endpoint, framed(Config::udp()))
             }
             Kind::Serial(path, baud) => {
-                let mode = match *baud {
-                    Baud::Fixed(speed) => BaudMode::Fixed(speed),
-                    Baud::Auto => BaudMode::Auto { hint: None },
-                };
-                self.thread(id, Serial::new(path.as_str()), framed(Config::serial(mode)))
+                let config = serial_config(connection.format, *baud);
+                self.thread(id, Serial::new(path.as_str()), config)
             }
             Kind::Log(path) => {
                 let replay = LogFile::new(path, Speed::Ratio(1.0), LOG_GAP);
@@ -2425,5 +2418,26 @@ impl Drop for Inputs {
 
 #[cfg(test)]
 mod connections_tests;
+/// The transport's settings for a connection whose lines are of a gateway's format.
+fn framed_for(format: Option<GatewayFormat>, config: Config) -> Config {
+    match format {
+        Some(GatewayFormat::ActisenseBinary) => config.with_framing(Framing::ActisenseBinary),
+        Some(_) => config.with_framing(Framing::Text),
+        None => config,
+    }
+}
+
+/// How a serial port is opened: a speed that is not said is detected from what the port is to send
+/// (SPEC-0025, criterion 18).
+fn serial_config(format: Option<GatewayFormat>, baud: Baud) -> Config {
+    let mode = match baud {
+        Baud::Fixed(speed) => BaudMode::Fixed(speed),
+        Baud::Auto => BaudMode::Auto { hint: None },
+    };
+    let mut config = Config::serial(mode);
+    config.detector.expects = format;
+    framed_for(format, config)
+}
+
 #[cfg(test)]
 mod tests;

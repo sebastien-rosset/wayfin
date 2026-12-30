@@ -28,6 +28,7 @@ mod receivers;
 mod recorded_senders;
 mod safety;
 mod senders;
+mod serial_speed;
 mod way_back;
 
 const POSITION: &str = "navigation.position";

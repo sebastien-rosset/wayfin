@@ -5,6 +5,7 @@ use std::time::Duration;
 use proptest::prelude::*;
 
 use super::*;
+use crate::n2k::stream::GatewayFormat;
 use crate::nmea0183::checksum;
 
 fn secs(s: u64) -> Duration {
@@ -446,4 +447,75 @@ fn restart_begins_again_with_a_hint() {
     // Its window starts afresh.
     assert_eq!(d.tick(secs(500)), Verdict::Probing(4800));
     assert_eq!(d.tick(secs(502)), Verdict::Probing(4800));
+}
+
+// --- SPEC-0025, criteria 16 and 17 -------------------------------------------------------------
+
+fn gateway(format: GatewayFormat) -> BaudDetector {
+    let config = BaudConfig {
+        expects: Some(format),
+        ..BaudConfig::default()
+    };
+    BaudDetector::new(config, None)
+}
+
+/// A received NGT-1 frame between its marks, with a byte that has the top bit set.
+fn binary() -> Vec<u8> {
+    let body = [
+        0x93, 0x0D, 2, 0x02, 0xFD, 0x01, 0xFF, 0x80, 0, 0, 0, 0, 2, 0xAA, 0xBB,
+    ];
+    let sum = body.iter().fold(0u8, |sum, b| sum.wrapping_add(*b));
+    let mut frame = vec![0x10, 0x02];
+    frame.extend(body);
+    frame.push(0u8.wrapping_sub(sum));
+    frame.extend([0x10, 0x03]);
+    frame
+}
+
+/// Three lines, or frames, of each format.
+fn three(format: GatewayFormat) -> Vec<u8> {
+    let one: Vec<u8> = match format {
+        GatewayFormat::YachtDevicesRaw => {
+            b"17:33:21.107 R 19F51323 01 02 03 04 05 06 07 08\r\n".to_vec()
+        }
+        GatewayFormat::ActisenseAscii => b"A173321.107 23FF7 1F513 012F3070002F30\r\n".to_vec(),
+        GatewayFormat::Ikonvert => b"!PDGY,127250,2,1,255,1.5,AQID\r\n".to_vec(),
+        GatewayFormat::Candump => b"(1.0) can0 09F80123#0102030405060708\n".to_vec(),
+        GatewayFormat::ActisenseBinary => binary(),
+    };
+    one.repeat(3)
+}
+
+const FORMATS: [GatewayFormat; 5] = [
+    GatewayFormat::YachtDevicesRaw,
+    GatewayFormat::ActisenseAscii,
+    GatewayFormat::Ikonvert,
+    GatewayFormat::Candump,
+    GatewayFormat::ActisenseBinary,
+];
+
+// Criterion 16.
+#[test]
+fn a_gateway_locks_on_its_own_format_and_no_other() {
+    for format in FORMATS {
+        for sent in FORMATS {
+            let locked = gateway(format).observe(ms(0), &three(sent)) == Verdict::Locked(4800);
+            assert_eq!(locked, format == sent, "{format:?} hears {sent:?}");
+        }
+        let nmea = gateway(format).observe(ms(0), &three_good());
+        assert_eq!(nmea, Verdict::Probing(4800), "{format:?}");
+        // Two are not enough.
+        let one = three(format).len() / 3;
+        let two = gateway(format).observe(ms(0), &three(format)[..2 * one]);
+        assert_eq!(two, Verdict::Probing(4800), "{format:?}");
+    }
+}
+
+// Criterion 17.
+#[test]
+fn a_gateways_top_bit_is_data() {
+    let mut d = gateway(GatewayFormat::ActisenseAscii);
+    let bytes = with_parity(&three(GatewayFormat::ActisenseAscii), false);
+    assert_eq!(d.observe(ms(0), &bytes), Verdict::Probing(4800));
+    assert!(!d.high_bit_is_parity());
 }
