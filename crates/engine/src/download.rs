@@ -23,10 +23,7 @@ pub(crate) fn fetch(address: &str, https_only: bool, most: u64) -> Result<Vec<u8
         .iter()
         .map(|certificate| Certificate::from_der(certificate.as_ref()).to_owned())
         .collect();
-    // Deprecated for having no post-quantum key exchange: what is fetched is public, and the other
-    // provider brings a licence that `deny.toml` does not allow (ADR-0038).
-    #[allow(deprecated)]
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let tls = TlsConfig::builder()
         .root_certs(RootCerts::new_with_certs(&roots))
         .unversioned_rustls_crypto_provider(provider)
