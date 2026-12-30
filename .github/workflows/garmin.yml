@@ -1,8 +1,8 @@
 name: Garmin
 
 # Compiles the watch app for every device in its manifest (ADR-0043, #911). The SDK and device files
-# are behind a Garmin sign-in, so this needs an account kept for CI. The download tool cannot fill
-# in Garmin's sign-in form, so a person signs that account in through a browser
+# are behind a Garmin sign-in; the maintainer's own account is used (ADR-0043). The download tool cannot fill
+# in Garmin's sign-in form, so a person signs in through a browser
 # (`connect-iq-sdk-manager login`) and stores the file it saves:
 #   secret     GARMIN_TOKEN, the contents of ConnectIQ/token.json, in the environment `garmin`, which
 #              needs a reviewer's approval: nothing reads it before a person has looked (#934)
