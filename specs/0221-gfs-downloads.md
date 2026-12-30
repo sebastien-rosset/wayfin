@@ -31,7 +31,8 @@ The `cli` client gets `forecast download SOUTH WEST NORTH EAST`, with `--wind`, 
 `--hours N` and `--step H`.
 
 **The run** is the newest one that has the last hour asked for. GFS runs at 00, 06, 12 and 18 UTC. The
-engine tries the newest run that could exist by its clock, then up to three before it.
+engine tries the newest run that could exist by its clock, then up to three before it. It asks for
+the last hour first, and imports that answer only when all the hours before it are in.
 
 **Longitudes** are sent from 0 to 360, with the east edge as the west edge plus the width, so that an
 area across the antimeridian or across Greenwich is one request.
@@ -49,8 +50,8 @@ area across the antimeridian or across Greenwich is one request.
    larger than 20 MB, **then** none of it is kept, no later hour of that model is asked for, and the
    report says which hour failed and why. The hours before it stay, so the dataset ends where the data
    ends. The other model is still asked for.
-5. **Given** a request out of range (no area, south not below north, hours or step not allowed, more
-   than 500 answers), **then** it is refused before anything is asked.
+5. **Given** a request out of range (south not below north, neither wind nor waves, hours over 384 or
+   not a multiple of the step, a step not allowed), **then** it is refused before anything is asked.
 6. **Given** no request, **then** nothing is downloaded (ADR-0038).
 7. **Given** any download, **then** requests are at least one second apart, one at a time.
 8. **Given** a download in progress, **then** the caller is told after each answer how many are done of
