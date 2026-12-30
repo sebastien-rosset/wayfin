@@ -10,7 +10,7 @@ use std::io::{Read as _, Write as _};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use chart::model::{Behind, Cell, Class, Code, Header, Staleness, Value};
+use chart::model::{Behind, Cell, Class, Code, Header, Signing, Staleness, Value};
 use chart::pieces::{Piece, decode, encode, pieces, qualities};
 use chart::record::{self, Record};
 use engine_api::Area;
@@ -37,7 +37,8 @@ const STORE: Store = Store {
     // 7: a feature has its S-101 names, and what its S-57 cell wrote.
     // 8: each dredged area has the shallowest depth area beside it.
     // 9: a protected cell has its data server and its permit's last day.
-    version: 9,
+    // 10: a cell says whether who signed it was established.
+    version: 10,
     shrinks: true,
     schema: "
         CREATE TABLE meta(changes INTEGER NOT NULL);
@@ -60,6 +61,8 @@ const STORE: Store = Store {
             sounding_datum INTEGER,
             -- The highest update of the edition that is known to exist.
             newest INTEGER NOT NULL,
+            -- Who signed it: 0 nobody, 1 verified, 2 not established.
+            signing INTEGER NOT NULL,
             -- Of a protected cell (SPEC-0218), whose kept files are as they were received: the
             -- data server of its permit and the permit's last day.
             permit_server TEXT,
@@ -271,9 +274,12 @@ fn loaded<T: TryFrom<i64>>(stored: Option<i64>) -> Result<Value<T>, ChartError> 
     }
 }
 
+/// The kinds of signing, each stored as its place here.
+const SIGNING: [Signing; 3] = [Signing::NotSigned, Signing::Verified, Signing::Unverified];
+
 const CELLS: &str = "SELECT name, agency, edition, updated, year, month, day, behind_next, \
                      behind_why, usage, scale, vertical_datum, sounding_datum, permit_year, permit_month, \
-                     permit_day FROM cell";
+                     permit_day, signing FROM cell";
 
 fn header_of(row: &Row<'_>) -> Result<Header, ChartError> {
     let behind = match (
@@ -302,6 +308,11 @@ fn header_of(row: &Row<'_>) -> Result<Header, ChartError> {
         scale: loaded(row.get(10)?)?,
         vertical_datum: loaded(row.get(11)?)?,
         sounding_datum: loaded(row.get(12)?)?,
+        signing: SIGNING
+            .iter()
+            .copied()
+            .nth(row.get::<_, u8>(16)?.into())
+            .ok_or_else(|| damaged("header"))?,
     })
 }
 
@@ -333,7 +344,8 @@ pub fn day_after(days: u64) -> (u16, u8, u8) {
 }
 
 /// The date of the day that many days after 1970-01-01 (Howard Hinnant's `civil_from_days`).
-fn civil(days: u64) -> (u16, u8, u8) {
+#[must_use]
+pub fn civil(days: u64) -> (u16, u8, u8) {
     let z = days + 719_468;
     let era = z / 146_097;
     let doe = z - era * 146_097;
@@ -477,8 +489,8 @@ fn insert(
 ) -> Result<(), ChartError> {
     connection.execute(
         "INSERT INTO cell(name, agency, edition, updated, year, month, day, behind_next, \
-         behind_why, usage, scale, vertical_datum, sounding_datum, newest) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+         behind_why, usage, scale, vertical_datum, sounding_datum, newest, signing) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
         params![
             header.name,
             header.agency,
@@ -494,6 +506,11 @@ fn insert(
             stored(&header.vertical_datum),
             stored(&header.sounding_datum),
             newest,
+            SIGNING
+                .iter()
+                .zip(0_u8..)
+                .find(|(one, _)| **one == header.signing)
+                .map(|(_, number)| number),
         ],
     )?;
     let id = connection.last_insert_rowid();

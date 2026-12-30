@@ -431,7 +431,7 @@ fn the_certificate_is_installed_and_read() {
     assert_eq!(installed_certificate(&dir.data()), Ok(None));
     for (year, expired) in [(40, false), (21, true)] {
         let root = certify("root", None, true, year);
-        for bytes in [pem(&root.der), root.der.clone()] {
+        for bytes in [pem(&root.der).into_bytes(), root.der.clone()] {
             let file = dir.0.join("given");
             std::fs::write(&file, bytes).unwrap();
             let read = install_certificate(&file, &dir.data()).unwrap();

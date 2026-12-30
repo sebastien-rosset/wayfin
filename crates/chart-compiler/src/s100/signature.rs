@@ -85,6 +85,8 @@ pub struct Certificate {
     /// What its issuer signed, and the signature.
     signed: Vec<u8>,
     signature: Vec<u8>,
+    /// Whom it was issued to.
+    subject: String,
     /// Whether it may certify others.
     authority: bool,
     /// The last moment it holds, in seconds since 1970.
@@ -92,6 +94,18 @@ pub struct Certificate {
 }
 
 impl Certificate {
+    /// Whom it was issued to.
+    #[must_use]
+    pub fn subject(&self) -> &str {
+        &self.subject
+    }
+
+    /// The last moment it holds, in seconds since 1970.
+    #[must_use]
+    pub fn until(&self) -> u64 {
+        self.until
+    }
+
     fn signed_by(&self, issuer: &Self) -> bool {
         verified(&issuer.key, &self.signed, &self.signature)
     }
@@ -113,6 +127,7 @@ pub fn certificate(der: &[u8]) -> Option<Certificate> {
     Some(Certificate {
         key: key.into(),
         signed: body.to_der().ok()?,
+        subject: body.subject().to_string(),
         signature: read.signature().as_bytes()?.to_vec(),
         authority: constraints.is_some_and(|(_, constraints)| constraints.ca),
         until: body.validity().not_after.to_unix_duration().as_secs(),
