@@ -103,7 +103,92 @@ pub trait ChartChange {
     ///
     /// The store cannot be used.
     fn remove(&mut self, name: &str) -> Result<bool, ChartQueryError>;
+
+    /// The 28 characters by which a reseller of S-63 charts knows this system, or none without
+    /// credentials (SPEC-0218).
+    ///
+    /// # Errors
+    ///
+    /// The compiler cannot be run, or the credentials cannot be read.
+    fn user_permit(&mut self) -> Result<Option<String>, PermitError>;
+
+    /// Installs the records of an S-63 permit file, and answers for each in its order.
+    ///
+    /// # Errors
+    ///
+    /// The compiler cannot be run, there are no credentials, the file is not a permit file, or
+    /// the data directory cannot be written.
+    fn add_permits(&mut self, file: &Path) -> Result<Vec<PermitImported>, PermitError>;
+
+    /// The installed permits, in the order of cell and data server.
+    ///
+    /// # Errors
+    ///
+    /// The compiler cannot be run, or what is installed cannot be read.
+    fn permits(&mut self) -> Result<Vec<ChartPermit>, PermitError>;
 }
+
+/// An installed permit for one cell (SPEC-0218). It does not hold the cell's keys.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChartPermit {
+    /// The cell it opens.
+    pub cell: String,
+    /// The data server that issued it, or empty if it does not say.
+    pub server: String,
+    /// Its last day, as year, month and day.
+    pub expires: (u16, u8, u8),
+    /// How it stands today.
+    pub state: PermitState,
+}
+
+/// How a permit stands, by the system's date.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PermitState {
+    /// It has more than 30 days left.
+    Valid,
+    /// It has 30 days or less.
+    Expiring,
+    /// Its last day is past.
+    Expired,
+}
+
+/// What became of one record of a permit file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PermitImported {
+    /// The cell the record names.
+    pub cell: String,
+    /// Why it was not installed, if it was not.
+    pub refused: Option<String>,
+}
+
+/// Why something asked about permits was not done.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PermitError {
+    /// The compiler cannot be run.
+    NoCompiler(String),
+    /// There are no credentials, or `s63.toml` cannot be read.
+    Credentials(String),
+    /// The file is not a permit file.
+    NotAPermitFile(String),
+    /// The data directory cannot be used.
+    Store(String),
+    /// The compiler stopped before it had finished.
+    Stopped(String),
+}
+
+impl fmt::Display for PermitError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoCompiler(why) => write!(f, "the chart compiler cannot be run: {why}"),
+            Self::Credentials(why) => write!(f, "the S-63 credentials cannot be used: {why}"),
+            Self::NotAPermitFile(why) => write!(f, "not a permit file: {why}"),
+            Self::Store(why) => write!(f, "the data directory cannot be used: {why}"),
+            Self::Stopped(why) => write!(f, "the chart compiler stopped: {why}"),
+        }
+    }
+}
+
+impl std::error::Error for PermitError {}
 
 /// What became of one cell of an exchange set.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -481,6 +566,8 @@ pub enum ChartStaleness {
     OtherCell,
     /// A new edition of the cell has been published.
     NewEdition,
+    /// The permit of a protected cell has expired, so newer data may not be had (SPEC-0218).
+    PermitExpired,
 }
 
 /// A cell that is older than the updates published for it.

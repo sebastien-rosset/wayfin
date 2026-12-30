@@ -34,8 +34,16 @@ pub enum Why {
     Protected,
     /// It is compressed and does not unpack.
     Compressed,
-    /// It is not signed as it has to be (SPEC-0213).
+    /// It is not signed as it has to be (SPEC-0213, SPEC-0218).
     Signature,
+    /// It is protected and there are no credentials (SPEC-0218).
+    NoCredentials,
+    /// It is protected and no permit for it is installed.
+    NoPermit,
+    /// It was issued after its permit expired.
+    Expired,
+    /// The keys of its permit do not open it.
+    Decrypt,
     /// It is withdrawn without a day, so what is withdrawn cannot be told.
     Undated,
 }

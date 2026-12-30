@@ -21,13 +21,14 @@ pub enum Line {
     Store(String),
 }
 
-const STALENESS: [Staleness; 6] = [
+const STALENESS: [Staleness; 7] = [
     Staleness::Missing,
     Staleness::Sequence,
     Staleness::Checksum,
     Staleness::Damaged,
     Staleness::OtherCell,
     Staleness::NewEdition,
+    Staleness::PermitExpired,
 ];
 
 /// A field as it stands in a line: no tab or line end in it.
