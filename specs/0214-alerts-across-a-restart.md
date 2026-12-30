@@ -35,7 +35,9 @@ one once it has the inputs to judge and finds the condition gone, and says it ag
 there, which is the same alert. Until it can judge, the alert stays unknown.
 
 **History.** Every transition is kept with the alert as it then was, the wall clock time, and who did it
-for an acknowledgement or a silence. The last 100 000 are kept; older ones go. A client reads them
+for an acknowledgement or a silence, except an `updated` that changes only values: one that leaves the
+priority, condition, acknowledgement, keys, sender's text and DSC call as last kept. A value that moves every second
+would otherwise push out the rest of the history. The last 100 000 are kept; older ones go. A client reads them
 through `engine-api`, newest first, by time range, kind or alert id, at most 1000 in a page.
 
 **When it cannot save.** A caution `alerts.not-saved` says so once, with why, and ends when saving works
@@ -64,6 +66,7 @@ same way; the engine starts with no alerts and saves nothing until it is moved a
 12. **Given** a restored alert, **then** the engine's clock goes on from where it was, plus the time that
     the computer's clock says the engine was off and never less, so the alert's times are as long ago
     as they were.
+13. **Given** an alert whose values alone change, **then** the history gains no entry.
 
 ## Budgets
 
@@ -78,6 +81,7 @@ No new entry.
 | 7 to 9 | `engine` `tests/alerts_restart.rs` | integration |
 | 10, 11 | `database` `tests/alerts.rs`, `engine` `tests/alerts_restart.rs` | integration |
 | 12 | `engine` `tests/alerts_restart.rs` | integration |
+| 13 | `engine` `alert_log` tests | unit |
 
 
 ## Out of scope
