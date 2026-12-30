@@ -94,6 +94,9 @@ declaration alone. No test can tell that. The implementation adds to the definit
    kind or name, **then** it fails and says which.
 7. **Given** the declarations, **then** the committed files of `docs/reference/` and the committed
    schemas are what they generate.
+8. **Given** a number that a routing profile or a route check takes, **then** its unit, its limits and
+   Standard's value in each set of margins are declared once, and the document, its schema, the
+   shipped profile and the check read that declaration.
 
 ## Design
 
@@ -137,6 +140,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 | 5 | `crates/engine/tests/reference.rs` | integration |
 | 6 | `crates/engine/tests/binary.rs` | integration |
 | 7 | `engine::config::tests` | unit |
+| 8 | `route::profile::tests`, `route::check::tests` | unit |
 
 ## Out of scope
 
