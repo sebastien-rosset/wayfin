@@ -72,9 +72,9 @@ Not implemented: #915
 11. **Given** a computer whose system is not yet supported, **when** the watches are asked for, **then**
     the engine says why it cannot and everything else runs.
 
-## To measure before this is merged
+## Measured
 
-On a fēnix 8, with a Mac as the boat's computer:
+On a fēnix 8, with a Mac as the boat's computer, ashore. What needs the boat or a crew is #1032.
 
 | What | Result |
 | --- | --- |
@@ -91,6 +91,7 @@ None in `goals/budgets.toml` applies.
 
 ## Out of scope
 
+- Range, battery and three watches aboard: #1032.
 - Linux and Windows computers: #1021.
 - Raw 100 Hz samples while sailing. They stay in the activity file, if the crew saves one.
 - Showing crew activity, or a result in `engine-api`: as in SPEC-0212, these follow from what the
