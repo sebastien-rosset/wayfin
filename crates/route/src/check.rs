@@ -882,7 +882,7 @@ fn look(
 
     if limits.traffic_rules {
         let decided = fairways(features, &|f| around.decides(f.cell));
-        let port = port_side(&decided, &around.plane, a, b, limits.beam, limits.dangers);
+        let port = port_side(&decided, &around.plane, b, limits.beam, limits.dangers);
         if port.along {
             let kind = FindingKind::PortSideOfFairway;
             found.add(finding(kind, port.at, 0.0, None, false));

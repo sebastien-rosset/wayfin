@@ -7,6 +7,9 @@ use chart::plane::{Plane, Xy};
 use chart::query::{Stored, marks};
 use geodesy::Position;
 
+#[cfg(test)]
+mod tests;
+
 /// The most places that a leg is looked at along.
 const SAMPLES: f64 = 256.0;
 
@@ -161,21 +164,22 @@ impl Fairway {
                 let Some(plane) = plane_at(from) else {
                     continue;
                 };
-                let (a, b) = plane.edge(from, to);
-                let length = (b.x - a.x).hypot(b.y - a.y);
+                // The plane is at `from`, so that the edge runs from its origin.
+                let (_, end) = plane.edge(from, to);
+                let length = end.x.hypot(end.y);
                 if length <= 0.0 {
                     continue;
                 }
                 let way = Xy {
-                    x: (b.x - a.x) / length,
-                    y: (b.y - a.y) / length,
+                    x: end.x / length,
+                    y: end.y / length,
                 };
                 let count = (length / PLACES_EVERY).ceil().clamp(1.0, SAMPLES);
                 for number in 0..count as u32 {
                     let along = length * (f64::from(number) + 0.5) / count;
                     let on_edge = Xy {
-                        x: a.x + way.x * along,
-                        y: a.y + way.y * along,
+                        x: way.x * along,
+                        y: way.y * along,
                     };
                     // A metre in from the edge, on whichever side the fairway is.
                     for inward in [
@@ -217,31 +221,30 @@ fn plane_at(at: Point) -> Option<Plane> {
         .map(Plane::at)
 }
 
-/// How the leg from `a` to `b` on the plane runs along the fairways. A boat is on the starboard
+/// How the leg from the origin of the plane to `to` on it runs along the fairways. A boat is on the starboard
 /// side when all of its `beam` is. A fairway with less than `margin` and half the beam each side
 /// of its middle has no side.
 pub(crate) fn port_side(
     fairways: &[Fairway],
     plane: &Plane,
-    a: Xy,
-    b: Xy,
+    to: Xy,
     beam: f64,
     margin: f64,
 ) -> PortSide {
-    let length = (b.x - a.x).hypot(b.y - a.y);
+    let length = to.x.hypot(to.y);
     let mut found = PortSide::default();
     if length <= 0.0 || fairways.is_empty() {
         return found;
     }
-    let (from, to) = (plane.point(a), plane.point(b));
+    let (from, end) = (plane.point(Xy { x: 0.0, y: 0.0 }), plane.point(to));
     let near: Vec<&Fairway> = fairways
         .iter()
         .filter(|f| {
             f.may_meet(
-                from.longitude.min(to.longitude),
-                from.longitude.max(to.longitude),
-                from.latitude.min(to.latitude),
-                from.latitude.max(to.latitude),
+                from.longitude.min(end.longitude),
+                from.longitude.max(end.longitude),
+                from.latitude.min(end.latitude),
+                from.latitude.max(end.latitude),
             )
         })
         .collect();
@@ -249,8 +252,8 @@ pub(crate) fn port_side(
         return found;
     }
     let course = Xy {
-        x: (b.x - a.x) / length,
-        y: (b.y - a.y) / length,
+        x: to.x / length,
+        y: to.y / length,
     };
     let count = (length / EVERY).ceil().clamp(1.0, SAMPLES);
     let step = length / count;
@@ -258,8 +261,8 @@ pub(crate) fn port_side(
     for number in 0..count as u32 {
         let along = step * (f64::from(number) + 0.5);
         let at = Xy {
-            x: a.x + course.x * along,
-            y: a.y + course.y * along,
+            x: course.x * along,
+            y: course.y * along,
         };
         let port = near.iter().find_map(|fairway| {
             let (off, width) = fairway.off_middle(plane, at, course)?;

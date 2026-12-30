@@ -757,9 +757,9 @@ impl Water {
     ) -> f64 {
         let mut marks = self.built.sides.outside(from, to) as f64 * wrong_side;
         if !self.built.fairways.is_empty() {
-            let (plane, a) = (Plane::at(from), Xy { x: 0.0, y: 0.0 });
-            let b = plane.xy(point(to));
-            let port = port_side(&self.built.fairways, &plane, a, b, 2.0 * beside, margin);
+            let plane = Plane::at(from);
+            let to = plane.xy(point(to));
+            let port = port_side(&self.built.fairways, &plane, to, 2.0 * beside, margin);
             marks += FAIRWAY_PORT * port.metres;
         }
         if preference <= 0.0 || !self.built.index.has_dredged(below) {
