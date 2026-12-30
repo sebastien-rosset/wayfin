@@ -29,6 +29,7 @@ const LIMITS: CheckLimits = CheckLimits {
     traffic_rules: true,
     avoid_ship_channels: false,
     scheme_distance: None,
+    turbulence_detour: 0.0,
 };
 
 fn origin() -> Position {
@@ -823,6 +824,7 @@ fn the_lane_angle_says_what_is_noted_and_not_what_is_against() {
             traffic_rules: true,
             avoid_ship_channels: false,
             scheme_distance: None,
+            turbulence_detour: 0.0,
             ..LIMITS
         };
         let over = square(900.0, -100.0, 1100.0, 100.0);
@@ -875,6 +877,7 @@ fn a_cable_is_passed_on_its_charted_clearance_only_when_the_profile_says_so() {
             traffic_rules: true,
             avoid_ship_channels: false,
             scheme_distance: None,
+            turbulence_detour: 0.0,
             ..LIMITS
         };
         let points = line(&[origin(), at(2000.0, 0.0)]);
@@ -943,6 +946,7 @@ fn s101(number: u16) -> Code {
             131 => "restriction",
             117 => "orientationValue",
             36 => "categoryOfLateralMark",
+            69 => "categoryOfWaterTurbulence",
             _ => panic!("{number}"),
         }
         .into(),
@@ -1407,6 +1411,7 @@ fn a_scheme_far_off_is_noted_as_far_as_the_distance_to_keep() {
         let limits = CheckLimits {
             traffic_rules,
             scheme_distance: Some(3000.0),
+            turbulence_detour: 0.0,
             ..LIMITS
         };
         let chart = Chart(with([lane.attribute(117, "90")]));
@@ -1442,4 +1447,28 @@ fn a_thing_of_a_cell_with_no_zone_beside_the_leg_has_the_zone_stated_where_it_is
     };
     assert!(!land(1), "{:?}", found(1).findings);
     assert!(land(6));
+}
+
+// SPEC-0230, criteria 2, 3 and 8: turbulence within 500 m is found with its category and does not
+// block; with a detour of 0 nothing is said.
+#[test]
+fn water_turbulence_is_noted_and_never_blocks() {
+    let found = |north: f64, turbulence_detour: f64| {
+        let limits = CheckLimits {
+            turbulence_detour,
+            ..LIMITS
+        };
+        let things =
+            with([thing("B", Class::WaterTurbulence, point(1000.0, north)).attribute(69, "3")]);
+        check(&line(&[origin(), at(2000.0, 0.0)]), &limits, &Chart(things)).unwrap()
+    };
+    let near = found(490.0, 1.0);
+    assert!(near.clear, "{:?}", near.findings);
+    let [one] = near.findings.as_slice() else {
+        panic!("{:?}", near.findings);
+    };
+    assert_eq!(one.kind, FindingKind::Turbulence { category: Some(3) });
+    assert_eq!(one.cell.as_deref(), Some("B"));
+    assert!(found(510.0, 1.0).findings.is_empty());
+    assert!(found(490.0, 0.0).findings.is_empty());
 }
