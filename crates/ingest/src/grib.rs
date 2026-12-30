@@ -1,0 +1,184 @@
+//! Forecast fields from GRIB2 files (SPEC-0219).
+//!
+//! All input is untrusted. A file is refused as a whole or read; nothing panics.
+
+use geodesy::{Angle, Position};
+
+#[cfg(test)]
+mod tests;
+
+/// The largest number of points one field may hold: a global 0.1° grid has 6,483,600.
+pub const MAX_POINTS: usize = 6_500_000;
+/// The largest file that is read, in bytes.
+pub const MAX_FILE_BYTES: usize = 1 << 30;
+
+/// Limits on what is read. The default is what SPEC-0219 states.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    /// The size of a file, in bytes.
+    pub file_bytes: usize,
+    /// The number of points of one field.
+    pub points: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            file_bytes: MAX_FILE_BYTES,
+            points: MAX_POINTS,
+        }
+    }
+}
+
+/// Why a whole file is refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    /// The bytes are not a GRIB file.
+    NotGrib,
+    /// A GRIB edition 1 file.
+    Edition1,
+    /// The file ends early.
+    Truncated,
+    /// A length in the file does not fit what holds it, or a message does not end where it says.
+    BadLength,
+    /// A field has more points than the limit, or another number than its grid.
+    BadPointCount,
+    /// The file is larger than the limit.
+    TooLarge,
+    /// A field's content cannot be read.
+    Malformed,
+}
+
+/// Why one field is not read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Skip {
+    /// A quantity the engine does not read.
+    Quantity,
+    /// A quantity it reads, at another level.
+    Level,
+    /// A grid that is not a regular latitude and longitude grid.
+    Grid,
+    /// A product or a packing that is not read.
+    Product,
+    /// One wind component without the other for the same grid and time.
+    LoneWindComponent,
+}
+
+/// What a field's values are. SI units; directions in radians.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Quantity {
+    /// Wind towards the east at 10 m, m/s.
+    WindEastward,
+    /// Wind towards the north at 10 m, m/s.
+    WindNorthward,
+    /// Wind gust, m/s.
+    Gust,
+    /// Pressure at mean sea level, Pa.
+    Pressure,
+    /// Significant height of wind waves and swell together, m.
+    WaveHeight,
+    /// Direction the primary waves come from, radians.
+    PrimaryWaveDirection,
+    /// Mean direction the waves come from, radians.
+    MeanWaveDirection,
+    /// Primary wave mean period, s.
+    PrimaryWavePeriod,
+    /// Mean wave period, s.
+    MeanWavePeriod,
+    /// Peak wave period, s.
+    PeakWavePeriod,
+}
+
+/// Which run of which model a field is from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Identity {
+    /// Originating centre (GRIB2 common code table C-11).
+    pub centre: u16,
+    /// The centre's number for the model or generating process.
+    pub process: u8,
+    /// The run's reference time, seconds since 1970-01-01 UTC.
+    pub run: i64,
+    /// Ensemble member; `None` for a forecast that is not of an ensemble.
+    pub member: Option<u8>,
+}
+
+/// A regular latitude and longitude grid. Whatever order the file has, rows go from south to north
+/// and each row from west to east.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Grid {
+    /// Latitude of the southern row.
+    pub south: Angle,
+    /// Longitude of the western column, from -180° up to 180°.
+    pub west: Angle,
+    /// From one row to the next.
+    pub latitude_step: Angle,
+    /// From one column to the next, eastward.
+    pub longitude_step: Angle,
+    /// Rows.
+    pub rows: usize,
+    /// Columns.
+    pub columns: usize,
+}
+
+impl Grid {
+    /// The position of a point, or `None` outside the grid.
+    #[must_use]
+    pub fn position(&self, _row: usize, _column: usize) -> Option<Position> {
+        None
+    }
+}
+
+/// One quantity on one grid at one time.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Field {
+    /// Which run of which model.
+    pub identity: Identity,
+    /// What the values are.
+    pub quantity: Quantity,
+    /// The valid time, seconds since 1970-01-01 UTC; for an interval, its end.
+    pub valid: i64,
+    /// The start of the interval the value covers; `None` for a value at one time.
+    pub interval_start: Option<i64>,
+    /// Where the values are.
+    pub grid: Grid,
+    /// `rows * columns` values, row by row; `None` where the file has no value.
+    pub values: Vec<Option<f32>>,
+}
+
+/// A file whose framing was checked. Its fields are decoded one at a time.
+#[derive(Debug)]
+pub struct Forecast<'a> {
+    _bytes: &'a [u8],
+    skipped: Vec<(Skip, usize)>,
+}
+
+impl Forecast<'_> {
+    /// How many fields are not read, by reason. A reason appears once, and only if above zero.
+    #[must_use]
+    pub fn skipped(&self) -> &[(Skip, usize)] {
+        &self.skipped
+    }
+
+    /// The fields, decoded one at a time, in the order of the file.
+    pub fn fields(&self) -> impl Iterator<Item = Result<Field, Refusal>> + '_ {
+        std::iter::empty()
+    }
+}
+
+/// Checks a file and finds its fields, with the limits of SPEC-0219.
+///
+/// # Errors
+///
+/// Why the whole file is refused.
+pub fn read(bytes: &[u8]) -> Result<Forecast<'_>, Refusal> {
+    read_with(bytes, Limits::default())
+}
+
+/// [`read`] with other limits.
+///
+/// # Errors
+///
+/// Why the whole file is refused.
+pub fn read_with(_bytes: &[u8], _limits: Limits) -> Result<Forecast<'_>, Refusal> {
+    Err(Refusal::NotGrib)
+}
