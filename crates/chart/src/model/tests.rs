@@ -63,6 +63,7 @@ fn header() -> Header {
         scale: Value::Given(12_000),
         vertical_datum: Value::Given(16),
         sounding_datum: Value::Given(12),
+        signing: Default::default(),
     }
 }
 
@@ -377,4 +378,12 @@ fn an_edge_used_twice_by_one_feature_is_refused() {
         );
         assert_eq!(cell.unwrap_err().fault, Fault::Repeated);
     }
+}
+
+#[test]
+fn a_cell_keeps_who_signed_its_data() {
+    // SPEC-0213, criterion 11.
+    let mut cell = triangle(Vec::new()).unwrap();
+    cell.set_signing(Signing::Verified);
+    assert_eq!(cell.header().signing, Signing::Verified);
 }

@@ -44,6 +44,7 @@ fuzz_target!(|input: (f64, f64, f64, u8, &[u8], &[u8])| {
         scale: Value::Unknown,
         vertical_datum: Value::Unknown,
         sounding_datum: Value::Unknown,
+        signing: Default::default(),
     }];
     let answer = depth(position, Distance::from_metres(within), &[feature], &[]);
     assert!(answer.sources.iter().all(|s| s.distance.metres() <= within));
