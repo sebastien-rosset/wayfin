@@ -180,8 +180,8 @@ pub struct RoutingProblem {
     pub start: Position,
     /// Where it goes.
     pub goal: Position,
-    /// The boat.
-    pub boat: BoatDimensions,
+    /// The boat; `None` for the one of the `design.*` settings.
+    pub boat: Option<BoatDimensions>,
     /// The routing profile, or none for the shipped Standard.
     pub profile: Option<String>,
     /// When it is sailed.

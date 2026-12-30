@@ -538,7 +538,7 @@ fn a_route_is_checked_against_a_compiled_store() {
     );
     let check = |dir: &Dir, latitude| {
         open(dir)
-            .check_route(&leg(latitude), &boat, Some("test"), &RouteTiming::Any)
+            .check_route(&leg(latitude), Some(&boat), Some("test"), &RouteTiming::Any)
             .unwrap()
             .check
     };

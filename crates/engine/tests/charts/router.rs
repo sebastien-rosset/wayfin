@@ -9,11 +9,11 @@ fn problem(start: Position, goal: Position) -> RoutingProblem {
     RoutingProblem {
         start,
         goal,
-        boat: BoatDimensions {
+        boat: Some(BoatDimensions {
             draft: 2.0,
             air_draft: 15.0,
             beam: 4.0,
-        },
+        }),
         profile: None,
         timing: RouteTiming::Any,
     }
@@ -34,7 +34,7 @@ fn a_planned_route_passes_the_check_of_a_drawn_one() {
     assert!(route.points.len() > 2, "{route:?}");
     assert!(route.length.metres() > 1_100.0, "{route:?}");
     let drawn = charts
-        .check_route(&route.points, &asked.boat, None, &asked.timing)
+        .check_route(&route.points, asked.boat.as_ref(), None, &asked.timing)
         .unwrap();
     assert_eq!(drawn, route.checked);
     assert_eq!(
