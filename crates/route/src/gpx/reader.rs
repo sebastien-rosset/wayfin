@@ -265,11 +265,20 @@ impl Walk {
             (Some(Tag::Wpt | Tag::Rtept), "sym") => Tag::Sym,
             (Some(Tag::Wpt | Tag::Rte | Tag::Rtept), "type") => Tag::Type,
             (Some(Tag::Wpt | Tag::Rte | Tag::Rtept), "link") => {
-                self.fields().extras.links.push(Link {
-                    href: href.unwrap_or_default(),
-                    ..Link::default()
-                });
-                Tag::Link
+                // One that cannot be kept is not held at all: a file may have millions.
+                let href = href.unwrap_or_default();
+                if self.fields().extras.links.len() < extras::MAX_LINKS
+                    && extras::address_fits(&href)
+                {
+                    self.fields().extras.links.push(Link {
+                        href,
+                        ..Link::default()
+                    });
+                    Tag::Link
+                } else {
+                    self.document.dropped += 1;
+                    Tag::Other
+                }
             }
             // GPX 1.0 has one link, as two elements.
             (Some(Tag::Wpt | Tag::Rte | Tag::Rtept), "url") => Tag::Url,

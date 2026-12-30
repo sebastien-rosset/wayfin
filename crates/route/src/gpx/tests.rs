@@ -329,3 +329,37 @@ fn a_comment_that_is_too_long_is_left_out_and_counted() {
     assert_eq!(d.dropped, 3);
     assert!(d.skipped.is_empty());
 }
+
+#[test]
+fn a_comment_stays_a_comment_when_there_is_no_note() {
+    // SPEC-0103, criteria 6 and 15.
+    let mut waypoints =
+        read_body(r#"<wpt lat="1" lon="2"><name>w</name><cmt>x</cmt><desc></desc></wpt>"#)
+            .waypoints;
+    for _ in 0..2 {
+        let data = &waypoints[0].data;
+        assert_eq!((&*data.note, &*data.extras.comment), ("", "x"));
+        waypoints = read(write(&waypoints, &[]).as_bytes())
+            .expect("read")
+            .waypoints;
+    }
+}
+
+#[test]
+fn links_past_the_most_are_counted_and_do_not_change_those_kept() {
+    // SPEC-0103, criterion 16.
+    use crate::extras;
+    let kept = r#"<link href="a"><text>first</text></link>"#.repeat(extras::MAX_LINKS);
+    let more = r#"<link href="b"><text>later</text><type>t</type></link>"#.repeat(3);
+    let d = read_body(&format!(
+        r#"<wpt lat="1" lon="2"><link/>{kept}{more}</wpt>"#
+    ));
+    let links = &d.waypoints[0].data.extras.links;
+    assert_eq!(links.len(), extras::MAX_LINKS);
+    assert!(
+        links
+            .iter()
+            .all(|l| l.href == "a" && l.text == "first" && l.kind.is_empty())
+    );
+    assert_eq!(d.dropped, 4);
+}

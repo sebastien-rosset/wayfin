@@ -140,6 +140,10 @@ pub fn write(waypoints: &[Item<Waypoint>], routes: &[Item<Route>]) -> String {
         before_name(&mut out, extras);
         element(&mut out, "name", &item.data.name);
         element(&mut out, "cmt", &extras.comment);
+        // With no description a comment would be read as the note.
+        if item.data.note.is_empty() && !extras.comment.is_empty() {
+            out.push_str("<desc></desc>");
+        }
         element(&mut out, "desc", &item.data.note);
         links(&mut out, &extras.links);
         element(&mut out, "sym", &extras.symbol);

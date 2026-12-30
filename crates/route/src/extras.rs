@@ -13,11 +13,13 @@ fn fits(text: &str, most: usize) -> bool {
     text.chars().count() <= most && writable(text)
 }
 
+/// Whether a link may have this address.
+pub(crate) fn address_fits(href: &str) -> bool {
+    !href.trim().is_empty() && fits(href, MAX_HREF)
+}
+
 fn link_fits(link: &Link) -> bool {
-    !link.href.trim().is_empty()
-        && fits(&link.href, MAX_HREF)
-        && fits(&link.text, MAX_NAME)
-        && fits(&link.kind, MAX_NAME)
+    address_fits(&link.href) && fits(&link.text, MAX_NAME) && fits(&link.kind, MAX_NAME)
 }
 
 /// Leaves out every field that may not be saved and says how many were.
