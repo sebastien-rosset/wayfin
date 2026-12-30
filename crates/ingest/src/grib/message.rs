@@ -1,8 +1,8 @@
 //! The framing and the headers of GRIB2 messages. Every length is checked against the bytes that
 //! are there before anything is read with it (ADR-0046).
 
-use super::decode::{Packed, Packing, Raster, Scan};
-use super::{Grid, Identity, Limits, Quantity, Refusal, Skip};
+use super::decode::{Packed, Packing, Raster, Scan, supported};
+use super::{Grid, Identity, Limits, Quantity, Refusal, Skip, Statistic};
 use geodesy::Angle;
 
 /// What a file holds.
@@ -118,8 +118,21 @@ struct State<'a> {
     raster: Option<Raster>,
     product: Option<Result<Product, Skip>>,
     representation: Option<&'a [u8]>,
-    bitmap: Option<&'a [u8]>,
-    previous_bitmap: Option<&'a [u8]>,
+    bitmap: Option<Bitmap<'a>>,
+    previous_bitmap: Option<Bitmap<'a>>,
+}
+
+/// The bitmap that applies to a field, with its points counted once: several fields can use one.
+#[derive(Clone, Copy)]
+enum Bitmap<'a> {
+    /// Section 6, whole, the number of points it covers and of those it keeps.
+    Here {
+        section: &'a [u8],
+        points: usize,
+        present: usize,
+    },
+    /// One that the centre defines elsewhere.
+    Elsewhere,
 }
 
 fn read_message<'a>(
@@ -167,15 +180,27 @@ fn read_message<'a>(
                     if bytes.len() != 6 + points.div_ceil(8) {
                         return Err(Refusal::BadLength);
                     }
-                    state.bitmap = Some(bytes);
-                    state.previous_bitmap = Some(bytes);
+                    // Bits past the last point are padding.
+                    let present = bytes[6..]
+                        .iter()
+                        .enumerate()
+                        .map(|(at, byte)| {
+                            let kept = (points - at * 8).min(8);
+                            (byte.checked_shr(8 - kept as u32).unwrap_or(0)).count_ones() as usize
+                        })
+                        .sum();
+                    state.bitmap = Some(Bitmap::Here {
+                        section: bytes,
+                        points,
+                        present,
+                    });
+                    state.previous_bitmap = state.bitmap;
                 }
                 254 => {
                     state.bitmap = Some(state.previous_bitmap.ok_or(Refusal::Malformed)?);
                 }
                 255 => state.bitmap = None,
-                // A bitmap that the centre defines elsewhere.
-                _ => state.bitmap = Some(&[]),
+                _ => state.bitmap = Some(Bitmap::Elsewhere),
             },
             7 => field(&state, bytes, contents)?,
             _ => {}
@@ -296,8 +321,9 @@ struct Product {
     member: Option<u8>,
     /// Seconds from the reference time to the value, or to the start of its interval.
     forecast: i64,
-    /// The end of the interval, in Unix seconds.
+    /// The end of the interval, in Unix seconds, and what the value says of it.
     end: Option<i64>,
+    statistic: Option<Statistic>,
 }
 
 fn product(discipline: u8, section: Section<'_>) -> Result<Result<Product, Skip>, Refusal> {
@@ -350,12 +376,23 @@ fn product(discipline: u8, section: Section<'_>) -> Result<Result<Product, Skip>
         // Months, years and longer have no fixed length.
         _ => return Ok(Err(Skip::Product)),
     };
+    // Octet of the statistic, after the end of the interval: the number of time ranges (1), the
+    // number of missing values (4), then the first range (code table 4.10).
+    let statistic = match end_at.map(|at| section.u8(at + 12)).transpose()? {
+        None => None,
+        Some(0) => Some(Statistic::Average),
+        Some(2) => Some(Statistic::Maximum),
+        Some(3) => Some(Statistic::Minimum),
+        // Accumulations, differences and the rest are not what these quantities are.
+        Some(_) => return Ok(Err(Skip::Product)),
+    };
     Ok(Ok(Product {
         quantity,
         process: section.u8(13)?,
         member: member_at.map(|at| section.u8(at)).transpose()?,
         forecast: section.signed(18)? * unit,
         end: end_at.map(|at| date_time(section, at)).transpose()?,
+        statistic,
     }))
 }
 
@@ -376,19 +413,20 @@ fn field<'a>(
     let section = Section(representation);
     let encoded = usize::try_from(section.u32(5)?).map_err(|_| Refusal::BadPointCount)?;
     let template = section.u16(9)?;
-    let elsewhere = state.bitmap.is_some_and(<[u8]>::is_empty);
     // With a bitmap, section 5 counts the points that have a value.
-    let present = match state.bitmap {
-        Some(bitmap) if !elsewhere => {
-            let bits = bitmap.get(6..).ok_or(Refusal::Malformed)?;
-            if bits.len() != points.div_ceil(8) {
+    let (bitmap, present, elsewhere) = match state.bitmap {
+        Some(Bitmap::Here {
+            section,
+            points: covered,
+            present,
+        }) => {
+            if covered != points {
                 return Err(Refusal::BadPointCount);
             }
-            (0..points)
-                .filter(|&at| bits[at / 8] & (0x80 >> (at % 8)) != 0)
-                .count()
+            (Some(section), present, false)
         }
-        _ => points,
+        Some(Bitmap::Elsewhere) => (None, points, true),
+        None => (None, points, false),
     };
     if !elsewhere && encoded != present {
         return Err(Refusal::BadPointCount);
@@ -405,6 +443,7 @@ fn field<'a>(
         return Ok(());
     };
     let packing = Packing::of(template);
+    let packing = packing.filter(|&packing| supported(packing, representation));
     let (Some(packing), false) = (packing, elsewhere) else {
         contents.skipped.add(Skip::Product, 1);
         return Ok(());
@@ -420,11 +459,12 @@ fn field<'a>(
         quantity: product.quantity,
         valid: product.end.unwrap_or(start),
         interval_start: product.end.map(|_| start),
+        statistic: product.statistic,
         raster,
         packing,
         encoded,
         representation,
-        bitmap: state.bitmap,
+        bitmap,
         data,
     });
     Ok(())

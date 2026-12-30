@@ -8,3 +8,5 @@ mod reading;
 mod skipping;
 /// The `*.expected` parser and the GRIB2 byte editing the other modules use.
 mod support;
+/// Variants of the encodings, dates, grids and framing.
+mod variants;

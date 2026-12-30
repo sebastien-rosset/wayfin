@@ -95,6 +95,17 @@ pub enum Quantity {
     PeakWavePeriod,
 }
 
+/// What a value over an interval says of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Statistic {
+    /// The mean over the interval.
+    Average,
+    /// The largest value in it, as for a gust.
+    Maximum,
+    /// The smallest value in it.
+    Minimum,
+}
+
 /// Which run of which model a field is from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Identity {
@@ -153,6 +164,8 @@ pub struct Field {
     pub valid: i64,
     /// The start of the interval the value covers; `None` for a value at one time.
     pub interval_start: Option<i64>,
+    /// What the value says of its interval; `None` for a value at one time.
+    pub statistic: Option<Statistic>,
     /// Where the values are.
     pub grid: Grid,
     /// `rows * columns` values, row by row; `None` where the file has no value.
@@ -174,6 +187,9 @@ impl Forecast<'_> {
     }
 
     /// The fields, decoded one at a time, in the order of the file.
+    ///
+    /// A field whose data cannot be decoded gives an error. The file is then refused: keep nothing
+    /// of it, also not the fields decoded before.
     pub fn fields(&self) -> impl Iterator<Item = Result<Field, Refusal>> + '_ {
         self.fields.iter().map(Packed::decode)
     }
