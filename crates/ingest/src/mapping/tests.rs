@@ -128,6 +128,17 @@ const INTEGRITY: &str = "navigation.gnss.integrity";
 const VDOP: &str = "navigation.gnss.verticalDilution";
 const DIMENSION: &str = "navigation.gnss.fixDimension";
 
+const ST_DEPTH: &str = "STALK,00,02,00,64,00";
+const ST_ANGLE: &str = "STALK,10,01,00,50";
+const ST_WIND: &str = "STALK,11,01,0C,05";
+const ST_STW: &str = "STALK,20,01,41,00";
+const ST_LOGS: &str = "STALK,25,04,39,30,10,27,00";
+const ST_WATER: &str = "STALK,27,01,2C,01";
+const ST_SOG: &str = "STALK,52,01,41,00";
+const ST_COG: &str = "STALK,53,E0,05";
+const ST_PILOT: &str = "STALK,84,56,0A,00,00,00,FE,00,00";
+const ST_VARIATION: &str = "STALK,99,00,05";
+
 /// One row of the spec's table and what it reads in an example.
 struct Case {
     body: &'static str,
@@ -196,6 +207,19 @@ fn cases() -> Vec<Case> {
         case(SKPDPT, "environment.depth.surfaceToTransducer", 5, 2, &[1], Num(1.0)),
         case(SKPDPT_KEEL, "environment.depth.belowKeel", 5, 3, &[0, 1], Num(1.5)),
         case(SKPDPT_KEEL, "environment.depth.transducerToKeel", 5, 2, &[1], Num(1.0)),
+        // SeaTalk datagrams (SPEC-0215, criterion 3).
+        case(ST_DEPTH, "environment.depth.belowTransducer", 5, 4, &[3, 4], Num(10.0 * 0.3048)),
+        case(ST_ANGLE, "environment.wind.angleApparent", 2, 3, &[2, 3], Num(40.0 * DEG)),
+        case(ST_WIND, "environment.wind.speedApparent", 2, 3, &[2, 3], Num(12.5 * KN)),
+        case(ST_STW, "navigation.speedThroughWater", 2, 3, &[2, 3], Num(6.5 * KN)),
+        case(ST_LOGS, "navigation.log", 30, 2, &[2, 3], Num(1234.5 * 1852.0)),
+        case(ST_LOGS, "navigation.trip.log", 30, 2, &[4, 5], Num(100.0 * 1852.0)),
+        case(ST_WATER, "environment.water.temperature", 60, 4, &[2, 3], Num(293.15)),
+        case(ST_SOG, "navigation.speedOverGround", 5, 4, &[2, 3], Num(6.5 * KN)),
+        case(ST_COG, "navigation.courseOverGroundMagnetic", 5, 2, &[2], Num(191.5 * DEG)),
+        case(ST_PILOT, "navigation.headingMagnetic", 2, 4, &[2], Num(111.0 * DEG)),
+        case(ST_PILOT, "steering.rudderAngle", 2, 2, &[6], Num(-2.0 * DEG)),
+        case(ST_VARIATION, "navigation.magneticVariation", 5, 3, &[2], Num(-5.0 * DEG)),
         case(PNKEP_SPEED, "performance.targetSpeed", 5, 1, &[1, 3], Num(8.3 * KN)),
         case(PNKEP_TACK, "performance.tackMagnetic", 5, 1, &[1], Num(344.4 * DEG)),
         case(PNKEP_ANGLE, "performance.targetAngle", 5, 1, &[1], Num(152.0 * DEG)),
@@ -554,10 +578,11 @@ fn the_table_is_well_formed() {
         );
         // A supported type may reject an empty sentence, but it is never `Unsupported`.
         // A proprietary name is what follows the P of its address.
-        let talker = if PROPRIETARY.contains(&row.sentence) {
-            "P"
-        } else {
-            "GP"
+        let talker = match row.sentence {
+            name if PROPRIETARY.contains(&name) => "P",
+            // Only the converter's address carries SeaTalk (SPEC-0215).
+            "ALK" => "ST",
+            _ => "GP",
         };
         let body = format!("{talker}{},", row.sentence);
         let parsed = parse(&format!("${body}*{:02X}", checksum(&body)));
@@ -1783,6 +1808,7 @@ fn is_mapped(sentence: &Sentence) -> bool {
         | Sentence::Mta(_)
         | Sentence::Vwt(_)
         | Sentence::Vdr(_)
+        | Sentence::SeaTalk(_)
         | Sentence::Xdr(_)
         | Sentence::Gst(_)
         | Sentence::Pgrme(_)

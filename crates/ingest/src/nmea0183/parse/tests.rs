@@ -1531,6 +1531,7 @@ fn with_talker(sentence: &Sentence, talker: Talker) -> Sentence {
         | Sentence::Pgrmz(_)
         | Sentence::Pashr(_)
         | Sentence::Pgrmm(_)
+        | Sentence::SeaTalk(_)
         | Sentence::Pnkep01(_)
         | Sentence::Pnkep02(_)
         | Sentence::Pnkep03(_)
@@ -11131,6 +11132,7 @@ mod alert;
 mod loran;
 mod older;
 mod radio;
+mod seatalk;
 mod steering;
 mod trawl;
 mod vendor;
