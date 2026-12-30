@@ -127,20 +127,28 @@ fn write(change: &Transaction<'_>, line: &TrackRows<'_>, part: &[Part<'_>]) -> R
     Ok(())
 }
 
-/// Adds a track, calling `between` with the number of points written so far after each part but the
+/// Adds a track, under the id asked for or a new one, calling `between` with the number of points written so far after each part but the
 /// last, when the database is free.
 pub(super) fn add(
     connection: &mut Connection,
     data: &Path,
     track: &Track,
+    id: Option<Id>,
     between: &mut dyn FnMut(u64),
 ) -> Result<Id, Failure> {
     let working = working(data)?;
-    let id = new_id(connection)?;
-    let added = add_parts(connection, &id, track, between);
-    if added.is_err() {
+    let id = match id {
+        Some(id) => id,
+        None => new_id(connection)?,
+    };
+    let mut row = None;
+    let added = add_parts(connection, &id, track, &mut row, between);
+    // Only the row that this add made: another add may be writing one under the same id.
+    if added.is_err()
+        && let Some(n) = row
+    {
         // What cannot be removed now is removed later.
-        let _ = discard(connection, &id);
+        let _ = discard(connection, &id, n);
     }
     drop(working);
     added.map(|()| id)
@@ -150,10 +158,10 @@ fn add_parts(
     connection: &mut Connection,
     id: &Id,
     track: &Track,
+    row: &mut Option<i64>,
     between: &mut dyn FnMut(u64),
 ) -> Result<(), Failure> {
     let mut parts = parts(track).peekable();
-    let mut n = None;
     let mut written = 0;
     loop {
         // Worked out before the database is held.
@@ -168,17 +176,19 @@ fn add_parts(
             }
         }
         let last = parts.peek().is_none();
-        store::change(connection, |change| -> Result<_, Failure> {
-            let n = match n {
+        let n = store::change(connection, |change| -> Result<_, Failure> {
+            let n = match *row {
                 Some(n) => n,
-                None => *n.insert(insert_track(change, id, &track.name, false, false)?),
+                None => insert_track(change, id, &track.name, false, false)?,
             };
             write(change, &TrackRows::new(id.as_str(), n), &part)?;
             if last {
                 change.execute("UPDATE track SET whole = 1 WHERE n = ?1", [n])?;
             }
-            Ok(())
+            Ok(n)
         })?;
+        // Kept once the change that made it is in.
+        *row = Some(n);
         if last {
             return Ok(());
         }
@@ -234,18 +244,8 @@ fn remove(
 }
 
 /// Takes away what an add that failed had written.
-fn discard(connection: &mut Connection, id: &Id) -> Result<(), Failure> {
-    let found: Option<i64> = connection
-        .query_row(
-            "SELECT n FROM track WHERE id = ?1 AND NOT whole",
-            [id.as_str()],
-            |row| row.get(0),
-        )
-        .optional()?;
-    match found {
-        Some(n) => remove(connection, &TrackRows::new(id.as_str(), n), &mut |_| true),
-        None => Ok(()),
-    }
+fn discard(connection: &mut Connection, id: &Id, n: i64) -> Result<(), Failure> {
+    remove(connection, &TrackRows::new(id.as_str(), n), &mut |_| true)
 }
 
 /// Deletes the track with the id, if there is one, and says whether there was. It is deleted from

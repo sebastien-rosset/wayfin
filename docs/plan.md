@@ -111,7 +111,7 @@ Two of these are hard to reverse, so they are settled first: the core language a
 | Plugin interface | WebAssembly components on WASI 0.3 (WIT, Wasmtime in a separate host process) plus out-of-process native providers | A stable C ABI; scripting with Lua or Python | Sandboxed, language-neutral, one binary for every platform, versioned interfaces. |
 | User data | SQLite with an operation log and hybrid logical clocks | XML files; a full CRDT library | Undo and redo, LAN sync between helm and nav station, and safe crash recovery. |
 | Licence | MPL-2.0 for the engine and heads; Apache-2.0 for the plugin SDK and WIT files | GPL-2.0-or-later; GPL-3.0 | Keeps iOS App Store distribution and commercial chart providers viable. Requires writing the code from scratch, never copying GPL code (ADR-0001). |
-| Time and gridded data | Engine-wide time model plus a chunked environment store (area × time × parameter, 16-bit floats, in SQLite) | Keep GRIB files and decode on demand; Zarr on disk; time handled per plugin | Decoding once makes scrubbing a GPU uniform change. One sampling interface serves rendering, dashboards and routing. |
+| Time and gridded data | Engine-wide time model plus a chunked environment store (area × time × parameter, 16-bit scaled integers, in SQLite) | Keep GRIB files and decode on demand; Zarr on disk; time handled per plugin | Decoding once makes scrubbing a GPU uniform change. One sampling interface serves rendering, dashboards and routing. |
 | Routing optimiser | Native isochrone search on a time-dependent grid with chart masks, then local refinement and a vector route check | A routing plugin; external routing services | Proven method, works offline, parallelises well, and uses the same chart and weather data as the display. |
 | Derived values and alarm rules | CEL expressions over Signal K paths | Lua; JavaScript; a custom mini-language | Typed, sandboxed, not Turing-complete and fast to evaluate, so users can’t write a rule that hangs the alarm engine. |
 | Dashboard model | Declarative layout documents rendered by each head from one widget library | Per-head code; web dashboards (KIP-style) only | The same layout runs on the Pi, desktop and phone, syncs between them, and plugin widgets look native. |
@@ -226,7 +226,7 @@ Time is part of the engine’s core, not a feature of one plugin. Every layer an
 
 ### Environment store
 
-Gridded data is decoded once, on download, into a chunked store: tiles by area × time × parameter, stored as 16-bit floats in SQLite. Chunks are sized to upload straight to the GPU as texture slices.
+Gridded data is decoded once, on download, into a chunked store: tiles by area × time × parameter, stored as 16-bit scaled integers in SQLite. Chunks are sized to upload straight to the GPU as texture slices.
 
 - **Inputs:** GRIB 1 and 2 (pure-Rust decoder), NetCDF for currents and climatology, tide and current harmonics, and S-104 water levels and S-111 surface currents (HDF5).
 - **Wind and currents interpolate as vectors** (u and v), not as speed and direction, so direction never “spins” between steps.

@@ -51,10 +51,17 @@ class Sdk(unittest.TestCase):
     def test_devices_of_garmins_own_manager_are_left_alone(self):
         (self.home / ".Garmin/ConnectIQ/Devices/fenix847mm").mkdir(parents=True)
         own = self.home / "Library/Application Support/Garmin/ConnectIQ/Devices"
-        own.mkdir(parents=True)
+        (own / "venu").mkdir(parents=True)
         garmin.link_devices(self.home, "darwin")
         self.assertFalse(own.is_symlink())
-        self.assertEqual(list(own.iterdir()), [])
+        self.assertEqual([p.name for p in own.iterdir()], ["venu"])
+
+    def test_an_empty_folder_the_simulator_made_is_replaced(self):
+        (self.home / ".Garmin/ConnectIQ/Fonts/Roboto").mkdir(parents=True)
+        wanted = self.home / "Library/Application Support/Garmin/ConnectIQ/Fonts"
+        wanted.mkdir(parents=True)
+        garmin.link_devices(self.home, "darwin")
+        self.assertTrue((wanted / "Roboto").is_dir())
 
     def test_no_sdk_and_a_wrong_one_are_said(self):
         with self.assertRaises(garmin.Problem):
@@ -99,7 +106,7 @@ class Sdk(unittest.TestCase):
             garmin.run("test", garmin.DEVICE, env, self.home, "linux", execute=failing)
         self.assertEqual(len(calls), 1)
 
-    def simulator(self, reports, status=0):
+    def simulator(self, reports, status=0, kind="test"):
         """Runs the tests against a monkeydo that prints `reports` in turn."""
         left, started = list(reports), []
 
@@ -108,7 +115,7 @@ class Sdk(unittest.TestCase):
             code = status if command[0].endswith("monkeydo") else 0
             return types.SimpleNamespace(returncode=code, stdout=out, stderr="")
 
-        garmin.run("test", garmin.DEVICE, {"CONNECTIQ_SDK": str(self.sdk)}, self.home, "linux",
+        garmin.run(kind, garmin.DEVICE, {"CONNECTIQ_SDK": str(self.sdk)}, self.home, "linux",
                    execute=execute, start=started.append, wait=lambda _: None)
         return left, started
 
@@ -131,6 +138,19 @@ class Sdk(unittest.TestCase):
     def test_a_simulator_that_never_answers_fails(self):
         with self.assertRaises(garmin.Problem):
             self.simulator([""] * garmin.TRIES)
+
+    def test_run_starts_the_simulator_when_none_answers(self):
+        left, started = self.simulator(["Unable to connect to simulator.\n", ""], kind="run")
+        self.assertEqual(started, [[str(self.sdk / "bin" / "connectiq")]])
+        self.assertEqual(left, [])
+
+    def test_run_uses_a_simulator_that_is_running(self):
+        _, started = self.simulator([""], kind="run")
+        self.assertEqual(started, [])
+
+    def test_run_gives_up_on_a_simulator_that_never_answers(self):
+        with self.assertRaises(garmin.Problem):
+            self.simulator(["Unable to connect to simulator.\n"] * garmin.TRIES, kind="run")
 
     def test_an_unknown_device_is_refused(self):
         env = {"CONNECTIQ_SDK": str(self.sdk)}
