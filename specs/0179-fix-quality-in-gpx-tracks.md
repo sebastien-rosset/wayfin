@@ -1,9 +1,9 @@
-# SPEC-0179: The quality of a fix in GPX tracks
+# SPEC-0179: The quality of a fix and the boat's values in GPX tracks
 
 - **Charter job:** Review
 - **Owner:** product owner
 - **Decision records:** ADR-0032, ADR-0013, ADR-0014, ADR-0027, ADR-0030
-- **Issues:** #477
+- **Issues:** #477, #386
 - **Builds on:** SPEC-0166 (the saved track), SPEC-0167 (values with the track), SPEC-0063 (the fix
   follows the position), SPEC-0031, SPEC-0064
 
@@ -56,6 +56,29 @@ An element with no value in that moment is left out. So is a value that GPX cann
 count that is not whole or is below 0, or a station above 1023. Nothing is written as zero in place of a
 missing value, or taken from another moment.
 
+## The boat's values
+
+GPX 1.1 has no element for the boat's motion, depth and wind, so they go in the point's `extensions`,
+from the same moment and the same selected sources as the elements above. Garmin's
+`TrackPointExtension` v2 is used for what it holds, since other tools read it; the rest are elements of
+our namespace `urn:x-marine:gpx:1`.
+
+| Element | From | Written as |
+| --- | --- | --- |
+| `gpxtpx:atemp` | `environment.outside.temperature` | degrees Celsius, to 0.1 |
+| `gpxtpx:wtemp` | `environment.water.temperature` | degrees Celsius, to 0.1 |
+| `gpxtpx:depth` | `environment.depth.belowTransducer` | metres below the transducer, to 0.01 |
+| `gpxtpx:speed` | `navigation.speedOverGround` | m/s, to 0.01 |
+| `gpxtpx:course` | `navigation.courseOverGroundTrue` | degrees true, 0 up to 360, to 0.1 |
+| `x:speedThroughWater` | `navigation.speedThroughWater` | m/s, to 0.01 |
+| `x:headingTrue`, `x:headingMagnetic` | `navigation.headingTrue`, `headingMagnetic` | degrees, 0 up to 360, to 0.1 |
+| `x:apparentWindSpeed`, `x:trueWindSpeed` | `environment.wind.speedApparent`, `speedTrue` | m/s, to 0.01 |
+| `x:apparentWindAngle`, `x:trueWindAngle` | `environment.wind.angleApparent`, `angleTrueWater` | degrees off the bow, -180 to 180, positive to starboard, to 0.1 |
+| `x:crossTrackError` | `navigation.courseRhumbline.crossTrackError` (a course another device sends) | metres, positive to starboard of the track, to 0.01 |
+
+A value that is missing, not finite, or a negative speed or depth is left out, and a point with none has
+no `extensions`.
+
 ## Acceptance criteria
 
 1. **Given** a GSA with a fix mode of 3, **then** `verticalDilution` is its VDOP and `fixDimension` is `3D`;
@@ -77,6 +100,12 @@ missing value, or taken from another moment.
 10. **Given** no `values.db`, or one that cannot be read for any reason, **then** the track is exported with positions and
     times.
 11. **Given** a part of a track (`--from`, `--to`), **then** its points have the same elements.
+12. **Given** a moment with every value of the table of the boat's values, **then** the point's
+    `extensions` has each, Garmin's first and in its order, converted as said.
+13. **Given** a moment with some of them, **then** only those are written, and with none the point has no
+    `extensions`. A value of a source that was not selected is not written.
+14. **Given** a value that cannot be written (not finite, a negative speed or depth), **then** it is left
+    out and the document is valid.
 
 ## Budgets
 
@@ -91,14 +120,24 @@ No UI.
 
 ## Out of scope
 
-- Speed, course, depth and other values in `<extensions>`: #386. RTK fixed against float has no word in
-  GPX 1.1 and belongs there too.
 - Satellites in view and error figures: #255.
 - Keeping these fields of an imported file: #396.
 
 ## Decisions
 
 Ordered by cost of changing later. Merging accepts them as written.
+
+The extensions:
+
+- **Depth is below the transducer,** which every sounder gives. Garmin's schema does not say from where
+  depth is measured, so another tool may take it as water depth, which is deeper by the transducer's own
+  depth. Alternative: below the surface when known, which changes meaning from one boat to the next.
+- **Cross-track error is only that of a course another device sends,** the one the engine keeps
+  (SPEC-0167). The active course's own is not kept.
+- **RTK fixed against float is not written.** It is a word of `methodQuality`, and no tool would read an
+  element of ours for it.
+
+The fix:
 
 1. **Vertical dilution and 2D or 3D are kept**, as two new paths. Signal K has no path for either, so the
    names are ours, beside its `horizontalDilution`. Alternative: leave out `vdop`, and never write `2d` or
@@ -113,8 +152,9 @@ Ordered by cost of changing later. Merging accepts them as written.
    back until the file is repaired. Cost if wrong: one error passed on.
 4. **A plain fix of unknown dimension has no `fix`.** Alternative: write `3d`, which is usual at sea and
    would be a claim no receiver made. Cost if wrong: one row of the table.
-5. **No setting.** The elements are standard, small and left out when unknown. A file grows from about 90
-   to about 300 bytes a point. Alternative: ask for them on each export. Cost if wrong: an option added.
+5. **No setting.** The elements are small and left out when unknown. A file grows from about 90 bytes a
+   point to about 300 with the fix, and to about 1,000 with every one of the boat's values. Alternative:
+   ask for them on each export. Cost if wrong: an option added.
 
 ## Tests
 
@@ -123,9 +163,13 @@ Ordered by cost of changing later. Merging accepts them as written.
 | 1, 2 | `ingest::mapping::tests`, `ingest::mapping::n2k::tests` | unit |
 | 3 | `ingest::mapping::tests::every_gnss_path_follows` | unit |
 | 4, 6, 7, 9 | `route::gpx::tests::point_fix` | unit, property |
+| 12 to 14 | `route::gpx::tests::point_values` | unit |
 | 4, 5, 7, 8, 10, 11 | `crates/database/tests/gpx_fix.rs` | unit (temporary directory) |
 
 ## Sources
 
 GPX 1.1 schema, `wptType` (element order, `fixType`, `degreesType`, `dgpsStationType`):
 <https://www.topografix.com/GPX/1/1/>.
+
+Garmin's `TrackPointExtension` v2 schema (element order and units):
+<https://www8.garmin.com/xmlschemas/TrackPointExtensionv2.xsd>.
