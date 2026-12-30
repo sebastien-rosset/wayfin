@@ -61,7 +61,8 @@ unknown; one that is not written is absent. Codes are those of S-57 Appendix A.
 | SIGPER | period, seconds |
 | HEIGHT | metres |
 | VALNMR | nominal range, metres (written in nautical miles) |
-| SECTR1, SECTR2, ORIENT | angle |
+| ORIENT | angle |
+| SECTR1, SECTR2 | angle, of each sector (SPEC-0210) |
 
 ## Depth at a place
 

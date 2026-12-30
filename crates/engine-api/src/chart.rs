@@ -292,6 +292,29 @@ pub enum ChartShape {
     Area(Vec<Vec<Position>>),
 }
 
+/// One sector of a light, as charted. Codes are those of S-57 Appendix A.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LightSector {
+    /// Where it starts (SECTR1).
+    pub from: ChartValue<Angle>,
+    /// Where it ends (SECTR2).
+    pub to: ChartValue<Angle>,
+    /// Its colours (COLOUR).
+    pub colours: ChartValue<Vec<u8>>,
+    /// When it is seen (LITVIS).
+    pub visibility: ChartValue<Vec<u8>>,
+    /// Its nominal range (VALNMR).
+    pub range: ChartValue<Distance>,
+    /// Its orientation (ORIENT).
+    pub orientation: ChartValue<Angle>,
+    /// Its rhythm (LITCHR).
+    pub characteristic: ChartValue<u8>,
+    /// Its group of flashes (SIGGRP).
+    pub group: ChartValue<String>,
+    /// Its period in seconds (SIGPER).
+    pub period: ChartValue<f64>,
+}
+
 /// What a mark or a light shows, as charted. Codes are those of S-57 Appendix A.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Marks {
@@ -323,10 +346,9 @@ pub struct Marks {
     pub height: ChartValue<f64>,
     /// Its nominal range (VALNMR).
     pub range: ChartValue<Distance>,
-    /// Where its sector starts (SECTR1).
-    pub sector_from: ChartValue<Angle>,
-    /// Where its sector ends (SECTR2).
-    pub sector_to: ChartValue<Angle>,
+    /// Its sectors, in the order written (SPEC-0210). The other values of a light with sectors
+    /// tell of the first.
+    pub sectors: Vec<LightSector>,
     /// Its orientation (ORIENT).
     pub orientation: ChartValue<Angle>,
 }

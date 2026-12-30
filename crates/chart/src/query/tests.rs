@@ -454,8 +454,12 @@ fn marks_and_lights_are_typed() {
     assert_eq!(marks.visibility, Value::Given(vec![3]));
     assert_eq!(marks.height, Value::Given(12.0));
     assert_eq!(marks.range, Value::Given(Distance::from_metres(3_704.0)));
-    assert_eq!(marks.sector_from, Value::Given(Angle::from_degrees(10.0)));
-    assert_eq!(marks.sector_to, Value::Given(Angle::from_degrees(95.5)));
+    assert_eq!(marks.sectors.len(), 1);
+    assert_eq!(
+        marks.sectors[0].from,
+        Value::Given(Angle::from_degrees(10.0))
+    );
+    assert_eq!(marks.sectors[0].to, Value::Given(Angle::from_degrees(95.5)));
     assert_eq!(marks.orientation, Value::Given(Angle::from_degrees(270.0)));
 }
 
@@ -475,7 +479,8 @@ fn an_empty_unreadable_or_missing_mark_value() {
     assert_eq!(marks.buoy_shape, Value::Unknown);
     assert_eq!(marks.period, Value::Unknown);
     assert_eq!(marks.range, Value::Unknown);
-    assert_eq!(marks.sector_from, Value::Unknown);
+    assert_eq!(marks.sectors[0].from, Value::Unknown);
+    assert_eq!(marks.sectors[0].to, Value::Absent);
     assert_eq!(marks.lateral, Value::Absent);
     assert_eq!(marks.height, Value::Absent);
 }
@@ -605,8 +610,12 @@ fn every_mark_value_can_be_absent_empty_or_unreadable() {
             read.visibility == Value::Unknown,
             read.height == Value::Unknown,
             read.range == Value::Unknown,
-            read.sector_from == Value::Unknown,
-            read.sector_to == Value::Unknown,
+            read.sectors
+                .first()
+                .is_some_and(|sector| sector.from == Value::Unknown),
+            read.sectors
+                .first()
+                .is_some_and(|sector| sector.to == Value::Unknown),
             read.orientation == Value::Unknown,
         ]
     };
@@ -730,6 +739,112 @@ fn marks_of_an_s57_feature_are_read_by_number() {
     ];
     let marks = marks(&written);
     assert_eq!(marks.visibility, Value::Given(vec![3]));
-    assert_eq!(marks.sector_from, Value::Given(Angle::from_degrees(100.0)));
+    assert_eq!(
+        marks.sectors[0].from,
+        Value::Given(Angle::from_degrees(100.0))
+    );
     assert_eq!(marks.colours, Value::Given(vec![3, 1]));
+}
+
+fn named(path: &str, text: &str) -> Attribute {
+    Attribute {
+        code: Code::Name(path.into()),
+        text: text.to_owned(),
+        national: false,
+    }
+}
+
+#[test]
+fn every_sector_of_an_s101_light_is_told() {
+    // SPEC-0210, criteria 1, 3 and 4.
+    let first = "sectorCharacteristics";
+    let second = "sectorCharacteristics[2]";
+    let limit = "sectorLimit.sectorLimit";
+    let mut written = vec![
+        named(&format!("{first}.lightCharacteristic"), "1"),
+        named(&format!("{first}.signalPeriod"), "4"),
+        named(&format!("{second}.lightCharacteristic"), "2"),
+        named(&format!("{second}.signalGroup"), "(2)"),
+    ];
+    let mut sector = |path: String, colour: &str, from: &str, to: &str| {
+        written.push(named(&format!("{path}.colour"), colour));
+        written.push(named(&format!("{path}.{limit}One.sectorBearing"), from));
+        written.push(named(&format!("{path}.{limit}Two.sectorBearing"), to));
+    };
+    sector(format!("{first}.lightSector"), "3", "10", "20");
+    sector(format!("{first}.lightSector[2]"), "1", "20", "x");
+    sector(format!("{second}.lightSector"), "4", "30", "40");
+    written.push(named(&format!("{first}.lightSector[2].colour[2]"), "6"));
+    written.push(named(
+        &format!("{first}.lightSector.valueOfNominalRange"),
+        "2",
+    ));
+    written.push(named(&format!("{first}.lightSector.lightVisibility"), "7"));
+    // A directional sector with no limits.
+    written.push(named(
+        &format!("{second}.lightSector[2].directionalCharacter.orientation.orientationValue"),
+        "90",
+    ));
+    let sectors = marks(&written).sectors;
+    let degrees = |d| Value::Given(Angle::from_degrees(d));
+    assert_eq!(sectors.len(), 4);
+    assert_eq!(
+        sectors
+            .iter()
+            .map(|s| s.colours.clone())
+            .collect::<Vec<_>>(),
+        [
+            Value::Given(vec![3]),
+            Value::Given(vec![1, 6]),
+            Value::Given(vec![4]),
+            Value::Absent,
+        ]
+    );
+    assert_eq!(
+        sectors.iter().map(|s| s.from.clone()).collect::<Vec<_>>(),
+        [degrees(10.0), degrees(20.0), degrees(30.0), Value::Absent]
+    );
+    assert_eq!(
+        sectors.iter().map(|s| s.to.clone()).collect::<Vec<_>>(),
+        [degrees(20.0), Value::Unknown, degrees(40.0), Value::Absent]
+    );
+    assert_eq!(
+        sectors
+            .iter()
+            .map(|s| s.characteristic.clone())
+            .collect::<Vec<_>>(),
+        [1, 1, 2, 2].map(Value::Given)
+    );
+    assert_eq!(sectors[1].period, Value::Given(4.0));
+    assert_eq!(sectors[1].group, Value::Absent);
+    assert_eq!(sectors[2].group, Value::Given("(2)".to_owned()));
+    assert_eq!(sectors[2].period, Value::Absent);
+    assert_eq!(
+        sectors[0].range,
+        Value::Given(Distance::from_metres(3_704.0))
+    );
+    assert_eq!(sectors[0].visibility, Value::Given(vec![7]));
+    assert_eq!(sectors[3].orientation, degrees(90.0));
+}
+
+#[test]
+fn an_s57_light_has_the_one_sector_it_writes() {
+    // SPEC-0210, criterion 2.
+    let written = |numbers: &[(u16, &str)]| -> Vec<Attribute> {
+        numbers
+            .iter()
+            .map(|&(number, text)| Attribute {
+                code: Code::Number(number),
+                text: text.to_owned(),
+                national: false,
+            })
+            .collect()
+    };
+    let lit = marks(&written(&[(75, "3"), (137, "40"), (107, "2")]));
+    assert_eq!(lit.sectors.len(), 1);
+    assert_eq!(lit.sectors[0].from, Value::Absent);
+    assert_eq!(lit.sectors[0].to, Value::Given(Angle::from_degrees(40.0)));
+    assert_eq!(lit.sectors[0].colours, Value::Given(vec![3]));
+    assert_eq!(lit.sectors[0].characteristic, Value::Given(2));
+    assert!(marks(&written(&[(75, "3"), (107, "2")])).sectors.is_empty());
 }
