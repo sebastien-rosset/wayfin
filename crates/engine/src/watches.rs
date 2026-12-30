@@ -38,6 +38,13 @@ const DIRECTORY: &str = "watch-sessions";
 
 /// How often what was received is confirmed.
 const CONFIRM_EVERY: Duration = Duration::from_millis(500);
+/// How long one wait for something heard lasts.
+const LOOK: Duration = Duration::from_millis(100);
+
+/// The UTC second that names a session, from the computer's clock in milliseconds.
+fn second(milliseconds: i64) -> u64 {
+    u64::try_from(milliseconds / 1000).unwrap_or(0)
+}
 
 /// The records of one run of the engine.
 #[derive(Debug)]
@@ -88,9 +95,10 @@ impl Session {
 
     /// The confirmations for the watches heard since the last call, once the file is on the disk.
     fn confirmations(&mut self) -> io::Result<Vec<[u8; 3]>> {
-        if let Some(file) = &self.file
-            && !self.heard.is_empty()
-        {
+        if self.heard.is_empty() {
+            return Ok(Vec::new());
+        }
+        if let Some(file) = &self.file {
             file.sync_data()?;
         }
         Ok(std::mem::take(&mut self.heard)
@@ -118,7 +126,7 @@ fn serve(
         true
     };
     while !stop.load(Ordering::Acquire) {
-        match heard.recv_timeout(CONFIRM_EVERY / 5) {
+        match heard.recv_timeout(LOOK) {
             Ok(Heard::Written(bytes)) if !failed => match session.take(&bytes) {
                 Ok(Some(watch)) => say(Event::WatchReporting { watch }),
                 Ok(None) => {}
@@ -162,8 +170,7 @@ impl Watches {
             written: watch::RECORD,
             notified: watch::CONFIRMATION,
         })?;
-        let started = u64::try_from(crate::inputs::computer_clock() / 1000).unwrap_or(0);
-        let session = Session::new(data, started);
+        let session = Session::new(data, second(crate::inputs::computer_clock()));
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = Arc::clone(&stop);
         let thread = std::thread::Builder::new()

@@ -87,6 +87,7 @@ fn what_is_heard_is_kept_and_notified() {
     std::thread::scope(|scope| {
         let stop = &stop;
         let session = Session::new(&data, 42);
+        let started = std::time::Instant::now();
         scope.spawn(move || {
             serve(
                 session,
@@ -106,11 +107,14 @@ fn what_is_heard_is_kept_and_notified() {
             .expect("sent");
         let wait = std::time::Duration::from_secs(5);
         let notification = notifications.recv_timeout(wait);
+        let after = started.elapsed();
         let problem = events.recv_timeout(wait);
         let reporting = events.recv_timeout(wait);
         stop.store(true, Ordering::Release);
         assert_eq!(notification.expect("confirmed"), vec![5, 1, 0]);
         assert!(matches!(problem, Ok(Event::Problem(why)) if why.contains("Bluetooth is off")));
+        // Confirmations are gathered, not sent record by record.
+        assert!(after >= CONFIRM_EVERY, "{after:?}");
         assert!(matches!(reporting, Ok(Event::WatchReporting { watch: 5 })));
     });
 }
@@ -154,4 +158,11 @@ fn after_a_record_could_not_be_written_nothing_is_confirmed() {
         assert!(notification.is_err());
     });
     assert!(!blocker.exists());
+}
+
+// SPEC-0232, criterion 7: a session's file is named by the second it started.
+#[test]
+fn a_session_is_named_by_its_second() {
+    assert_eq!(second(1_900_000_000_999), 1_900_000_000);
+    assert_eq!(second(-1000), 0);
 }
