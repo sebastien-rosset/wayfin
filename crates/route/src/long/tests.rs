@@ -101,3 +101,55 @@ fn a_leg_exactly_as_long_as_what_is_sailed_again_goes_whole() {
     shorten(&mut piece, last, false);
     assert_eq!(piece.len(), 1);
 }
+
+#[test]
+fn an_area_is_read_in_tiles_that_cover_it_once() {
+    let whole = Area {
+        south: 47.0,
+        west: 179.8,
+        north: 47.6,
+        east: -179.6,
+    };
+    let found = tiles(&whole);
+    assert_eq!(found.len(), 9);
+    let is = |area: &Area, south: f64, north: f64, west: f64, east: f64| {
+        for (found, wanted) in [
+            (area.south, south),
+            (area.north, north),
+            (area.west, west),
+            (area.east, east),
+        ] {
+            assert!((found - wanted).abs() < 1e-9, "{found} and not {wanted}");
+        }
+    };
+    is(&found[0], 47.0, 47.25, 179.8, -179.95);
+    is(&found[1], 47.0, 47.25, -179.95, -179.7);
+    is(&found[2], 47.0, 47.25, -179.7, -179.6);
+    is(&found[8], 47.5, 47.6, -179.7, -179.6);
+}
+
+#[test]
+fn the_places_about_a_piece_are_within_a_tenth_of_it() {
+    let (near, long) = about(&along(100), 3_050.0);
+    assert!((long - 10_000.0).abs() < 1.0, "{long}");
+    assert_eq!(near.len(), 6);
+    assert!((length(origin(), near[0]) - 2_800.0).abs() < 1.0);
+    assert!((length(origin(), near[5]) - 3_300.0).abs() < 1.0);
+}
+
+#[test]
+fn a_failure_at_a_true_end_or_one_too_many_is_the_answer() {
+    let start = NoRoute::StartNotClear(Vec::new());
+    let goal = NoRoute::GoalNotClear(Vec::new());
+    let way = NoRoute::NoWay(Vec::new());
+    assert_eq!(closing(&start, true, false, 1), None);
+    assert_eq!(closing(&start, false, true, 1), Some(1));
+    assert_eq!(closing(&goal, false, true, 1), None);
+    assert_eq!(closing(&goal, true, false, 1), Some(1));
+    assert_eq!(closing(&way, true, true, 1), Some(1));
+    assert_eq!(closing(&way, true, true, 2), Some(2));
+    assert_eq!(closing(&way, true, true, 6), Some(8));
+    assert_eq!(closing(&way, true, true, 8), Some(16));
+    assert_eq!(closing(&way, true, true, TRIES), Some(16));
+    assert_eq!(closing(&way, true, true, TRIES + 1), None);
+}

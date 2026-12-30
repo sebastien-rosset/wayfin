@@ -64,36 +64,42 @@ fn coarse(
         return Ok(Err(NoRoute::TooMuch));
     };
     let need = problem.day.draft + problem.minimum.under_keel.min(problem.day.under_keel);
-    let wide = (whole.east - whole.west).rem_euclid(360.0);
-    let turned = |longitude: f64| longitude - 360.0 * (longitude / 360.0).round();
-    let rows = ((whole.north - whole.south) / TILE).ceil() as u32;
-    let columns = (wide / TILE).ceil() as u32;
-    for row in 0..rows {
-        for column in 0..columns {
-            match halted() {
-                Some(Halt::OutOfTime) => return Ok(Err(NoRoute::OutOfTime)),
-                Some(Halt::Stopped) => return Err(ChartQueryError::Stopped),
-                None => {}
-            }
-            let south = whole.south + f64::from(row) * TILE;
-            let west = f64::from(column) * TILE;
-            let tile = Area {
-                south,
-                north: (south + TILE).min(whole.north),
-                west: turned(whole.west + west),
-                east: turned(whole.west + (west + TILE).min(wide)),
-            };
-            source.near(&tile, &mut |features, cells| {
-                grid.add(features, cells, need);
-            })?;
+    for tile in tiles(whole) {
+        match halted() {
+            Some(Halt::OutOfTime) => return Ok(Err(NoRoute::OutOfTime)),
+            Some(Halt::Stopped) => return Err(ChartQueryError::Stopped),
+            None => {}
         }
+        source.near(&tile, &mut |features, cells| {
+            grid.add(features, cells, need);
+        })?;
     }
     Ok(Ok(grid))
 }
 
-/// The place about `piece` metres along the way that has the most room, or none where the way is
-/// hardly longer than a piece.
-fn via(way: &[Position], piece: f64, grid: &Coarse) -> Option<Position> {
+/// The area in tiles of at most [`TILE`] degrees each way, west to east and south to north.
+fn tiles(whole: &Area) -> Vec<Area> {
+    let wide = (whole.east - whole.west).rem_euclid(360.0);
+    let turned = |longitude: f64| longitude - 360.0 * (longitude / 360.0).round();
+    let rows = ((whole.north - whole.south) / TILE).ceil() as u32;
+    let columns = (wide / TILE).ceil() as u32;
+    (0..rows)
+        .flat_map(|row| (0..columns).map(move |column| (row, column)))
+        .map(|(row, column)| {
+            let south = whole.south + f64::from(row) * TILE;
+            let west = f64::from(column) * TILE;
+            Area {
+                south,
+                north: (south + TILE).min(whole.north),
+                west: turned(whole.west + west),
+                east: turned(whole.west + (west + TILE).min(wide)),
+            }
+        })
+        .collect()
+}
+
+/// The places of the way about `piece` metres along it, and how long the way is.
+fn about(way: &[Position], piece: f64) -> (Vec<Position>, f64) {
     let mut sailed = 0.0;
     let mut near = Vec::new();
     let mut before = None;
@@ -104,10 +110,29 @@ fn via(way: &[Position], piece: f64, grid: &Coarse) -> Option<Position> {
             near.push(place);
         }
     }
-    if sailed <= 1.25 * piece {
+    (near, sailed)
+}
+
+/// The place about `piece` metres along the way that has the most room, or none where the way is
+/// hardly longer than a piece.
+fn via(way: &[Position], piece: f64, grid: &Coarse) -> Option<Position> {
+    let (near, long) = about(way, piece);
+    if long <= 1.25 * piece {
         return None;
     }
     near.into_iter().max_by_key(|&place| grid.room(place))
+}
+
+/// How many squares about a failed join are closed at the given try, or none where the failure is
+/// the answer: what bars a true end of the passage, or the tries are used up.
+fn closing(why: &NoRoute, true_start: bool, true_goal: bool, tries: usize) -> Option<isize> {
+    let at_an_end = match why {
+        NoRoute::StartNotClear(_) => true_start,
+        NoRoute::GoalNotClear(_) => true_goal,
+        _ => false,
+    };
+    // Wider each time: what was taken for a way may be a long thin barrier.
+    (!at_an_end && tries <= TRIES).then(|| 1 << (tries / 2).min(4))
 }
 
 /// A leg of the route and the set it was searched under.
@@ -205,18 +230,10 @@ pub(crate) fn in_pieces(
         // Nothing of a piece is kept when the next is built.
         match solve(&wanted, source, &Kept::holding(0), halted)? {
             Solved::NoRoute(why) => {
-                // What bars a true end is the answer.
-                let at_an_end = match &why {
-                    NoRoute::StartNotClear(_) => start == problem.start,
-                    NoRoute::GoalNotClear(_) => goal == problem.goal,
-                    _ => false,
-                };
                 tries += 1;
-                match blocked(&why, &way, to, sizes.piece) {
-                    // Wider each time: what was taken for a way may be a long thin barrier.
-                    Some(place) if !at_an_end && tries <= TRIES => {
-                        grid.close(place, 1 << (tries / 2).min(4));
-                    }
+                let around = closing(&why, start == problem.start, goal == problem.goal, tries);
+                match (around, blocked(&why, &way, to, sizes.piece)) {
+                    (Some(around), Some(place)) => grid.close(place, around),
                     _ => return Ok(Solved::NoRoute(why)),
                 }
             }
