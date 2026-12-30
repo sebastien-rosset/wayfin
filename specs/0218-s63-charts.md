@@ -5,8 +5,6 @@
 - **Decision records:** ADR-0006, ADR-0014, ADR-0023, ADR-0045
 - **Issues:** #823 (tracker #715). Builds on SPEC-0185 to SPEC-0187, SPEC-0198 and SPEC-0213.
 
-Not implemented: #823
-
 ## User story
 
 As a skipper who buys official charts from a reseller, I want to add their encrypted chart sets and
@@ -51,7 +49,12 @@ that, its second, unzipped, and read as SPEC-0185 and SPEC-0186 read a file, its
 being that of the plain file.
 
 No decrypted file is written anywhere. Where the store keeps a cell's files to apply later updates
-(SPEC-0187), it keeps a protected cell's as they were received.
+(SPEC-0187), it keeps a protected cell's as they were received, and opens them with the keys of any
+permit installed for the cell, earlier ones included. Protected updates alone are not applied to a
+cell that was added unencrypted: it is marked behind until its base cell is added.
+
+A plain set may replace a protected cell, as it may any other. The answer then says so
+(`ReplacedProtected`), because nothing signs what took its place.
 
 A base cell that cannot be taken is refused, with the reason (no credentials, no permit, permit
 expired, signature, does not decrypt), and a stored cell of its name is marked behind. An update that
@@ -74,14 +77,17 @@ A certificate past its date warns (`CertificateExpired`) and does not refuse.
 
 A permit's expiry ends the right to newer data, not the use of the chart (S-63 10.5.5, 10.7.1.1):
 
-- A base cell or update issued after the expiry date is not taken.
+- A base cell or update issued after the expiry date is not taken, nor one that does not say when
+  it was issued once the permit has ended. A base refused for this leaves the stored cell unmarked,
+  and the updates issued in time are still applied to it.
 - A cell issued up to it is taken, and stays.
 - While a stored protected cell's permit has expired, every answer that uses it reports it as
   behind (SPEC-0191) because the permit expired, unless it is already behind for another reason. The
   cell is never hidden or removed for it. Adding a later permit ends this without adding the set
   again.
 
-The date is the system's.
+The date is the system's. Where the store knows of an update that it does not hold, the cell is
+reported as behind for that, which says more.
 
 ## Acceptance criteria
 
@@ -91,22 +97,25 @@ The date is the system's.
 2. **Given** a permit file, **then** its records are installed or refused as above, permits of two
    data servers are both kept, and `permits` lists them with their expiry.
 3. **Given** a protected set and its permits, **then** `add_set` leaves in the store what the same
-   set unencrypted would, with updates applied, also when only the second cell key opens a file.
+   set unencrypted would, with updates applied, also when only the second cell key opens a file, and
+   when a later permit no longer holds the key of a file that is kept.
 4. **Given** a protected cell without credentials or a permit, or whose keys do not open it, or whose
    plain file is not what the catalogue says, **then** it is refused as above; **given** such an
    update, **then** the cell is added and behind.
 5. **Given** an installed certificate, **then** a changed file, a missing or wrong signature, or a
-   data server key the certificate did not sign is refused before anything is decrypted.
+   data server key the certificate did not sign is refused before anything is decrypted; **given** a
+   plain set that replaces a protected cell, **then** the answer says so.
 6. **Given** no certificate, **then** a set is added with `Unverified`, and a file that does not match
    its signature file is still refused.
 7. **Given** an expired permit, **then** only data issued up to its expiry is taken and every answer
    using the cell says the permit has expired; **given** a later permit, **then** it no longer does.
 8. **Given** a protected set, **then** no file under the data directory holds a decrypted cell file,
-   and no answer or message holds `M_KEY`, `HW_ID` or a cell key.
+   also when the stored cell was added unencrypted, and no answer or message holds `M_KEY`, `HW_ID`
+   or a cell key.
 9. **Given** any bytes as a permit file, signature file, certificate or cell file, **then** there is
    no panic, and no more is held than a cell file may be.
-10. **Given** IHO's S-63 test data set, **then** its valid permits and cells are taken and each of its
-    erroneous ones is refused.
+10. **Given** IHO's S-63 test data set, **then** its valid permits and cells are taken, and its
+    erroneous permits, certificates, signature files and archives are refused.
 
 ## Design
 
@@ -135,16 +144,21 @@ Ordered by cost of changing later. Merging accepts them as written.
    this in a compliance test.
 4. **A data server key must be signed by the installed certificate.** S-63 10.6.2.1 lets a client warn
    and carry on for another signer. Refused here: with no screen, a warning is easy to miss.
-5. **IHO's test data is not committed.** Its terms allow testing only and no copying. Tests build
+5. **A plain set may replace a protected cell, with a warning.** A plain set is trusted for every
+   other cell, and refusing would leave a skipper no way back from a lapsed subscription to a free
+   chart. Cost if wrong: an unsigned file takes the place of an authenticated one, and only the
+   answer to adding it says so. Alternative: refuse.
+6. **IHO's test data is not committed.** Its terms allow testing only and no copying. Tests build
    their own sets; criterion 10 runs from a download that git ignores.
 
 ## Tests
 
 | Criterion | Test | Kind |
 | --- | --- | --- |
-| 1 to 9 | `chart-compiler::s63` and `chart-compiler::compile::tests::s63` | unit, on sets built in the test |
+| 1 to 9 | `chart-compiler::compile::tests::s63` | unit, on sets built in the test |
+| 1, 2 | `crates/engine/tests/chart_library.rs`; `chart::report::tests` | integration, unit |
 | 9 | fuzz `s63_permit`, `s63_signature` | fuzz |
-| 10 | `crates/chart-compiler/tests/s63.rs` | integration, on the downloaded test data |
+| 10 | `crates/chart-compiler/tests/s63.rs` (`mise run data:s63`) | integration, on the downloaded test data |
 
 ## Out of scope
 
