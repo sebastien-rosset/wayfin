@@ -95,6 +95,8 @@ pub struct Repeats {
     pub last: Monotonic,
     /// The value that was furthest past, in SI units.
     pub worst: f64,
+    /// How far past the limit that was, in SI units.
+    pub worst_excess: f64,
     /// How far past the limit the value was when the alert was acknowledged, while it is.
     pub acknowledged_excess: Option<f64>,
 }

@@ -189,6 +189,7 @@ fn details(details: &Details) -> Value {
             r.times,
             at(r.last),
             float(r.worst),
+            float(r.worst_excess),
             r.acknowledged_excess.map(float),
         ])),
     })
@@ -295,7 +296,8 @@ fn undetails(record: &Value) -> Option<Details> {
                 times: whole(r.get(0)?)?,
                 last: time(r.get(1)?)?,
                 worst: unfloat(r.get(2)?)?,
-                acknowledged_excess: optional(r.get(3)?, unfloat)?,
+                worst_excess: unfloat(r.get(3)?)?,
+                acknowledged_excess: optional(r.get(4)?, unfloat)?,
             })
         })?,
     })

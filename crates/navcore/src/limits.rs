@@ -122,7 +122,7 @@ struct Watched {
 struct Last {
     id: AlertId,
     repeats: Repeats,
-    /// How far past the worst value was.
+    /// How far past the last fresh value was.
     excess: f64,
     ended: Option<Monotonic>,
 }
@@ -196,16 +196,17 @@ impl Watched {
         let Some(repeats) = alert.details.repeats else {
             return;
         };
-        let worst = if self.limit.magnitude {
-            repeats.worst.abs()
+        let told = |name: &str| {
+            let values = &alert.details.values;
+            values.iter().find(|(of, _)| of == name).map(|&(_, v)| v)
+        };
+        let value = told("value").unwrap_or(repeats.worst);
+        let compared = if self.limit.magnitude {
+            value.abs()
         } else {
-            repeats.worst
+            value
         };
-        // How far a rate had moved is not kept: the next value is the worst that is known of it.
-        let excess = match self.limit.bound {
-            Bound::Falls { .. } | Bound::Rises { .. } => 0.0,
-            _ => self.excess(worst, 0.0),
-        };
+        let excess = self.excess(compared, told("change").unwrap_or(0.0));
         self.last = Some(Last {
             id: alert.id,
             repeats,
@@ -378,6 +379,7 @@ impl Watched {
                 times: 1,
                 last: since,
                 worst: value,
+                worst_excess: excess,
                 acknowledged_excess: None,
             },
             excess,
@@ -387,10 +389,13 @@ impl Watched {
             last.repeats.times = last.repeats.times.saturating_add(1);
             last.repeats.last = since;
         }
-        if excess > last.excess {
-            last.excess = excess;
+        if excess > last.repeats.worst_excess {
+            last.repeats.worst_excess = excess;
             last.repeats.worst = value;
         }
+        // What the crew last saw, which is what an acknowledgement since then took.
+        let seen = last.excess;
+        last.excess = excess;
         let mut worse = false;
         let mut news = again;
         if !acknowledged {
@@ -403,7 +408,9 @@ impl Watched {
             }
         } else {
             // Taken while back within the margin is taken at the limit.
-            last.repeats.acknowledged_excess = Some(excess.max(0.0));
+            let taken = seen.max(0.0);
+            worse = excess - taken > self.limit.margin;
+            last.repeats.acknowledged_excess = (!worse).then_some(taken);
             news = true;
         }
         if !news && self.told.is_some_and(|told| now.since(told) < VALUES_EVERY) {
@@ -472,7 +479,7 @@ impl Monitor {
                         watched.changed = true;
                         if let Some(last) = &mut watched.last {
                             last.repeats.acknowledged_excess = None;
-                            last.excess = f64::NEG_INFINITY;
+                            last.repeats.worst_excess = f64::NEG_INFINITY;
                         }
                     }
                     watched.limit = limit.clone();

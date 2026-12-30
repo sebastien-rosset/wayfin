@@ -42,16 +42,19 @@ with no value. A changed limit is assessed against the new numbers with no delay
 **Default margin.** Without one a reading that hovers at the limit would alarm again and again. For `below`
 and `above`: 0.3 m on `environment.depth.*`, 2 kn (1.03 m/s) on `environment.wind.speed*`, 5° on an angle
 (a path whose last part names an angle, heading, course over ground, roll, pitch or yaw), else 5% of the
-limit. For an arc 5°, at most half of it; for a fall or rise 5% of it. A margin of 0 may be set.
+limit. A temperature is 2 K and `environment.outside.pressure` 1 hPa instead, since a share of a number
+counted from far below would never be met. For an arc 5°, at most a quarter of it; for a fall or rise 5% of
+it. A margin of 0 may be set.
 
 **One alert that repeats.** A `limit` alert counts the times the value has gone past the limit, and says when
 it last did and the worst value reached. It goes past again only after it has been back by the margin for
 `delay`, so hovering at the limit counts once. Then it is the same alert, with the same id, unacknowledged
 and sounding: at any time while it is listed, and within an hour of its end when it was acknowledged and so
-taken off the list. After that hour it is a new alert with a count of 1.
+taken off the list. After that hour it is a new alert with a count of 1. A restart forgets an alert that was
+off the list (#1023).
 
 **Acknowledged, and worse.** An acknowledged alert whose condition goes on stays quiet, unless the value gets
-further past the limit than it was when acknowledged, by more than the margin. Then it is to be acknowledged
+further past the limit than the last value told before it was acknowledged, by more than the margin. Then it is to be acknowledged
 again: the transition `worsened`, which the default actions of SPEC-0101 run for.
 
 **Through `engine-api`** (#425). `Engine::limits` lists the limits in force. `LimitControl`, of the

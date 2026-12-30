@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use database::alerts::{AlertStore, Entry, FILE, Saved};
 use engine_api::{
-    AlertHistory, AlertHistoryError, AlertHistoryPage, AlertHistoryRequest, AlertId, Change,
+    AlertHistory, AlertHistoryError, AlertHistoryPage, AlertHistoryRequest, AlertId, Call, Change,
     Condition, Priority, Values,
 };
 
@@ -43,6 +43,7 @@ struct Held {
     acknowledged: bool,
     keys: Values,
     text: Option<String>,
+    call: Option<Box<Call>>,
 }
 
 impl Kept {
@@ -59,6 +60,7 @@ impl Kept {
             acknowledged: alert.acknowledged.is_some(),
             keys: alert.details.keys.clone(),
             text: alert.details.text.clone(),
+            call: alert.details.call.clone(),
         };
         let before = self.0.insert(alert.id, held);
         entry.change != Change::Updated || before.as_ref() != self.0.get(&alert.id)

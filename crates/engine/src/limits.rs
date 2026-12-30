@@ -138,14 +138,18 @@ fn is_angle(path: &str) -> bool {
 /// is one alert.
 fn default_margin(path: &str, bound: Bound) -> f64 {
     let angle = 5f64.to_radians();
+    let last = path.rsplit('.').next().unwrap_or(path).to_ascii_lowercase();
     match bound {
-        Bound::Outside { from, to } => angle.min((to - from).rem_euclid(TAU) / 2.0),
+        Bound::Outside { from, to } => angle.min((to - from).rem_euclid(TAU) / 4.0),
         Bound::Falls { by, .. } | Bound::Rises { by, .. } => by * 0.05,
         Bound::Below(_) | Bound::Above(_) if path.starts_with("environment.depth.") => 0.3,
         Bound::Below(_) | Bound::Above(_) if path.starts_with("environment.wind.speed") => {
             2.0 * 1852.0 / 3600.0
         }
         Bound::Below(_) | Bound::Above(_) if is_angle(path) => angle,
+        // Counted from far below what is read, so a share of the limit would be far too much.
+        Bound::Below(_) | Bound::Above(_) if last.ends_with("temperature") => 2.0,
+        Bound::Below(_) | Bound::Above(_) if path == "environment.outside.pressure" => 100.0,
         Bound::Below(limit) | Bound::Above(limit) => limit.abs() * 0.05,
     }
 }

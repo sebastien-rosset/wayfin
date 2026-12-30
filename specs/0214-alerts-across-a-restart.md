@@ -36,7 +36,7 @@ there, which is the same alert. Until it can judge, the alert stays unknown.
 
 **History.** Every transition is kept with the alert as it then was, the wall clock time, and who did it
 for an acknowledgement or a silence, except an `updated` that changes only values: one that leaves the
-priority, condition, acknowledgement, keys and sender's text as last kept. A value that moves every second
+priority, condition, acknowledgement, keys, sender's text and DSC call as last kept. A value that moves every second
 would otherwise push out the rest of the history. The last 100 000 are kept; older ones go. A client reads them
 through `engine-api`, newest first, by time range, kind or alert id, at most 1000 in a page.
 

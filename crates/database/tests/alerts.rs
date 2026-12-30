@@ -84,6 +84,7 @@ fn full(id: u64) -> Alert {
             times: 3,
             last: Monotonic::from_secs(6),
             worst: 1.9,
+            worst_excess: 1.1,
             acknowledged_excess: Some(0.4),
         }),
     };
