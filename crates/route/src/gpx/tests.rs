@@ -305,3 +305,27 @@ fn the_one_link_of_version_1_0_is_a_link() {
     let links = &d.waypoints[0].data.extras.links;
     assert_eq!((&*links[0].href, &*links[0].text), ("u", "n"));
 }
+
+#[test]
+fn only_an_elements_own_text_is_kept_and_each_field_left_out_is_counted() {
+    // SPEC-0103, criterion 16.
+    let d = read_body(r#"<wpt lat="1" lon="2"><name>a<x>b</x></name><ele>high</ele></wpt>"#);
+    assert_eq!(d.waypoints[0].data.name, "a");
+    assert_eq!(d.dropped, 1);
+}
+
+#[test]
+fn a_comment_that_is_too_long_is_left_out_and_counted() {
+    // SPEC-0103, criterion 16: of a waypoint with a description, a route and a route point.
+    let long = "x".repeat(10_001);
+    let body = format!(
+        r#"<wpt lat="1" lon="2"><name>w</name><cmt>{long}</cmt><desc>d</desc></wpt>
+        <rte><name>r</name><cmt>{long}</cmt><rtept lat="1" lon="2"><cmt>{long}</cmt></rtept></rte>"#
+    );
+    let d = read_body(&body);
+    assert_eq!(d.waypoints[0].data.extras.comment, "");
+    assert_eq!(d.routes[0].data.extras.comment, "");
+    assert_eq!(d.routes[0].data.points[0].extras.comment, "");
+    assert_eq!(d.dropped, 3);
+    assert!(d.skipped.is_empty());
+}

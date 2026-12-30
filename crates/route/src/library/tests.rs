@@ -116,3 +116,18 @@ fn the_length_follows_the_method_of_each_leg() {
 }
 
 mod simplified;
+
+#[test]
+fn a_route_has_neither_an_elevation_nor_a_time() {
+    // SPEC-0103, criterion 16.
+    let mut high = route();
+    high.extras.elevation = Some(1.0);
+    let mut timed = route();
+    timed.extras.time = Some(0);
+    for refused in [high, timed] {
+        assert_eq!(
+            check_route(&refused),
+            Err(Invalid("elevation or time of a route"))
+        );
+    }
+}
