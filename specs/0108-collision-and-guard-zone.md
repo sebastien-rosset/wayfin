@@ -59,6 +59,13 @@ The values are of the last assessment, at most a second old, and there are none 
 Own vessel, aids to navigation and base stations are not assessed for CPA or lost. Distress beacons are
 SPEC-0114's, the ring included.
 
+**A target marked as the own vessel** (SPEC-0066) may be another ship whose own-vessel report a feed
+passed on. It is assessed as any other once it is heard more than 500 m from the own position and from
+every place the own vessel has been in the last 20 minutes, and stays so while it is marked, also when it
+comes near. The places are kept from the fresh own position, one every 10 s, and none is judged until
+10 minutes of them have been kept without a break of more than 60 s. So a late echo of ourselves, which is
+where we were, is not taken for a ship.
+
 ## Acceptance criteria
 
 1. CPA and TCPA for head-on, crossing, overtaking and parallel courses match values worked out by hand to 1 %.
@@ -79,6 +86,10 @@ SPEC-0114's, the ring included.
 14. **Given** an assessable target, dangerous or not, **then** a client of `engine-api` reads its distance,
     CPA and TCPA; **when** it or the own vessel can no longer be assessed, or it is no vessel, **then** it
     has none.
+15. **Given** a target marked as the own vessel, heard where the own vessel has not been, after 10 minutes
+    of own positions, **then** it is assessed like any other, and stays assessed when it then comes near.
+16. **Given** a marked target where the own vessel is, or was in the last 20 minutes, or before 10 minutes
+    of own positions have been kept without a break, **then** it is not assessed.
 
 ## Budgets
 
@@ -90,7 +101,7 @@ Assessment runs once a second. Proposed limit, checked by a benchmark: under 5 m
 | Criterion | Test | Kind |
 | --- | --- | --- |
 | 1, 11 | `geodesy` CPA tests | unit, property |
-| 2 to 7, 9 | `navcore::collision::tests` | unit, manual clock |
+| 2 to 7, 9, 15, 16 | `navcore::collision::tests` | unit, manual clock |
 | 8 | `engine` settings tests | unit |
 | 2 end to end | `crates/engine/tests` | replay |
 | 10 | `navcore` benchmark | benchmark |
@@ -116,3 +127,9 @@ Ordered by cost of changing later. Merging accepts them as written.
    (SPEC-0100). Alternative: caution. Cost if wrong: a wake-up for a ship that left AIS range.
 5. **Settings live with the other settings** as `alarm.*`, followed live. Alternative: a new document. Cost if
    wrong: a move, free before release.
+6. **A marked target is judged by where it is, with 500 m, 20 and 10 minutes.** A live report of
+   ourselves is within the antenna's offset and a late one is on our own trail. Alternative: assess every
+   marked target beyond a distance from the position now; a feed a few minutes late would then alarm on
+   ourselves at speed. The cost: for 10 minutes after the start, and for a ship that stays within 500 m of
+   where we have been, the mark is believed as before. A feed more than 20 minutes late, about another
+   ship is no concern, but about ourselves it would be taken for a ship.
