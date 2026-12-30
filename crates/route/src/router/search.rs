@@ -700,6 +700,8 @@ pub(super) fn way(
             problem.channel_preference,
             // Where the water beside a channel has less than this, the channel is preferred.
             problem.day.draft + problem.day.under_keel + TO_SPARE,
+            // Of two ways as long, the one that leaves a lateral mark on its side.
+            problem.day.lit_marks.max(problem.day.unlit_marks),
         )
     };
     let of = |from: Position, to: Position, so_far: f64, close_by: [bool; 2]| {

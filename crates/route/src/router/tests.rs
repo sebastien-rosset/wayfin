@@ -17,6 +17,7 @@ use crate::check::Revision;
 
 mod berth;
 mod binding;
+mod buoyage;
 mod channel;
 mod close;
 mod limits;
@@ -877,6 +878,7 @@ fn s101(number: u16) -> Code {
         match number {
             131 => "restriction",
             117 => "orientationValue",
+            36 => "categoryOfLateralMark",
             _ => panic!("{number}"),
         }
         .into(),

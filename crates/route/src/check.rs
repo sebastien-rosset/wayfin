@@ -22,6 +22,8 @@ use engine_api::{
 };
 use geodesy::{Distance, Position, geodesic, rhumb_line};
 
+use crate::buoyage::sides;
+
 /// A state of the features of a [`Source`]; only whether two are equal means anything.
 pub type Revision = (i64, i64);
 
@@ -853,6 +855,23 @@ fn look(
                 found.cell(cell);
             }
             found.add(finding(kind, at, distance, Some(feature), data));
+        }
+    }
+
+    if limits.traffic_rules {
+        for side in sides(features, &|f| around.decides(f.cell)) {
+            let Some(at) = side.crossed(&around.plane, a, b) else {
+                continue;
+            };
+            let Some(feature) = features.get(side.feature) else {
+                continue;
+            };
+            let (distance, _) = around.distance(feature);
+            if let Some(cell) = cells.iter().find(|c| c.name == feature.cell) {
+                found.cell(cell);
+            }
+            let kind = FindingKind::OutsideChannel;
+            found.add(finding(kind, at, distance, Some(feature), false));
         }
     }
 

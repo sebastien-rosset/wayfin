@@ -11,6 +11,8 @@ use chart::model::{Class, Value};
 use chart::pieces::{Point, Shape};
 use chart::plane::{Plane, Xy, between};
 use chart::query::{Stored, marks};
+
+use crate::buoyage::{Side, sides};
 use engine_api::{Area, ChartQueryError, CheckLimits, Finding, NoRoute};
 use geodesy::{Position, rhumb_line};
 
@@ -64,6 +66,51 @@ impl Barrier {
             return 0;
         };
         spans.iter().map(positions_of).sum()
+    }
+}
+
+/// The sides of the lateral marks, in the order of their west ends.
+#[derive(Debug)]
+struct Sides {
+    all: Vec<(i32, Side)>,
+    /// The width of the widest, in the units of a longitude.
+    widest: i32,
+}
+
+impl Sides {
+    fn new(sides: Vec<Side>) -> Self {
+        let west = |side: &Side| side.mark.longitude.min(side.end.longitude);
+        let widest = sides
+            .iter()
+            .map(|side| side.mark.longitude.abs_diff(side.end.longitude))
+            .max()
+            .and_then(|width| i32::try_from(width).ok())
+            .unwrap_or(0);
+        let mut all: Vec<(i32, Side)> = sides.into_iter().map(|side| (west(&side), side)).collect();
+        all.sort_by_key(|&(west, _)| west);
+        Self { all, widest }
+    }
+
+    /// How many marks the leg passes outside of.
+    fn outside(&self, from: Position, to: Position) -> usize {
+        if self.all.is_empty() {
+            return 0;
+        }
+        let [one, two] = [from, to].map(point);
+        let (west, east) = (
+            one.longitude.min(two.longitude),
+            one.longitude.max(two.longitude),
+        );
+        let first = west.saturating_sub(self.widest);
+        let start = self.all.partition_point(|&(at, _)| at < first);
+        let plane = Plane::at(from);
+        let (a, b) = (Xy { x: 0.0, y: 0.0 }, plane.xy(two));
+        self.all
+            .iter()
+            .skip(start)
+            .take_while(|&&(at, _)| at <= east)
+            .filter(|(_, side)| side.crossed(&plane, a, b).is_some())
+            .count()
     }
 }
 
@@ -138,6 +185,8 @@ pub(super) struct Built {
     index: Index,
     bars: Bars,
     coverage: Vec<Covered>,
+    /// What a leg passes outside of the lateral marks, from west to east.
+    sides: Sides,
     /// About the memory that all of this takes.
     bytes: usize,
 }
@@ -356,6 +405,11 @@ impl Water {
                                 + PER_POSITION * (read + spans),
                             index,
                             bars: Bars::new(bars),
+                            sides: Sides::new(if traffic {
+                                sides(features, &|_| true)
+                            } else {
+                                Vec::new()
+                            }),
                             coverage: coverage(features),
                         })
                     }
@@ -678,11 +732,13 @@ impl Water {
         beside: f64,
         preference: f64,
         below: f64,
+        wrong_side: f64,
     ) -> f64 {
+        let marks = self.built.sides.outside(from, to) as f64 * wrong_side;
         if preference <= 0.0 || !self.built.index.has_dredged(below) {
-            return 0.0;
+            return marks;
         }
-        preference * self.built.index.outside_dredged(from, to, beside, below)
+        marks + preference * self.built.index.outside_dredged(from, to, beside, below)
     }
 }
 

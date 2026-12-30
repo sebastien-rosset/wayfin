@@ -127,6 +127,8 @@ pub enum FindingKind {
     LaneAngle,
     /// A traffic separation zone or line is entered.
     TrafficZone,
+    /// A lateral mark is passed on the side away from its buoyed channel (SPEC-0205).
+    OutsideChannel,
     /// Water that no chart covers.
     NoCoverage,
     /// Hazards near the leg, with no chart detailed enough to show all of them.

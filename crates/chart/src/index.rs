@@ -13,9 +13,11 @@ use std::collections::HashMap;
 use engine_api::{Area, ChartValue};
 use geodesy::Position;
 
+use crate::buoyage::{pairs, port_hand};
 use crate::model::{Class, Header};
 use crate::pieces::{Point, Shape};
-use crate::query::{Stored, marks};
+use crate::plane;
+use crate::query::Stored;
 
 use flat::{Flat, Xy};
 pub use hazards::Hazard;
@@ -26,9 +28,6 @@ pub const MAX_SPAN_DEGREES: f64 = 3.0;
 
 /// The most positions of boundary of an area.
 pub const MAX_POSITIONS: usize = 6_000_000;
-
-/// The farthest apart that two marks make a gate, in metres.
-const GATE: f64 = 300.0;
 
 /// How near land a place is that is constrained water, in metres.
 const CONSTRAINED: f64 = 500.0;
@@ -408,47 +407,31 @@ impl Index {
 }
 
 fn gates(flat: &Flat, features: &[Stored<'_>], detail: &hazards::Detail) -> Vec<Gate> {
-    // Each lateral mark with whether it is a port-hand one (CATLAM 1 and 3).
-    let lateral: Vec<(bool, Position, Xy)> = features
+    // Each lateral mark with whether it is a port-hand one, and its place.
+    let lateral: Vec<((bool, plane::Xy), Position)> = features
         .iter()
         .filter(|f| matches!(f.class, Class::LateralBuoy | Class::LateralBeacon))
         .filter_map(|f| {
-            let ChartValue::Given(category) = marks(f.record.told()).lateral else {
-                return None;
-            };
-            let port = match category {
-                1 | 3 => true,
-                2 | 4 => false,
-                _ => return None,
-            };
+            let port = port_hand(f.record.told())?;
             let at = f.pieces.iter().find_map(|piece| match piece.shape {
                 Shape::Point(at) => Some(at),
                 _ => None,
             })?;
             let position = flat::position(at)?;
             let xy = flat.xy(position);
-            detail.decides(f.cell, xy).then_some((port, position, xy))
+            let on_plane = plane::Xy { x: xy.x, y: xy.y };
+            detail
+                .decides(f.cell, xy)
+                .then_some(((port, on_plane), position))
         })
         .collect();
-    let nearest = |of: &(bool, Position, Xy)| {
-        lateral
-            .iter()
-            .enumerate()
-            .filter(|(_, other)| other.0 != of.0)
-            .map(|(i, other)| ((other.2.x - of.2.x).hypot(other.2.y - of.2.y), i))
-            .filter(|&(distance, _)| distance <= GATE)
-            .min_by(|a, b| a.0.total_cmp(&b.0))
-            .map(|(_, i)| i)
-    };
-    lateral
-        .iter()
-        .enumerate()
-        .filter(|(_, mark)| mark.0)
-        .filter_map(|(i, port)| {
-            let other = lateral.get(nearest(port)?)?;
-            (nearest(other) == Some(i)).then_some(Gate {
-                port: port.1,
-                starboard: other.1,
+    let marks: Vec<(bool, plane::Xy)> = lateral.iter().map(|&(mark, _)| mark).collect();
+    pairs(&marks)
+        .into_iter()
+        .filter_map(|(port, starboard)| {
+            Some(Gate {
+                port: lateral.get(port)?.1,
+                starboard: lateral.get(starboard)?.1,
             })
         })
         .collect()

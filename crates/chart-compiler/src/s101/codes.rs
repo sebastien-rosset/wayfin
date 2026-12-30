@@ -81,6 +81,7 @@ pub(super) fn class(name: &str) -> Class {
         "SoundingDatum" => C::SoundingDatumArea,
         "VerticalDatumOfData" => C::VerticalDatumArea,
         "NavigationalSystemOfMarks" => C::BuoyageSystem,
+        "LocalDirectionOfBuoyage" => C::LocalDirectionOfBuoyage,
         _ => C::Other,
     }
 }
