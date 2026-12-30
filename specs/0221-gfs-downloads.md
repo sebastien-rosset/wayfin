@@ -5,8 +5,6 @@
 - **Decision records:** ADR-0038, ADR-0046, ADR-0003, ADR-0028
 - **Issues:** #980 (tracker #988). Builds on SPEC-0219 and SPEC-0220.
 
-Not implemented: #980
-
 ## User story
 
 As a skipper or racer, I want to download the wind and waves for the waters I will sail, so that I have
@@ -41,8 +39,9 @@ area across the antimeridian or across Greenwich is one request.
 
 1. **Given** a request, **then** each address asks for exactly the area, quantities, run and forecast
    hour, and longitudes follow "What this is".
-2. **Given** complete answers, **then** every hour asked for is imported and the report gives the run of
-   each model, the hours kept and the bytes received.
+2. **Given** complete answers, **then** every hour asked for is imported, the report gives the run of
+   each model, the hours kept and the bytes received, and each model's run is one dataset. GFS numbers
+   hour 0 as an analysis and the others as forecasts; they are one run, also when a file is imported.
 3. **Given** that the newest run does not have the last hour yet, **then** the run before it is taken,
    and nothing of the newer one is kept. **Given** that none of four runs has it, **then** the download
    fails and says so.
@@ -70,7 +69,13 @@ Answers recorded from NOMADS, served by a local server: complete, failed, cut of
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
-| 1 to 10 | Not written yet | unit and integration |
+| 1 | `engine/src/forecast/nomads/tests.rs::the_newest_published_run_is_downloaded_and_kept`, `engine/src/forecast/nomads/tests.rs::longitudes_are_sent_from_0_to_360` | integration |
+| 2 and 3 | `engine/src/forecast/nomads/tests.rs::the_newest_published_run_is_downloaded_and_kept`, `engine/src/forecast/nomads/tests.rs::no_run_with_the_last_hour_is_said` | integration |
+| 4 | `engine/src/forecast/nomads/tests.rs::a_failed_answer_ends_its_model_there`, `engine/src/forecast/nomads/tests.rs::an_answer_that_is_not_what_was_asked_for_is_not_kept` | integration |
+| 5 | `engine/src/forecast/nomads/tests.rs::a_request_out_of_range_asks_nothing`, `cli/tests/forecast.rs::a_download_out_of_range_is_refused` | integration |
+| 6 and 7 | `engine/src/forecast/nomads/tests.rs::requests_are_apart` | integration |
+| 8 and 10 | `engine/src/forecast/nomads/tests.rs::the_caller_follows_and_stops_a_download` | integration |
+| 9 | `engine/src/forecast/nomads/tests.rs::the_same_download_again_leaves_the_store_as_it_was` | integration |
 
 ## Out of scope
 
