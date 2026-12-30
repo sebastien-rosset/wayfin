@@ -11,7 +11,7 @@ use engine_api::{
 use envstore::chunk::{Chunk, TILE};
 use envstore::grid::Grid;
 use envstore::sample::{self, Component, Step, Values};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use crate::store::{self, Store, Unusable};
 
@@ -40,6 +40,8 @@ const STORE: Store = Store {
     backup: "forecasts.backup.sqlite",
     version: 1,
     shrinks: true,
+    // It holds gigabytes, and is opened for each question.
+    checked: false,
     schema: "
         CREATE TABLE meta (changes INTEGER NOT NULL);
         INSERT INTO meta VALUES (0);
@@ -62,7 +64,8 @@ const STORE: Store = Store {
             longitude_step REAL NOT NULL,
             grid_rows INTEGER NOT NULL,
             grid_columns INTEGER NOT NULL,
-            UNIQUE (dataset, component, valid, interval_start));
+            UNIQUE (dataset, component, valid, interval_start, south, west,
+                latitude_step, longitude_step, grid_rows, grid_columns));
         CREATE TABLE tile (
             field INTEGER NOT NULL REFERENCES field ON DELETE CASCADE,
             tile_row INTEGER NOT NULL,
@@ -182,16 +185,32 @@ fn dataset(connection: &Connection, model: ModelRun) -> Result<i64, Failure> {
     )?)
 }
 
-/// Whether the stored field has this grid and these tiles.
+/// The fields kept of one step, on whatever grid.
+fn kept(
+    connection: &Connection,
+    dataset: i64,
+    component: i64,
+    valid: i64,
+    start: i64,
+) -> Result<Vec<(i64, Grid)>, Failure> {
+    let mut query = connection.prepare(
+        "SELECT id FROM field
+         WHERE dataset = ?1 AND component = ?2 AND valid = ?3 AND interval_start = ?4",
+    )?;
+    let ids = query
+        .query_map(params![dataset, component, valid, start], |row| row.get(0))?
+        .collect::<Result<Vec<i64>, _>>()?;
+    ids.into_iter()
+        .map(|id| Ok((id, stored_grid(connection, id)?)))
+        .collect()
+}
+
+/// Whether the stored field has these tiles.
 fn same(
     connection: &Connection,
     id: i64,
-    grid: Grid,
     tiles: &[(usize, usize, Chunk)],
 ) -> Result<bool, Failure> {
-    if stored_grid(connection, id)? != grid {
-        return Ok(false);
-    }
     let mut query = connection.prepare(
         "SELECT zero, step, codes FROM tile WHERE field = ?1 AND tile_row = ?2 AND tile_column = ?3",
     )?;
@@ -212,30 +231,26 @@ fn same(
     Ok(true)
 }
 
+/// The six columns of a grid, from `at` on.
+fn grid_of(row: &Row<'_>, at: usize) -> Result<Grid, Failure> {
+    Ok(Grid {
+        south: row.get(at)?,
+        west: row.get(at + 1)?,
+        latitude_step: row.get(at + 2)?,
+        longitude_step: row.get(at + 3)?,
+        rows: number(row.get(at + 4)?)?,
+        columns: number(row.get(at + 5)?)?,
+    })
+}
+
 fn stored_grid(connection: &Connection, id: i64) -> Result<Grid, Failure> {
-    let (south, west, latitude_step, longitude_step, rows, columns) = connection.query_row(
+    let mut query = connection.prepare(
         "SELECT south, west, latitude_step, longitude_step, grid_rows, grid_columns
          FROM field WHERE id = ?1",
-        [id],
-        |r| {
-            Ok((
-                r.get(0)?,
-                r.get(1)?,
-                r.get(2)?,
-                r.get(3)?,
-                r.get::<_, i64>(4)?,
-                r.get::<_, i64>(5)?,
-            ))
-        },
     )?;
-    Ok(Grid {
-        south,
-        west,
-        latitude_step,
-        longitude_step,
-        rows: number(rows)?,
-        columns: number(columns)?,
-    })
+    let mut rows = query.query([id])?;
+    let row = rows.next()?.ok_or_else(|| damaged("field"))?;
+    grid_of(row, 0)
 }
 
 enum Kept {
@@ -254,19 +269,17 @@ fn keep(connection: &Connection, dataset: i64, field: &Field) -> Result<Kept, Fa
     let component = code(field.component)?;
     let start = field.interval_start.unwrap_or(NO_INTERVAL);
     let tiles = tiles(field);
-    let found: Option<i64> = connection
-        .query_row(
-            "SELECT id FROM field
-             WHERE dataset = ?1 AND component = ?2 AND valid = ?3 AND interval_start = ?4",
-            params![dataset, component, field.valid, start],
-            |row| row.get(0),
-        )
-        .optional()?;
-    if let Some(id) = found {
-        if same(connection, id, field.grid, &tiles)? {
+    // Another area of the same step is kept beside it; a field on a grid that has all of an old
+    // one takes its place.
+    let mut replaced = false;
+    for (id, grid) in kept(connection, dataset, component, field.valid, start)? {
+        if grid == field.grid && same(connection, id, &tiles)? {
             return Ok(Kept::Unchanged);
         }
-        connection.execute("DELETE FROM field WHERE id = ?1", [id])?;
+        if field.grid.covers(&grid) {
+            connection.execute("DELETE FROM field WHERE id = ?1", [id])?;
+            replaced = true;
+        }
     }
     let grid = field.grid;
     connection.execute(
@@ -301,7 +314,7 @@ fn keep(connection: &Connection, dataset: i64, field: &Field) -> Result<Kept, Fa
             chunk.codes
         ])?;
     }
-    Ok(if found.is_some() {
+    Ok(if replaced {
         Kept::Replaced
     } else {
         Kept::Added
@@ -334,8 +347,9 @@ fn load(connection: &Connection) -> Result<Vec<Loaded>, Failure> {
         });
     }
     let mut query = connection.prepare(
-        "SELECT id, component, valid, interval_start FROM field WHERE dataset = ?1
-         ORDER BY component, valid, interval_start",
+        "SELECT id, component, valid, interval_start, south, west, latitude_step,
+             longitude_step, grid_rows, grid_columns
+         FROM field WHERE dataset = ?1 ORDER BY id",
     )?;
     for loaded in &mut datasets {
         let mut rows = query.query([loaded.id])?;
@@ -347,7 +361,7 @@ fn load(connection: &Connection) -> Result<Vec<Loaded>, Failure> {
                 component: component(row.get(1)?)?,
                 valid: row.get(2)?,
                 interval_start: (start != NO_INTERVAL).then_some(start),
-                grid: stored_grid(connection, id)?,
+                grid: grid_of(row, 4)?,
             });
         }
     }
@@ -561,14 +575,18 @@ impl Forecasts {
                 _ => Ok(()),
             }
         })
-        .and_then(|()| {
-            // Each step of the statement frees one page.
-            let mut vacuum = self.connection.prepare("PRAGMA incremental_vacuum")?;
-            let mut pages = vacuum.query([])?;
-            while pages.next()?.is_some() {}
-            Ok(())
-        })
-        .map_err(|failure: Failure| failure.0)
+        .map_err(|failure: Failure| failure.0)?;
+        // The dataset is gone; giving back its room can wait for the next deletion if it fails.
+        let _ = self.vacuum();
+        Ok(())
+    }
+
+    fn vacuum(&self) -> Result<(), rusqlite::Error> {
+        // Each step of the statement frees one page.
+        let mut vacuum = self.connection.prepare("PRAGMA incremental_vacuum")?;
+        let mut pages = vacuum.query([])?;
+        while pages.next()?.is_some() {}
+        Ok(())
     }
 }
 

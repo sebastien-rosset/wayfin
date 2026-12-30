@@ -285,7 +285,8 @@ fn each_run_model_and_member_answers_for_itself() {
     }
 }
 
-/// SPEC-0220, criterion 8: the same again adds nothing, other values or another grid replace.
+/// SPEC-0220, criterion 8: the same again adds nothing, other values replace, another area of the
+/// same step is kept beside it, and a grid that has all of an old one takes its place.
 #[test]
 fn a_field_is_kept_once_and_replaced_by_other_values() {
     let data = directory("forecast-replace");
@@ -311,10 +312,21 @@ fn a_field_is_kept_once_and_replaced_by_other_values() {
             ..pressure(0.0)
         }],
     );
-    assert_eq!((done.added, done.replaced, done.unchanged), (0, 1, 0));
+    assert_eq!((done.added, done.replaced, done.unchanged), (1, 0, 0));
     listed = store.datasets().expect("list");
-    assert_eq!((listed[0].area.north, listed[0].area.east), (10.25, 20.25));
-    assert!(sampled(&store, 10.5, 20.5, T).is_empty());
+    assert_eq!((listed[0].area.north, listed[0].area.east), (42.25, 57.25));
+    assert_eq!(sampled(&store, 10.5, 20.5, T).len(), 1);
+
+    let done = add(
+        &mut store,
+        vec![Field {
+            grid: grid(4, 4),
+            values: vec![Some(2.0); 16],
+            ..pressure(0.0)
+        }],
+    );
+    // It has all of the two small ones, and not of the large one.
+    assert_eq!((done.added, done.replaced, done.unchanged), (0, 1, 0));
 
     // Another interval, and another time, are other fields.
     let done = add(

@@ -403,3 +403,25 @@ proptest! {
         prop_assert!(value >= low - 1e-6 && value <= high + 1e-6, "{value}");
     }
 }
+
+/// SPEC-0220, criteria 3 and 7: steps of another area of the run are not between those of this one,
+/// and where two grids have a time, the finer one answers, then the later one.
+#[test]
+fn only_the_grids_that_cover_the_place_take_part() {
+    let mut memory = Memory::default();
+    memory
+        .all(PRESSURE, T, 1.0)
+        .all(PRESSURE, T + 2 * HOUR, 3.0)
+        .all(PRESSURE, T + HOUR, 50.0);
+    memory.steps[2].grid.south = 40.0;
+    let between = memory.one(10.0, 20.0, T + HOUR);
+    close(number(between), 2.0);
+
+    let mut memory = Memory::default();
+    memory
+        .all(PRESSURE, T, 1.0)
+        .all(PRESSURE, T, 2.0)
+        .all(PRESSURE, T, 3.0);
+    memory.steps[2].grid.latitude_step = 2.0;
+    close(number(memory.one(10.0, 20.0, T)), 2.0);
+}

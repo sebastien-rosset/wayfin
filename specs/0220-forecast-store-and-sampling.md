@@ -64,7 +64,10 @@ The `cli` client gets `forecasts`, `forecast import FILE`, `forecast delete ID` 
 7. **Given** two runs, two models or two members, **then** each is its own dataset and answers for
    itself.
 8. **Given** a file that was imported before, **then** nothing is added. **Given** the same quantity and
-   step of a dataset with other values, **then** the new ones replace the old, and the report says so.
+   step of a dataset with other values, on a grid that has all of the old one's area and is no coarser,
+   **then** the new ones replace the old, and the report says so. **Given** another area of the same step,
+   **then** it is kept beside the old one. Where several cover a place, the finest answers, and of those
+   the one imported last.
 9. **Given** a file that SPEC-0219 refuses, or a kill during an import, **then** none of that file is in
    the store. A file with no quantity the engine reads is refused.
 10. **Given** a deleted dataset, **then** it is no longer listed or sampled, and its space is used again

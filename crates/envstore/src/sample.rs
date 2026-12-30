@@ -60,11 +60,8 @@ pub fn sample<V: Values>(
     let mut sampled = Vec::new();
     for measure in MEASURES {
         let kind = Kind::of(measure);
-        let times = times_of(steps, measure);
-        if !times
-            .iter()
-            .any(|at| at.first.grid.stencil(position).is_some())
-        {
+        let times = times_of(steps, measure, position);
+        if times.is_empty() {
             continue;
         }
         let (mut quality, mut amount) = (ForecastQuality::Missing, None);
@@ -162,31 +159,46 @@ struct At<'a> {
     north: Option<&'a Step>,
 }
 
-fn times_of(steps: &[Step], measure: Measure) -> Vec<At<'_>> {
-    if measure != Measure::Wind {
-        let component = Component::Scalar(measure);
-        return steps
-            .iter()
-            .filter(|step| step.component == component)
-            .map(|first| At { first, north: None })
-            .collect();
-    }
-    steps
-        .iter()
-        .filter(|step| step.component == Component::WindEastward)
-        .filter_map(|east| {
-            let north = steps.iter().find(|north| {
-                north.component == Component::WindNorthward
-                    && north.valid == east.valid
-                    && north.interval_start == east.interval_start
-                    && north.grid == east.grid
-            })?;
-            Some(At {
-                first: east,
-                north: Some(north),
-            })
+/// The times of a measure on the grids that cover the place, one step each: where there are
+/// several, the finest, and of those the one kept last.
+fn times_of(steps: &[Step], measure: Measure, position: Position) -> Vec<At<'_>> {
+    let covering = |component: Component| {
+        steps.iter().filter(move |step| {
+            step.component == component && step.grid.stencil(position).is_some()
         })
-        .collect()
+    };
+    let key = |step: &Step| (step.valid, step.interval_start);
+    let mut times: Vec<At<'_>> = if measure == Measure::Wind {
+        let mut north: Vec<&Step> = covering(Component::WindNorthward).collect();
+        north.sort_by_key(|step| key(step));
+        covering(Component::WindEastward)
+            .filter_map(|east| {
+                let from = north.partition_point(|step| key(step) < key(east));
+                let north = north
+                    .get(from..)?
+                    .iter()
+                    .take_while(|step| key(step) == key(east))
+                    .find(|step| step.grid == east.grid)?;
+                Some(At {
+                    first: east,
+                    north: Some(north),
+                })
+            })
+            .collect()
+    } else {
+        covering(Component::Scalar(measure))
+            .map(|first| At { first, north: None })
+            .collect()
+    };
+    let size = |grid: Grid| grid.latitude_step * grid.longitude_step;
+    times.sort_by(|a, b| {
+        key(a.first)
+            .cmp(&key(b.first))
+            .then_with(|| size(a.first.grid).total_cmp(&size(b.first.grid)))
+            .then_with(|| b.first.field.cmp(&a.first.field))
+    });
+    times.dedup_by_key(|at| key(at.first));
+    times
 }
 
 enum Chosen<'a> {

@@ -76,6 +76,26 @@ impl Grid {
                 < self.longitude_step / 100.0
     }
 
+    /// Whether this grid has all of another's area, no coarser.
+    #[must_use]
+    // A grid has far fewer points along a side than 2^52.
+    #[allow(clippy::cast_precision_loss)]
+    pub fn covers(&self, other: &Grid) -> bool {
+        let span = |count: usize, step: f64| count.saturating_sub(1) as f64 * step;
+        let fine = self.latitude_step <= other.latitude_step * 1.001
+            && self.longitude_step <= other.longitude_step * 1.001;
+        let top = |grid: &Grid| grid.south + span(grid.rows, grid.latitude_step);
+        let latitudes = self.south <= other.south + ON && top(self) >= top(other) - ON;
+        let mut east = (other.west - self.west).rem_euclid(360.0);
+        if east > 360.0 - ON {
+            east = 0.0;
+        }
+        let longitudes = self.is_global()
+            || east + span(other.columns, other.longitude_step)
+                <= span(self.columns, self.longitude_step) + ON;
+        fine && latitudes && longitudes
+    }
+
     /// The points around a place, or `None` outside the grid. A grid that covers every longitude
     /// has no edge between its last and first columns.
     #[must_use]

@@ -155,3 +155,22 @@ fn a_global_grid_with_rounded_ends_has_no_seam() {
     assert!(weight(&s, 360, 1439) > 0.4 && weight(&s, 360, 0) > 0.4);
     assert!(!grid(0.0, 0.0, 0.25, 2, 1439).is_global());
 }
+
+/// SPEC-0220, criterion 8: what another field of the same step makes needless.
+#[test]
+fn a_grid_covers_another_only_with_all_its_area_and_no_coarser() {
+    let wide = grid(10.0, 20.0, 0.5, 5, 5);
+    assert!(wide.covers(&wide));
+    assert!(wide.covers(&grid(10.5, 20.5, 0.5, 3, 3)));
+    assert!(wide.covers(&grid(10.0, 20.0, 1.0, 3, 3)));
+    assert!(!wide.covers(&grid(10.0, 20.0, 0.25, 3, 3)));
+    for other in [
+        grid(9.5, 20.0, 0.5, 3, 3),
+        grid(10.0, 19.5, 0.5, 3, 3),
+        grid(11.5, 20.0, 0.5, 3, 3),
+        grid(10.0, 21.5, 0.5, 3, 3),
+    ] {
+        assert!(!wide.covers(&other), "{other:?}");
+    }
+    assert!(grid(10.0, -180.0, 0.5, 5, 720).covers(&grid(10.0, 179.0, 0.5, 3, 9)));
+}
