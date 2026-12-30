@@ -214,6 +214,28 @@ fn read_listed(root: &Path, listed: &Listed, most: usize) -> Option<Vec<u8>> {
     s100::archive::unpack(&packed, most)
 }
 
+/// An update to apply, as read from a set: its number, its bytes if they could be, and the
+/// checksum it is to have.
+type FromSet = (u32, Option<Vec<u8>>, Option<u32>);
+
+/// Reads the updates of a cell, which are all held at once, to no more than `most` bytes
+/// together: a few kilobytes of an archive can unpack to very much. One that would take them over
+/// is as one that is not there.
+fn read_updates<'a>(
+    root: &Path,
+    updates: impl Iterator<Item = (u32, &'a Listed)>,
+    most: usize,
+) -> Vec<FromSet> {
+    let mut left = most;
+    updates
+        .map(|(number, listed)| {
+            let bytes = read_listed(root, listed, left).filter(|bytes| bytes.len() <= left);
+            left -= bytes.as_ref().map_or(0, Vec::len);
+            (number, bytes, listed.checksum)
+        })
+        .collect()
+}
+
 /// The files of one cell.
 #[derive(Default)]
 struct Files {
@@ -421,16 +443,7 @@ fn applied(
     let Some(base) = sources.remove(&0) else {
         return Ok(damaged);
     };
-    let new: Vec<(u32, Option<Vec<u8>>, Option<u32>)> = later
-        .iter()
-        .map(|&(number, listed)| {
-            (
-                number,
-                read_listed(root, listed, MAX_BYTES),
-                listed.checksum,
-            )
-        })
-        .collect();
+    let new = read_updates(root, later.iter().copied(), MAX_BYTES);
     let held = sources
         .range(..=stored.update)
         .map(|(&number, bytes)| Update {
@@ -610,17 +623,14 @@ fn compile_listed(
         let why = if there { Why::Compressed } else { Why::NoFile };
         return refused(charts, name, why);
     };
-    let held: Vec<(u32, Option<Vec<u8>>, Option<u32>)> = files
-        .updates
-        .iter()
-        .map(|(&number, listed)| {
-            (
-                number,
-                read_listed(root, listed, MAX_BYTES),
-                listed.checksum,
-            )
-        })
-        .collect();
+    let held = read_updates(
+        root,
+        files
+            .updates
+            .iter()
+            .map(|(&number, listed)| (number, listed)),
+        MAX_BYTES,
+    );
     let updates: Vec<Update<'_>> = held
         .iter()
         .map(|(number, bytes, checksum)| Update {

@@ -385,6 +385,7 @@ fn the_updates_of_a_cell_are_held_to_a_size_together() {
         let updates = [listed("a", 60), listed("b", 60), listed("c", 10)];
         assert_eq!(sizes(&updates, 130), [Some(60), Some(60), Some(10)]);
         assert_eq!(sizes(&updates, 120), [Some(60), Some(60), None]);
-        assert_eq!(sizes(&updates, 100), [Some(60), None, None]);
+        // What is left after one that is not held may still hold a small one.
+        assert_eq!(sizes(&updates, 100), [Some(60), None, Some(10)]);
     }
 }
