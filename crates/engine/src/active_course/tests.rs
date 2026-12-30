@@ -11,6 +11,7 @@ fn stuck() -> (Keeper, Inputs) {
     let here = Position::from_degrees(48.0, 11.0).expect("a position");
     let course = SavedCourse {
         points: vec![engine_api::RoutePoint {
+            extras: Default::default(),
             position: here,
             name: "Mark".to_owned(),
             waypoint: None,

@@ -1,10 +1,11 @@
 name: Garmin
 
 # Compiles the watch app for every device in its manifest (ADR-0043, #911). The SDK and device files
-# are behind a Garmin sign-in, so this needs an account kept for CI. The download tool cannot fill
-# in Garmin's sign-in form, so a person signs that account in through a browser
+# are behind a Garmin sign-in; the maintainer's own account is used (ADR-0043). The download tool cannot fill
+# in Garmin's sign-in form, so a person signs in through a browser
 # (`connect-iq-sdk-manager login`) and stores the file it saves:
-#   secret     GARMIN_TOKEN, the contents of ConnectIQ/token.json
+#   secret     GARMIN_TOKEN, the contents of ConnectIQ/token.json, in the environment `garmin`, which
+#              needs a reviewer's approval: nothing reads it before a person has looked (#934)
 #   variable   GARMIN_AGREEMENT_HASH, of the licence a person read and accepts
 #              (`connect-iq-sdk-manager agreement view`)
 # Until the variable is set the job is skipped. Forks and Dependabot get no secrets, so it skips them.
@@ -29,6 +30,7 @@ jobs:
     if: >-
       vars.GARMIN_AGREEMENT_HASH != '' && github.actor != 'dependabot[bot]' &&
       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    environment: garmin
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -50,6 +52,10 @@ jobs:
           printf '%s' "$GARMIN_TOKEN" > "$HOME/.Garmin/ConnectIQ/token.json"
       - name: Download the SDK and the devices
         run: mise run sdk:garmin
+      # Nothing after the download needs the sign-in, so the build does not find it on disk.
+      - name: Remove the sign-in
+        if: always()
+        run: rm -f "$HOME/.Garmin/ConnectIQ/token.json"
       # Only proves that the app compiles, so a key made for this run is enough.
       - name: Make a signing key
         run: |

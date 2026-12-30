@@ -106,6 +106,15 @@ run = "python3 tools/spec-status.py --check"
 description = "Committed third-party data matches its manifest (offline)"
 run = "python3 tools/fetch_third_party_data.py verify"
 
+[tasks."data:s63"]
+description = "Fetch IHO's S-63 test data (not committed) and run the tests on it"
+run = [
+  "mkdir -p target/s63-test-data",
+  "curl -sSfL -o target/s63-test-data.zip https://iho.int/uploads/user/pubs/standards/s-63/S-63_EN_Appendix_1_Test_Data_Set_v1.5.zip",
+  "python3 -I -m zipfile -e target/s63-test-data.zip target/s63-test-data",
+  "cargo test -p chart-compiler --test s63 -- --include-ignored",
+]
+
 [tasks."data:snapshot-dry-run"]
 description = "Report what a NOAA snapshot would keep, changing nothing"
 run = "python3 tools/fetch_third_party_data.py snapshot --dry-run"

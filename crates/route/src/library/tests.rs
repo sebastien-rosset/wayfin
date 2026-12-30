@@ -9,6 +9,7 @@ fn at(latitude: f64, longitude: f64) -> Position {
 
 fn point(latitude: f64, longitude: f64) -> RoutePoint {
     RoutePoint {
+        extras: Default::default(),
         position: at(latitude, longitude),
         name: String::new(),
         waypoint: None,
@@ -19,6 +20,7 @@ fn point(latitude: f64, longitude: f64) -> RoutePoint {
 
 fn waypoint() -> Waypoint {
     Waypoint {
+        extras: Default::default(),
         name: "Anchorage".to_owned(),
         position: at(37.8, -122.4),
         note: String::new(),
@@ -27,6 +29,8 @@ fn waypoint() -> Waypoint {
 
 fn route() -> Route {
     Route {
+        profile: None,
+        extras: Default::default(),
         name: "Home".to_owned(),
         note: String::new(),
         points: vec![point(0.0, 0.0), point(0.0, 1.0)],
@@ -113,3 +117,18 @@ fn the_length_follows_the_method_of_each_leg() {
 }
 
 mod simplified;
+
+#[test]
+fn a_route_has_neither_an_elevation_nor_a_time() {
+    // SPEC-0103, criterion 16.
+    let mut high = route();
+    high.extras.elevation = Some(1.0);
+    let mut timed = route();
+    timed.extras.time = Some(0);
+    for refused in [high, timed] {
+        assert_eq!(
+            check_route(&refused),
+            Err(Invalid("elevation or time of a route"))
+        );
+    }
+}
