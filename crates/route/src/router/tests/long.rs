@@ -1,4 +1,4 @@
-//! SPEC-0232, criteria 1 to 8: a passage of 12 km, cut into pieces of 3 km.
+//! SPEC-0233, criteria 1 to 8: a passage of 12 km, cut into pieces of 3 km.
 
 use super::*;
 use crate::long::{Sizes, in_pieces};

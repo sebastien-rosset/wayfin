@@ -1,4 +1,4 @@
-//! A grid of squares that says only where a boat might float (SPEC-0232): for picking places on
+//! A grid of squares that says only where a boat might float (SPEC-0233): for picking places on
 //! the way of a passage that is too long to index whole. It errs to open: a square is open where
 //! any part of it is charted deep enough.
 
