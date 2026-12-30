@@ -562,6 +562,8 @@ fn a_standard_phrase_in_a_note_gives_its_attribute() {
         (109, Line, "Maximum draught permitted = inf metres"),
         (109, Line, "Maximum draught permitted = metres"),
         (109, Line, "Maximum draught permitted = é"),
+        (85, Line, "Measured distance = 1852 meters"),
+        (85, Line, "Measured distancf = 1852 metres"),
     ] {
         assert_eq!(adds(class, shape, note), Vec::new(), "{note}");
     }
@@ -608,6 +610,14 @@ fn a_roofed_structure_over_water_is_its_own_feature() {
             ],
         ),
     ]);
+    // Its other codes convert as on any feature.
+    let note = (102, "Structure over navigable water");
+    let (_, attributes, disallowed) = converted(64, Area, &[note, (112, "1")]);
+    assert_eq!(
+        attributes[1],
+        ("natureOfConstruction".to_owned(), "1".to_owned())
+    );
+    assert!(disallowed.is_empty());
     // A category that the structure has none for is warned of and left.
     let (_, _, disallowed) = converted(
         64,
