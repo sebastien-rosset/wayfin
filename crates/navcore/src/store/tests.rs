@@ -1768,6 +1768,42 @@ fn a_lost_source_that_is_heard_again_and_not_selected_is_told_as_recovered_once(
     }
 }
 
+// SPEC-0099, criterion 14: the lost source is the one dropped to make room.
+#[test]
+fn a_lost_source_that_made_room_is_still_told_when_it_recovers() {
+    let mut store = Store::new(Config::new());
+    let lost = source("lost");
+    let send = |store: &mut Store, at: u64, name: &SourceId| {
+        store.apply(secs(at), &sog(), name, number(1.0));
+    };
+    send(&mut store, 1, &lost);
+    store.tick(secs(1));
+    send(&mut store, 2, &source("other"));
+    store.tick(secs(2));
+    // `lost` goes silent for longer than the timeout, and `other` takes over.
+    send(&mut store, 7, &source("other"));
+    store.tick(secs(7));
+    for n in 0..MAX_SOURCES_PER_KEY - 2 {
+        send(&mut store, 8, &numbered_source(n));
+    }
+    store.tick(secs(8));
+    send(&mut store, 9, &source("new"));
+    assert_eq!(store.evicted(), 1);
+    assert!(!names(&store, secs(8)).is_empty());
+    store.drain_events();
+    let recovered: Vec<_> = (10..80)
+        .flat_map(|at| {
+            send(&mut store, at, &lost);
+            send(&mut store, at, &source("other"));
+            store.tick(secs(at));
+            store.drain_events()
+        })
+        .filter(|event| event.reason == ChangeReason::Recovered)
+        .collect();
+    let first = recovered.first().expect("its recovery is told");
+    assert_eq!(first.from.as_ref(), Some(&lost));
+}
+
 // --- SPEC-0139, criterion 4: basis and the sender's time -------------------------------------------
 
 fn statement(name: &str, value: f64, basis: Basis, valid: Option<Valid>) -> Statement {
