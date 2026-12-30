@@ -34,6 +34,7 @@ fn profile() -> RoutingProfile {
         name: "Standard".to_owned(),
         settings,
         night: settings,
+        night_begins: crate::NightBegins::Sunset,
         minimum: margins,
         close_quarters: CloseQuarters {
             margins,

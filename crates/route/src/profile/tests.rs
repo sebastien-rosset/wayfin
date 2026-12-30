@@ -2,7 +2,7 @@
 
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
-use engine_api::Margins;
+use engine_api::{Margins, NightBegins};
 use proptest::prelude::*;
 
 use super::*;
@@ -464,4 +464,28 @@ fn the_traffic_rules_are_on_unless_the_profile_switches_them_off() {
     assert!(!limits(&boat, &off.settings).traffic_rules);
     let problems = cruise("traffic_rules = 1").unwrap_err();
     assert!(problems[0].starts_with("traffic_rules"), "{problems:?}");
+}
+
+// SPEC-0197, criterion 8.
+#[test]
+fn a_profile_says_which_twilight_begins_its_night() {
+    assert_eq!(standard().night_begins, NightBegins::Sunset);
+    assert_eq!(cruise("").unwrap().night_begins, NightBegins::Sunset);
+    for (word, begins, less) in [
+        ("sunset", NightBegins::Sunset, false),
+        ("civil", NightBegins::CivilTwilight, true),
+        ("nautical", NightBegins::NauticalTwilight, true),
+        ("astronomical", NightBegins::AstronomicalTwilight, true),
+    ] {
+        let mine = cruise(&format!("night_begins = \"{word}\"")).unwrap();
+        assert_eq!(mine.night_begins, begins);
+        assert_eq!(mine.less_safe.iter().any(|n| n == "night_begins"), less);
+    }
+    for wrong in [
+        "night_begins = \"dusk\"",
+        "[night]\nnight_begins = \"civil\"",
+    ] {
+        let problems = cruise(wrong).unwrap_err();
+        assert!(problems[0].contains("night_begins"), "{problems:?}");
+    }
 }

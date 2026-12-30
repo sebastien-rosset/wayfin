@@ -124,6 +124,7 @@ pub fn at((latitude, longitude): Place) -> Position {
 pub fn solved(store: &Store, (start, goal): (Place, Place), limits: CheckLimits) -> Solved {
     let problem = Problem {
         channel_preference: 1.0,
+        night_begins: engine_api::NightBegins::Sunset,
         start: at(start),
         goal: at(goal),
         day: limits,
