@@ -143,10 +143,11 @@ A marine navigation engine and chartplotter for cruisers and racers. Read before
 
 ## Commands
 
-`mise run check` is the one command to run before pushing (ADR-0024). It runs, in order: `fmt`,
-`clippy`, `test`, `deps` (crate boundaries), `tools-test`, `unsafe`, `name`, `data:verify`, `deny`
-(licences and advisories, workspace and fuzz packages) and `fuzz-build`. CI runs the same tasks.
-`mise tasks` lists the rest (`bench`, `fuzz`, `aarch64`, `mutants`, `mutants:diff`, `coverage`, `data:*`,
+`mise run check` is the one command to run before pushing (ADR-0024). It runs `lint` (format,
+crate boundaries, `unsafe`, the project name, specs, data, lock files, Clippy), `test:rust`,
+`test:tools`, `deny` (licences and advisories, workspace and fuzz packages) and `fuzz-build`. CI
+runs the same tasks. `mise run build`, `test`, `lint` and `fmt` are the everyday ones; `mise tasks`
+lists the rest (`bench`, `fuzz`, `aarch64`, `mutants`, `mutants:diff`, `coverage`, `data:*`,
 `outdated`).
 
 The tasks wrap these commands, which still work on their own:
