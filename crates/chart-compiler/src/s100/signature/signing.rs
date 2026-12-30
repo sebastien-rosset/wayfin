@@ -1,7 +1,7 @@
 //! Keys, certificates and signatures made for the tests: nothing here is a real identity.
 
-use ring::rand::SystemRandom;
-use ring::signature::{ECDSA_P384_SHA384_ASN1_SIGNING, EcdsaKeyPair, KeyPair};
+use aws_lc_rs::rand::SystemRandom;
+use aws_lc_rs::signature::{ECDSA_P384_SHA384_ASN1_SIGNING, EcdsaKeyPair, KeyPair};
 
 pub(crate) struct Key(EcdsaKeyPair);
 
@@ -45,7 +45,7 @@ impl Key {
         let random = SystemRandom::new();
         let algorithm = &ECDSA_P384_SHA384_ASN1_SIGNING;
         let pkcs8 = EcdsaKeyPair::generate_pkcs8(algorithm, &random).unwrap();
-        Self(EcdsaKeyPair::from_pkcs8(algorithm, pkcs8.as_ref(), &random).unwrap())
+        Self(EcdsaKeyPair::from_pkcs8(algorithm, pkcs8.as_ref()).unwrap())
     }
 
     pub(crate) fn sign(&self, bytes: &[u8]) -> Vec<u8> {

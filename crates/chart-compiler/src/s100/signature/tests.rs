@@ -129,7 +129,8 @@ fn what_is_longer_than_is_read_is_no_certificate() {
     assert!(installed(&padded).is_none());
     // As long as is read, and longer.
     let long = |length: usize| certify(&"x".repeat(length), None, false, 40).der;
-    let fits = long(7_000);
+    // As long as is read, to the byte: what the name adds is the rest.
+    let fits = long((LONGEST - long(7_000).len()) / 2 + 7_000);
     assert!(fits.len() <= LONGEST && certificate(&fits).is_some());
     let over = long(9_000);
     assert!(over.len() > LONGEST && certificate(&over).is_none());

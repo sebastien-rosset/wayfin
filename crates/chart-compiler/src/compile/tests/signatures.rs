@@ -391,3 +391,21 @@ fn an_installed_file_that_is_no_certificate_refuses_the_set() {
         Err(CompileError::Certificate)
     ));
 }
+
+#[test]
+fn a_file_over_the_size_is_refused_as_too_large_not_as_unsigned() {
+    // Criterion 2.
+    let dir = Dir::new();
+    let scheme = scheme(false, true, 40);
+    install(&dir, &scheme.root);
+    let root = set(&dir, &scheme, Fault::default());
+    for (size, why) in [
+        (MAX_BYTES, Why::Signature),
+        (MAX_BYTES + 1, Why::Read(Refusal::TooLarge)),
+    ] {
+        std::fs::write(root.join(BASE), vec![0; size]).unwrap();
+        let report = compile(&root, &dir.data()).unwrap();
+        let refused = Outcome::Refused { why, marked: false };
+        assert_eq!(report.cells[0].outcome, refused);
+    }
+}
