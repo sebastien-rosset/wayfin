@@ -36,6 +36,11 @@ alert yet raises one: we may have missed the first call.
 The call is raised at once. The **expansion** updates the position when it arrives, and the alert says when
 one was expected and did not come.
 
+**Datum.** A position in another datum than WGS 84 can be some hundred metres from where it is drawn.
+When the expansion names such a datum (SPEC-0089, code 01), the call says which: WGS 72, or another.
+The position is given as sent, not converted (#473). The mark goes with the position: a repeat that does
+not move the position keeps it.
+
 **What a client reads.** The alert's details gain `call`: format, category, nature, the caller, the MMSI in
 distress, the position and time as sent, whether it is a relay, an acknowledgement or cancelled, and the
 expansion state (none, waiting, added, missing). The position of the alert is the call's. The command-line
@@ -57,6 +62,9 @@ tool prints it, so a client with no screen gets call and alert.
     refused while a caution or an ended alert can make room.
 11. **Given** a replayed log of a distress call, its expansion and its cancel, **then** the above, and the tool
     prints it.
+12. **Given** an expansion that names a datum other than WGS 84, **then** the call says WGS 72 or another
+    datum, also after a repeat of the call, and the command-line tool prints it beside the position.
+13. **Given** an expansion that names WGS 84 or no datum, **then** the call has no mark.
 
 12. **Given** a distress a person ended, **then** repeats and bare relays are quiet for 10 minutes, and
     after that it is active again with the position known before.
@@ -83,6 +91,7 @@ The DSC decoder and assembler have their fuzz targets (SPEC-0034, 0078).
 - DSC over NMEA 2000 (PGN 129808): #420.
 - Sending a DSC call or acknowledgement; screens.
 - A log of routine calls, and keeping calls over a restart: #403.
+- Keeping the datum mark on a relayed call: #931.
 
 ## Decisions
 
