@@ -2,8 +2,7 @@
 
 - **Date:** 2026-12-29
 - **Decider:** product owner
-- **Open:** the Bluetooth service between watch and boat, and what rate and range it reaches (#915);
-  how CI compiles the app (#911).
+- **Open:** the Bluetooth service between watch and boat, and what rate and range it reaches (#915).
 
 ## Context
 
@@ -49,8 +48,11 @@ Option 1.
 - The download tool handles a Garmin sign-in. It is pinned by version and checksum, and signing in
   through the browser keeps the password out of it.
 - A contributor without the SDK can change everything else. Whoever changes `garmin/` runs
-  `mise run build:garmin` and `test:garmin` and says so in the pull request, until CI can.
-- CI runs the tests of the build script, not the watch code.
+  `mise run build:garmin` and `test:garmin` and says so in the pull request.
+- CI compiles the app for every device in its manifest, and does not run its tests, which need the
+  simulator. It signs in with a saved browser sign-in of an account kept for CI, a repository secret,
+  because the download tool cannot fill in Garmin's sign-in form. The sign-in can expire, and a
+  person then renews it. Any branch of the repository can use it before review.
 - A Connect IQ app cannot read back what its sensor logger writes, so sending while sailing needs the
   watch to collect the samples itself.
 - A Connect IQ app can only connect out over Bluetooth, so the boat's computer is the peripheral that
