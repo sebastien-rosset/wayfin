@@ -18,7 +18,8 @@ A **limit** is a document `limits/<name>.toml` in the data directory, followed a
 | Field | Meaning |
 | --- | --- |
 | `path` | a number of the own vessel in the store, e.g. `environment.depth.belowKeel` |
-| `below` or `above` | the limit, in SI units; exactly one |
+| `below`, `above`, `falls`, `rises`, or `from` with `to` | the limit, in SI units; exactly one |
+| `over` | with `falls` or `rises`: the seconds looked back, 60 to 21 600 |
 | `priority` | `alarm` (default), `warning` or `caution` |
 | `delay` | seconds past the limit before the alert, default 5, 0 to 600 |
 | `margin` | how far back over the limit ends it, in the value's unit, default 0 |
@@ -44,6 +45,17 @@ and applies it at once, and removes one, which deletes its document. A limit tha
 with every field that is wrong, when its document would be; a new one also when there are 64 documents,
 or when its name is not 1 to 64 ASCII letters, digits, `-` or `_`. Each change is a notice that names
 the client.
+
+**Rates** (#424). `falls` is past when the value is more than that below the highest of the last
+`over` seconds, and `rises` when it is that much above the lowest, so a change faster than asked is
+told as soon as it is that large. The margin counts back from that number and is not more than it.
+The highest or lowest of each 180th of the time, and of at least 1 s, is kept; nothing from before the
+engine started. The alert's values are the value, the limit and the change.
+
+**Angles** (#424). `from` and `to`, in radians from -2π to 2π, give an arc clockwise from `from` to
+`to`, across north as well; an angle outside it is past. The margin is how far inside the arc ends the
+alert, at most half of it. The alert's values are the value, `from` and `to`. `magnitude` goes with
+`below` and `above` only.
 
 **What cannot be read.** A document that no limit runs from because it has never been read well, and a
 `limits/` folder that cannot be read, each raise a `limit.blind` warning at once, ended when it can be
@@ -77,6 +89,13 @@ read. The values of a live `limit` are told anew at most once a second.
     refused and nothing is written.
 16. **Given** a limit set or removed, **then** a notice names it and the client.
 
+17. **Given** a fall or rise limit, **then** a change larger than it within the time raises, a slower one
+    does not, and the alert ends when it is no longer within the time or back by the margin.
+18. **Given** an arc across north, **then** angles on either side of north inside it are not past, those
+    outside it are, however the angle is counted, and it ends only that far inside.
+19. **Given** a rate without its time, a time without a rate, more than one kind, `magnitude` or a margin
+    that cannot work with it, or an arc of no width, **then** a notice names it.
+
 ## Budgets
 
 No new entry. A tick reads one value for each limit, at most 64.
@@ -89,12 +108,14 @@ No new entry. A tick reads one value for each limit, at most 64.
 | 7, 10 | `engine::limits::tests` | unit |
 | 9 | `crates/engine/fuzz` (`limit_file`) | fuzz |
 | 13 to 16 | `crates/engine/tests/limits.rs` | integration |
+| 17, 18 | `navcore::limits::tests` | unit, manual clock |
+| 19 | `engine::limits::tests` | unit |
 | 1, 3 | `engine::inputs::tests` | from sentences |
 
 ## Out of scope
 
 - The crew's own rules in CEL (ADR-0008), which need a new dependency: #422.
-- Rates of change (falling pressure) and angles (wind direction): #424.
+- Screens for these limits: with the other `ui` issues.
 - Screens for limits: see #20 and the `ui` issues.
 - Condition sets that tighten limits: #20. Look-ahead on the chart: #372.
 
@@ -116,3 +137,9 @@ Ordered by cost of changing later. Merging accepts them as written.
    Alternative: change only the fields, which keeps them and is more code. Cost if wrong: lost comments.
 6. **Limits are of the *safety* group**, since changing one changes what alarms. Alternative: *change*, with
    routes; a client allowed to edit routes could then silence a depth alarm by removing it.
+7. **A rate is measured from the highest or lowest value, not from the value `over` ago.** It tells a
+   sharp fall at once, also one that has started to recover. Alternative: the two ends of the window,
+   which is what a barometer trend shows and misses a dip inside it. Cost if wrong: an alert the
+   glass alone would not give.
+8. **A rate keeps nothing across a restart**, so a fall is counted from the start. Alternative: from the
+   kept values (SPEC-0167). Cost if wrong: a late alert after a power cut.

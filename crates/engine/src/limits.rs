@@ -2,6 +2,7 @@
 //! for what [`crate::inputs::documents`] reads.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::f64::consts::TAU;
 use std::fs::File;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -34,6 +35,14 @@ const fn number(min: f64) -> Holds {
     }
 }
 
+const fn angle() -> Holds {
+    Holds::Number {
+        unit: "rad",
+        min: -TAU,
+        max: TAU,
+    }
+}
+
 /// What a limit document is made of.
 pub const DOCUMENT: DocumentType = DocumentType {
     title: "limit",
@@ -53,6 +62,30 @@ pub const DOCUMENT: DocumentType = DocumentType {
             number(-HUGE),
             "More than this is past the limit, in SI units.",
         ),
+        field(
+            "falls",
+            number(0.0),
+            "A fall of more than this within `over` is past the limit, in SI units.",
+        ),
+        field(
+            "rises",
+            number(0.0),
+            "A rise of more than this within `over` is past the limit, in SI units.",
+        ),
+        field(
+            "over",
+            Holds::Integer {
+                min: 60,
+                max: 21_600,
+            },
+            "The seconds that `falls` and `rises` look back.",
+        ),
+        field(
+            "from",
+            angle(),
+            "With `to`: an angle outside the arc clockwise from `from` to `to` is past the limit, in radians.",
+        ),
+        field("to", angle(), "Where the arc of `from` ends, in radians."),
         or(
             Literal::Text("alarm"),
             field(
@@ -89,6 +122,10 @@ pub const DOCUMENT: DocumentType = DocumentType {
     tables: &[],
 };
 
+fn wrong(why: &str) -> Vec<String> {
+    vec![why.to_owned()]
+}
+
 /// The limit that the document of this name describes, or everything that is wrong with it, each as
 /// `field: why`.
 pub fn read(name: &str, text: &str) -> Result<Limit, Vec<String>> {
@@ -98,11 +135,61 @@ pub fn read(name: &str, text: &str) -> Result<Limit, Vec<String>> {
         ]);
     }
     let fields = DOCUMENT.parse(text)?.fields;
-    let bound = match (fields.number("below"), fields.number("above")) {
-        (Some(below), None) => Bound::Below(below),
-        (None, Some(above)) => Bound::Above(above),
-        _ => return Err(vec!["below, above: exactly one is needed".to_owned()]),
+    let over = fields
+        .integer("over")
+        .map(|s| Duration::from_secs(s.unsigned_abs()));
+    let sides = (
+        fields.number("below"),
+        fields.number("above"),
+        fields.number("falls"),
+        fields.number("rises"),
+        (fields.number("from"), fields.number("to")),
+    );
+    let bound = match sides {
+        (Some(below), None, None, None, (None, None)) => Bound::Below(below),
+        (None, Some(above), None, None, (None, None)) => Bound::Above(above),
+        (None, None, Some(by), None, (None, None)) => Bound::Falls {
+            by,
+            over: over.ok_or_else(|| wrong("over: needed with falls"))?,
+        },
+        (None, None, None, Some(by), (None, None)) => Bound::Rises {
+            by,
+            over: over.ok_or_else(|| wrong("over: needed with rises"))?,
+        },
+        (None, None, None, None, (Some(from), Some(to))) => Bound::Outside { from, to },
+        _ => {
+            return Err(wrong(
+                "below, above, falls, rises, from and to: exactly one of them, or from with to",
+            ));
+        }
     };
+    let margin = fields.number("margin").unwrap_or(0.0);
+    let magnitude = fields.yes("magnitude").unwrap_or(false);
+    let rate = matches!(bound, Bound::Falls { .. } | Bound::Rises { .. });
+    if over.is_some() && !rate {
+        return Err(wrong("over: only with falls or rises"));
+    }
+    if magnitude && !matches!(bound, Bound::Below(_) | Bound::Above(_)) {
+        return Err(wrong("magnitude: only with below or above"));
+    }
+    match bound {
+        Bound::Falls { by, .. } | Bound::Rises { by, .. } if by <= 0.0 => {
+            return Err(wrong("falls, rises: more than 0"));
+        }
+        Bound::Falls { by, .. } | Bound::Rises { by, .. } if margin > by => {
+            return Err(wrong("margin: not more than the fall or rise"));
+        }
+        Bound::Outside { from, to } => {
+            let width = (to - from).rem_euclid(TAU);
+            if width == 0.0 {
+                return Err(wrong("from, to: two different directions"));
+            }
+            if 2.0 * margin > width {
+                return Err(wrong("margin: not more than half the arc"));
+            }
+        }
+        _ => {}
+    }
     let priority = match fields.text("priority") {
         Some("warning") => Priority::Warning,
         Some("caution") => Priority::Caution,
@@ -114,8 +201,8 @@ pub fn read(name: &str, text: &str) -> Result<Limit, Vec<String>> {
         bound,
         priority,
         delay: Duration::from_secs(fields.integer("delay").unwrap_or(5).unsigned_abs()),
-        margin: fields.number("margin").unwrap_or(0.0),
-        magnitude: fields.yes("magnitude").unwrap_or(false),
+        margin,
+        magnitude,
     })
 }
 
@@ -127,6 +214,9 @@ pub fn setting(limit: &Limit) -> LimitSetting {
         bound: match limit.bound {
             Bound::Below(number) => LimitBound::Below(number),
             Bound::Above(number) => LimitBound::Above(number),
+            Bound::Falls { by, over } => LimitBound::Falls { by, over },
+            Bound::Rises { by, over } => LimitBound::Rises { by, over },
+            Bound::Outside { from, to } => LimitBound::Outside { from, to },
         },
         priority: limit.priority,
         delay: limit.delay,
@@ -135,17 +225,27 @@ pub fn setting(limit: &Limit) -> LimitSetting {
     }
 }
 
-/// The field of the document that says which side is past, and its number.
-fn bound(bound: LimitBound) -> (&'static str, f64) {
+/// The fields of the document that say what is past, each with its number, and the time of a rate.
+fn bound(bound: LimitBound) -> (Vec<(&'static str, f64)>, Option<Duration>) {
     match bound {
-        LimitBound::Below(number) => ("below", number),
-        LimitBound::Above(number) => ("above", number),
+        LimitBound::Below(number) => (vec![("below", number)], None),
+        LimitBound::Above(number) => (vec![("above", number)], None),
+        LimitBound::Falls { by, over } => (vec![("falls", by)], Some(over)),
+        LimitBound::Rises { by, over } => (vec![("rises", by)], Some(over)),
+        LimitBound::Outside { from, to } => (vec![("from", from), ("to", to)], None),
     }
 }
 
 /// The document that says `limit`.
 fn document(limit: &LimitSetting) -> String {
-    let (side, number) = bound(limit.bound);
+    let (numbers, over) = bound(limit.bound);
+    let mut bounds: String = numbers
+        .iter()
+        .map(|(field, number)| format!("{field} = {number:?}\n"))
+        .collect();
+    if let Some(over) = over {
+        bounds += &format!("over = {}\n", over.as_secs());
+    }
     let priority = match limit.priority {
         Priority::Caution => "caution",
         Priority::Warning => "warning",
@@ -154,7 +254,7 @@ fn document(limit: &LimitSetting) -> String {
         Priority::Emergency => "emergency",
     };
     format!(
-        "schema = 1\npath = {:?}\n{side} = {number:?}\npriority = \"{priority}\"\ndelay = {}\n\
+        "schema = 1\npath = {:?}\n{bounds}priority = \"{priority}\"\ndelay = {}\n\
          margin = {:?}\nmagnitude = {}\n",
         limit.path,
         limit.delay.as_secs(),
@@ -192,9 +292,14 @@ pub fn write(data: &Path, limit: &LimitSetting) -> Result<String, LimitRefused> 
     if !path(&limit.path) {
         wrong.push("path: not a path of the own vessel".to_owned());
     }
-    let (side, number) = bound(limit.bound);
-    if !number.is_finite() {
-        wrong.push(format!("{side}: not a finite number"));
+    let (numbers, over) = bound(limit.bound);
+    for (field, number) in numbers {
+        if !number.is_finite() {
+            wrong.push(format!("{field}: not a finite number"));
+        }
+    }
+    if over.is_some_and(|over| over.subsec_nanos() != 0) {
+        wrong.push("over: whole seconds".to_owned());
     }
     if !limit.margin.is_finite() {
         wrong.push("margin: not a finite number".to_owned());

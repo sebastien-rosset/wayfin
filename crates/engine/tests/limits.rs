@@ -213,3 +213,32 @@ fn everything_wrong_is_named_and_no_name_differs_only_in_case() {
     assert!(matches!(refused, Err(LimitRefused::Invalid(_))));
     assert_eq!(handle.limits(), [limit("shallow", 3.0)]);
 }
+
+// SPEC-0110, criteria 13 and 19.
+#[test]
+fn a_rate_and_a_sector_are_set_and_read_back() {
+    let data = data("rates");
+    let handle = engine::start(&data).expect("start");
+    let limits = handle.limit_control("plotter");
+    let over = Duration::from_secs(10_800);
+    for (name, bound) in [
+        ("a", LimitBound::Falls { by: 300.0, over }),
+        ("b", LimitBound::Rises { by: 0.25, over }),
+        ("c", LimitBound::Outside { from: 6.1, to: 0.3 }),
+    ] {
+        let mut new = limit(name, 1.0);
+        new.bound = bound;
+        new.margin = 0.0;
+        limits.set_limit(&new).expect("set");
+        assert!(handle.limits().contains(&new), "{name}");
+    }
+    let mut bad = limit("d", 1.0);
+    bad.bound = LimitBound::Falls {
+        by: 1.0,
+        over: Duration::from_millis(60_500),
+    };
+    assert!(matches!(
+        limits.set_limit(&bad),
+        Err(LimitRefused::Invalid(_))
+    ));
+}
