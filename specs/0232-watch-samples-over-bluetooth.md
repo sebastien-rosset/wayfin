@@ -88,7 +88,7 @@ On a fēnix 8, with a Mac as the boat's computer, ashore. What needs the boat or
 | Writes a second without a response, three watches | not measured |
 | Confirmations reach the watch as notifications | yes, 71 in one run (2026-12-30) |
 | Range, computer below deck, wrist at the helm and at the bow | on land only: went silent about 15 m from the Mac with a wall between, resumed on return (2026-12-30) |
-| The app and the Mac, out of range and back | 90 records waited, all confirmed on return (2026-12-30) |
+| The app and the Mac, out of range and back | 90 records waited, all confirmed on return; 1298 records in 11 minutes, none missing from the file (2026-12-30) |
 | Battery used in one hour of sending | not measured |
 
 ## Budgets
