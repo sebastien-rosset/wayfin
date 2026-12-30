@@ -180,7 +180,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 ## Out of scope
 
 - What the guidance takes from standard phrases in `INFORM`, and from `CATZOC` into position and
-  depth accuracy: #873.
+  depth accuracy: SPEC-0211.
 - Merging sector lights and reading their sectors: #819.
 - Bridge spans as separate geometry: #818.
 - Drawing instructions, and the choice between the IHO rules and our own: #712.
