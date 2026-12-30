@@ -3,7 +3,7 @@
 - **Charter job:** Plan, Navigate
 - **Owner:** product owner
 - **Decision records:** ADR-0003, ADR-0014, ADR-0032
-- **Issues:** #654
+- **Issues:** #654, #667
 - **Builds on:** SPEC-0103 (route library), SPEC-0172 (line simplification)
 
 ## User story
@@ -43,11 +43,27 @@ replaces, and the arrival radius of the point it ends at. The first point has no
 **No new leg is longer than 100 km.** A leg that the saved route already has stays as it is, however long.
 So a 6,000 km route keeps at least 60 points, and `AtMost` below what this allows is `CannotFit`.
 
-## The result is not checked against the chart
+## Checked against the chart
 
-The engine has no route check yet. A new leg can cross land or shoal water that the saved route goes
-round, by up to the tolerance, which `AtMost` can make large. The answer says the tolerance so that a
-client can judge it, and `marks` holds the side of what the client knows about (#667).
+`simplified_route` reads the library only, so its new legs are not checked: a new leg can cross land
+or shoal water that the saved route goes round, by up to the tolerance, which `AtMost` can make
+large. The answer says the tolerance so that a client can judge it, and `marks` holds the side of
+what the client knows about.
+
+A client with a chart store asks the charts instead: `simplify_checked(saved, request, boat,
+profile, stop)`. It gives the same answer, except that no new leg has a finding that blocks in the
+check of SPEC-0193 at the night margins of the profile, which are never less safe than the day ones
+(ADR-0017). No profile means Standard. A leg that the saved route already has is not judged.
+
+The check says some things that do not block: an area to take care in, a traffic zone, a lane
+crossed at a slant, a fairway used or run along on its port side, a lateral mark passed outside its
+channel, a traffic scheme passed too near. No new leg has one of these that none of the legs it
+replaces has.
+
+A leg where no chart covers the water blocks, so with no charts nothing is taken out. When the
+check refuses so much that `AtMost` cannot be met, the answer is `CannotFit` with the fewest points
+whose new legs all pass. The client may stop the work, which can take many times as long as without
+the check.
 
 ## Refusals
 
@@ -118,12 +134,23 @@ Measured on 2026-12-30 on a 4-core x86 cloud machine, release build: a coastal r
 11. **Given** a route or a track between 75° and 84° of latitude, **then** `route::simplify` stops early as
     it does below 75°.
 12. **Given** such a line, **then** the result is the one without the early stop (property).
+13. **Given** a route that goes round a danger or an area to take care in, **when** it is
+    simplified with the check, **then** no new leg of the answer is one that the check blocks or
+    that says something that none of the legs it replaces says, and the other points go as without it; a leg
+    of the saved route that stays is not judged.
+14. **Given** a check that refuses so much that the count cannot be met, **then** `CannotFit` with a
+    fewest that can be met.
+15. **Given** a stopped request, or a check that fails, **then** that answer and no route.
 
 ## Design
 
-No UI, no new dependency. The types and `LibraryRead::simplified_route` are in `engine-api`; which points
-stay and the call into `route::simplify` are a pure function in `route`; `database::Library` reads the
-route and calls it.
+No UI, no new dependency. The types, `LibraryRead::simplified_route` and `ChartRead::simplify_checked`
+are in `engine-api`; which points stay and the call into `route::simplify` are a pure function in
+`route`; `database::Library` reads the route and calls it, and the engine's charts give the check.
+
+The check is asked only of the new legs of an answer. Those it blocks are left out and the line is
+cut again, until an answer passes. That is the answer a search that asked about every leg would
+give, for far fewer checks.
 
 ## Budgets
 
@@ -140,10 +167,13 @@ Ordered by cost of changing later. Merging accepts them as written.
 2. **The client says whether named points stay.** Alternative: they always stay (the table of SPEC-0172).
    A file from another tool can name every point, with numbers, and then nothing could be removed. Cost if
    wrong: a field.
-3. **The result is offered unchecked** (#667). Alternative: wait for a route check, which leaves no way to
-   fit a route to a device until then. A client that follows it takes the same care as with any route it
-   has not checked; the engine checks no saved route today. Cost if wrong: a shortcut over a shoal is
-   followed.
+3. **Two operations, one checked.** The library has no charts, so its operation stays unchecked and
+   the charts give a checked one. Alternative: one operation that checks when there is a chart store,
+   where a client cannot tell which answer it got. Cost if wrong: a client calls the unchecked one and
+   a shortcut over a shoal is followed.
+3a. **A shortcut takes on nothing new of what the check only notes.** Alternative: refuse only what
+   blocks, which removes more points and lets a shortcut run up a fairway that the route stays out
+   of. Cost if wrong: a few more points near channels and schemes.
 4. **Marks come from the request, not from the saved waypoints.** Alternative: every saved waypoint is a
    mark, which is safer without the client doing anything, but a marina or anchorage near the route would
    then hold points for no reason the client can see. Cost if wrong: the engine adds marks itself.
@@ -169,9 +199,10 @@ Ordered by cost of changing later. Merging accepts them as written.
 | 1 to 8 | `crates/route/src/library/tests/simplified.rs` | unit |
 | 1, 2, 6 to 8 | `crates/engine/tests/library.rs` | integration |
 | 9 to 12 | `route::simplify::tests` | property |
+| 13 to 15 | `crates/route/src/library/tests/simplified.rs`, `crates/engine/tests/charts.rs` | unit, integration |
 
 ## Out of scope
 
-- Checking the new legs against land and depth: #667.
+- Timing: the check keeps the night margins whenever the leg would be sailed.
 - Stopping early above 84° of latitude: not wanted (see Speed).
 - Simplifying and re-timing a weather route: #655.
