@@ -44,7 +44,7 @@ fn every_value() -> Vec<Measured> {
         number("navigation.courseOverGroundTrue", std::f64::consts::PI),
         number("navigation.speedThroughWater", 2.5),
         number("navigation.headingTrue", -std::f64::consts::FRAC_PI_2),
-        number("navigation.headingMagnetic", 6.283),
+        number("navigation.headingMagnetic", 6.2829),
         number("environment.wind.speedApparent", 7.0),
         number("environment.wind.angleApparent", -0.5),
         number("environment.wind.speedTrue", 5.0),
