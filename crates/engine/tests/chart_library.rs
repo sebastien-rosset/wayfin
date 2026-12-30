@@ -2,16 +2,18 @@
 
 #![allow(clippy::unwrap_used)]
 
-use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use std::path::Path;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use chart::model::{Behind, Cell, Header, Staleness, Value};
 use database::chart::{Charts, Sources};
-use engine_api::{
-    ChartChange, ChartImportError, ChartImported, ChartOutcome, ChartQueryError, ChartRead, Stop,
-};
+use engine_api::{ChartChange, ChartImportError, ChartQueryError, ChartRead, Stop};
 #[cfg(unix)]
-use engine_api::{ChartPermit, PermitError, PermitImported, PermitState};
+use engine_api::{
+    ChartImported, ChartOutcome, ChartPermit, PermitError, PermitImported, PermitState,
+};
 
 struct Dir(PathBuf);
 

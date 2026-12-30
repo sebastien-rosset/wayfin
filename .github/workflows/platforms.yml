@@ -1,0 +1,55 @@
+name: Platforms
+
+# The whole workspace, tests included, compiles for the platforms a boat computer may run. It builds
+# and runs nothing: ci.yml runs the tests on x86_64 Linux, and the geodesy tests on aarch64.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A new push to a pull request replaces the run of the old one.
+concurrency:
+  group: platforms-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  # Cross-compiled from x86_64, for a Raspberry Pi and other ARM Linux computers.
+  linux-aarch64:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions-rust-lang/setup-rust-toolchain@v2   # reads rust-toolchain.toml (has the target)
+      - uses: jdx/mise-action@v5
+        with:
+          version: 2026.12.14
+      - name: Install the cross compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross
+      - name: Build for ARM Linux
+        run: mise run cross-aarch64
+
+  # macOS (Apple silicon) and Windows build on their own runners: their SDKs do not cross-compile
+  # from Linux.
+  native:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macos-arm64, os: macos-latest }
+          - { name: windows-x64, os: windows-latest }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+      - uses: jdx/mise-action@v5
+        with:
+          version: 2026.12.14
+      - name: Build
+        run: mise run build:rust --all-targets

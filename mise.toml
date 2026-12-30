@@ -166,6 +166,14 @@ description = "Geodesy tests on aarch64 under qemu"
 env = { CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER = "aarch64-linux-gnu-gcc", CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER = "qemu-aarch64 -L /usr/aarch64-linux-gnu" }
 run = "cargo test -p geodesy --target aarch64-unknown-linux-gnu"
 
+# The other platforms CI compiles for (.github/workflows/platforms.yml). macOS and Windows build on
+# their own runners; ARM Linux is cross-compiled here. Needs gcc-aarch64-linux-gnu and
+# libc6-dev-arm64-cross.
+[tasks.cross-aarch64]
+description = "Build everything, tests included, for ARM Linux (aarch64)"
+env = { CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER = "aarch64-linux-gnu-gcc" }
+run = "cargo build --workspace --all-targets --target aarch64-unknown-linux-gnu"
+
 # ADR-0025: fails when a package's score is below its minimum in goals/budgets.toml; surviving mutants
 # alone do not fail it. Add crates as they gain code.
 [tasks.mutants]
