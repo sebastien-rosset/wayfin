@@ -124,3 +124,18 @@ fn any_datagram_is_read_or_refused() {
         }
     }
 }
+
+// Criterion 1: a heading with no half degrees.
+#[test]
+fn a_whole_heading() {
+    // U = 1: 1 * 90 + 5 * 2.
+    near(read("9C,11,05,00").heading_magnetic, 100.0 * DEG);
+}
+
+// Criterion 4: every byte of the longest datagram is read.
+#[test]
+fn the_last_byte_of_the_longest_datagram() {
+    let longest = |last: &str| format!("STALK,50,0F{},{last}", ",00".repeat(15));
+    assert!(matches!(line(&longest("00")), Ok(Sentence::Unsupported(_))));
+    assert!(line(&longest("4G")).is_err());
+}

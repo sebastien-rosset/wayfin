@@ -87,7 +87,7 @@ fn signed(value: u8) -> f64 {
 pub(super) fn decode(fields: &[&str]) -> Result<Sentence, ParseError> {
     let bytes = fields
         .iter()
-        .take(MAX_BYTES + 1)
+        .take(MAX_BYTES)
         .map(|field| byte(field))
         .collect::<Result<Vec<_>, _>>()?;
     let count = || ParseError::FieldCount {
