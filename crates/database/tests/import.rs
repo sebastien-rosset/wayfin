@@ -219,3 +219,21 @@ fn an_id_held_by_the_other_kind_is_added_only_once() {
     let report = import(&mut library, &text);
     assert_eq!((report.waypoints, report.routes, report.present), (0, 0, 2));
 }
+
+#[test]
+fn a_track_is_saved_already_only_under_its_own_id_and_with_the_same_points() {
+    // SPEC-0103, criterion 19.
+    let file = |id: &str, latitude: f64| {
+        format!(
+            r#"<gpx version="1.1" creator="x" xmlns="http://www.topografix.com/GPX/1/1" xmlns:e="urn:x-marine:gpx:1"><trk><name>Home</name><extensions><e:id>{id}</e:id></extensions><trkseg><trkpt lat="{latitude}" lon="2"/></trkseg></trk></gpx>"#
+        )
+    };
+    let (one, two) = ("1".repeat(32), "2".repeat(32));
+    let mut library = library("track-identity");
+    assert_eq!(import(&mut library, &file(&one, 1.0)).tracks, 1);
+    assert_eq!(import(&mut library, &file(&one, 1.0)).present, 1);
+    // Another id with the same points is another track, and so are other points under the id.
+    assert_eq!(import(&mut library, &file(&two, 1.0)).tracks, 1);
+    assert_eq!(import(&mut library, &file(&one, 3.0)).tracks, 1);
+    assert_eq!(library.tracks().expect("tracks").len(), 3);
+}

@@ -1011,6 +1011,14 @@ impl Library {
     }
 }
 
+/// An export with tracks, unless it is larger than the largest file that the import reads.
+fn fitting(text: String, limit: usize) -> Result<String, LibraryError> {
+    if text.len() > limit {
+        return Err(LibraryError::TooLarge);
+    }
+    Ok(text)
+}
+
 impl LibraryRead for Library {
     fn waypoints(&self) -> Result<Vec<Saved<Waypoint>>, LibraryError> {
         Ok(all_waypoints(&self.connection)?)
@@ -1166,11 +1174,7 @@ impl LibraryRead for Library {
             let fixes = store.map_or_else(BTreeMap::new, |store| fixes(store, &track.data));
             with_fixes.push((track, fixes));
         }
-        let text = gpx::with_tracks(text, &with_fixes);
-        if text.len() > gpx::MAX_BYTES {
-            return Err(LibraryError::TooLarge);
-        }
-        Ok(text)
+        fitting(gpx::with_tracks(text, &with_fixes), gpx::MAX_BYTES)
     }
 }
 
@@ -1355,3 +1359,6 @@ impl LibraryChange for Library {
         Ok(report)
     }
 }
+
+#[cfg(test)]
+mod tests;
