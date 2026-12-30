@@ -105,17 +105,19 @@ pub(crate) fn margins(zone: u8) -> (f64, f64, f64) {
     }
 }
 
-/// [`margins`] with the position margin of zones C, D and U that the limits state. Limits that state
+/// [`margins`] with the position margin of zones C, D and U that the limits state, which no better
+/// zone exceeds. Limits that state
 /// none ask no margin of any zone, of position or of depth, as the router's close quarters do.
 pub(crate) fn zone_margins(zone: u8, limits: &CheckLimits) -> (f64, f64, f64) {
     if limits.zone_margin <= 0.0 {
         return (0.0, 0.0, 0.0);
     }
     let (position, fixed, part) = margins(zone);
+    // A better zone's margin shrinks with the stated one, once that is below it (#852).
     let position = if zone >= 4 {
         limits.zone_margin
     } else {
-        position
+        position.min(limits.zone_margin)
     };
     (position, fixed, part)
 }
@@ -384,7 +386,7 @@ impl<'b> Around<'_, 'b> {
         }
         // ADR-0020: the zones worse than B have the margin that the limits say.
         match zone {
-            1..=3 => margins(zone).0,
+            1..=3 => margins(zone).0.min(self.limits.zone_margin),
             _ => self.limits.zone_margin,
         }
     }
