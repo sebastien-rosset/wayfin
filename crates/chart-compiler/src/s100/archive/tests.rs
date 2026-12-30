@@ -230,7 +230,10 @@ fn a_zip64_archive_that_lacks_what_it_points_to_does_not_unpack() {
         ("a directory beyond the end", patched(record + 55, 0xff)),
         ("no extra field", patched(extra, 9)),
         ("an extra field cut short", patched(extra + 2, 16)),
-        ("an extra field longer than there is", patched(extra + 2, 200)),
+        (
+            "an extra field longer than there is",
+            patched(extra + 2, 200),
+        ),
         ("a size beyond any file", patched(extra + 11, 0xff)),
         ("data longer than there is", patched(extra + 19, 0xff)),
         ("a file beyond the end", patched(extra + 27, 0xff)),
