@@ -22,7 +22,7 @@ A **limit** is a document `limits/<name>.toml` in the data directory, followed a
 | `over` | with `falls` or `rises`: the seconds looked back, 60 to 21 600 |
 | `priority` | `alarm` (default), `warning` or `caution` |
 | `delay` | seconds past the limit before the alert, default 5, 0 to 600 |
-| `margin` | how far back over the limit ends it, in the value's unit, default 0 |
+| `margin` | how far back over the limit ends it, in the value's unit; the default is below |
 | `magnitude` | compare the absolute value (cross-track error), default false |
 
 There are no built-in limits: a depth that suits one boat is wrong for another.
@@ -38,6 +38,21 @@ cannot be read is a notice, and the limit that was running stays.
 
 A path that turns out to hold no number (a position, a time, a word) is named in a notice and is as one
 with no value. A changed limit is assessed against the new numbers with no delay.
+
+**Default margin.** Without one a reading that hovers at the limit would alarm again and again. For `below`
+and `above`: 0.3 m on `environment.depth.*`, 2 kn (1.03 m/s) on `environment.wind.speed*`, 5° on an angle
+(a path whose last part names an angle, heading, course over ground, roll, pitch or yaw), else 5% of the
+limit. For an arc 5°, at most half of it; for a fall or rise 5% of it. A margin of 0 may be set.
+
+**One alert that repeats.** A `limit` alert counts the times the value has gone past the limit, and says when
+it last did and the worst value reached. It goes past again only after it has been back by the margin for
+`delay`, so hovering at the limit counts once. Then it is the same alert, with the same id, unacknowledged
+and sounding: at any time while it is listed, and within an hour of its end when it was acknowledged and so
+taken off the list. After that hour it is a new alert with a count of 1.
+
+**Acknowledged, and worse.** An acknowledged alert whose condition goes on stays quiet, unless the value gets
+further past the limit than it was when acknowledged, by more than the margin. Then it is to be acknowledged
+again: the transition `worsened`, which the default actions of SPEC-0101 run for.
 
 **Through `engine-api`** (#425). `Engine::limits` lists the limits in force. `LimitControl`, of the
 *safety* group (ADR-0003) and so named for one client, sets a limit, which writes its document whole
@@ -96,6 +111,17 @@ read. The values of a live `limit` are told anew at most once a second.
 19. **Given** a rate without its time, a time without a rate, more than one kind, `magnitude` or a margin
     that cannot work with it, or an arc of no width, **then** a notice names it.
 
+20. **Given** a limit without a margin, **then** it has the default margin for its value, and one that is set,
+    also 0, is kept.
+21. **Given** a value that hovers at the limit within the margin, **then** one alert with a count of 1; **given**
+    one that goes back by the margin for the delay and past again, **then** the same id, unacknowledged, with a
+    count of 2, the time it last went past and the worst value.
+22. **Given** an acknowledged alert that ended more than an hour ago, **then** the next is a new one with a
+    count of 1.
+23. **Given** an acknowledged alert that goes on, **then** it stays quiet at the same depth, and is `worsened`
+    and unacknowledged when it gets worse by more than the margin.
+24. **Given** a restart, **then** the count, the worst value and what was acknowledged are kept.
+
 ## Budgets
 
 No new entry. A tick reads one value for each limit, at most 64.
@@ -110,6 +136,8 @@ No new entry. A tick reads one value for each limit, at most 64.
 | 13 to 16 | `crates/engine/tests/limits.rs` | integration |
 | 17, 18 | `navcore::limits::tests` | unit, manual clock |
 | 19 | `engine::limits::tests` | unit |
+| 20 | `engine::limits::tests` | unit |
+| 21 to 24 | `navcore::limits::tests` | unit, manual clock |
 | 1, 3 | `engine::inputs::tests` | from sentences |
 
 ## Out of scope
