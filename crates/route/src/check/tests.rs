@@ -1,7 +1,7 @@
 //! SPEC-0193, criteria 1 to 12. The leg runs 2 km east from 50° N 10° E. "A" is a cell of usage
 //! 3, the others of usage 5. The limits need 2.5 m of water and 16 m overhead.
 
-use chart::model::{Attribute, Class, Code, FeatureId, Header, Value, Values};
+use chart::model::{Attribute, Class, Code, FeatureId, Header, Link, Relation, Value, Values};
 use chart::pieces::{Piece, Point, Shape};
 use chart::plane::{Plane, Xy};
 use chart::record::Record;
@@ -1096,4 +1096,217 @@ fn no_margin_is_worked_out_for_a_thing_too_far_for_any_margin_to_reach() {
     assert_eq!(asked(700.0), without);
     // Within them, the margin decides.
     assert!(asked(300.0) > without);
+}
+
+fn numbered(mut thing: Thing, number: u32, name: &str) -> Thing {
+    thing.record.id.number = number;
+    thing.record.name = name.into();
+    thing
+}
+
+fn linked(mut thing: Thing, targets: &[u32]) -> Thing {
+    for &number in targets {
+        thing.record.links.push(Link {
+            target: FeatureId {
+                agency: 1,
+                number,
+                subdivision: 0,
+            },
+            relation: Relation::Peer,
+        });
+    }
+    thing
+}
+
+/// A bridge without a clearance over `shape`, the leg's, that has the span numbered 2.
+fn aggregating(shape: Shape) -> Thing {
+    linked(
+        numbered(thing("B", Class::Bridge, shape), 1, "Bridge"),
+        &[2],
+    )
+}
+
+fn span(shape: Shape, clearance: f64) -> Thing {
+    let span = thing("B", Class::Bridge, shape).values(|v| {
+        v.vertical_clearance = Value::Given(clearance);
+    });
+    numbered(span, 2, "SpanFixed")
+}
+
+fn found(things: Vec<Thing>) -> Vec<FindingKind> {
+    let answer = run(with(things));
+    blocking(&answer).iter().map(|f| f.kind.clone()).collect()
+}
+
+const UNKNOWN_HEIGHT: FindingKind = FindingKind::OverheadTooLow { clearance: None };
+
+#[test]
+fn a_bridge_is_passed_under_where_a_span_covers_it() {
+    // SPEC-0209, criteria 1 to 3: 16 m are needed.
+    let bridge = || aggregating(square(990.0, -100.0, 1010.0, 100.0));
+    let over = |south, north, clearance| span(square(990.0, south, 1010.0, north), clearance);
+    let answer = run(with([bridge(), over(-20.0, 20.0, 20.0)]));
+    assert!(answer.clear, "{:?}", answer.findings);
+    assert_eq!(
+        answer
+            .findings
+            .iter()
+            .map(|f| f.kind.clone())
+            .collect::<Vec<_>>(),
+        [FindingKind::PassUnder {
+            clearance: 20.0,
+            datum: ChartValue::Given(17),
+        }]
+    );
+    // Beside the leg, and across half the beam.
+    assert_eq!(
+        found(vec![bridge(), over(30.0, 60.0, 20.0)]),
+        [UNKNOWN_HEIGHT]
+    );
+    assert_eq!(
+        found(vec![bridge(), over(0.0, 20.0, 20.0)]),
+        [UNKNOWN_HEIGHT]
+    );
+    assert_eq!(
+        found(vec![bridge(), over(-20.0, 20.0, 10.0)]),
+        [FindingKind::OverheadTooLow {
+            clearance: Some(10.0)
+        }]
+    );
+    // Two spans side by side cover what neither does alone.
+    let two = linked(aggregating(square(990.0, -100.0, 1010.0, 100.0)), &[3]);
+    let second = numbered(over(0.0, 20.0, 20.0), 3, "SpanOpening");
+    assert!(found(vec![two, over(-20.0, 0.0, 20.0), second]).is_empty());
+}
+
+#[test]
+fn only_its_own_spans_cover_a_bridge_without_a_clearance() {
+    // SPEC-0209, criteria 4 and 5.
+    let over = || span(square(990.0, -20.0, 1010.0, 20.0), 20.0);
+    let shape = || square(990.0, -100.0, 1010.0, 100.0);
+    let bridge = || aggregating(shape());
+    let unlinked = numbered(thing("B", Class::Bridge, shape()), 1, "Bridge");
+    assert_eq!(found(vec![unlinked.clone(), over()]), [UNKNOWN_HEIGHT]);
+    // Linked from the span, it is its span all the same.
+    assert!(found(vec![unlinked, linked(over(), &[1])]).is_empty());
+    let other = numbered(over(), 2, "Bridge");
+    assert_eq!(found(vec![bridge(), other]), [UNKNOWN_HEIGHT]);
+    let low = bridge().values(|v| v.vertical_clearance = Value::Given(12.0));
+    assert_eq!(
+        found(vec![low, over()]),
+        [FindingKind::OverheadTooLow {
+            clearance: Some(12.0)
+        }]
+    );
+    let unreadable = bridge().values(|v| v.vertical_clearance = Value::Unknown);
+    assert_eq!(found(vec![unreadable, over()]), [UNKNOWN_HEIGHT]);
+}
+
+#[test]
+fn a_bridge_drawn_as_a_line_is_covered_by_spans_along_it() {
+    // SPEC-0209, criterion 6.
+    let line = |south, north| Shape::Line(vec![m(1000.0, south), m(1000.0, north)]);
+    let bridge = || aggregating(line(-100.0, 100.0));
+    assert!(found(vec![bridge(), span(line(-20.0, 20.0), 20.0)]).is_empty());
+    assert_eq!(
+        found(vec![bridge(), span(line(1.0, 20.0), 20.0)]),
+        [UNKNOWN_HEIGHT]
+    );
+    // A span drawn as an area covers the line too.
+    let area = span(square(990.0, -20.0, 1010.0, 20.0), 20.0);
+    assert!(found(vec![bridge(), area]).is_empty());
+}
+
+#[test]
+fn nothing_but_a_spans_own_cover_opens_a_bridge() {
+    // SPEC-0209, criteria 2 and 6: a line covers no area, however near, and a narrow gap or a thin
+    // deck is a part of the bridge like any other.
+    let deck = || aggregating(square(900.0, -100.0, 1100.0, 100.0));
+    let line = Shape::Line(vec![m(1000.0, -20.0), m(1000.0, 20.0)]);
+    assert_eq!(found(vec![deck(), span(line, 30.0)]), [UNKNOWN_HEIGHT]);
+    let two = |gap: f64| {
+        let bridge = linked(aggregating(square(990.0, -100.0, 1010.0, 100.0)), &[3]);
+        let below = span(square(990.0, -20.0, 1010.0, -gap), 30.0);
+        let above = numbered(span(square(990.0, gap, 1010.0, 20.0), 30.0), 3, "SpanFixed");
+        found(vec![bridge, below, above])
+    };
+    assert_eq!(two(0.9), [UNKNOWN_HEIGHT]);
+    assert_eq!(two(0.2), [UNKNOWN_HEIGHT]);
+    assert!(two(0.0).is_empty());
+    // A span turned against the leg leaves a corner of the bridge open.
+    let turned = Shape::Area(vec![vec![
+        m(985.0, -20.0),
+        m(1007.0, -20.0),
+        m(1013.0, 20.0),
+        m(985.0, 20.0),
+    ]]);
+    let bridge = aggregating(square(990.0, -100.0, 1010.0, 100.0));
+    assert_eq!(found(vec![bridge, span(turned, 30.0)]), [UNKNOWN_HEIGHT]);
+    let thin = aggregating(square(900.0, -0.2, 1100.0, 0.2));
+    let elsewhere = span(square(900.0, 60.0, 1100.0, 80.0), 30.0);
+    assert_eq!(found(vec![thin, elsewhere.clone()]), [UNKNOWN_HEIGHT]);
+    // A bridge of one position is not covered by a span elsewhere.
+    let one = aggregating(Shape::Line(vec![m(1000.0, 0.0)]));
+    assert_eq!(found(vec![one, elsewhere]), [UNKNOWN_HEIGHT]);
+}
+
+#[test]
+fn a_long_side_of_a_bridge_is_not_stepped_over() {
+    // SPEC-0209, criteria 2 and 6.
+    let plane = Plane::at(origin());
+    let bridge = Shape::Line(vec![m(1000.3, -20_000.7), m(1000.3, 20_000.0)]);
+    let span = Shape::Line(vec![m(1000.3, 500.0), m(1000.3, 600.0)]);
+    let (a, b) = (Xy { x: 0.0, y: 0.0 }, Xy { x: 2000.0, y: 0.0 });
+    for within in [0.3, 2.0, 40.0] {
+        assert!(open_beside_spans(&plane, &bridge, &[&span], a, b, within));
+    }
+}
+
+#[test]
+fn a_bridge_too_intricate_to_judge_stays_shut() {
+    // SPEC-0209, criterion 8.
+    let plane = Plane::at(origin());
+    let mut comb: Vec<Point> = (0..400)
+        .map(|tooth| {
+            m(
+                990.0 + f64::from(tooth % 2) * 20.0,
+                -20.0 + f64::from(tooth) * 0.1,
+            )
+        })
+        .collect();
+    comb.push(m(980.0, 20.0));
+    let span = square(900.0, -100.0, 1100.0, 100.0);
+    let (a, b) = (Xy { x: 0.0, y: 0.0 }, Xy { x: 2000.0, y: 0.0 });
+    let shape = Shape::Area(vec![comb]);
+    assert!(open_beside_spans(&plane, &shape, &[&span], a, b, 50.0));
+}
+
+#[test]
+fn a_corner_of_the_window_and_thin_strips_are_looked_at() {
+    // SPEC-0209, criterion 2: a deck across the end of the leg, and many sides close to each other.
+    let plane = Plane::at(origin());
+    let (a, b) = (Xy { x: 0.0, y: 0.0 }, Xy { x: 100.0, y: 0.0 });
+    let far = square(100.0, 30.0, 200.0, 50.0);
+    let deck = Shape::Area(vec![vec![
+        m(61.0, -50.0),
+        m(80.0, -50.0),
+        m(180.0, 50.0),
+        m(161.0, 50.0),
+    ]]);
+    for (a, b) in [(a, b), (b, a)] {
+        assert!(open_beside_spans(&plane, &deck, &[&far], a, b, 10.0));
+    }
+    let star = Shape::Area(vec![
+        (0..121)
+            .map(|corner| {
+                let turn = f64::from(corner * 60 % 121) / 121.0 * std::f64::consts::TAU;
+                m(20.0 + 12.0 * turn.cos(), 12.0 * turn.sin())
+            })
+            .collect(),
+    ]);
+    let block = square(60.0, -0.5, 70.0, 0.5);
+    assert!(open_beside_spans(&plane, &block, &[&star], a, b, 10.0));
+    // A side of a few centimetres with nothing on it is not covered by a span elsewhere.
+    let short = Shape::Line(vec![m(50.0, 0.0), m(50.0, 0.03)]);
+    assert!(open_beside_spans(&plane, &short, &[&far], a, b, 10.0));
 }

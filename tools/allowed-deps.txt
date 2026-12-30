@@ -6,7 +6,7 @@ criterion          # ADR-0023: benchmarks, dev-dependency only
 libfuzzer-sys      # ADR-0023: fuzz targets, in separate fuzz packages outside the workspace
 serialport         # ADR-0028: serial ports (transport crate), default features off
 toml               # ADR-0029: saved settings files (config crate)
-flate2             # ADR-0031: gzip of recorded files (engine and transport crates), and of kept chart files (database)
+flate2             # ADR-0031: gzip of recorded files (engine and transport crates), of kept chart files (database), and DEFLATE of S-100 archives (chart-compiler)
 rusqlite           # ADR-0032: the database of waypoints, routes and tracks
 quick-xml          # ADR-0033: reading and writing GPX
 socketcan          # ADR-0034: reading a Linux CAN interface (transport crate), default features off
@@ -21,3 +21,5 @@ httparse           # ADR-0039: request heads of the Signal K server (signalk cra
 serde_json         # ADR-0039: the JSON of Signal K (signalk crate)
 toml_edit          # ADR-0040: changing a saved document in place (engine crate)
 spade              # ADR-0041: the triangulation of the routing mesh (chart crate)
+aws-lc-rs          # ADR-0044: signatures of S-100 exchange sets (chart-compiler), and under TLS (engine)
+x509-cert          # ADR-0044: the certificates of S-100 exchange sets (chart-compiler)

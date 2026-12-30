@@ -8,7 +8,7 @@ use std::sync::Arc;
 use chart::cover::{Rings, holds_all};
 use chart::index::{Hazard, Index, Refused, Triangle, Water as At};
 use chart::model::{Class, Value};
-use chart::pieces::{Piece, Point, Shape};
+use chart::pieces::{Point, Shape};
 use chart::plane::{Plane, Xy, between};
 use chart::query::{Stored, marks};
 
@@ -26,7 +26,7 @@ use bars::Bars;
 
 use crate::check::{
     Source, against, charted_cable, clearance_under, lane, nearest, only_of_traffic,
-    passes_charted, restrictions, zone_margins,
+    open_beside_spans, passes_charted, restrictions, spans_of, zone_margins,
 };
 
 /// How far apart the places are that the zone of confidence is asked for along a leg, in metres.
@@ -48,6 +48,8 @@ enum Bar {
     /// Something overhead: its clearance that counts, if known, and what a cable charts without
     /// one.
     Overhead(Option<f64>, Option<f64>),
+    /// A bridge of unknown clearance, but where these spans cover it (SPEC-0209).
+    Spanned(Arc<[Shape]>),
     /// Entry is prohibited.
     Prohibited,
     /// A traffic lane, which is not taken against its direction.
@@ -55,6 +57,16 @@ enum Bar {
     /// A separation zone or line, which is only crossed, near a right angle to this direction of
     /// the traffic beside it, in degrees.
     Separation(f64),
+}
+
+impl Barrier {
+    /// The positions of the spans that it keeps.
+    fn spanned(&self) -> usize {
+        let Bar::Spanned(spans) = &self.bar else {
+            return 0;
+        };
+        spans.iter().map(positions_of).sum()
+    }
 }
 
 /// The sides of the lateral marks, in the order of their west ends.
@@ -191,13 +203,20 @@ impl Built {
 }
 
 fn positions(feature: &Stored<'_>) -> usize {
-    let of = |piece: &Piece| match &piece.shape {
+    feature
+        .pieces
+        .iter()
+        .map(|piece| positions_of(&piece.shape))
+        .sum()
+}
+
+fn positions_of(shape: &Shape) -> usize {
+    match shape {
         Shape::Point(_) => 1,
         Shape::Soundings(soundings) => soundings.len(),
         Shape::Line(line) => line.len(),
         Shape::Area(rings) => rings.iter().map(Vec::len).sum(),
-    };
-    feature.pieces.iter().map(of).sum()
+    }
 }
 
 /// What one solve knows of an area.
@@ -377,18 +396,23 @@ impl Water {
                 };
                 let halted = || halted().is_some();
                 read = match Index::build_within(area, features, cells, &halted) {
-                    Ok(index) => Ok(Built {
-                        bytes: PER_TRIANGLE * index.triangles().len()
-                            + PER_POSITION * features.iter().map(positions).sum::<usize>(),
-                        index,
-                        bars: Bars::new(all_barriers(features)),
-                        sides: Sides::new(if traffic {
-                            sides(features, &|_| true)
-                        } else {
-                            Vec::new()
-                        }),
-                        coverage: coverage(features),
-                    }),
+                    Ok(index) => {
+                        let bars = all_barriers(features);
+                        let spans = bars.iter().map(Barrier::spanned).sum::<usize>();
+                        let read = features.iter().map(positions).sum::<usize>();
+                        Ok(Built {
+                            bytes: PER_TRIANGLE * index.triangles().len()
+                                + PER_POSITION * (read + spans),
+                            index,
+                            bars: Bars::new(bars),
+                            sides: Sides::new(if traffic {
+                                sides(features, &|_| true)
+                            } else {
+                                Vec::new()
+                            }),
+                            coverage: coverage(features),
+                        })
+                    }
                     Err(Refused::Area) => Err(NoRoute::TooFar),
                     // The caller asks why it was halted.
                     Err(Refused::Halted) => Err(NoRoute::OutOfTime),
@@ -586,6 +610,16 @@ impl Water {
                     hull + margin
                 }
                 Bar::Prohibited => hull + margin,
+                Bar::Spanned(spans) => {
+                    let within = hull + margin;
+                    let spans: Vec<&Shape> = spans.iter().collect();
+                    if nearest(plane, shape, a, b).0 > within
+                        || !open_beside_spans(plane, shape, &spans, a, b, within)
+                    {
+                        return false;
+                    }
+                    within
+                }
                 Bar::Lane(record) => {
                     let feature = Stored {
                         cell: "",
@@ -730,7 +764,7 @@ fn all_barriers(features: &[Stored<'_>]) -> Vec<Barrier> {
         .flat_map(|feature| separations(feature, &lanes));
     features
         .iter()
-        .flat_map(barriers)
+        .flat_map(|feature| barriers(feature, features))
         .chain(separations)
         .collect()
 }
@@ -785,7 +819,9 @@ fn traffic_beside(shape: &Shape, lanes: &[(&Shape, f64)]) -> Option<f64> {
 }
 
 /// What the check bars of the feature.
-fn barriers(feature: &Stored<'_>) -> Vec<Barrier> {
+fn barriers(feature: &Stored<'_>, features: &[Stored<'_>]) -> Vec<Barrier> {
+    let spans = spans_of(feature, features);
+    let kept: Arc<[Shape]> = spans.iter().map(|&shape| shape.clone()).collect();
     let overhead = clearance_under(feature.class, &feature.record.values).map(|clearance| {
         let counted = match clearance {
             Value::Given(clearance) => Some(*clearance),
@@ -813,6 +849,7 @@ fn barriers(feature: &Stored<'_>) -> Vec<Barrier> {
         .iter()
         .filter_map(|piece| {
             let bar = match (&overhead, kind) {
+                _ if !spans.is_empty() => Bar::Spanned(Arc::clone(&kept)),
                 (Some(Bar::Overhead(clearance, charted)), _) => Bar::Overhead(*clearance, *charted),
                 (_, Some(true)) => Bar::Prohibited,
                 (_, Some(false)) => Bar::Lane(Box::new(feature.record.clone())),

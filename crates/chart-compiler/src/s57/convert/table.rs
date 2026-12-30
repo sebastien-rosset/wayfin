@@ -247,6 +247,7 @@ pub(super) const ATTRIBUTES: &[(u16, &str, To)] = &[
     (27, "CATFOG", Is("categoryOfFogSignal")),
     (28, "CATFOR", Is("categoryOfFortifiedStructure")),
     (29, "CATGAT", Is("categoryOfGate")),
+    (30, "CATHAF", Is("categoryOfHarbourFacility")),
     (31, "CATHLK", Is("categoryOfHulk")),
     (32, "CATICE", Is("categoryOfIce")),
     (33, "CATINB", Is("categoryOfInstallationBuoy")),
@@ -422,6 +423,12 @@ pub(super) const ATTRIBUTES: &[(u16, &str, To)] = &[
 /// The feature types that attributes and geometry choose; the first that holds wins.
 #[rustfmt::skip]
 pub(super) const TYPES: &[TypeRule] = &[
+    TypeRule {
+        classes: &[64],
+        when: When { geometry: &[Shape::Area], text: &[(102, &["Structure over navigable water"])], ..ALWAYS },
+        feature: Some("StructureOverNavigableWater"),
+        set: &[],
+    },
     TypeRule {
         classes: &[11],
         when: When { geometry: &[Shape::Point], ..ALWAYS },
@@ -645,11 +652,52 @@ pub(super) const TYPES: &[TypeRule] = &[
 #[rustfmt::skip]
 pub(super) const RULES: &[Rule] = &[
     Rule {
+        features: &["AnchorageArea"],
+        drop: &[],
+        paths: &[],
+        values: &[],
+        texts: &[],
+        phrases: &[(102, &[("Reported anchorage", &[("categoryOfAnchorage", "15")])])],
+    },
+    Rule {
+        features: &["NavigationLine"],
+        drop: &[],
+        paths: &[],
+        values: &[],
+        texts: &[],
+        phrases: &[(102, &[("Measured distance = {i} metres", &[("measuredDistance", "{}")])])],
+    },
+    Rule {
+        features: &["RecommendedTrack", "Berth", "DryDock", "FloatingDock", "DockArea"],
+        drop: &[],
+        paths: &[],
+        values: &[],
+        texts: &[],
+        phrases: &[(102, &[("Maximum draught permitted = {n} metres", &[("maximumPermittedDraught", "{}")])])],
+    },
+    Rule {
+        features: &["OffshoreProductionArea"],
+        drop: &[],
+        paths: &[],
+        values: &[],
+        texts: &[],
+        phrases: &[(102, &[("Wave farm", &[("categoryOfOffshoreProductionArea", "2")]), ("Current farm", &[("categoryOfOffshoreProductionArea", "3")])])],
+    },
+    Rule {
+        features: &["StructureOverNavigableWater"],
+        drop: &[],
+        paths: &[],
+        values: &[(30, &[(3, Target::Parts(&[("categoryOfStructure", "5")])), (8, Target::Parts(&[("categoryOfStructure", "5")])), (11, Target::Parts(&[("categoryOfStructure", "2")]))])],
+        texts: &[],
+        phrases: &[(102, &[("Horizontal clearance = {n} metres", &[("horizontalClearanceFixed.horizontalClearanceValue", "{}")]), ("Vertical clearance = {n} metres", &[("verticalClearanceFixed.verticalClearanceValue", "{}")])])],
+    },
+    Rule {
         features: &["LightSectored"],
         drop: &[],
         paths: &[(136, "sectorCharacteristics.lightSector.sectorLimit.sectorLimitOne.sectorBearing"), (137, "sectorCharacteristics.lightSector.sectorLimit.sectorLimitTwo.sectorBearing"), (107, "sectorCharacteristics.lightCharacteristic"), (141, "sectorCharacteristics.signalGroup"), (142, "sectorCharacteristics.signalPeriod"), (143, "sectorCharacteristics.signalSequence"), (75, "sectorCharacteristics.lightSector.colour"), (108, "sectorCharacteristics.lightSector.lightVisibility"), (178, "sectorCharacteristics.lightSector.valueOfNominalRange"), (117, "sectorCharacteristics.lightSector.directionalCharacter.orientation.orientationValue")],
         values: &[(37, &[(1, Target::Parts(&[])), (16, Target::Parts(&[("sectorCharacteristics.lightSector.directionalCharacter.moireEffect", "1")]))])],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["LightAllAround", "LightAirObstruction", "LightFogDetector"],
@@ -657,6 +705,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[(141, "rhythmOfLight.signalGroup"), (142, "rhythmOfLight.signalPeriod"), (143, "rhythmOfLight.signalSequence")],
         values: &[],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["LightAirObstruction"],
@@ -664,6 +713,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[(37, &[(6, Target::Parts(&[]))])],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["LightFogDetector"],
@@ -671,6 +721,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[(37, &[(7, Target::Parts(&[]))])],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["SeabedArea"],
@@ -678,6 +729,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[(113, "surfaceCharacteristics.natureOfSurface"), (114, "surfaceCharacteristics.natureOfSurfaceQualifyingTerms")],
         values: &[],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["NavigationLine", "Crane", "CurrentNonGravitational", "TidalStreamFloodEbb"],
@@ -685,6 +737,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[(117, "orientation.orientationValue")],
         values: &[],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["OffshoreProductionArea"],
@@ -692,6 +745,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[(48, "categoryOfOffshoreProductionArea")],
         values: &[(48, &[(8, Target::Code(4)), (9, Target::Code(1))])],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &[],
@@ -699,6 +753,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[(56, &[(26, Target::Code(32))])],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &[],
@@ -706,6 +761,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[(11, &[(4, Target::Code(10)), (5, Target::Code(10))])],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &[],
@@ -713,6 +769,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[(156, &[(6, Target::Code(18)), (7, Target::Code(15)), (14, Target::Code(17))])],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["SpecialPurposeGeneralBeacon"],
@@ -720,6 +777,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[(66, &[(9, Target::Code(10))])],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["Coastline"],
@@ -727,6 +785,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[(15, &[(3, Target::Parts(&[("natureOfSurface", "4")])), (4, Target::Parts(&[("natureOfSurface", "5")])), (5, Target::Parts(&[("natureOfSurface", "7")])), (9, Target::Parts(&[("natureOfSurface", "14")])), (11, Target::Parts(&[("natureOfSurface", "17")]))])],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["AnchorageArea"],
@@ -734,6 +793,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[(8, &[(4, Target::Parts(&[("categoryOfCargo", "7")]))])],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["MooringArea"],
@@ -741,6 +801,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[(8, &[(8, Target::Parts(&[]))])],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["MooringBuoy"],
@@ -748,6 +809,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[(65, &[(29, Target::Parts(&[]))])],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["Dolphin"],
@@ -755,6 +817,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[(40, &[(1, Target::Parts(&[("categoryOfDolphin", "1")])), (2, Target::Parts(&[("categoryOfDolphin", "2")]))])],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["Bollard"],
@@ -762,6 +825,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[(40, &[(3, Target::Parts(&[]))])],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["ShorelineConstruction"],
@@ -769,6 +833,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[(40, &[(4, Target::Parts(&[("categoryOfShorelineConstruction", "23")]))])],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["Pile"],
@@ -776,6 +841,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[(40, &[(5, Target::Parts(&[("categoryOfPile", "8")]))])],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["CableSubmarine"],
@@ -783,6 +849,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[(40, &[(6, Target::Parts(&[("categoryOfCable", "9")]))])],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["MooringBuoy"],
@@ -790,6 +857,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[(40, &[(7, Target::Parts(&[]))])],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["Landmark"],
@@ -797,6 +865,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[(16, &[(1, Target::Parts(&[("categoryOfLandmark", "22")])), (5, Target::Parts(&[("categoryOfLandmark", "23")]))])],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["Helipad"],
@@ -804,6 +873,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[(58, &[(2, Target::Parts(&[]))])],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["WindTurbine"],
@@ -811,6 +881,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[(35, &[(19, Target::Parts(&[]))])],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["Obstruction"],
@@ -818,6 +889,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[(68, &[(7, Target::Parts(&[])), (21, Target::Parts(&[]))])],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["FoulGround"],
@@ -825,6 +897,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[(42, &[(7, Target::Parts(&[]))])],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["Dam"],
@@ -832,6 +905,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["Obstruction"],
@@ -839,6 +913,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["Seagrass"],
@@ -846,6 +921,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[(70, &[(3, Target::Parts(&[]))])],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["DepthNoBottomFound"],
@@ -853,6 +929,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[(125, &[(5, Target::Parts(&[]))])],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["Sounding"],
@@ -860,6 +937,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["EmergencyWreckMarkingBuoy"],
@@ -867,6 +945,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["VirtualAISAidToNavigation"],
@@ -874,6 +953,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[],
         texts: &[(191, &[("Virtual AtoN, North Cardinal", &[("virtualAISAidToNavigationType", "1")]), ("Virtual AtoN, East Cardinal", &[("virtualAISAidToNavigationType", "2")]), ("Virtual AtoN, South Cardinal", &[("virtualAISAidToNavigationType", "3")]), ("Virtual AtoN, West Cardinal", &[("virtualAISAidToNavigationType", "4")]), ("Virtual AtoN, Isolated Danger", &[("virtualAISAidToNavigationType", "9")]), ("Virtual AtoN, Safe Water", &[("virtualAISAidToNavigationType", "10")]), ("Virtual AtoN, Special Purpose", &[("virtualAISAidToNavigationType", "11")]), ("Virtual AtoN, Wreck Marking", &[("virtualAISAidToNavigationType", "12")])])],
+        phrases: &[],
     },
     Rule {
         features: &["DryDock", "FloatingDock"],
@@ -881,6 +961,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["MagneticVariation"],
@@ -888,6 +969,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["TidalStreamFloodEbb"],
@@ -895,6 +977,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["Pontoon"],
@@ -902,6 +985,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["LandRegion"],
@@ -909,6 +993,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["DepthArea"],
@@ -916,6 +1001,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["SweptArea"],
@@ -923,6 +1009,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["UnderwaterAwashRock"],
@@ -930,6 +1017,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["QualityOfBathymetricData"],
@@ -937,6 +1025,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["TrafficSeparationSchemeLanePart", "TrafficSeparationSchemeBoundary", "SeparationZoneOrLine", "TrafficSeparationSchemeCrossing", "TrafficSeparationSchemeRoundabout", "InshoreTrafficZone"],
@@ -944,6 +1033,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["ContiguousZone"],
@@ -951,6 +1041,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["CableSubmarine"],
@@ -958,6 +1049,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["OffshorePlatform"],
@@ -965,6 +1057,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["InstallationBuoy"],
@@ -972,6 +1065,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["RadioStation"],
@@ -979,6 +1073,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["RadarStation"],
@@ -986,6 +1081,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &["PilotBoardingPlace"],
@@ -993,6 +1089,7 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[],
         texts: &[],
+        phrases: &[],
     },
     Rule {
         features: &[],
@@ -1000,7 +1097,21 @@ pub(super) const RULES: &[Rule] = &[
         paths: &[],
         values: &[(82, &[(1, Target::Parts(&[("radarConspicuous", "1")])), (3, Target::Parts(&[("radarConspicuous", "1")])), (2, Target::Parts(&[("radarConspicuous", "0")]))]), (54, &[(1, Target::Parts(&[("basedOnFixedMarks", "1")])), (2, Target::Parts(&[("basedOnFixedMarks", "0")]))]), (67, &[(1, Target::Parts(&[("iMOAdopted", "1")])), (2, Target::Parts(&[("iMOAdopted", "0")]))]), (21, &[(2, Target::Parts(&[("distanceMarkVisible", "1")])), (3, Target::Parts(&[("distanceMarkVisible", "1")])), (4, Target::Parts(&[("distanceMarkVisible", "1")])), (5, Target::Parts(&[("distanceMarkVisible", "1")])), (1, Target::Parts(&[("distanceMarkVisible", "0")]))]), (9, &[(1, Target::Parts(&[("openingBridge", "0")])), (2, Target::Parts(&[("openingBridge", "1")])), (3, Target::Parts(&[("categoryOfOpeningBridge", "3"), ("openingBridge", "1")])), (4, Target::Parts(&[("categoryOfOpeningBridge", "4"), ("openingBridge", "1")])), (5, Target::Parts(&[("categoryOfOpeningBridge", "5"), ("openingBridge", "1")])), (6, Target::Parts(&[("bridgeConstruction", "3"), ("openingBridge", "0")])), (7, Target::Parts(&[("categoryOfOpeningBridge", "7"), ("openingBridge", "1")])), (8, Target::Parts(&[("bridgeConstruction", "5"), ("openingBridge", "0")])), (9, Target::Parts(&[("bridgeFunction", "3")])), (10, Target::Parts(&[("bridgeConstruction", "2"), ("openingBridge", "0")])), (11, Target::Parts(&[("bridgeFunction", "4"), ("openingBridge", "0")])), (12, Target::Parts(&[("bridgeConstruction", "4"), ("openingBridge", "0")]))])],
         texts: &[],
+        phrases: &[],
     },
+];
+
+/// What a zone of confidence says, on the feature type that states it.
+pub(super) const ZONE_FEATURE: &str = "QualityOfBathymetricData";
+pub(super) const ZONE_ATTRIBUTE: u16 = 72;
+#[rustfmt::skip]
+pub(super) const ZONES: &[(u32, &[(&str, &str)])] = &[
+    (1, &[("dataAssessment", "1"), ("categoryOfTemporalVariation", "5"), ("fullSeafloorCoverageAchieved", "1"), ("featuresDetected.significantFeaturesDetected", "1"), ("featuresDetected.leastDepthOfDetectedFeaturesMeasured", "1"), ("zoneOfConfidence.horizontalPositionUncertainty.uncertaintyFixed", "5"), ("zoneOfConfidence.horizontalPositionUncertainty.uncertaintyVariableFactor", "0.05"), ("zoneOfConfidence.verticalUncertainty.uncertaintyFixed", "0.5"), ("zoneOfConfidence.verticalUncertainty.uncertaintyVariableFactor", "0.01")]),
+    (2, &[("dataAssessment", "1"), ("categoryOfTemporalVariation", "5"), ("fullSeafloorCoverageAchieved", "1"), ("featuresDetected.significantFeaturesDetected", "1"), ("featuresDetected.leastDepthOfDetectedFeaturesMeasured", "1"), ("zoneOfConfidence.horizontalPositionUncertainty.uncertaintyFixed", "20"), ("zoneOfConfidence.verticalUncertainty.uncertaintyFixed", "1"), ("zoneOfConfidence.verticalUncertainty.uncertaintyVariableFactor", "0.02")]),
+    (3, &[("dataAssessment", "1"), ("categoryOfTemporalVariation", "5"), ("fullSeafloorCoverageAchieved", "0"), ("featuresDetected.significantFeaturesDetected", "0"), ("featuresDetected.leastDepthOfDetectedFeaturesMeasured", "0"), ("zoneOfConfidence.horizontalPositionUncertainty.uncertaintyFixed", "50"), ("zoneOfConfidence.verticalUncertainty.uncertaintyFixed", "1"), ("zoneOfConfidence.verticalUncertainty.uncertaintyVariableFactor", "0.02")]),
+    (4, &[("dataAssessment", "1"), ("categoryOfTemporalVariation", "5"), ("fullSeafloorCoverageAchieved", "0"), ("featuresDetected.significantFeaturesDetected", "0"), ("featuresDetected.leastDepthOfDetectedFeaturesMeasured", "0"), ("zoneOfConfidence.horizontalPositionUncertainty.uncertaintyFixed", "500"), ("zoneOfConfidence.verticalUncertainty.uncertaintyFixed", "2"), ("zoneOfConfidence.verticalUncertainty.uncertaintyVariableFactor", "0.05")]),
+    (5, &[("dataAssessment", "1"), ("categoryOfTemporalVariation", "5"), ("fullSeafloorCoverageAchieved", "0"), ("featuresDetected.significantFeaturesDetected", "0"), ("featuresDetected.leastDepthOfDetectedFeaturesMeasured", "0")]),
+    (6, &[("dataAssessment", "3"), ("categoryOfTemporalVariation", "6"), ("fullSeafloorCoverageAchieved", "0"), ("featuresDetected.significantFeaturesDetected", "0"), ("featuresDetected.leastDepthOfDetectedFeaturesMeasured", "0")]),
 ];
 
 /// The feature types whose topmark is nested in them.

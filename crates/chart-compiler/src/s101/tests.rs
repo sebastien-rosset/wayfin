@@ -1008,7 +1008,7 @@ fn the_marks_of_an_s57_light_are_what_it_wrote() {
             marks.characteristic,
             Value::Given(characteristic.parse().unwrap())
         );
-        assert!(matches!(marks.sector_from, Value::Given(_)));
-        assert!(matches!(marks.sector_to, Value::Given(_)));
+        assert!(matches!(marks.sectors[0].from, Value::Given(_)));
+        assert!(matches!(marks.sectors[0].to, Value::Given(_)));
     }
 }

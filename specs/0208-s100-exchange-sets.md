@@ -31,13 +31,15 @@ not plainly false is true. A document type declaration refuses the catalogue.
 ## Cells
 
 - A dataset of S-101 is a cell, named by its file without the extension, with its updates.
-- Another product, an encrypted or compressed base cell, or a cancellation without a date is refused,
-  with the reason.
-- An encrypted or compressed update counts as missing, so the cell is behind.
+- A file that the catalogue marks as compressed is a ZIP archive of that one file, under DEFLATE
+  (S-100 Part 15, clause 15-5.2), and is unpacked and then read like any other.
+- Another product, an encrypted base cell, a compressed one that does not unpack, or a cancellation
+  without a date is refused, with the reason.
+- An encrypted update, or one that does not unpack, counts as missing, so the cell is behind.
 - A cancellation listed in the catalogue, with or without a file, removes the cell issued up to that
   day, as an S-57 cancellation does, whatever else the set says of the cell. A cancellation update
   file removes only the cell it names.
-- A protected or compressed support file is not kept.
+- A protected support file, or one that does not unpack, is not kept.
 - Support files that features name are kept with the cell.
 
 ## Acceptance criteria
@@ -52,6 +54,13 @@ not plainly false is true. A document type declaration refuses the catalogue.
 5. **Given** an update that cannot be read, **then** the cell is added and behind.
 6. **Given** a cancellation, **then** the cell is removed.
 7. **Given** the IHO test exchange sets, **then** every dataset is added and can be queried.
+8. **Given** compressed cells, updates and support files, **then** they are added as uncompressed
+   ones are.
+9. **Given** an archive that is not one file under DEFLATE or stored, that is encrypted, cut short or
+   wrong by its checksum, or that unpacks to more than the file may be, **then** it does not unpack,
+   and no more than that is held. Any bytes: no panic.
+10. **Given** updates of a cell that together come to more than a file may be, **then** each that
+    would take them over it counts as missing.
 
 ## Budgets
 
@@ -75,8 +84,10 @@ None in `goals/budgets.toml`.
 | 1, 2 | `chart-compiler::s100::catalogue::tests`; fuzz `s100_catalogue` | unit, fuzz |
 | 3 to 6 | `chart-compiler::compile::tests::s100` | unit, on sets built in the test |
 | 7 | `crates/chart-compiler/tests/s101.rs` | integration |
+| 8 | `chart-compiler::compile::tests::s100` | unit, on sets built in the test |
+| 9 | `chart-compiler::s100::archive::tests`; fuzz `s100_archive` | unit, fuzz |
 
 ## Out of scope
 
-- Digital signatures: #883. Compressed datasets: #884. Encrypted datasets: #714.
+- Digital signatures: #883. ZIP64 archives: #909. Encrypted datasets: #714.
 - Other S-100 products.

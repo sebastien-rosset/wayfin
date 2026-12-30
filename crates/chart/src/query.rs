@@ -3,9 +3,11 @@
 #[cfg(test)]
 mod tests;
 
+use std::collections::BTreeMap;
+
 use engine_api::{
     Angle, Area, ChartAttribute, ChartFeature, ChartFeatures, ChartPiece, ChartShape, ChartedDepth,
-    DepthAnswer, DepthSource, Distance, Marks,
+    DepthAnswer, DepthSource, Distance, LightSector, Marks,
 };
 use geodesy::Position;
 
@@ -630,6 +632,86 @@ fn not_negative(written: &str) -> Option<f64> {
     number(written).filter(|&n| n >= 0.0)
 }
 
+/// The index of a part written as `part` or `part[index]`, and what follows it.
+fn indexed<'a>(path: &'a str, part: &str) -> Option<(u32, &'a str)> {
+    let rest = path.strip_prefix(part)?;
+    if let Some(rest) = rest.strip_prefix('.') {
+        return Some((1, rest));
+    }
+    let (index, rest) = rest.strip_prefix('[')?.split_once("].")?;
+    Some((index.parse().ok()?, rest))
+}
+
+/// The sectors: of an S-101 light, each `lightSector` of each `sectorCharacteristics`; of an S-57
+/// light, the one that its numbers write a bearing of.
+fn sectors(attributes: &[Attribute]) -> Vec<LightSector> {
+    if attributes
+        .iter()
+        .any(|a| matches!(a.code, Code::Number(136 | 137)))
+    {
+        return vec![sector(attributes, attributes)];
+    }
+    // What each group of characteristics and each of its sectors writes, under the rest of the
+    // path.
+    let mut groups: BTreeMap<u32, Vec<Attribute>> = BTreeMap::new();
+    let mut parts: BTreeMap<(u32, u32), Vec<Attribute>> = BTreeMap::new();
+    for attribute in attributes {
+        let Some((group, rest)) =
+            name(attribute).and_then(|path| indexed(path, "sectorCharacteristics"))
+        else {
+            continue;
+        };
+        let under = |path: &str| Attribute {
+            code: Code::Name(path.into()),
+            text: attribute.text.clone(),
+            national: attribute.national,
+        };
+        match indexed(rest, "lightSector") {
+            Some((part, rest)) => parts.entry((group, part)).or_default().push(under(rest)),
+            None => groups.entry(group).or_default().push(under(rest)),
+        }
+    }
+    parts
+        .iter()
+        .map(|(&(group, _), part)| sector(part, groups.get(&group).map_or(&[], Vec::as_slice)))
+        .collect()
+}
+
+/// A sector of what it writes itself and what its group of characteristics writes.
+fn sector(own: &[Attribute], group: &[Attribute]) -> LightSector {
+    LightSector {
+        from: read(
+            own,
+            136,
+            &["sectorLimit.sectorLimitOne.sectorBearing"],
+            angle,
+        ),
+        to: read(
+            own,
+            137,
+            &["sectorLimit.sectorLimitTwo.sectorBearing"],
+            angle,
+        ),
+        colours: list(own, 75, &["colour"]),
+        visibility: list(own, 108, &["lightVisibility"]),
+        range: read(own, 178, &["valueOfNominalRange"], miles),
+        orientation: read(
+            own,
+            117,
+            &["directionalCharacter.orientation.orientationValue"],
+            angle,
+        ),
+        characteristic: read(group, 107, &["lightCharacteristic"], one_code),
+        group: read(group, 141, &["signalGroup"], text),
+        period: read(group, 142, &["signalPeriod"], not_negative),
+    }
+}
+
+/// A distance written in nautical miles.
+fn miles(written: &str) -> Option<Distance> {
+    not_negative(written).map(|miles| Distance::from_metres(miles * NAUTICAL_MILE))
+}
+
 fn angle(written: &str) -> Option<Angle> {
     number(written)
         .filter(|degrees| (0.0..=360.0).contains(degrees))
@@ -637,7 +719,7 @@ fn angle(written: &str) -> Option<Angle> {
 }
 
 /// What a mark or light shows, from the attributes of [`Record::told`]: S-57 numbers or S-101
-/// names. Of a light with sectors, the first sector is read; the others are not yet (#819).
+/// names. Of a light with sectors, all but [`Marks::sectors`] tell of the first.
 #[must_use]
 pub fn marks(attributes: &[Attribute]) -> Marks {
     let one = |number, paths: &[&str]| read(attributes, number, paths, one_code);
@@ -697,20 +779,9 @@ pub fn marks(attributes: &[Attribute]) -> Marks {
                 "valueOfNominalRange",
                 "sectorCharacteristics.lightSector.valueOfNominalRange",
             ],
-            |w| not_negative(w).map(|miles| Distance::from_metres(miles * NAUTICAL_MILE)),
+            miles,
         ),
-        sector_from: read(
-            attributes,
-            136,
-            &["sectorCharacteristics.lightSector.sectorLimit.sectorLimitOne.sectorBearing"],
-            angle,
-        ),
-        sector_to: read(
-            attributes,
-            137,
-            &["sectorCharacteristics.lightSector.sectorLimit.sectorLimitTwo.sectorBearing"],
-            angle,
-        ),
+        sectors: sectors(attributes),
         orientation: read(
             attributes,
             117,

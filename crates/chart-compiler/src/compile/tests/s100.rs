@@ -253,11 +253,31 @@ fn a_support_file_named_by_uri_is_kept() {
         );
     std::fs::write(root.join("CATALOG.XML"), catalogue).unwrap();
     compile(&root, &dir.data()).unwrap();
-    let kept = Charts::open(&dir.data())
+    let kept = || {
+        Charts::open(&dir.data())
+            .unwrap()
+            .file(NAME, "file::NOTE.TXT")
+            .unwrap()
+    };
+    assert_eq!(kept().as_deref(), Some(&b"note"[..]));
+    // Criterion 8: and compressed.
+    let catalogue = std::fs::read_to_string(root.join("CATALOG.XML"))
         .unwrap()
-        .file(NAME, "file::NOTE.TXT")
-        .unwrap();
-    assert_eq!(kept.as_deref(), Some(&b"note"[..]));
+        .replace(
+            "NOTE.TXT</fileName>",
+            "NOTE.TXT</fileName><compressionFlag>true</compressionFlag>",
+        );
+    std::fs::write(root.join("CATALOG.XML"), catalogue).unwrap();
+    let packed = crate::s100::archive::tests::zipped("NOTE.TXT", b"new note", 8);
+    std::fs::write(root.join("S-101/SUPPORT_FILES/NOTE.TXT"), packed).unwrap();
+    compile(&root, &dir.data()).unwrap();
+    assert_eq!(kept().as_deref(), Some(&b"new note"[..]));
+    // The largest file that is kept, stored, so its archive is larger than it.
+    let largest = vec![b'x'; database::chart::MAX_FILE];
+    let packed = crate::s100::archive::tests::zipped("NOTE.TXT", &largest, 0);
+    std::fs::write(root.join("S-101/SUPPORT_FILES/NOTE.TXT"), packed).unwrap();
+    compile(&root, &dir.data()).unwrap();
+    assert_eq!(kept(), Some(largest));
 }
 
 #[test]
@@ -290,4 +310,82 @@ fn a_cancellation_with_records_and_a_withdrawal_of_nothing() {
             marked: false
         }
     );
+}
+
+#[test]
+fn a_compressed_cell_and_its_update_are_added() {
+    // Criterion 8.
+    use crate::s100::archive::tests::zipped;
+    let compressed = |file, edition| Listed {
+        extra: "<compressionFlag>true</compressionFlag>",
+        ..listed(file, cell(edition).map(|bytes| zipped("x", &bytes, 8)))
+    };
+    let dir = Dir::new();
+    let report = compiled(&dir, &[compressed(BASE, "3.0"), compressed(UPDATE, "3.1")]);
+    assert_eq!(only(&report), Outcome::Added);
+    assert_eq!(stored(&dir), Some((3, 1, None)));
+    // An update that does not unpack is missing.
+    let broken = Listed {
+        extra: "<compressionFlag>true</compressionFlag>",
+        ..listed(UPDATE, cell("3.1"))
+    };
+    let report = compiled(&dir, &[compressed(BASE, "4.0"), broken]);
+    assert_eq!(only(&report), Outcome::Replaced);
+    assert_eq!(stored(&dir), Some((4, 0, Some(Staleness::Missing))));
+}
+
+#[test]
+fn a_compressed_cell_that_is_not_there_has_no_file() {
+    // Criterion 4.
+    let dir = Dir::new();
+    let compressed = Listed {
+        extra: "<compressionFlag>true</compressionFlag>",
+        ..listed(BASE, None)
+    };
+    assert_eq!(
+        only(&compiled(&dir, &[compressed])),
+        Outcome::Refused {
+            why: Why::NoFile,
+            marked: false
+        }
+    );
+}
+
+#[test]
+fn the_updates_of_a_cell_are_held_to_a_size_together() {
+    // Criterion 10.
+    use crate::s100::archive::tests::zipped;
+    let dir = Dir::new();
+    let packed = |name: &str, size| {
+        std::fs::write(dir.0.join(name), zipped(name, &vec![b'x'; size], 8)).unwrap();
+        super::super::Listed {
+            file: name.to_owned(),
+            checksum: None,
+            compressed: true,
+        }
+    };
+    let plain = |name: &str, size| {
+        std::fs::write(dir.0.join(name), vec![b'x'; size]).unwrap();
+        super::super::Listed {
+            file: name.to_owned(),
+            checksum: None,
+            compressed: false,
+        }
+    };
+    let sizes = |updates: &[super::super::Listed], most| -> Vec<Option<usize>> {
+        read_updates(&dir.0, (1..).zip(updates), most)
+            .into_iter()
+            .map(|(_, bytes, _)| bytes.map(|b| b.len()))
+            .collect()
+    };
+    for listed in [
+        &packed as &dyn Fn(&str, usize) -> super::super::Listed,
+        &plain,
+    ] {
+        let updates = [listed("a", 60), listed("b", 60), listed("c", 10)];
+        assert_eq!(sizes(&updates, 130), [Some(60), Some(60), Some(10)]);
+        assert_eq!(sizes(&updates, 120), [Some(60), Some(60), None]);
+        // What is left after one that is not held may still hold a small one.
+        assert_eq!(sizes(&updates, 100), [Some(60), None, Some(10)]);
+    }
 }
