@@ -406,3 +406,51 @@ fn a_high_late_in_its_part_is_not_forgotten_early() {
     every_ten(&mut watch, 21_610, 21_700, |_| 100_900.0);
     assert_eq!(watch.live(), [active(LIMIT)]);
 }
+
+// SPEC-0110, criteria 2 and 3: the limit itself is not past it.
+#[test]
+fn a_value_at_the_limit_is_not_past_it() {
+    let mut watch = Watch::new(shallow());
+    watch.during(1, 20, Some(3.0));
+    assert_eq!(watch.live(), []);
+}
+
+// SPEC-0110, criterion 3: the margin of a limit from above ends it under the limit.
+#[test]
+fn above_ends_only_past_the_margin() {
+    let mut watch = Watch::new(Limit {
+        bound: Bound::Above(10.0),
+        ..shallow()
+    });
+    watch.during(1, 8, Some(11.0));
+    watch.during(9, 30, Some(9.6));
+    assert_eq!(watch.live(), [active(LIMIT)]);
+    watch.during(31, 40, Some(9.5));
+    assert_eq!(watch.live(), []);
+}
+
+// SPEC-0110, criterion 17: back by more than the margin ends it.
+#[test]
+fn a_fall_ends_past_its_margin() {
+    let mut watch = Watch::new(falling());
+    let value = |t: u64| if t < 100 { 101_300.0 } else { 100_900.0 };
+    every_ten(&mut watch, 10, 200, value);
+    // 60 back of the 400 that fell.
+    every_ten(&mut watch, 210, 300, |_| 101_060.0);
+    assert_eq!(watch.live(), []);
+}
+
+// SPEC-0110, criterion 17: one value for each part of the time, kept for all of it.
+#[test]
+fn what_was_seen_is_kept_by_parts_of_the_time() {
+    // Parts of 2 s.
+    let over = Duration::from_secs(360);
+    let mut watched = Watched::new(shallow(), secs(0));
+    assert_eq!(watched.moved(10.0, over, true, secs(0)), 0.0);
+    assert_eq!(watched.moved(12.0, over, true, secs(1)), 0.0);
+    assert_eq!(watched.recent.len(), 1);
+    assert_eq!(watched.moved(11.0, over, true, secs(2)), 1.0);
+    assert_eq!(watched.recent.len(), 2);
+    assert_eq!(watched.moved(4.0, over, true, secs(362)), 8.0);
+    assert_eq!(watched.moved(4.0, over, true, secs(363)), 7.0);
+}

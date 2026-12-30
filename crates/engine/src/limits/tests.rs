@@ -117,3 +117,10 @@ fn a_rate_or_a_sector_that_cannot_be_watched_is_named() {
         assert!(read("x", &text).is_err(), "{bad}");
     }
 }
+
+// SPEC-0110, criterion 17: the margin may be all of the fall.
+#[test]
+fn a_margin_as_large_as_the_fall_is_read() {
+    let text = "schema = 1\npath = \"a.b\"\nfalls = 1\nover = 60\nmargin = 1\n";
+    assert!(read("a", text).is_ok(), "{:?}", read("a", text));
+}
