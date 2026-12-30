@@ -26,6 +26,10 @@ pub(crate) fn catalogue(body: &str) -> String {
 fn the_listed_datasets_and_support_files_are_read() {
     let support = "<x:supportFileDiscoveryMetadata><x:S100_SupportFileDiscoveryMetadata>\
                    <x:fileName>file:/S-101/SUPPORT_FILES/A&amp;B.TXT</x:fileName>\
+                   </x:S100_SupportFileDiscoveryMetadata>\
+                   <x:S100_SupportFileDiscoveryMetadata>\
+                   <x:fileName>file:/S-101/SUPPORT_FILES/LOCKED.TXT</x:fileName>\
+                   <x:dataProtection>true</x:dataProtection>\
                    </x:S100_SupportFileDiscoveryMetadata></x:supportFileDiscoveryMetadata>";
     let cancelled = dataset(
         "S-101\\DATASET_FILES\\101AA00B.000",

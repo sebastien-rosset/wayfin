@@ -97,3 +97,21 @@ fn what_is_not_one_sound_file_does_not_unpack() {
         assert_eq!(unpack(&good[..cut], 1000), None, "{cut}");
     }
 }
+
+#[test]
+fn what_stands_around_the_file_is_passed_over() {
+    // An extra field before the data, as archivers write one.
+    let mut zip = zipped("a", &text(), 8);
+    zip[28] = 4;
+    zip.splice(31..31, [1, 2, 3, 4]);
+    let end = zip.len() - 22;
+    zip[end + 16] += 4;
+    assert_eq!(unpack(&zip, 1000), Some(text()));
+    // A comment that looks like an end of its own, of a length that it does not have.
+    let mut zip = zipped("a", &text(), 8);
+    let end = zip.len() - 22;
+    zip[end + 20] = 23;
+    zip.extend(b"PK\x05\x06");
+    zip.extend([0; 19]);
+    assert_eq!(unpack(&zip, 1000), Some(text()));
+}

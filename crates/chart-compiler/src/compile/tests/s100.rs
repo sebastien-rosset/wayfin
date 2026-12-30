@@ -272,6 +272,12 @@ fn a_support_file_named_by_uri_is_kept() {
     std::fs::write(root.join("S-101/SUPPORT_FILES/NOTE.TXT"), packed).unwrap();
     compile(&root, &dir.data()).unwrap();
     assert_eq!(kept().as_deref(), Some(&b"new note"[..]));
+    // The largest file that is kept, stored, so its archive is larger than it.
+    let largest = vec![b'x'; database::chart::MAX_FILE];
+    let packed = crate::s100::archive::tests::zipped("NOTE.TXT", &largest, 0);
+    std::fs::write(root.join("S-101/SUPPORT_FILES/NOTE.TXT"), packed).unwrap();
+    compile(&root, &dir.data()).unwrap();
+    assert_eq!(kept(), Some(largest));
 }
 
 #[test]
@@ -326,4 +332,21 @@ fn a_compressed_cell_and_its_update_are_added() {
     let report = compiled(&dir, &[compressed(BASE, "4.0"), broken]);
     assert_eq!(only(&report), Outcome::Replaced);
     assert_eq!(stored(&dir), Some((4, 0, Some(Staleness::Missing))));
+}
+
+#[test]
+fn a_compressed_cell_that_is_not_there_has_no_file() {
+    // Criterion 4.
+    let dir = Dir::new();
+    let compressed = Listed {
+        extra: "<compressionFlag>true</compressionFlag>",
+        ..listed(BASE, None)
+    };
+    assert_eq!(
+        only(&compiled(&dir, &[compressed])),
+        Outcome::Refused {
+            why: Why::NoFile,
+            marked: false
+        }
+    );
 }
