@@ -83,6 +83,15 @@ fn refused(why: grib::Refusal) -> ForecastError {
     )
 }
 
+/// The model a generating process stands for. NCEP numbers the hour 0 of GFS as an analysis (81)
+/// and its other hours as the forecast model (96): they are one run.
+fn model_of(centre: u16, process: u8) -> u8 {
+    match (centre, process) {
+        (7, 81) => 96,
+        _ => process,
+    }
+}
+
 /// A decoded field as the store keeps it, with times in milliseconds.
 fn stored(field: grib::Field) -> Field {
     let millis = |seconds: i64| seconds.saturating_mul(1_000);
@@ -102,7 +111,7 @@ fn stored(field: grib::Field) -> Field {
     Field {
         model: ModelRun {
             centre: field.identity.centre,
-            process: field.identity.process,
+            process: model_of(field.identity.centre, field.identity.process),
             run: millis(field.identity.run),
             member: field.identity.member,
         },

@@ -6,9 +6,12 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 use engine_api::{
-    Amount, DatasetId, ForecastChange, ForecastError, ForecastQuality, ForecastRead,
-    ForecastSample, Measure, ModelRun, Position, Sampled, utc_millis, utc_text,
+    Amount, Area, DatasetId, Download, ForecastChange, ForecastError, ForecastQuality,
+    ForecastRead, ForecastSample, Measure, ModelRun, Position, Product, ProductDownload, Sampled,
+    utc_millis, utc_text,
 };
+
+use crate::say;
 
 /// The largest file read: what the engine takes.
 const MAX_BYTES: u64 = 1 << 30;
@@ -18,13 +21,18 @@ pub enum Request {
     List,
     Import(PathBuf),
     Delete(DatasetId),
+    Download(Download),
     /// At a place, at a time or now.
     At(Position, Option<i64>),
 }
 
+/// `forecast download SOUTH WEST NORTH EAST [--wind] [--waves] [--hours N] [--step H]`,
 /// `forecast import FILE`, `forecast delete ID` or `forecast at LAT LON [TIME]`.
 pub fn request(arguments: &[OsString]) -> Option<Request> {
     let word = |at: usize| arguments.get(at).and_then(|a| a.to_str());
+    if word(0)? == "download" {
+        return download(arguments.get(1..)?).map(Request::Download);
+    }
     match (word(0)?, arguments.len()) {
         ("import", 2) => Some(Request::Import(arguments.get(1)?.into())),
         ("delete", 2) => word(1)?
@@ -42,6 +50,38 @@ pub fn request(arguments: &[OsString]) -> Option<Request> {
         }
         _ => None,
     }
+}
+
+/// What to download, with the defaults of SPEC-0221.
+fn download(arguments: &[OsString]) -> Option<Download> {
+    let mut words = arguments.iter().map(|argument| argument.to_str());
+    let mut degrees = || -> Option<f64> { words.next()??.parse().ok() };
+    let (south, west, north, east) = (degrees()?, degrees()?, degrees()?, degrees()?);
+    let (mut wind, mut waves, mut hours, mut step) = (false, false, 120, 3);
+    while let Some(word) = words.next() {
+        match word? {
+            "--wind" => wind = true,
+            "--waves" => waves = true,
+            "--hours" => hours = words.next()??.parse().ok()?,
+            "--step" => step = words.next()??.parse().ok()?,
+            _ => return None,
+        }
+    }
+    if !(wind || waves) {
+        (wind, waves) = (true, true);
+    }
+    Some(Download {
+        area: Area {
+            south,
+            north,
+            west,
+            east,
+        },
+        wind,
+        waves,
+        hours,
+        step,
+    })
 }
 
 pub fn run(data: &Path, request: &Request) -> Result<(), String> {
@@ -78,6 +118,22 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
                 done.added, done.replaced, done.unchanged, done.skipped
             )
         }
+        Request::Download(request) => {
+            let done = forecasts
+                .download(request, &mut |done, total| {
+                    say(&format!("{done} of {total}"));
+                    true
+                })
+                .map_err(failed)?;
+            let written = done
+                .products
+                .iter()
+                .try_for_each(|product| write_download(&mut out, product));
+            if done.products.iter().any(|product| product.failed.is_some()) {
+                return Err("not all of the forecast was downloaded".to_owned());
+            }
+            written
+        }
         Request::Delete(id) => {
             forecasts.delete(*id).map_err(failed)?;
             Ok(())
@@ -96,6 +152,25 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
         }
     };
     written.map_err(|error| format!("cannot write: {error}"))
+}
+
+fn write_download(out: &mut impl Write, product: &ProductDownload) -> io::Result<()> {
+    let name = match product.product {
+        Product::Wind => "wind",
+        Product::Waves => "waves",
+    };
+    let run = product.run.map_or_else(
+        || "no run".to_owned(),
+        |run| format!("run {}", utc_text(run)),
+    );
+    let hours = product
+        .hours
+        .last()
+        .map_or_else(|| "nothing".to_owned(), |last| format!("to hour {last}"));
+    writeln!(out, "{name}: {run}, kept {hours}, {} bytes", product.bytes)?;
+    product.failed.as_ref().map_or(Ok(()), |(hour, why)| {
+        writeln!(out, "{name}: hour {hour} failed: {why}")
+    })
 }
 
 /// The computer's time.

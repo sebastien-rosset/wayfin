@@ -208,6 +208,8 @@ fn the_newest_published_run_is_downloaded_and_kept() {
 
     let datasets = forecasts.datasets().expect("list");
     assert_eq!(datasets.len(), 2);
+    // Hour 0 of GFS is numbered as an analysis, and is part of the run all the same.
+    assert!(datasets.iter().all(|d| d.first == twelve()), "{datasets:?}");
     let at = Position::from_degrees(48.0, -123.5).expect("a place");
     let time = utc_millis("2026-12-30T16:30:00Z").expect("a time");
     assert_eq!(forecasts.sample(&[(at, time)]).expect("sample")[0].len(), 2);
