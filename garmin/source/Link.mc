@@ -10,6 +10,9 @@ class Link extends BluetoothLowEnergy.BleDelegate {
     private const KEPT = 1200;
     // How long without a confirmation before what is unconfirmed is sent again.
     private const PATIENCE = 2000;
+    // How long a connection may take to be ready, and a write to be taken.
+    private const CONNECTING = 10000;
+    private const WRITING = 3000;
 
     private var mService as BluetoothLowEnergy.Uuid;
     private var mRecord as BluetoothLowEnergy.Uuid;
@@ -21,6 +24,9 @@ class Link extends BluetoothLowEnergy.BleDelegate {
     private var mReady as Boolean = false;
     private var mBusy as Boolean = false;
     private var mProgress as Number = 0;
+    // When the connection was begun, and when the last record was written.
+    private var mBegun as Number = 0;
+    private var mWritten as Number = 0;
 
     function initialize() {
         BleDelegate.initialize();
@@ -55,6 +61,14 @@ class Link extends BluetoothLowEnergy.BleDelegate {
 
     // Called every second.
     function tick() as Void {
+        var device = mDevice;
+        // A connection that does not become ready is given up, and the boat looked for again.
+        if (device != null && !mReady && System.getTimer() - mBegun >= CONNECTING) {
+            drop(device);
+        }
+        if (mBusy && System.getTimer() - mWritten >= WRITING) {
+            mBusy = false;
+        }
         if (mQueue.sent() > 0 && System.getTimer() - mProgress >= PATIENCE) {
             mQueue.rewind();
             mProgress = System.getTimer();
@@ -80,11 +94,35 @@ class Link extends BluetoothLowEnergy.BleDelegate {
         for (var result = scanResults.next(); result != null; result = scanResults.next()) {
             if (mDevice == null && offers(result as BluetoothLowEnergy.ScanResult)) {
                 BluetoothLowEnergy.setScanState(BluetoothLowEnergy.SCAN_STATE_OFF);
-                mState = "connecting";
-                mDevice = BluetoothLowEnergy.pairDevice(result as BluetoothLowEnergy.ScanResult);
+                connect(result as BluetoothLowEnergy.ScanResult);
             }
         }
         WatchUi.requestUpdate();
+    }
+
+    private function connect(result as BluetoothLowEnergy.ScanResult) as Void {
+        mState = "connecting";
+        mBegun = System.getTimer();
+        try {
+            mDevice = BluetoothLowEnergy.pairDevice(result);
+        } catch (e instanceof Lang.Exception) {
+            mDevice = null;
+        }
+        if (mDevice == null) {
+            scan();
+        }
+    }
+
+    private function drop(device as BluetoothLowEnergy.Device) as Void {
+        mReady = false;
+        mBusy = false;
+        mDevice = null;
+        try {
+            BluetoothLowEnergy.unpairDevice(device);
+        } catch (e instanceof Lang.Exception) {
+            // It is gone already.
+        }
+        scan();
     }
 
     private function offers(result as BluetoothLowEnergy.ScanResult) as Boolean {
@@ -103,12 +141,11 @@ class Link extends BluetoothLowEnergy.BleDelegate {
         if (state == BluetoothLowEnergy.CONNECTION_STATE_CONNECTED) {
             mDevice = device;
             mState = "connected";
+            mBegun = System.getTimer();
             mQueue.rewind();
             subscribe();
         } else {
-            BluetoothLowEnergy.unpairDevice(device);
-            mDevice = null;
-            scan();
+            drop(device);
         }
         WatchUi.requestUpdate();
     }
@@ -124,7 +161,11 @@ class Link extends BluetoothLowEnergy.BleDelegate {
             mState = "not the boat";
             return;
         }
-        descriptor.requestWrite([0x01, 0x00]b);
+        try {
+            descriptor.requestWrite([0x01, 0x00]b);
+        } catch (e instanceof Lang.Exception) {
+            mState = "no confirmations";
+        }
     }
 
     function onDescriptorWrite(descriptor as BluetoothLowEnergy.Descriptor, status as BluetoothLowEnergy.Status) as Void {
@@ -166,6 +207,7 @@ class Link extends BluetoothLowEnergy.BleDelegate {
         try {
             characteristic.requestWrite(record, {:writeType => BluetoothLowEnergy.WRITE_TYPE_DEFAULT});
             mBusy = true;
+            mWritten = System.getTimer();
         } catch (e instanceof Lang.Exception) {
             // It is sent again with the next pass.
         }

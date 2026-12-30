@@ -71,6 +71,7 @@ pub use mac::offer;
 
 #[cfg(target_os = "macos")]
 mod mac {
+    use std::mem::ManuallyDrop;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError};
@@ -150,9 +151,11 @@ mod mac {
         stop: &AtomicBool,
     ) -> Result<(), String> {
         let (sender, mut events) = tokio::sync::mpsc::channel(256);
-        let mut radio = Radio::new(sender)
-            .await
-            .map_err(|_| "this program may not use Bluetooth: allow it in the system's settings")?;
+        // The crate's own thread spins when its channel closes, so the radio is never dropped,
+        // however this ends.
+        let mut radio = ManuallyDrop::new(Radio::new(sender).await.map_err(
+            |_| "this program may not use Bluetooth: allow it in the system's settings",
+        )?);
         let started = Instant::now();
         let mut told = false;
         while !radio
@@ -201,8 +204,21 @@ mod mac {
             .start_advertising(offer.name, &[Uuid::from_u128(offer.service)])
             .await
             .map_err(|error| error.to_string())?;
+        let mut off = false;
         while !stop.load(Ordering::Acquire) {
             match tokio::time::timeout(LOOK, events.recv()).await {
+                // Bluetooth turned off stops the advertising and keeps the service.
+                Ok(Some(PeripheralEvent::StateUpdate { is_powered: false })) => {
+                    off = true;
+                    let _ = said.try_send(Heard::Problem("Bluetooth is off".to_owned()));
+                }
+                Ok(Some(PeripheralEvent::StateUpdate { is_powered: true })) if off => {
+                    off = false;
+                    radio
+                        .start_advertising(offer.name, &[Uuid::from_u128(offer.service)])
+                        .await
+                        .map_err(|error| error.to_string())?;
+                }
                 Ok(Some(PeripheralEvent::WriteRequest {
                     request,
                     value,
@@ -232,9 +248,7 @@ mod mac {
                 }
             }
         }
-        // The crate's own thread spins when its channel closes, so the radio is never dropped.
         let _ = radio.stop_advertising().await;
-        std::mem::forget(radio);
         Ok(())
     }
 }
