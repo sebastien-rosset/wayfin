@@ -54,8 +54,10 @@ The night keeps the day's: the night table does not take it.
 The limits are those that SPEC-0193 gives the check. A mark without a light is kept at the larger
 of `lit_marks` and `unlit_marks` (SPEC-0193).
 
-The boat's draft, air draft and beam are not settings of a profile (ADR-0018): the client gives them
-with the boat.
+The boat's draft, air draft and beam are not settings of a profile (ADR-0018). The client gives them
+with the request, all three, or gives no boat, and then they are the settings `design.draft`,
+`design.air_height` (Signal K's `design.airHeight`) and `design.beam` of the data directory, as saved
+when the request is made. `design.length` is defined beside them; no check uses it yet.
 
 ## Documents
 
@@ -81,7 +83,8 @@ check reads the one document it names. The committed JSON Schema is
 
 - A client lists the profiles: Standard first, then the documents in the order of their ids, each
   with its settings or everything that is wrong with it.
-- A client checks a route with the boat (draft, air draft, beam) and a profile id, or none, which
+- A client checks a route with the boat (draft, air draft, beam), or none for the one of the
+  settings, and a profile id, or none, which
   means Standard. The answer holds the check of SPEC-0193 and the profile used: its id, name, every
   setting of it, and the names of the settings that are **less safe than Standard** (ADR-0021).
 
@@ -111,6 +114,9 @@ check reads the one document it names. The committed JSON Schema is
 11. **Given** a document, **then** there is no cable margin unless it states one, which is then used by
     day and by night and named as less safe than Standard; one outside its limits or in the night
     table is refused.
+12. **Given** a check or a route request with no boat, **then** the `design.*` settings are the boat,
+    the same answer as giving those values. With one of draft, air height or beam unset or outside its
+    limits, the request is refused and names it.
 
 ## Design
 
@@ -135,9 +141,10 @@ Ordered by cost of changing later. Merging accepts them as written.
    structures, 30 m from unlit marks. Wider values close common passes (a marked channel 100 m wide
    already has no room for 50 m from its marks); narrower ones leave little room for the error of a
    chart and a GPS fix, though the zone of confidence is added on top. Cost if wrong: a number.
-3. **The client gives the boat** with each check. Alternative: settings `design.draft`, `design.beam`
-   and `design.airHeight` in the data directory, which is where they belong in the end; it is its own
-   issue. Cost: an API change then.
+3. **A boat is given whole or not at all.** A request gives all three dimensions or none, and then the
+   settings are the boat. A draft from the request with a beam from the settings would be nobody's
+   boat. A setting with no value, or one that cannot be read, refuses the check: there is no dimension
+   that is safe to assume. Cost if wrong: an optional field each.
 4. **A broken profile refuses the check.** ADR-0029 keeps the last good value of a setting; here
    nothing is held between checks, and another profile's margins in place of the one asked for would
    be wrong without the skipper seeing it.
@@ -163,13 +170,13 @@ Ordered by cost of changing later. Merging accepts them as written.
 | 10 | `route::profile::tests`, `route::check::tests` | unit |
 | 11 | `route::profile::tests` | unit |
 | 6 | `engine::config::tests` | unit |
-| 7, 8, 9 | `crates/engine/tests/charts/profiles.rs` | integration |
+| 7, 8, 9, 12 | `crates/engine/tests/charts/profiles.rs` | integration |
 
 ## Out of scope
 
 Each is an issue labelled `deferred`: more templates and the user's choice of a default profile
 (#771); creating and saving profiles through `engine-api`, with immutable versions
 (#772); margins at night (SPEC-0197, #773) and for reduced visibility, heavy weather and
-short-handed (#777); the boat's dimensions as settings (#774). A saved route naming its profile:
+short-handed (#777); A saved route naming its profile:
 #397. Weather limits, preferences, motoring and sail use come with the routers that read them
 (#711). Course-mark and traffic-scheme clearances come with race courses and the router (#711).
