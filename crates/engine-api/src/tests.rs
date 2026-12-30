@@ -391,3 +391,10 @@ fn a_cut_route_that_could_not_be_checked_says_why() {
         ChartQueryError::Stopped.to_string()
     );
 }
+
+#[test]
+fn a_stopped_import_says_how_far_it_got() {
+    // SPEC-0198, criterion 9.
+    let stopped = crate::ChartImportError::Cancelled { done: vec![] };
+    assert_eq!(stopped.to_string(), "the import was stopped after 0 cells");
+}

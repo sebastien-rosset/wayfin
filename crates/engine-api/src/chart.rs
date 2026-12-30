@@ -106,14 +106,20 @@ pub trait ChartRead {
 /// Adding and removing charts (SPEC-0198).
 pub trait ChartChange {
     /// Compiles the exchange set in `folder` into the store, with the compiler as its own
-    /// process, and answers for each cell in the order it was done. It returns when the compiler
-    /// has ended.
+    /// process, and answers for each cell in the order it was done. `progress` is given each cell
+    /// as soon as it is done. It returns when the compiler has ended, or has been ended because
+    /// `stop` was told.
     ///
     /// # Errors
     ///
-    /// The compiler cannot be run, the folder is not an exchange set, the store cannot be used, or
-    /// the compiler stopped before it had finished.
-    fn add_set(&mut self, folder: &Path) -> Result<Vec<ChartImported>, ChartImportError>;
+    /// The compiler cannot be run, the folder is not an exchange set, the store cannot be used,
+    /// the compiler stopped before it had finished, or the client stopped it.
+    fn add_set(
+        &mut self,
+        folder: &Path,
+        progress: &mut dyn FnMut(&ChartImported),
+        stop: &Stop,
+    ) -> Result<Vec<ChartImported>, ChartImportError>;
 
     /// Removes a cell and forgets a cancellation of it; whether there was a cell of the name.
     ///
@@ -269,6 +275,11 @@ pub enum ChartImportError {
         /// What is known of why.
         why: String,
     },
+    /// The client stopped it.
+    Cancelled {
+        /// The cells it had finished, which stay as they say.
+        done: Vec<ChartImported>,
+    },
 }
 
 impl fmt::Display for ChartImportError {
@@ -282,6 +293,9 @@ impl fmt::Display for ChartImportError {
                 "the chart compiler stopped after {} cells: {why}",
                 done.len()
             ),
+            Self::Cancelled { done } => {
+                write!(f, "the import was stopped after {} cells", done.len())
+            }
         }
     }
 }
