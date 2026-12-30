@@ -189,6 +189,7 @@ version = "0.0.0"
 dependencies = [
  "chart",
  "engine-api",
+ "envstore",
  "flate2",
  "geodesy",
  "route",
@@ -246,6 +247,7 @@ name = "engine-fuzz"
 version = "0.0.0"
 dependencies = [
  "engine",
+ "engine-api",
  "libfuzzer-sys",
 ]
 
@@ -254,7 +256,7 @@ name = "envstore"
 version = "0.0.0"
 dependencies = [
  "engine-api",
- "navcore",
+ "geodesy",
 ]
 
 [[package]]

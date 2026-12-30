@@ -2,6 +2,7 @@
 //! (opening, the schema version, the check and the copy) is in `store`.
 
 pub mod chart;
+pub mod forecast;
 pub mod library;
 mod store;
 pub mod values;

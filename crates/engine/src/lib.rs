@@ -31,6 +31,7 @@ mod config;
 mod copies;
 mod data_directory;
 mod download;
+mod forecast;
 mod handle;
 mod inputs;
 mod limits;
@@ -44,7 +45,9 @@ mod values;
 
 use std::path::{Path, PathBuf};
 
-use engine_api::{LibraryChange, LibraryError, LibraryRead};
+use engine_api::{
+    ForecastChange, ForecastError, ForecastRead, LibraryChange, LibraryError, LibraryRead,
+};
 
 pub use handle::{ClientSafety, Handle, start};
 
@@ -58,6 +61,18 @@ pub fn library(
     data: &Path,
 ) -> Result<impl LibraryRead + LibraryChange + std::fmt::Debug + use<>, LibraryError> {
     database::library::Library::open(data)
+}
+
+/// The forecasts of a data directory (SPEC-0220), made when there are none. It starts no
+/// connection, and works beside an engine that runs on the same directory.
+///
+/// # Errors
+///
+/// When the store cannot be read; it is left as it is.
+pub fn forecasts(
+    data: &Path,
+) -> Result<impl ForecastRead + ForecastChange + std::fmt::Debug + use<>, ForecastError> {
+    forecast::Forecasts::open(data)
 }
 
 /// The charts of a data directory (SPEC-0191), as `chart-compiler` compiled them; none when it has
