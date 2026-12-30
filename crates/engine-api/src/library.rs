@@ -317,7 +317,7 @@ pub struct Report {
     pub renumbered: Vec<String>,
     /// Why each thing was left out.
     pub skipped: Vec<String>,
-    /// Tracks, which are not taken.
+    /// Tracks added.
     pub tracks: usize,
     /// Other elements that are not kept.
     pub dropped: usize,
@@ -554,7 +554,8 @@ pub trait LibraryChange {
     /// When there is nothing with this id.
     fn delete(&mut self, id: &Id) -> Result<(), LibraryError>;
 
-    /// Adds what a GPX document holds, all of it in one change.
+    /// Adds what a GPX document holds: the waypoints and routes in one change, then each track
+    /// whole.
     ///
     /// # Errors
     ///

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use engine_api::{LoggedPoint, Measured, Path, SourceId, Track, Value};
 use geodesy::Position;
 
-use super::super::{PointFix, VALUE_PATHS, with_tracks, write};
+use super::super::{Item, PointFix, VALUE_PATHS, with_tracks, write};
 
 fn number(path: &str, value: f64) -> Measured {
     Measured {
@@ -26,7 +26,16 @@ fn point(values: &[Measured]) -> String {
         }]],
     };
     let fixes = BTreeMap::from([(0, PointFix::of(values))]);
-    let text = with_tracks(write(&[], &[]), &[(track, fixes)]);
+    let text = with_tracks(
+        write(&[], &[]),
+        &[(
+            Item {
+                id: None,
+                data: track,
+            },
+            fixes,
+        )],
+    );
     assert!(
         text.contains(r#"xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v2""#)
     );

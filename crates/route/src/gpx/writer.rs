@@ -187,7 +187,10 @@ pub fn write(waypoints: &[Item<Waypoint>], routes: &[Item<Route>]) -> String {
 /// A document that [`write`] made, with these tracks after what it holds (SPEC-0166): a `trk` each,
 /// with a `trkseg` for each segment. Beside each track is what is known of its positions, by the
 /// time of the point (SPEC-0179).
-pub fn with_tracks(mut document: String, tracks: &[(Track, BTreeMap<i64, PointFix>)]) -> String {
+pub fn with_tracks(
+    mut document: String,
+    tracks: &[(Item<Track>, BTreeMap<i64, PointFix>)],
+) -> String {
     if tracks.is_empty() {
         return document;
     }
@@ -195,8 +198,12 @@ pub fn with_tracks(mut document: String, tracks: &[(Track, BTreeMap<i64, PointFi
     let at = document.rfind(END).unwrap_or(document.len());
     document.truncate(at);
     for (track, fixes) in tracks {
-        let _ = writeln!(document, "<trk><name>{}</name>", escaped(&track.name));
-        for segment in &track.segments {
+        let _ = write!(document, "<trk><name>{}</name>", escaped(&track.data.name));
+        if let Some(id) = &track.id {
+            extensions(&mut document, &format!("<x:id>{id}</x:id>"));
+        }
+        document.push('\n');
+        for segment in &track.data.segments {
             document.push_str("<trkseg>\n");
             for point in segment {
                 open(&mut document, "trkpt", point.position);

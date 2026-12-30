@@ -47,7 +47,8 @@ fn another_tools_waypoint_and_route_are_read() {
     assert_eq!(route.points[0].name, "one");
     assert_eq!(route.points[1].name, "");
     assert_eq!(route.points[1].leg, Leg::default());
-    assert_eq!(d.tracks, 1);
+    assert_eq!(d.tracks[0].data.name, "Track 1");
+    assert_eq!(d.tracks[0].data.segments[0][0].position, at(1.0, 1.0));
     // SPEC-0103, criterion 15: what is kept for other tools.
     assert_eq!(d.waypoints[0].data.extras.elevation, Some(3.0));
     assert_eq!(d.waypoints[0].data.extras.symbol, "Anchor");
@@ -191,7 +192,7 @@ fn every_field_comes_back() {
     let d = read(text.as_bytes()).expect("read");
     assert_eq!(d.waypoints, waypoints);
     assert_eq!(d.routes, routes);
-    assert_eq!((d.dropped, d.tracks, d.skipped.len()), (0, 0, 0));
+    assert_eq!((d.dropped, d.tracks.len(), d.skipped.len()), (0, 0, 0));
 }
 
 proptest! {
@@ -362,4 +363,60 @@ fn links_past_the_most_are_counted_and_do_not_change_those_kept() {
             .all(|l| l.href == "a" && l.text == "first" && l.kind.is_empty())
     );
     assert_eq!(d.dropped, 4);
+}
+
+#[test]
+fn a_track_is_read_with_its_segments_and_times() {
+    // SPEC-0103, criterion 18.
+    let d = read_body(
+        r#"<trk><name>Home</name><desc>x</desc>
+          <trkseg><trkpt lat="1" lon="2"><ele>0</ele><time>2024-03-01T12:00:00Z</time><sat>9</sat></trkpt>
+            <trkpt lat="1.5" lon="2"><time>noon</time></trkpt></trkseg>
+          <trkseg/>
+          <trkseg><trkpt lat="3" lon="4"/><trkpt lat="99" lon="4"/><trkpt lat="5" lon="6"/></trkseg>
+        </trk><trk><trkseg/></trk>"#,
+    );
+    let [track] = &d.tracks[..] else {
+        panic!("{:?}", d.tracks);
+    };
+    assert_eq!(track.data.name, "Home");
+    let lengths: Vec<usize> = track.data.segments.iter().map(Vec::len).collect();
+    // A point with no position ends its segment.
+    assert_eq!(lengths, [2, 1, 1]);
+    assert_eq!(track.data.segments[0][0].time, Some(1_709_294_400_000));
+    assert_eq!(track.data.segments[0][1].time, None);
+    // The time that cannot be read, and the description.
+    assert_eq!(d.dropped, 2);
+    assert_eq!(d.skipped.len(), 2, "{:?}", d.skipped);
+}
+
+#[test]
+fn a_file_of_too_many_tracks_is_refused_and_track_points_are_not_counted_as_others() {
+    // SPEC-0103, criterion 20.
+    let tracks = "<trk/>".repeat(MAX_FILE_TRACKS + 1);
+    assert_eq!(read(&gpx(&tracks)), Err(Refused::TooManyTracks));
+    let most = "<trk/>".repeat(MAX_FILE_TRACKS);
+    assert!(read(&gpx(&most)).is_ok());
+    let points = r#"<trkpt lat="1" lon="2"/>"#.repeat(MAX_FILE_POINTS + 1);
+    let d = read_body(&format!("<trk><trkseg>{points}</trkseg></trk>"));
+    assert_eq!(d.tracks[0].data.segments[0].len(), MAX_FILE_POINTS + 1);
+}
+
+#[test]
+fn only_an_id_of_our_own_namespace_is_taken_and_a_refusal_says_why() {
+    // SPEC-0103, criteria 19 and 20.
+    let id = "1".repeat(32);
+    let body = |namespace: &str| {
+        format!(
+            r#"<trk><extensions><o:id xmlns:o="{namespace}">{id}</o:id></extensions><trkseg><trkpt lat="1" lon="2"/></trkseg></trk>"#
+        )
+    };
+    let own = read_body(&body(NAMESPACE));
+    assert_eq!(own.tracks[0].id, Id::parse(&id));
+    let other = read_body(&body("urn:other"));
+    assert_eq!(other.tracks[0].id, None);
+    assert_eq!(
+        Refused::TooManyTracks.to_string(),
+        "the file holds more than 1000 tracks"
+    );
 }

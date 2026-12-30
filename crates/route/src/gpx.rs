@@ -1,6 +1,6 @@
 //! GPX 1.1, written and read (SPEC-0103). Pure; reading takes any bytes without panicking.
 
-use engine_api::{Id, Route, Waypoint};
+use engine_api::{Id, Route, Track, Waypoint};
 
 mod point_fix;
 mod point_values;
@@ -17,6 +17,8 @@ pub use writer::{with_tracks, write};
 pub const MAX_BYTES: usize = engine_api::MAX_GPX_BYTES;
 /// The most points, of waypoints and routes together, that one file may hold.
 pub const MAX_FILE_POINTS: usize = 100_000;
+/// The most tracks of one file.
+pub const MAX_FILE_TRACKS: usize = 1_000;
 /// The namespace of what GPX has no element for.
 pub const NAMESPACE: &str = "urn:x-marine:gpx:1";
 
@@ -38,8 +40,8 @@ pub struct Document {
     pub routes: Vec<Item<Route>>,
     /// Why each thing that is not here was left out.
     pub skipped: Vec<String>,
-    /// Tracks, which the library does not take.
-    pub tracks: usize,
+    /// Its tracks.
+    pub tracks: Vec<Item<Track>>,
     /// Other elements that are not kept.
     pub dropped: usize,
 }
@@ -51,6 +53,8 @@ pub enum Refused {
     TooLarge,
     /// More than [`MAX_FILE_POINTS`].
     TooManyPoints,
+    /// More than [`MAX_FILE_TRACKS`].
+    TooManyTracks,
     /// It declares a document type.
     DocumentType,
     /// Not UTF-8.
@@ -64,6 +68,7 @@ impl std::fmt::Display for Refused {
         match self {
             Self::TooLarge => f.write_str("the file is larger than 100 MB"),
             Self::TooManyPoints => f.write_str("the file holds more than 100000 points"),
+            Self::TooManyTracks => f.write_str("the file holds more than 1000 tracks"),
             Self::DocumentType => f.write_str("the file has a document type definition"),
             Self::NotUtf8 => f.write_str("the file is not UTF-8"),
             Self::NotGpx(why) => write!(f, "not a GPX file: {why}"),

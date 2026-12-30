@@ -889,7 +889,7 @@ impl Library {
         between: &mut dyn FnMut(u64),
     ) -> Result<Saved<Track>, LibraryError> {
         check_track(data).map_err(LibraryError::Invalid)?;
-        let id = long::add(&mut self.connection, &self.data, data, between)?;
+        let id = long::add(&mut self.connection, &self.data, data, None, between)?;
         Ok(Saved {
             id,
             revision: 1,
@@ -958,6 +958,70 @@ impl Library {
     pub fn backup(&self) -> Result<(), LibraryError> {
         Ok(store::copy(&self.connection, &self.data, &STORE).map_err(Failure::from)?)
     }
+}
+
+impl Library {
+    /// Adds the tracks of a file that are not saved already, each whole.
+    fn import_tracks(
+        &mut self,
+        items: Vec<Item<Track>>,
+        report: &mut Report,
+    ) -> Result<(), LibraryError> {
+        for item in items {
+            if self.saved_already(&item)? {
+                report.present += 1;
+                continue;
+            }
+            // Its own id, unless something else has it.
+            let id = match &item.id {
+                Some(id) if !taken(&self.connection, id)? => Some(id.clone()),
+                Some(_) => {
+                    report.renumbered.push(item.data.name.clone());
+                    None
+                }
+                None => None,
+            };
+            long::add(
+                &mut self.connection,
+                &self.data,
+                &item.data,
+                id,
+                &mut |_| {},
+            )?;
+            report.tracks += 1;
+        }
+        Ok(())
+    }
+
+    /// Whether the track of a file is one that is saved.
+    fn saved_already(&self, item: &Item<Track>) -> Result<bool, LibraryError> {
+        let points = item.data.segments.iter().map(Vec::len).sum::<usize>() as u64;
+        // With an id of its own that nothing saved has, it is itself, whatever it looks like. One
+        // whose id something else has was added under another, and is looked for by what it holds.
+        let by_looks = match &item.id {
+            Some(id) => taken(&self.connection, id)?,
+            None => true,
+        };
+        for saved in summaries(&self.connection)? {
+            let by_id = item.id.as_ref() == Some(&saved.id);
+            let by_content = by_looks && saved.name == item.data.name;
+            if (by_id || by_content)
+                && saved.points == points
+                && find_track(&self.connection, &saved.id)?.is_some_and(|t| t.data == item.data)
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+}
+
+/// An export with tracks, unless it is larger than the largest file that the import reads.
+fn fitting(text: String, limit: usize) -> Result<String, LibraryError> {
+    if text.len() > limit {
+        return Err(LibraryError::TooLarge);
+    }
+    Ok(text)
 }
 
 impl LibraryRead for Library {
@@ -1064,7 +1128,7 @@ impl LibraryRead for Library {
         }
         // Whatever is exported can be imported again.
         let points = waypoints.len() + routes.iter().map(|r| r.data.points.len()).sum::<usize>();
-        if points > gpx::MAX_FILE_POINTS {
+        if points > gpx::MAX_FILE_POINTS || tracks.len() > gpx::MAX_FILE_TRACKS {
             return Err(LibraryError::TooLarge);
         }
         let text = gpx::write(
@@ -1086,7 +1150,6 @@ impl LibraryRead for Library {
         if text.len() > gpx::MAX_BYTES {
             return Err(LibraryError::TooLarge);
         }
-        // Tracks are not imported, so no limit of an import is theirs.
         let mut with_fixes = Vec::with_capacity(tracks.len());
         // Opened once, and only for a track of the boat: opening checks the whole file.
         let mut values: Option<Option<ValuesStore>> = None;
@@ -1098,7 +1161,10 @@ impl LibraryRead for Library {
                     |row| row.get(0),
                 )
                 .map_err(Failure::from)?;
-            let track = within(saved.data, times);
+            let track = Item {
+                id: Some(saved.id),
+                data: within(saved.data, times),
+            };
             // The values that are kept are the boat's own, so no other track has them.
             let store = if made_by_boat {
                 values
@@ -1110,10 +1176,10 @@ impl LibraryRead for Library {
             } else {
                 None
             };
-            let fixes = store.map_or_else(BTreeMap::new, |store| fixes(store, &track));
+            let fixes = store.map_or_else(BTreeMap::new, |store| fixes(store, &track.data));
             with_fixes.push((track, fixes));
         }
-        Ok(gpx::with_tracks(text, &with_fixes))
+        fitting(gpx::with_tracks(text, &with_fixes), gpx::MAX_BYTES)
     }
 }
 
@@ -1284,19 +1350,20 @@ impl LibraryChange for Library {
 
     fn import(&mut self, gpx: &[u8]) -> Result<Report, LibraryError> {
         let file = gpx::read(gpx).map_err(|why| LibraryError::Refused(why.to_string()))?;
-        Ok(store::change(
-            &mut self.connection,
-            |change| -> Result<_, Failure> {
-                let mut report = Report {
-                    skipped: file.skipped.clone(),
-                    tracks: file.tracks,
-                    dropped: file.dropped,
-                    ..Report::default()
-                };
-                let waypoints = import_waypoints(change, &file.waypoints, &mut report)?;
-                import_routes(change, &file.routes, &waypoints, &mut report)?;
-                Ok(report)
-            },
-        )?)
+        let mut report = store::change(&mut self.connection, |change| -> Result<_, Failure> {
+            let mut report = Report {
+                skipped: file.skipped.clone(),
+                dropped: file.dropped,
+                ..Report::default()
+            };
+            let waypoints = import_waypoints(change, &file.waypoints, &mut report)?;
+            import_routes(change, &file.routes, &waypoints, &mut report)?;
+            Ok(report)
+        })?;
+        self.import_tracks(file.tracks, &mut report)?;
+        Ok(report)
     }
 }
+
+#[cfg(test)]
+mod tests;

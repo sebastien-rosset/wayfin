@@ -3,7 +3,7 @@
 - **Charter job:** Plan
 - **Owner:** product owner
 - **Decision records:** ADR-0032, ADR-0033, ADR-0003, ADR-0014, ADR-0023, ADR-0030
-- **Issues:** #391, #396
+- **Issues:** #391, #396, #408
 - **Builds on:** SPEC-0086 (engine-api and the `cli` client)
 
 ## User story
@@ -55,6 +55,7 @@ on one line, without control characters.
 | --- | --- |
 | `wpt` with `lat`, `lon`, `name`, `desc` (else `cmt`) | waypoint: position, name, note |
 | `rte` with `name`, `desc` | route: name, note |
+| `trk` with `name`, its `trkseg`, each `trkpt` with `lat`, `lon`, `time` | track (SPEC-0166): name, segments, points |
 | `rtept` with `lat`, `lon`, `name`, `desc` | route point: position, name, its note |
 | `ele`, `time`, `sym`, `type`, `cmt`, `link` | the fields kept for other tools; a `url` and `urlname` of 1.0 are a link |
 | `extensions`, namespace `urn:x-marine:gpx:1` | the ids, the link of a point to its waypoint, the leg settings |
@@ -82,11 +83,11 @@ the elements of other tools inside `extensions`. A file written has positions as
    part.
 6. **Given** routes and waypoints, **when** they are exported and the file is imported into an empty
    library, **then** every field above is the same, ids included. **Given** a choice that would make a file that
-   cannot be imported (over 100 MB or 100 000 points), **then** the export is refused and says to choose
+   cannot be imported (over 100 MB, or 100 000 waypoints and route points), **then** the export is refused and says to choose
    fewer.
 7. **Given** a GPX file from another tool (version 1.0 or 1.1, any namespace prefix), **then** its
-   waypoints and routes are imported, and the report counts what was added, what was there already, and
-   what was not kept, tracks among them.
+   waypoints, routes and tracks are imported, and the report counts what was added, what was there
+   already, and what was not kept.
 8. **Given** an item with the id of a saved one and the same content, or without an id and the same
    fields as a saved one, **then** it is not added again. **Given** the same id and other content,
    **then** it is added with a new id and reported, unless one with the same fields is saved already;
@@ -115,6 +116,26 @@ the elements of other tools inside `extensions`. A file written has positions as
     says which field.
 17. **Given** two waypoints or routes of a file that differ only in such a field, **then** both are
     added.
+18. **Given** a file with tracks, **when** it is imported, **then** each becomes a saved track, not the
+    current one, with its name (else `Track N`), segments, positions and times. A file a library
+    wrote gives the same ids and points. A point with no usable position is left out and ends its
+    segment, and is reported; a time that cannot be read leaves the point without one and is counted;
+    a track with no point is reported and not added.
+19. **Given** a track that is saved already (the same id and content, or without an id the same name
+    and points), **then** it is not added again; **given** the same id and other content, **then** it is
+    added with a new id and reported.
+20. **Given** a track of more points than a file may hold waypoints and route points, **then** it is
+    imported; **given** an export with tracks over 100 MB, **then** it is refused. **Given** a file of
+    more than 1,000 tracks, **then** nothing of it is imported.
+
+## Tracks in a file
+
+Track points do not count against the 100 000 points of a file: a track passes that within weeks.
+The 100 MB of a file bounds them, and a track has at most 5 000 000 (SPEC-0166). The waypoints and
+routes are added in one change; each track is then added whole, a part at a time (SPEC-0163), so the
+boat's own track goes on being written. A failure or a kill can leave some tracks added; importing the
+file again adds only the rest. What a file says of each fix (elevation, satellites and the like) is
+not kept: values along a track are those the boat recorded (SPEC-0167).
 
 ## Storage
 
@@ -156,6 +177,10 @@ Ordered by cost of changing later. Merging accepts them as written.
    any shape and size that the engine would have to hold and write back without understanding.
    Alternative: keep each as text, with a size limit. Cost if wrong: colours and display hints of
    other tools are lost on a round trip.
+6b. **Tracks are added one at a time**, after the waypoints and routes, not in one change with them:
+   one change of a million points would stop the boat's track being written. Alternative: one change.
+   Cost if wrong: a failed import leaves some tracks, which importing again completes. At most 1,000
+   tracks in a file, since each is a change of its own; a season's log has fewer.
 6. **The limits** (names 200, notes 10 000, 10 000 points a route, files 100 MB and 100 000 points) are
    far above any passage and keep a hostile file from filling the card.
 
@@ -171,7 +196,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 
 ## Out of scope
 
-- Tracks: #344. The active route and *go to*: #392. Routes received from devices: #257.
+- The active route and *go to*: #392. Routes received from devices: #257.
 - IEC 61174 RTZ: #395. A route's routing profile: #397.
 - Undo and sync: #398. The library over the network and what a remote client may do: #311, #317.
 - Route check against the chart and a route editor on screen: they come with charts and a head.
