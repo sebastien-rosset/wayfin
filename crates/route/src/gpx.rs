@@ -5,6 +5,7 @@ use engine_api::{Id, Route, Waypoint};
 mod point_fix;
 mod point_values;
 mod reader;
+mod time;
 mod writer;
 
 pub use point_fix::{PATHS as FIX_PATHS, PointFix};

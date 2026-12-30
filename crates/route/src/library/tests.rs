@@ -9,6 +9,7 @@ fn at(latitude: f64, longitude: f64) -> Position {
 
 fn point(latitude: f64, longitude: f64) -> RoutePoint {
     RoutePoint {
+        extras: Default::default(),
         position: at(latitude, longitude),
         name: String::new(),
         waypoint: None,
@@ -19,6 +20,7 @@ fn point(latitude: f64, longitude: f64) -> RoutePoint {
 
 fn waypoint() -> Waypoint {
     Waypoint {
+        extras: Default::default(),
         name: "Anchorage".to_owned(),
         position: at(37.8, -122.4),
         note: String::new(),
@@ -27,6 +29,7 @@ fn waypoint() -> Waypoint {
 
 fn route() -> Route {
     Route {
+        extras: Default::default(),
         name: "Home".to_owned(),
         note: String::new(),
         points: vec![point(0.0, 0.0), point(0.0, 1.0)],

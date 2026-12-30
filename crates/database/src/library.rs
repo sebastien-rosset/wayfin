@@ -4,9 +4,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use engine_api::{
-    Area, Id, Invalid, Leg, LegMargins, LegMethod, LibraryChange, LibraryError, LibraryRead,
-    LoggedPoint, Path as Signal, Points, Report, Route, RoutePoint, Saved, SavedCourse, SavedRoute,
-    Simplified, Simplify, Summary, Times, Track, TrackSummary, Waypoint, Within,
+    Area, Extras, Id, Invalid, Leg, LegMargins, LegMethod, LibraryChange, LibraryError,
+    LibraryRead, LoggedPoint, Path as Signal, Points, Report, Route, RoutePoint, Saved,
+    SavedCourse, SavedRoute, Simplified, Simplify, Summary, Times, Track, TrackSummary, Waypoint,
+    Within,
 };
 use geodesy::Position;
 use route::extent::{check_area, check_tolerance};
@@ -32,7 +33,7 @@ pub const BACKUP: &str = "library.backup.db";
 const STORE: Store = Store {
     file: FILE,
     backup: BACKUP,
-    version: 8,
+    version: 9,
     shrinks: false,
     schema: "
         CREATE TABLE meta(changes INTEGER NOT NULL);
@@ -43,12 +44,14 @@ const STORE: Store = Store {
             name TEXT NOT NULL,
             latitude REAL NOT NULL,
             longitude REAL NOT NULL,
-            note TEXT NOT NULL);
+            note TEXT NOT NULL,
+            extras TEXT);
         CREATE TABLE route(
             id TEXT PRIMARY KEY,
             revision INTEGER NOT NULL,
             name TEXT NOT NULL,
-            note TEXT NOT NULL);
+            note TEXT NOT NULL,
+            extras TEXT);
         CREATE TABLE route_point(
             route TEXT NOT NULL REFERENCES route(id) ON DELETE CASCADE,
             seq INTEGER NOT NULL,
@@ -60,6 +63,7 @@ const STORE: Store = Store {
             arrival_radius REAL,
             cross_track_limit REAL,
             margins TEXT,
+            extras TEXT,
             PRIMARY KEY (route, seq));
         CREATE INDEX route_point_waypoint ON route_point(waypoint);
         CREATE TABLE active_course(
@@ -83,7 +87,8 @@ const STORE: Store = Store {
             great_circle INTEGER NOT NULL,
             arrival_radius REAL,
             cross_track_limit REAL,
-            margins TEXT);
+            margins TEXT,
+            extras TEXT);
         CREATE TABLE track(
             -- Never used again, so that a row of `track_point` that was noted stays that point or
             -- none.
@@ -182,9 +187,9 @@ fn new_id(connection: &Connection) -> Result<Id, Failure> {
     id(&text)
 }
 
-const WAYPOINT: &str = "SELECT id, revision, name, latitude, longitude, note FROM waypoint";
+const WAYPOINT: &str = "SELECT id, revision, name, latitude, longitude, note, extras FROM waypoint";
 
-type WaypointRow = (String, i64, String, f64, f64, String);
+type WaypointRow = (String, i64, String, f64, f64, String, Option<String>);
 
 fn waypoint_row(row: &Row<'_>) -> rusqlite::Result<WaypointRow> {
     Ok((
@@ -194,11 +199,12 @@ fn waypoint_row(row: &Row<'_>) -> rusqlite::Result<WaypointRow> {
         row.get(3)?,
         row.get(4)?,
         row.get(5)?,
+        row.get(6)?,
     ))
 }
 
 fn saved_waypoint(row: WaypointRow) -> Result<Saved<Waypoint>, Failure> {
-    let (key, revision, name, latitude, longitude, note) = row;
+    let (key, revision, name, latitude, longitude, note, extras) = row;
     Ok(Saved {
         id: id(&key)?,
         revision: u64::try_from(revision).map_err(|_| damaged("revision"))?,
@@ -206,6 +212,7 @@ fn saved_waypoint(row: WaypointRow) -> Result<Saved<Waypoint>, Failure> {
             name,
             position: position(latitude, longitude)?,
             note,
+            extras: of_column(extras)?,
         },
     })
 }
@@ -228,6 +235,13 @@ fn all_waypoints(connection: &Connection) -> Result<Vec<Saved<Waypoint>>, Failur
     rows.map(|row| saved_waypoint(row?)).collect()
 }
 
+/// What is kept for other tools, from its column.
+fn of_column(column: Option<String>) -> Result<Extras, Failure> {
+    column.map_or(Ok(Extras::default()), |text| {
+        route::extras::decode(&text).ok_or_else(|| damaged("kept field"))
+    })
+}
+
 /// The margins kept with a leg, from their column.
 fn kept(column: Option<String>) -> Result<Option<LegMargins>, Failure> {
     column
@@ -238,7 +252,7 @@ fn kept(column: Option<String>) -> Result<Option<LegMargins>, Failure> {
 fn points(connection: &Connection, route: &Id) -> Result<Vec<RoutePoint>, Failure> {
     let mut statement = connection.prepare(
         "SELECT latitude, longitude, name, waypoint, great_circle, arrival_radius, cross_track_limit,
-             margins
+             margins, extras
          FROM route_point WHERE route = ?1 ORDER BY seq",
     )?;
     let mut rows = statement.query([route.as_str()])?;
@@ -259,20 +273,21 @@ fn points(connection: &Connection, route: &Id) -> Result<Vec<RoutePoint>, Failur
                 cross_track_limit: row.get(6)?,
             },
             margins: kept(row.get(7)?)?,
+            extras: of_column(row.get(8)?)?,
         });
     }
     Ok(found)
 }
 
 fn find_route(connection: &Connection, key: &Id) -> Result<Option<Saved<Route>>, Failure> {
-    let found: Option<(i64, String, String)> = connection
+    let found: Option<(i64, String, String, Option<String>)> = connection
         .query_row(
-            "SELECT revision, name, note FROM route WHERE id = ?1",
+            "SELECT revision, name, note, extras FROM route WHERE id = ?1",
             [key.as_str()],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         )
         .optional()?;
-    let Some((revision, name, note)) = found else {
+    let Some((revision, name, note, extras)) = found else {
         return Ok(None);
     };
     Ok(Some(Saved {
@@ -282,6 +297,7 @@ fn find_route(connection: &Connection, key: &Id) -> Result<Option<Saved<Route>>,
             name,
             note,
             points: points(connection, key)?,
+            extras: of_column(extras)?,
         },
     }))
 }
@@ -295,13 +311,14 @@ fn route_ids(connection: &Connection) -> Result<Vec<Id>, Failure> {
 
 fn insert_waypoint(change: &Transaction<'_>, key: &Id, data: &Waypoint) -> Result<(), Failure> {
     change.execute(
-        "INSERT INTO waypoint VALUES (?1, 1, ?2, ?3, ?4, ?5)",
+        "INSERT INTO waypoint VALUES (?1, 1, ?2, ?3, ?4, ?5, ?6)",
         params![
             key.as_str(),
             data.name,
             data.position.latitude_degrees(),
             data.position.longitude_degrees(),
-            data.note
+            data.note,
+            route::extras::encode(&data.extras)
         ],
     )?;
     extent::waypoint(change, key, data.position)
@@ -309,7 +326,7 @@ fn insert_waypoint(change: &Transaction<'_>, key: &Id, data: &Waypoint) -> Resul
 
 fn insert_points(change: &Transaction<'_>, route: &Id, data: &Route) -> Result<(), Failure> {
     let mut insert = change
-        .prepare("INSERT INTO route_point VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)")?;
+        .prepare("INSERT INTO route_point VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)")?;
     let mut known = change.prepare("SELECT 1 FROM waypoint WHERE id = ?1")?;
     for (seq, point) in (0i64..).zip(&data.points) {
         if let Some(waypoint) = &point.waypoint
@@ -328,6 +345,7 @@ fn insert_points(change: &Transaction<'_>, route: &Id, data: &Route) -> Result<(
             point.leg.arrival_radius,
             point.leg.cross_track_limit,
             point.margins.as_ref().map(route::margins::encode),
+            route::extras::encode(&point.extras),
         ])?;
     }
     extent::route(change, route, &data.points)
@@ -335,8 +353,13 @@ fn insert_points(change: &Transaction<'_>, route: &Id, data: &Route) -> Result<(
 
 fn insert_route(change: &Transaction<'_>, key: &Id, data: &Route) -> Result<(), Failure> {
     change.execute(
-        "INSERT INTO route VALUES (?1, 1, ?2, ?3)",
-        params![key.as_str(), data.name, data.note],
+        "INSERT INTO route VALUES (?1, 1, ?2, ?3, ?4)",
+        params![
+            key.as_str(),
+            data.name,
+            data.note,
+            route::extras::encode(&data.extras)
+        ],
     )?;
     insert_points(change, key, data)
 }
@@ -364,7 +387,7 @@ fn saved_course(connection: &Connection) -> Result<Option<SavedCourse>, Failure>
     };
     let mut listed = connection.prepare(
         "SELECT latitude, longitude, name, great_circle, arrival_radius,
-             cross_track_limit, margins
+             cross_track_limit, margins, extras
          FROM active_point ORDER BY seq",
     )?;
     let mut points = Vec::new();
@@ -384,6 +407,7 @@ fn saved_course(connection: &Connection) -> Result<Option<SavedCourse>, Failure>
                 cross_track_limit: point.get(5)?,
             },
             margins: kept(point.get(6)?)?,
+            extras: of_column(point.get(7)?)?,
         });
     }
     let index = usize::try_from(row.get::<_, u32>(4)?).map_err(|_| damaged("active course"))?;
@@ -425,7 +449,7 @@ fn save_course(change: &Transaction<'_>, course: Option<&SavedCourse>) -> Result
         ],
     )?;
     let mut insert =
-        change.prepare("INSERT INTO active_point VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")?;
+        change.prepare("INSERT INTO active_point VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)")?;
     for (seq, point) in (0i64..).zip(&course.points) {
         insert.execute(params![
             seq,
@@ -436,6 +460,7 @@ fn save_course(change: &Transaction<'_>, course: Option<&SavedCourse>) -> Result
             point.leg.arrival_radius,
             point.leg.cross_track_limit,
             point.margins.as_ref().map(route::margins::encode),
+            route::extras::encode(&point.extras),
         ])?;
     }
     Ok(())
@@ -673,12 +698,13 @@ fn taken(connection: &Connection, key: &Id) -> Result<bool, Failure> {
 }
 
 /// What a waypoint holds, as a key.
-fn fields(data: &Waypoint) -> (String, u64, u64, String) {
+fn fields(data: &Waypoint) -> (String, u64, u64, String, Option<String>) {
     (
         data.name.clone(),
         data.position.latitude_degrees().to_bits(),
         data.position.longitude_degrees().to_bits(),
         data.note.clone(),
+        route::extras::encode(&data.extras),
     )
 }
 
@@ -1144,8 +1170,15 @@ impl LibraryChange for Library {
                 );
                 change.execute(
                     "UPDATE waypoint SET revision = revision + 1, name = ?2, latitude = ?3,
-                 longitude = ?4, note = ?5 WHERE id = ?1",
-                    params![id.as_str(), data.name, latitude, longitude, data.note],
+                 longitude = ?4, note = ?5, extras = ?6 WHERE id = ?1",
+                    params![
+                        id.as_str(),
+                        data.name,
+                        latitude,
+                        longitude,
+                        data.note,
+                        route::extras::encode(&data.extras)
+                    ],
                 )?;
                 extent::waypoint(change, id, data.position)?;
                 if points == Points::Move {
@@ -1186,8 +1219,14 @@ impl LibraryChange for Library {
                     find_route(change, id)?.ok_or_else(|| LibraryError::NotFound(id.clone()))?;
                 seen(revision, saved.revision)?;
                 change.execute(
-                    "UPDATE route SET revision = revision + 1, name = ?2, note = ?3 WHERE id = ?1",
-                    params![id.as_str(), data.name, data.note],
+                    "UPDATE route SET revision = revision + 1, name = ?2, note = ?3, extras = ?4
+                     WHERE id = ?1",
+                    params![
+                        id.as_str(),
+                        data.name,
+                        data.note,
+                        route::extras::encode(&data.extras)
+                    ],
                 )?;
                 change.execute("DELETE FROM route_point WHERE route = ?1", [id.as_str()])?;
                 insert_points(change, id, data)?;

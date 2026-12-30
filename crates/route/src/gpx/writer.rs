@@ -7,7 +7,7 @@ use geodesy::Position;
 
 use super::point_values::GARMIN;
 use super::{Item, NAMESPACE, PointFix};
-use engine_api::{Leg, LegMargins, LegMethod, Route, Track, Waypoint, utc_text};
+use engine_api::{Extras, Leg, LegMargins, LegMethod, Link, Route, Track, Waypoint, utc_text};
 
 use crate::margins::{kind_name, set_name};
 
@@ -44,6 +44,30 @@ pub(super) fn open(out: &mut String, name: &str, position: Position) {
         r#"<{name} lat="{}" lon="{longitude}">"#,
         position.latitude_degrees()
     );
+}
+
+/// Text as the value of an attribute in double quotes.
+fn quoted(text: &str) -> String {
+    escaped(text).replace('"', "&quot;")
+}
+
+fn links(out: &mut String, links: &[Link]) {
+    for link in links {
+        let _ = write!(out, r#"<link href="{}">"#, quoted(&link.href));
+        element(out, "text", &link.text);
+        element(out, "type", &link.kind);
+        out.push_str("</link>");
+    }
+}
+
+/// What stands before the name of a point.
+fn before_name(out: &mut String, extras: &Extras) {
+    if let Some(metres) = extras.elevation {
+        let _ = write!(out, "<ele>{metres}</ele>");
+    }
+    if let Some(time) = extras.time {
+        element(out, "time", &utc_text(time));
+    }
 }
 
 fn extensions(out: &mut String, inside: &str) {
@@ -112,20 +136,35 @@ pub fn write(waypoints: &[Item<Waypoint>], routes: &[Item<Route>]) -> String {
     };
     for item in waypoints {
         open(&mut out, "wpt", item.data.position);
+        let extras = &item.data.extras;
+        before_name(&mut out, extras);
         element(&mut out, "name", &item.data.name);
+        element(&mut out, "cmt", &extras.comment);
         element(&mut out, "desc", &item.data.note);
+        links(&mut out, &extras.links);
+        element(&mut out, "sym", &extras.symbol);
+        element(&mut out, "type", &extras.kind);
         extensions(&mut out, &own_id(&item.id));
         out.push_str("</wpt>\n");
     }
     for item in routes {
         out.push_str("<rte>");
         element(&mut out, "name", &item.data.name);
+        element(&mut out, "cmt", &item.data.extras.comment);
         element(&mut out, "desc", &item.data.note);
+        links(&mut out, &item.data.extras.links);
+        element(&mut out, "type", &item.data.extras.kind);
         extensions(&mut out, &own_id(&item.id));
         out.push('\n');
         for point in &item.data.points {
             open(&mut out, "rtept", point.position);
+            before_name(&mut out, &point.extras);
             element(&mut out, "name", &point.name);
+            element(&mut out, "cmt", &point.extras.comment);
+            element(&mut out, "desc", &point.extras.note);
+            links(&mut out, &point.extras.links);
+            element(&mut out, "sym", &point.extras.symbol);
+            element(&mut out, "type", &point.extras.kind);
             let mut inside = String::new();
             if let Some(waypoint) = &point.waypoint {
                 let _ = write!(inside, "<x:waypoint>{waypoint}</x:waypoint>");

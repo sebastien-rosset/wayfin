@@ -39,6 +39,7 @@ fn fix(position: Position) -> Option<Fix> {
 
 fn point(position: Position, name: &str, radius: Option<f64>) -> RoutePoint {
     RoutePoint {
+        extras: Default::default(),
         position,
         name: name.to_owned(),
         waypoint: None,
@@ -57,6 +58,7 @@ fn route() -> Saved<Route> {
         id: Id::parse(&"a".repeat(32)).expect("an id"),
         revision: 1,
         data: Route {
+            extras: Default::default(),
             name: "Round".to_owned(),
             note: String::new(),
             points: vec![
