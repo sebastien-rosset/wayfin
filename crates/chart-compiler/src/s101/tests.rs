@@ -529,6 +529,7 @@ fn each_class_is_known_by_its_old_and_new_names() {
         ("SoundingDatum", Class::SoundingDatumArea),
         ("VerticalDatumOfData", Class::VerticalDatumArea),
         ("NavigationalSystemOfMarks", Class::BuoyageSystem),
+        ("LocalDirectionOfBuoyage", Class::LocalDirectionOfBuoyage),
         ("SomethingNew", Class::Other),
     ];
     let mut built = Built::new();

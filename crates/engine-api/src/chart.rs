@@ -572,6 +572,8 @@ pub enum ChartClass {
     SoundingDatumArea,
     VerticalDatumArea,
     BuoyageSystem,
+    /// Where the direction of buoyage is stated (SPEC-0205).
+    LocalDirectionOfBuoyage,
     /// Any other class; the feature keeps its source code.
     Other,
 }
@@ -605,7 +607,7 @@ pub enum ChartGroup {
 
 impl ChartClass {
     /// Every class.
-    pub const ALL: [Self; 76] = [
+    pub const ALL: [Self; 77] = [
         Self::DepthArea,
         Self::DredgedArea,
         Self::DepthContour,
@@ -681,6 +683,7 @@ impl ChartClass {
         Self::SoundingDatumArea,
         Self::VerticalDatumArea,
         Self::BuoyageSystem,
+        Self::LocalDirectionOfBuoyage,
         Self::Other,
     ];
 
@@ -763,7 +766,10 @@ impl ChartClass {
             C::Coverage | C::CompilationScale | C::DataQuality | C::UnsurveyedArea => {
                 ChartGroup::Coverage
             }
-            C::SoundingDatumArea | C::VerticalDatumArea | C::BuoyageSystem => ChartGroup::Datum,
+            C::SoundingDatumArea
+            | C::VerticalDatumArea
+            | C::BuoyageSystem
+            | C::LocalDirectionOfBuoyage => ChartGroup::Datum,
             C::Other => ChartGroup::Other,
         }
     }

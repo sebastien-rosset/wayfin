@@ -936,6 +936,7 @@ fn s101(number: u16) -> Code {
         match number {
             131 => "restriction",
             117 => "orientationValue",
+            36 => "categoryOfLateralMark",
             _ => panic!("{number}"),
         }
         .into(),
@@ -977,4 +978,30 @@ fn with_the_rules_off_nothing_is_said_of_a_scheme() {
             .attribute(131, "8");
         assert_eq!(said(with([noted])), [FindingKind::Restricted], "{class:?}");
     }
+}
+
+// SPEC-0205, criteria 12, 14 and 16: a leg outside a mark says so, whichever way it is sailed; a
+// pair tells the channel side by itself.
+#[test]
+fn a_leg_that_passes_outside_a_lateral_mark_is_noted() {
+    let mark = |category: &str, y: f64| {
+        thing("B", Class::LateralBuoy, point(1000.0, y)).attribute(36, category)
+    };
+    let outside = |checked: &RouteCheck| {
+        checked
+            .findings
+            .iter()
+            .filter(|f| f.kind == FindingKind::OutsideChannel)
+            .count()
+    };
+    // A port-hand mark south of its starboard-hand one by 200 m: the channel is between them.
+    let pair = |y: f64| with([mark("1", y + 100.0), mark("2", y - 100.0)]);
+    assert_eq!(outside(&run(pair(-250.0))), 1);
+    assert_eq!(outside(&run(pair(0.0))), 0);
+    assert_eq!(outside(&run(pair(250.0))), 1);
+    assert!(run(pair(-250.0)).clear);
+    // Beyond the reach of a pair, a leg is not passing the mark.
+    assert_eq!(outside(&run(pair(-450.0))), 0);
+    // With no other mark and no direction, no side is told.
+    assert_eq!(outside(&run(with([mark("1", -100.0)]))), 0);
 }
