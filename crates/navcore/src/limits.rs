@@ -2,12 +2,16 @@
 //! to what is to be raised or ended. Pure.
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::f64::consts::TAU;
 use std::time::Duration;
 
 use engine_api::{Details, Identity, Monotonic, Origin, Priority, Subject};
 
 use crate::alerts::{Alerts, Raise};
+
+/// The values of an alert, by name.
+type Values = Vec<(Cow<'static, str>, f64)>;
 
 /// The kind of the alert for a value past its limit.
 pub const LIMIT: &str = "limit";
@@ -27,7 +31,31 @@ pub enum Bound {
     Below(f64),
     /// More than this is past.
     Above(f64),
+    /// A fall of more than `by` from the highest value of the last `over` is past.
+    Falls {
+        /// In the value's SI unit.
+        by: f64,
+        /// How long back the highest is looked for.
+        over: Duration,
+    },
+    /// A rise of more than `by` from the lowest value of the last `over` is past.
+    Rises {
+        /// In the value's SI unit.
+        by: f64,
+        /// How long back the lowest is looked for.
+        over: Duration,
+    },
+    /// An angle outside the arc that goes clockwise from `from` to `to` is past; radians.
+    Outside {
+        /// Where the arc begins.
+        from: f64,
+        /// Where it ends.
+        to: f64,
+    },
 }
+
+/// The values of this many parts of the time of a rate are kept, at most.
+const PARTS: u32 = 180;
 
 /// One limit, as its document says.
 #[derive(Debug, Clone, PartialEq)]
@@ -76,6 +104,8 @@ struct Watched {
     blind: bool,
     /// When the values of the alert were last told.
     told: Option<Monotonic>,
+    /// For a rate: the highest (falling) or lowest (rising) value of each part of its time.
+    recent: VecDeque<(Monotonic, f64)>,
 }
 
 /// Every limit that runs, and what is remembered of each.
@@ -84,6 +114,15 @@ pub struct Monitor {
     watched: BTreeMap<String, Watched>,
     /// What was last told as not watched because it cannot be read.
     unread: Vec<Subject>,
+}
+
+/// Whether what is kept for the one rate serves the other.
+fn same_count(a: Bound, b: Bound) -> bool {
+    match (a, b) {
+        (Bound::Falls { over: a, .. }, Bound::Falls { over: b, .. })
+        | (Bound::Rises { over: a, .. }, Bound::Rises { over: b, .. }) => a == b,
+        _ => false,
+    }
 }
 
 fn identity(kind: &'static str, name: &str) -> Identity {
@@ -106,7 +145,27 @@ impl Watched {
             raised: false,
             blind: false,
             told: None,
+            recent: VecDeque::new(),
         }
+    }
+
+    /// How far the value has moved from the furthest the other way within `over`.
+    fn moved(&mut self, value: f64, over: Duration, falling: bool, now: Monotonic) -> f64 {
+        let further = |a: f64, b: f64| if falling { a.max(b) } else { a.min(b) };
+        let part = (over / PARTS).max(Duration::from_secs(1));
+        match self.recent.back_mut() {
+            Some((since, kept)) if now.since(*since) < part => *kept = further(*kept, value),
+            _ => self.recent.push_back((now, value)),
+        }
+        while self
+            .recent
+            .front()
+            .is_some_and(|&(since, _)| now.since(since) > over)
+        {
+            self.recent.pop_front();
+        }
+        let furthest = self.recent.iter().map(|&(_, v)| v).fold(value, further);
+        (furthest - value).abs()
     }
 
     fn end(&mut self, alerts: &mut Alerts, now: Monotonic) {
@@ -139,17 +198,33 @@ impl Watched {
         } else {
             value
         };
-        let (limit, past, back) = match self.limit.bound {
-            Bound::Below(limit) => (
-                limit,
-                compared < limit,
-                compared >= limit + self.limit.margin,
-            ),
-            Bound::Above(limit) => (
-                limit,
-                compared > limit,
-                compared <= limit - self.limit.margin,
-            ),
+        let margin = self.limit.margin;
+        let mut values: Values = vec![("value".into(), value)];
+        let (past, back) = match self.limit.bound {
+            Bound::Below(limit) => {
+                values.push(("limit".into(), limit));
+                (compared < limit, compared >= limit + margin)
+            }
+            Bound::Above(limit) => {
+                values.push(("limit".into(), limit));
+                (compared > limit, compared <= limit - margin)
+            }
+            Bound::Falls { by, over } | Bound::Rises { by, over } => {
+                let falling = matches!(self.limit.bound, Bound::Falls { .. });
+                let moved = self.moved(value, over, falling, now);
+                values.extend([("limit".into(), by), ("change".into(), moved)]);
+                (moved > by, moved <= by - margin)
+            }
+            Bound::Outside { from, to } => {
+                values.extend([("from".into(), from), ("to".into(), to)]);
+                let width = (to - from).rem_euclid(TAU);
+                let along = (value - from).rem_euclid(TAU);
+                let inside = along <= width;
+                (
+                    !inside,
+                    inside && along >= margin && width - along >= margin,
+                )
+            }
         };
         let at_once = std::mem::take(&mut self.changed);
         self.past = past.then(|| self.past.unwrap_or(now));
@@ -161,7 +236,7 @@ impl Watched {
         if self.raised && (lasted(self.back) || at_once && !past) {
             self.end(alerts, now);
         } else if self.raised || lasted(self.past) {
-            self.raise(value, limit, alerts, now);
+            self.raise(values, alerts, now);
         }
     }
 
@@ -189,7 +264,7 @@ impl Watched {
         }
     }
 
-    fn raise(&mut self, value: f64, limit: f64, alerts: &mut Alerts, now: Monotonic) {
+    fn raise(&mut self, values: Values, alerts: &mut Alerts, now: Monotonic) {
         if self.told.is_some_and(|told| now.since(told) < VALUES_EVERY) {
             return;
         }
@@ -197,7 +272,7 @@ impl Watched {
             identity: identity(LIMIT, &self.limit.name),
             priority: self.limit.priority,
             details: Details {
-                values: vec![("value".into(), value), ("limit".into(), limit)],
+                values,
                 ..Details::default()
             },
         };
@@ -235,6 +310,9 @@ impl Monitor {
                 Some(watched) => {
                     // Only new numbers are assessed anew; the rest changes nothing of the count.
                     if watched.limit.bound != limit.bound {
+                        if !same_count(watched.limit.bound, limit.bound) {
+                            watched.recent.clear();
+                        }
                         watched.past = None;
                         watched.back = None;
                         watched.changed = true;

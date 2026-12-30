@@ -5,13 +5,34 @@ use std::time::Duration;
 
 use crate::Priority;
 
-/// Which side of the number is past it.
+/// What is past the limit.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum LimitBound {
     /// Less than this is past.
     Below(f64),
     /// More than this is past.
     Above(f64),
+    /// A fall of more than `by` from the highest value of the last `over` is past.
+    Falls {
+        /// In the value's SI unit.
+        by: f64,
+        /// In whole seconds, 60 to 21 600.
+        over: Duration,
+    },
+    /// A rise of more than `by` from the lowest value of the last `over` is past.
+    Rises {
+        /// In the value's SI unit.
+        by: f64,
+        /// In whole seconds, 60 to 21 600.
+        over: Duration,
+    },
+    /// An angle outside the arc that goes clockwise from `from` to `to` is past; radians.
+    Outside {
+        /// Where the arc begins.
+        from: f64,
+        /// Where it ends.
+        to: f64,
+    },
 }
 
 /// One limit, as its document says.
