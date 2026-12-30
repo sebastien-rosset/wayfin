@@ -650,6 +650,9 @@ struct Entry {
     shared: Arc<PathState>,
     /// One for each source, by index.
     tracks: Vec<Track>,
+    /// Sources that were lost when they were dropped to make room, and have not been heard since:
+    /// one that returns is still lost. At most `MAX_SOURCES_PER_KEY`, the oldest dropped first.
+    dropped_lost: Vec<SourceId>,
     priority: Vec<SourcePattern>,
     failback: Duration,
     role: Role,
@@ -738,9 +741,15 @@ impl Entry {
         if index >= self.tracks.len() {
             return false;
         }
-        self.tracks.remove(index);
+        let track = self.tracks.remove(index);
         let path = Arc::make_mut(&mut self.shared);
-        path.sources.remove(index);
+        let dropped = path.sources.remove(index);
+        if track.lost {
+            if self.dropped_lost.len() >= MAX_SOURCES_PER_KEY {
+                self.dropped_lost.remove(0);
+            }
+            self.dropped_lost.push(dropped.id);
+        }
         path.selected = selected.map(|held| held - usize::from(held > index));
         true
     }
@@ -1134,6 +1143,7 @@ impl Store {
     /// over when they speak again. What they said the own MMSI and their course are is forgotten.
     pub fn withdraw(&mut self, prefixes: &[String]) {
         for entry in self.entries.values_mut() {
+            entry.dropped_lost.retain(|id| !named(id, prefixes));
             if !entry.shared.sources.iter().any(|s| named(&s.id, prefixes)) {
                 continue;
             }
@@ -1276,6 +1286,7 @@ impl Store {
                             selected: None,
                         }),
                         tracks: Vec::new(),
+                        dropped_lost: Vec::new(),
                         priority: path_config.map_or_else(Vec::new, |c| c.priority.clone()),
                         failback: path_config
                             .and_then(|c| c.failback)
@@ -1319,11 +1330,15 @@ impl Store {
                 health: SourceHealth::Good,
                 last_arrival: at,
             });
+            let was_lost = entry.dropped_lost.iter().position(|id| id == source);
+            if let Some(dropped) = was_lost {
+                entry.dropped_lost.remove(dropped);
+            }
             entry.tracks.push(Track {
                 usable_since: None,
                 device: self.config.device(source),
                 connection: self.config.device_rank(source),
-                lost: false,
+                lost: was_lost.is_some(),
                 told: false,
             });
             path.sources.len().saturating_sub(1)
