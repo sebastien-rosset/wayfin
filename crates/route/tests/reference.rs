@@ -455,7 +455,7 @@ fn a_mile_is_kept_from_land_but_in_a_strait() {
 
 /// A pass between rocks and a shore, 40 m from one to the other, and nothing else open for
 /// 3 km each way but what `other` leaves.
-fn pass(other: Option<f64>) -> Chart {
+fn pass(zone: u8, other: Option<f64>) -> Chart {
     let mut things = vec![
         land(900.0, 20.0, 1_100.0, other.unwrap_or(25_000.0)),
         land(900.0, -25_000.0, 1_100.0, -20.5),
@@ -470,15 +470,20 @@ fn pass(other: Option<f64>) -> Chart {
                 .values(|v| v.sounding_depth = Value::Given(0.5)),
         );
     }
-    // Zone A1: in a zone B or worse the margin of position outweighs every part of the minimum,
-    // and nothing then holds the way to the middle (#852).
-    surveyed(1, 20.0, things)
+    surveyed(zone, 20.0, things)
 }
 
-// SPEC-0003, criterion 30.
+// SPEC-0003, criterion 30, in zones A1 and B: B's margin of position, 50 m, is wider than the
+// whole pass, and is given up in parts as the clearances are (SPEC-0203, criterion 13).
 #[test]
 fn a_pass_narrower_than_twice_the_minimum_is_taken_near_its_middle() {
-    let found = solved(&problem(origin(), at(2_000.0, 0.0)), &pass(None)).expect("a route");
+    for zone in [1, 3] {
+        near_the_middle(zone);
+    }
+}
+
+fn near_the_middle(zone: u8) {
+    let found = solved(&problem(origin(), at(2_000.0, 0.0)), &pass(zone, None)).expect("a route");
     let sets = found.sets();
     let below: Vec<usize> = (0..sets.len())
         .filter(|&leg| sets[leg] == LegSet::BelowMinimum)
@@ -506,7 +511,11 @@ fn a_pass_narrower_than_twice_the_minimum_is_taken_near_its_middle() {
 // SPEC-0003, criterion 30: a longer way that keeps the minimum is taken.
 #[test]
 fn a_longer_way_that_keeps_the_minimum_is_taken_instead_of_the_pass() {
-    let found = solved(&problem(origin(), at(2_000.0, 0.0)), &pass(Some(1_500.0))).expect("route");
+    let found = solved(
+        &problem(origin(), at(2_000.0, 0.0)),
+        &pass(1, Some(1_500.0)),
+    )
+    .expect("route");
     assert!(found.sets().iter().all(|&set| set == LegSet::Passage));
     assert!(found.samples().iter().any(|(_, at)| at.y > 1_500.0));
 }
