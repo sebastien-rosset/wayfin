@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use config::{Layer, Value};
 
+use navcore::alerts::Times;
 use navcore::collision::Limits;
 
 use super::*;
@@ -194,5 +195,31 @@ fn a_limit_of_an_alarm_under_its_floor_leaves_the_one_in_force() {
     // Taken out of the file, the defaults are back.
     write("schema = 1\n");
     assert_eq!(read(next).0, Limits::default());
+    std::fs::remove_dir_all(&data).expect("removed");
+}
+
+// SPEC-0100, criteria 12 and 13.
+#[test]
+fn the_times_of_the_alerts_are_read_and_a_value_outside_leaves_the_one_in_force() {
+    let registry = registry().expect("registry");
+    let data = std::env::temp_dir().join(format!("alarm-times-{}", std::process::id()));
+    std::fs::create_dir_all(&data).expect("a directory");
+    let write = |text: &str| std::fs::write(data.join("alarm.toml"), text).expect("written");
+    let read = |held| alert_times(&registry, &data, held);
+
+    assert_eq!(read(Times::default()), Times::default());
+    write("schema = 1\nsilence = 60\nescalation = 120\n");
+    let set = read(Times::default());
+    assert_eq!(
+        (set.silence.as_secs(), set.escalate_after.as_secs()),
+        (60, 120)
+    );
+    // Above the longest each may be.
+    write("schema = 1\nsilence = 600\nescalation = 301\n");
+    assert_eq!(read(set), set);
+    let (_, problems) = alarm_limits(&registry, &data, Limits::default());
+    assert_eq!(problems.len(), 2, "{problems:?}");
+    write("schema = 1\n");
+    assert_eq!(read(set), Times::default());
     std::fs::remove_dir_all(&data).expect("removed");
 }
