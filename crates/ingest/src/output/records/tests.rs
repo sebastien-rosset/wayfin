@@ -2,7 +2,9 @@
 
 use std::time::Duration;
 
-use engine_api::{Call, CallCategory, CallFormat, CallNews, DistressNature, TargetReport};
+use engine_api::{
+    Call, CallCategory, CallFormat, CallNews, DistressNature, OtherDatum, TargetReport,
+};
 use geodesy::Position;
 
 use super::*;
@@ -921,4 +923,38 @@ fn a_record_at_the_edge_of_its_age_and_a_call_of_every_form() {
         };
         assert_eq!((read.format, read.time), (format, time));
     }
+}
+
+// Criterion 11: a position that is not in WGS 84 stays marked, with its expansion and without.
+#[test]
+fn a_position_in_another_datum_keeps_its_mark_in_sentences() {
+    for datum in [OtherDatum::Wgs72, OtherDatum::Other] {
+        for expanded in [false, true] {
+            let call = Call {
+                datum: Some(datum),
+                ..distress()
+            };
+            let record = RelayRecord::Call {
+                call: &call,
+                expanded,
+            };
+            let out = text(&send(0, record, Protocol::Nmea0183));
+            let read = read_call(&out);
+            assert_eq!(read.datum, Some(datum), "{out:?}");
+            assert_eq!(read.position.is_some(), call.position.is_some());
+            // No finer position is made up for a call whose expansion has not come.
+            assert_eq!(out.iter().any(|line| line.contains(",00,")), expanded);
+        }
+    }
+    // A call that is not a distress alert carries no position, so it has nothing to mark.
+    let call = Call {
+        datum: Some(OtherDatum::Wgs72),
+        ..relayed_distress()
+    };
+    let record = RelayRecord::Call {
+        call: &call,
+        expanded: true,
+    };
+    let out = text(&send(0, record, Protocol::Nmea0183));
+    assert!(!out.iter().any(|line| line.contains("DSE")), "{out:?}");
 }

@@ -52,6 +52,8 @@ NMEA 2000 input also raises DSC calls: PGN 129808 is read as the sentences are.
    that names its sender is not read as cancelled.
 9. **Given** a log being played, or a report older than 2 s, **then** nothing is written.
 10. No input makes a writer panic (fuzz target `relay_records`).
+11. **Given** a distress alert whose position is not in WGS 84, **when** it is written as sentences, **then**
+    a `DSE` data set 01 names the datum, whether or not the expansion with a finer position has come.
 
 ## What is not carried
 
@@ -63,6 +65,7 @@ NMEA 2000 input also raises DSC calls: PGN 129808 is read as the sentences are.
 | Class B unit flags | not kept; sent as off |
 | Arrival month and day in PGN 129794 | the bus wants a date with a year, AIS has none |
 | Position and time of a DSC call that is not a distress alert, in sentences | those fields mean a frequency and a number there |
+| The datum of a position that is not WGS 84, to NMEA 2000 | the engine reads no datum from PGN 129808 yet (#944); the position is sent, as it is worth more than its few tens or hundreds of metres |
 | A distress alert's cancellation, to NMEA 2000 | it would read as a new alert |
 | DSC channel, telephone number, second telecommand | not kept |
 
@@ -82,12 +85,14 @@ Ordered by cost of changing later.
 3. **A connection that gave a call is a radio.** The engine cannot ask. Cost if wrong: a multiplexer that
    carries a radio and a plotter on one connection gets no calls.
 4. **The DSE goes with the second `DSC`** when the expansion arrives, so a distress is not held back.
+5. **The datum is written with "another source" (08) and no dilution of precision**, since the engine does
+   not keep where the radio's position came from. Code 00 says the position is invalid, which it is not.
 
 ## Tests
 
 | Criterion | Test | Kind |
 | --- | --- | --- |
-| 2, 6, 8, 9 | `ingest` `output::records::tests` | unit |
+| 2, 6, 8, 9, 11 | `ingest` `output::records::tests` | unit |
 | 1, 3 to 7 | `engine` `inputs::relay::tests` | unit |
 | 10 | `crates/ingest/fuzz/fuzz_targets/relay_records.rs` | fuzz |
 

@@ -1,6 +1,6 @@
 //! A received DSC call as `DSC` and `DSE` sentences or PGN 129808.
 
-use engine_api::{Call, CallCategory, CallFormat, DistressNature};
+use engine_api::{Call, CallCategory, CallFormat, DistressNature, OtherDatum};
 use geodesy::Position;
 
 use super::super::{Outgoing, OutputMessage, Protocol, Sentence};
@@ -149,6 +149,8 @@ fn sentences(talker: Talker, call: &Call, codes: &Codes, expanded: bool) -> Vec<
     } else {
         codes.telecommand
     };
+    // The expansion holds the finer position and the datum, where it is not WGS 84.
+    let datum = call.datum.filter(|_| call_position.is_some());
     let refined = expanded && call_position.is_some();
     let fields = [
         two(Some(codes.format)),
@@ -161,28 +163,38 @@ fn sentences(talker: Talker, call: &Call, codes: &Codes, expanded: bool) -> Vec<
         address(codes.named),
         two(codes.nature.filter(|_| !own_alert)),
         "S".to_owned(),
-        if refined {
+        if refined || datum.is_some() {
             "E".to_owned()
         } else {
             String::new()
         },
     ];
     let mut out = vec![sentence(talker, "DSC", &fields)];
+    let mut sets = Vec::new();
     if let Some(position) = call_position.filter(|_| refined) {
         let (_, _, lat) = split(position.latitude_degrees());
         let (_, _, lon) = split(position.longitude_degrees());
-        out.push(sentence(
-            talker,
-            "DSE",
-            &[
-                "1".to_owned(),
-                "1".to_owned(),
-                "A".to_owned(),
-                address(call.caller),
-                "00".to_owned(),
-                format!("{lat:04}{lon:04}"),
-            ],
-        ));
+        sets.push("00".to_owned());
+        sets.push(format!("{lat:04}{lon:04}"));
+    }
+    if let Some(datum) = datum {
+        let datum = match datum {
+            OtherDatum::Wgs72 => 1,
+            OtherDatum::Other => 2,
+        };
+        // The position's source is not kept, so "another source", with no dilution of precision.
+        sets.push("01".to_owned());
+        sets.push(format!("0800{datum:02}"));
+    }
+    if !sets.is_empty() {
+        let mut fields = vec![
+            "1".to_owned(),
+            "1".to_owned(),
+            "A".to_owned(),
+            address(call.caller),
+        ];
+        fields.append(&mut sets);
+        out.push(sentence(talker, "DSE", &fields));
     }
     out
 }
