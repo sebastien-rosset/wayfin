@@ -123,6 +123,8 @@ those left out blocks.
     limits state a cable margin and the charted clearance less it is high enough, which is a note that
     says the clearance is not a safe one. A safe clearance, where charted, is the one that counts; a
     cable with no clearance at all and a pipe are not passed this way.
+15. **Given** a thing farther from the leg than its clearance and the widest margin of position
+    (500 m) together, **then** no margin of position is worked out for it.
 
 ## Design
 
@@ -169,6 +171,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 | --- | --- | --- |
 | 1 to 12 | `route::check::tests` | unit, on features built in the test |
 | 14 | `route::check::tests` | unit |
+| 15 | `route::check::tests` | unit, on a count of the margins worked out |
 | 13 | `crates/engine/tests/charts.rs` | integration, on a compiled store |
 
 ## Out of scope

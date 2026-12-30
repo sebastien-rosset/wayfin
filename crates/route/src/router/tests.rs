@@ -685,10 +685,13 @@ fn what_the_check_blocks_is_searched_round() {
         .depth(1.0)
         .values(|v| v.position_accuracy = Value::Given(300.0));
     let before = super::search::BUILT.get();
+    let worked_out = super::search::estimate::ESTIMATED.get();
     let (places, _) = route(&by_day(), &with([rock]));
     assert!(passes(&places, 1000.0, 0.0) >= 300.0, "{places:?}");
     // SPEC-0199, criterion 21: searched again, in the graph that was built for the first search.
     assert_eq!(super::search::BUILT.get() - before, 1);
+    // Criterion 23: nor is the estimate over it worked out again.
+    assert_eq!(super::search::estimate::ESTIMATED.get() - worked_out, 1);
 }
 
 #[test]
