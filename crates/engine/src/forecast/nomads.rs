@@ -82,6 +82,11 @@ pub(super) fn download(
         };
         if !session.stopped {
             session.product(forecasts, request, &mut got)?;
+            // A model that failed is done with.
+            let end = (report.len() + 1) * each;
+            if got.failed.is_some() && session.done < end {
+                session.told(end - session.done);
+            }
         }
         report.push(got);
     }
@@ -101,10 +106,13 @@ fn check(request: &Download) -> Result<(), ForecastError> {
     } = *request;
     let latitude = |degrees: f64| (-90.0..=90.0).contains(&degrees);
     let longitude = |degrees: f64| (-180.0..=180.0).contains(&degrees);
+    let no_width = (area.east - area.west).rem_euclid(360.0) <= 0.0 && area.east <= area.west;
     let why = if !(latitude(area.south) && latitude(area.north) && area.south < area.north) {
         "the south of the area is not below its north, both from -90 to 90"
     } else if !(longitude(area.west) && longitude(area.east)) {
         "the west and the east of the area are from -180 to 180"
+    } else if no_width {
+        "the area has no width"
     } else if !(wind || waves) {
         "neither wind nor waves are asked for"
     } else if !matches!(step, 1 | 3 | 6 | 12) {
@@ -144,7 +152,14 @@ impl Session<'_> {
         let last = request.hours;
         let newest = (self.source.now)().div_euclid(RUN_MS) * RUN_MS;
         let mut found = None;
+        let mut status = 0;
         for back in 0..RUNS {
+            if back > 0 {
+                self.told(0);
+                if self.stopped {
+                    return Ok(());
+                }
+            }
             let run = newest - back * RUN_MS;
             match self.answer(got.product, run, last) {
                 Ok(bytes) => {
@@ -152,7 +167,7 @@ impl Session<'_> {
                     break;
                 }
                 // What NOMADS answers for a file it does not have.
-                Err(download::Failed::Status(403 | 404)) => {}
+                Err(download::Failed::Status(code @ (403 | 404))) => status = code,
                 Err(why) => {
                     got.failed = Some((last, why.to_string()));
                     return Ok(());
@@ -160,7 +175,8 @@ impl Session<'_> {
             }
         }
         let Some((run, held)) = found else {
-            got.failed = Some((last, "no run of the last four has this hour".to_owned()));
+            let why = format!("no run of the last four has this hour (status {status})");
+            got.failed = Some((last, why));
             return Ok(());
         };
         got.run = Some(run);
@@ -169,7 +185,7 @@ impl Session<'_> {
             got.failed = Some((last, why));
             return Ok(());
         }
-        self.told();
+        self.told(1);
         for hour in (0..last).step_by(request.step as usize) {
             if self.stopped {
                 return Ok(());
@@ -188,20 +204,19 @@ impl Session<'_> {
                 return Ok(());
             }
             got.hours.push(hour);
-            self.told();
+            self.told(1);
         }
-        if !self.stopped {
-            match keep(forecasts, &held)? {
-                Some(why) => got.failed = Some((last, why)),
-                None => got.hours.push(last),
-            }
+        // All the hours before it are in, so it is kept even when the caller has just said stop.
+        match keep(forecasts, &held)? {
+            Some(why) => got.failed = Some((last, why)),
+            None => got.hours.push(last),
         }
         Ok(())
     }
 
-    /// Tells the caller of one more answer, and hears whether to go on.
-    fn told(&mut self) {
-        self.done += 1;
+    /// Tells the caller how far it is, and hears whether to go on.
+    fn told(&mut self, answered: usize) {
+        self.done += answered;
         // The last answer leaves nothing to stop.
         if !(self.progress)(self.done, self.total) && self.done < self.total {
             self.stopped = true;
