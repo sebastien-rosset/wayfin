@@ -508,7 +508,9 @@ pub fn solve(
         let Some(area) = area(start, goal, times) else {
             break;
         };
-        let read = Water::read(&area, source, kept, halted)?;
+        // The same by day and at night: the profile states it once.
+        let traffic = on_water.night.traffic_rules;
+        let read = Water::read(&area, source, kept, traffic, halted)?;
         if let Err(why) = go_on(halted)? {
             return Ok(Solved::NoRoute(why));
         }

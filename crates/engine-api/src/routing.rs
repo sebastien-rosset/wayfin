@@ -84,6 +84,8 @@ pub struct ProfileSettings {
     /// How much longer a way may be to stay in a dredged channel, as a part of its length
     /// (SPEC-0204): 0 to 1.
     pub channel_preference: f64,
+    /// Whether the traffic rules are heeded; they are in Standard.
+    pub traffic_rules: bool,
 }
 
 /// The margins of one set other than the wanted passage one (ADR-0020), in metres. What a set

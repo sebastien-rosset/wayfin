@@ -128,3 +128,62 @@ fn an_end_in_a_zone_is_reached_without_sailing_along_it() {
     let [along, _] = east_within(&places, 300.0, -100.0, 3_000.0, 100.0);
     assert!(along <= 500.0, "{along} {places:?}");
 }
+
+/// A strait with a zone along its middle and a lane for westbound traffic either side, which a
+/// route eastward can take only by giving no heed to them.
+fn scheme_along_the_way() -> Chart {
+    with([
+        zone(300.0, -100.0, 1700.0, 100.0),
+        lane(300.0, 100.0, 1700.0, 400.0, "270"),
+        lane(300.0, -400.0, 1700.0, -100.0, "270"),
+    ])
+}
+
+fn unheeding(mut problem: Problem) -> Problem {
+    problem.day.traffic_rules = false;
+    problem.night.traffic_rules = false;
+    problem
+}
+
+// Criterion 16: with the traffic rules off, a route runs along a zone as along open water.
+#[test]
+fn with_the_rules_off_a_scheme_shapes_no_route() {
+    let (places, _) = route(&unheeding(by_day()), &scheme_along_the_way());
+    assert_eq!(places.len(), 2, "{places:?}");
+}
+
+// Criterion 17: what only serves the rules is not built: no lane or zone is held to bar a leg,
+// and the mesh has no places of theirs.
+#[test]
+fn with_the_rules_off_nothing_is_built_for_them() {
+    let area = area(origin(), at(2000.0, 0.0), 1.0).unwrap();
+    let built = |chart: &Chart, traffic: bool| {
+        let water = Water::read(&area, chart, &Kept::default(), traffic, &|| None)
+            .unwrap()
+            .unwrap();
+        (water.triangles().len(), water.barring())
+    };
+    let open = with([]);
+    let scheme = scheme_along_the_way();
+    assert_eq!(built(&scheme, false), built(&open, false));
+    let heeded = built(&scheme, true);
+    assert!(
+        heeded.0 > built(&open, true).0 && heeded.1 > 0,
+        "{heeded:?}"
+    );
+}
+
+// Criterion 17: what was built with the rules on is not taken for a solve with them off.
+#[test]
+fn what_was_built_under_one_setting_is_not_used_under_the_other() {
+    let chart = scheme_along_the_way();
+    let kept = Kept::default();
+    let points = |problem: &Problem| match solve(problem, &chart, &kept, &|| None).unwrap() {
+        Solved::Route { points, .. } => points.len(),
+        Solved::NoRoute(why) => panic!("{why:?}"),
+    };
+    let heeding = points(&by_day());
+    assert!(heeding > 2);
+    assert_eq!(points(&unheeding(by_day())), 2);
+    assert_eq!(points(&by_day()), heeding);
+}

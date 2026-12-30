@@ -38,6 +38,7 @@ const DAY: CheckLimits = CheckLimits {
     zone_margin: 500.0,
     lane_angle: std::f64::consts::FRAC_PI_6,
     cable_margin: None,
+    traffic_rules: true,
 };
 
 /// The night keeps farther from unlit marks.

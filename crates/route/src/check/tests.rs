@@ -26,6 +26,7 @@ const LIMITS: CheckLimits = CheckLimits {
     zone_margin: 500.0,
     lane_angle: std::f64::consts::FRAC_PI_6,
     cable_margin: None,
+    traffic_rules: true,
 };
 
 fn origin() -> Position {
@@ -817,6 +818,7 @@ fn the_lane_angle_says_what_is_noted_and_not_what_is_against() {
         let limits = CheckLimits {
             lane_angle: lane_angle.to_radians(),
             cable_margin: None,
+            traffic_rules: true,
             ..LIMITS
         };
         let over = square(900.0, -100.0, 1100.0, 100.0);
@@ -866,6 +868,7 @@ fn a_cable_is_passed_on_its_charted_clearance_only_when_the_profile_says_so() {
     let checked = |thing: Thing, cable_margin: Option<f64>| {
         let limits = CheckLimits {
             cable_margin,
+            traffic_rules: true,
             ..LIMITS
         };
         let points = line(&[origin(), at(2000.0, 0.0)]);
@@ -937,4 +940,41 @@ fn s101(number: u16) -> Code {
         }
         .into(),
     )
+}
+
+// SPEC-0205, criterion 16: with the traffic rules off, the check says nothing of a lane, a zone or
+// a line, and still says what else is there.
+#[test]
+fn with_the_rules_off_nothing_is_said_of_a_scheme() {
+    let limits = CheckLimits {
+        traffic_rules: false,
+        ..LIMITS
+    };
+    let over = || square(900.0, -100.0, 1100.0, 100.0);
+    let said = |things: Vec<Thing>| {
+        let line = line(&[origin(), at(2000.0, 0.0)]);
+        let answer = check(&line, &limits, &Chart(things)).unwrap();
+        let kinds = answer.findings.iter().map(|f| f.kind.clone());
+        kinds.collect::<Vec<_>>()
+    };
+    let scheme = [
+        thing("B", Class::TrafficLane, over()).attribute(117, "270"),
+        thing("B", Class::TrafficSeparationZone, over()),
+        thing(
+            "B",
+            Class::TrafficSeparationLine,
+            Shape::Line(vec![m(1000.0, -100.0), m(1000.0, 100.0)]),
+        ),
+    ];
+    assert_eq!(said(with(scheme)), []);
+    // What may not be entered may not, whatever else the area is.
+    let closed = thing("B", Class::TrafficLane, over()).attribute(131, "7");
+    assert_eq!(said(with([closed])), [FindingKind::EntryProhibited]);
+    // A restriction is noted, and the lane or zone that it is on stays unsaid.
+    for class in [Class::TrafficLane, Class::TrafficSeparationZone] {
+        let noted = thing("B", class, over())
+            .attribute(117, "270")
+            .attribute(131, "8");
+        assert_eq!(said(with([noted])), [FindingKind::Restricted], "{class:?}");
+    }
 }

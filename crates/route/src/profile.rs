@@ -72,12 +72,13 @@ macro_rules! settings {
             $($field: $standard,)+
             cable_margin: None,
             channel_preference: CHANNEL_PREFERENCE_STANDARD,
+            traffic_rules: true,
         };
 
         /// What a profile document is made of.
         pub const DOCUMENT: DocumentType = DocumentType {
             title: "routing profile",
-            fields: &[NAME, CABLE_MARGIN, CHANNEL_PREFERENCE, SOLVE_TIME_LIMIT, $(Field {
+            fields: &[NAME, CABLE_MARGIN, CHANNEL_PREFERENCE, TRAFFIC_RULES, SOLVE_TIME_LIMIT, $(Field {
                 name: stringify!($field),
                 kind: Kind::Number { unit: $unit, min: $min, max: $max },
                 required: false,
@@ -110,6 +111,7 @@ macro_rules! settings {
             ProfileSettings {
                 cable_margin: day.cable_margin,
                 channel_preference: day.channel_preference,
+                traffic_rules: day.traffic_rules,
                 $($field: {
                     let stated = table.and_then(|t| t.number(stringify!($field)));
                     let night = stated.or(first([$($night)?]));
@@ -126,6 +128,7 @@ macro_rules! settings {
                 channel_preference: record
                     .number(CHANNEL_PREFERENCE.name)
                     .unwrap_or(CHANNEL_PREFERENCE_STANDARD),
+                traffic_rules: record.yes(TRAFFIC_RULES.name).unwrap_or(true),
             }
         }
     };
@@ -193,6 +196,17 @@ const CHANNEL_PREFERENCE: Field = Field {
                   length: 0 for no preference.",
 };
 
+/// Whether the traffic rules are heeded (ADR-0042). Not among the settings of the macro: it is no
+/// number, and the night keeps the day's.
+const TRAFFIC_RULES: Field = Field {
+    name: "traffic_rules",
+    kind: Kind::Bool,
+    required: false,
+    default: Some(Literal::Bool(true)),
+    description: "Heed traffic lanes, separation zones and lines. Off, routes and checks say \
+                  nothing of them.",
+};
+
 /// The longest a solve may take (ADR-0020). Not among the settings of the macro: it says nothing of
 /// the boat's safety, and is the same day and night.
 const SOLVE_TIME_LIMIT: Field = Field {
@@ -256,7 +270,12 @@ fn less_safe(day: &ProfileSettings, night: &ProfileSettings) -> Vec<String> {
         .map(|(((p, _), _), _)| format!("{NIGHT}.{}", p.name));
     // Standard passes no cable on a clearance that is not a safe one.
     let cables = day.cable_margin.map(|_| CABLE_MARGIN.name.to_owned());
-    by_day.chain(cables).chain(by_night).collect()
+    let traffic = (!day.traffic_rules).then(|| TRAFFIC_RULES.name.to_owned());
+    by_day
+        .chain(cables)
+        .chain(traffic)
+        .chain(by_night)
+        .collect()
 }
 
 /// A profile of these settings.
@@ -355,6 +374,7 @@ pub fn limits(boat: &BoatDimensions, settings: &ProfileSettings) -> CheckLimits 
         lane_angle,
         cable_margin,
         channel_preference: _,
+        traffic_rules,
     } = *settings;
     CheckLimits {
         draft: boat.draft,
@@ -370,5 +390,6 @@ pub fn limits(boat: &BoatDimensions, settings: &ProfileSettings) -> CheckLimits 
         zone_margin,
         lane_angle,
         cable_margin,
+        traffic_rules,
     }
 }
