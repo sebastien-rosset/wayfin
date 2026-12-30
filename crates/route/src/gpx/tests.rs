@@ -399,3 +399,22 @@ fn a_file_of_too_many_tracks_is_refused_and_track_points_are_not_counted_as_othe
     let d = read_body(&format!("<trk><trkseg>{points}</trkseg></trk>"));
     assert_eq!(d.tracks[0].data.segments[0].len(), MAX_FILE_POINTS + 1);
 }
+
+#[test]
+fn only_an_id_of_our_own_namespace_is_taken_and_a_refusal_says_why() {
+    // SPEC-0103, criteria 19 and 20.
+    let id = "1".repeat(32);
+    let body = |namespace: &str| {
+        format!(
+            r#"<trk><extensions><o:id xmlns:o="{namespace}">{id}</o:id></extensions><trkseg><trkpt lat="1" lon="2"/></trkseg></trk>"#
+        )
+    };
+    let own = read_body(&body(NAMESPACE));
+    assert_eq!(own.tracks[0].id, Id::parse(&id));
+    let other = read_body(&body("urn:other"));
+    assert_eq!(other.tracks[0].id, None);
+    assert_eq!(
+        Refused::TooManyTracks.to_string(),
+        "the file holds more than 1000 tracks"
+    );
+}

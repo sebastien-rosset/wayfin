@@ -289,8 +289,6 @@ impl Walk {
             (Some(Tag::Trk), "name") => Tag::Name,
             (Some(Tag::Trk), "extensions") => Tag::Extensions,
             (Some(Tag::Trkpt), "time") => Tag::Time,
-            // What a file says of each fix is not kept, and counting it would say nothing.
-            (Some(Tag::Trkpt), _) => Tag::Other,
             (Some(Tag::Wpt | Tag::Rte), "name") | (Some(Tag::Rtept), "name") => Tag::Name,
             (Some(Tag::Wpt | Tag::Rte | Tag::Rtept), "desc") => Tag::Desc,
             (Some(Tag::Wpt | Tag::Rte | Tag::Rtept), "cmt") => Tag::Cmt,
@@ -376,6 +374,7 @@ impl Walk {
                 self.document.dropped += 1;
                 Tag::Other
             }
+            // Among them what a file says of each fix: not kept, and counting it would say nothing.
             _ => Tag::Other,
         };
         if tag.holds_text() {
