@@ -149,7 +149,8 @@ impl Grid {
         let (row, column) = (row as f64, column as f64);
         let latitude = self.south.degrees() + row * self.latitude_step.degrees();
         let longitude = self.west.degrees() + column * self.longitude_step.degrees();
-        Position::from_degrees(latitude, (longitude + 180.0).rem_euclid(360.0) - 180.0).ok()
+        // The position type brings the longitude into its range.
+        Position::from_degrees(latitude, longitude).ok()
     }
 }
 
