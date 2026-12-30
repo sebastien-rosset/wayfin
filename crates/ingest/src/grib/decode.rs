@@ -285,20 +285,7 @@ impl Packed<'_> {
             }
             Packing::Jpeg2000 => bits == 0 || jpeg2000_holds(data, self.encoded),
             Packing::Png => bits == 0 || png_holds(data, self.encoded, bits),
-            Packing::Ccsds => {
-                let block = *five.get(22).ok_or(Refusal::Malformed)?;
-                let interval = five.get(23..25).ok_or(Refusal::Malformed)?;
-                let interval = u16::from_be_bytes([interval[0], interval[1]]);
-                // Flags: 24 bit samples in three octets (2) and the high octet first (4). The crate
-                // takes the unpacked samples to be so.
-                let flags = *five.get(21).ok_or(Refusal::Malformed)?;
-                (bits <= 8 || flags & 4 != 0)
-                    && (!(17..=24).contains(&bits) || flags & 2 != 0)
-                    && bits <= 32
-                    && matches!(block, 8 | 16 | 32 | 64)
-                    && (1..=4096).contains(&interval)
-                    && (bits == 0 || !data.is_empty())
-            }
+            Packing::Ccsds => ccsds_holds(five, data),
         };
         if good {
             Ok(())
@@ -308,10 +295,27 @@ impl Packed<'_> {
     }
 }
 
+/// CCSDS parameters that the unpacking takes, with samples laid out as it reads them.
+pub(super) fn ccsds_holds(five: &[u8], data: &[u8]) -> bool {
+    let Some(&[bits, _, flags, block, high, low]) =
+        five.get(19..25).and_then(|at| at.first_chunk())
+    else {
+        return false;
+    };
+    // Flags: 24 bit samples in three octets (2) and the high octet first (4). The crate takes the
+    // unpacked samples to be so.
+    (bits <= 8 || flags & 4 != 0)
+        && (!(17..=24).contains(&bits) || flags & 2 != 0)
+        && bits <= 32
+        && matches!(block, 8 | 16 | 32 | 64)
+        && (1..=4096).contains(&u16::from_be_bytes([high, low]))
+        && (bits == 0 || !data.is_empty())
+}
+
 /// A JPEG 2000 code stream of the plain kind GRIB2 files hold: one tile of one tile part, one
 /// component of as many samples as values, one layer and the default precincts. What else the
 /// format allows lets a short stream make the decoder allocate gigabytes.
-fn jpeg2000_holds(data: &[u8], values: usize) -> bool {
+pub(super) fn jpeg2000_holds(data: &[u8], values: usize) -> bool {
     jpeg2000_plain(data, values).is_some()
 }
 
@@ -388,7 +392,7 @@ fn jpeg2000_plain(data: &[u8], values: usize) -> Option<()> {
 }
 
 /// A PNG image of as many pixels as values, with samples of as many bits as section 5 says.
-fn png_holds(data: &[u8], values: usize, bits: u8) -> bool {
+pub(super) fn png_holds(data: &[u8], values: usize, bits: u8) -> bool {
     let Some(header) = data.first_chunk::<26>() else {
         return false;
     };

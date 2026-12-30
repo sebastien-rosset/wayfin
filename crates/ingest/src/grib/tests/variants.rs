@@ -1,5 +1,6 @@
 //! Variants of the encodings, dates, grids and framing (SPEC-0219).
 
+use super::super::decode::{ccsds_holds, jpeg2000_holds, png_holds};
 use super::super::{Refusal, Skip, Statistic, read};
 use super::support::*;
 
@@ -374,4 +375,166 @@ fn sections_out_of_order_are_refused() {
     ] {
         assert_eq!(order(bad), Some(Refusal::Malformed), "{bad:?}");
     }
+}
+
+/// SPEC-0219, criteria 8 and 9: the parameters of CCSDS.
+#[test]
+fn ccsds_parameters_are_those_the_unpacking_takes() {
+    // Section 5 with this many bits, flags, block size and reference sample interval.
+    let five = |bits: u8, flags: u8, block: u8, interval: u16| {
+        let mut five = vec![0; 19];
+        five.extend([bits, 0, flags, block]);
+        five.extend(interval.to_be_bytes());
+        five
+    };
+    let data = [1];
+    for good in [
+        five(16, 4, 8, 1),
+        five(16, 0x0E, 16, 128),
+        five(8, 0, 32, 4096),
+        five(20, 6, 64, 128),
+        five(24, 6, 8, 128),
+        five(32, 4, 8, 128),
+    ] {
+        assert!(ccsds_holds(&good, &data), "{good:?}");
+    }
+    assert!(ccsds_holds(&five(0, 0, 8, 1), &[]));
+    for bad in [
+        five(16, 0, 8, 128),
+        five(9, 2, 8, 128),
+        five(17, 4, 8, 128),
+        five(24, 4, 8, 128),
+        five(33, 4, 8, 128),
+        five(16, 4, 12, 128),
+        five(16, 4, 8, 0),
+        five(16, 4, 8, 4097),
+    ] {
+        assert!(!ccsds_holds(&bad, &data), "{bad:?}");
+    }
+    assert!(!ccsds_holds(&five(16, 4, 8, 128), &[]));
+    assert!(!ccsds_holds(&five(16, 4, 8, 128)[..24], &data));
+}
+
+/// A plain JPEG 2000 stream of 3 by 2 samples with these changes; only the headers matter.
+fn stream(changes: &[(usize, u8)]) -> Vec<u8> {
+    let mut stream = vec![0xFF, 0x4F, 0xFF, 0x51, 0, 41, 0, 0];
+    // The image, its origin, the tile and its origin.
+    for size in [3_u32, 2, 0, 0, 3, 2, 0, 0] {
+        stream.extend(size.to_be_bytes());
+    }
+    stream.extend([0, 1, 15, 1, 1]);
+    // At 45: COD, at 59: SOT, at 71: a comment in the tile header, at 77: SOD.
+    stream.extend([0xFF, 0x52, 0, 12, 0, 0, 0, 1, 0, 0, 3, 3, 0, 1]);
+    stream.extend([0xFF, 0x90, 0, 10, 0, 0, 0, 0, 0, 0, 0, 1]);
+    stream.extend([0xFF, 0x64, 0, 4, 0, 0]);
+    stream.extend([0xFF, 0x93, 0, 0xFF, 0xD9]);
+    for &(at, byte) in changes {
+        stream[at] = byte;
+    }
+    stream
+}
+
+/// SPEC-0219, criterion 9: each thing the headers of a JPEG 2000 stream must say.
+#[test]
+fn a_jpeg_2000_header_is_checked_item_by_item() {
+    assert!(jpeg2000_holds(&stream(&[]), 6));
+    assert!(!jpeg2000_holds(&stream(&[]), 5));
+    // The length of the tile part, from its start to the end of the stream less the end marker.
+    assert!(jpeg2000_holds(&stream(&[(68, 21)]), 6));
+    assert!(!jpeg2000_holds(&stream(&[(68, 20)]), 6));
+    let bad = [
+        (1, 0x4E),
+        (3, 0x50),
+        (5, 40),
+        (41, 2),
+        (27, 2),
+        (31, 1),
+        (43, 2),
+        (44, 2),
+        (46, 0x53),
+        (48, 1),
+        (49, 1),
+        (52, 2),
+        (55, 2),
+        (56, 2),
+        (62, 9),
+        (64, 1),
+        (69, 1),
+        (70, 2),
+        (72, 0x5F),
+        (74, 1),
+        (78, 0x92),
+        (80, 0),
+        (81, 0),
+    ];
+    for (at, byte) in bad {
+        assert!(!jpeg2000_holds(&stream(&[(at, byte)]), 6), "octet {at}");
+    }
+    for end in 0..81 {
+        assert!(!jpeg2000_holds(&stream(&[])[..end], 6), "cut at {end}");
+    }
+}
+
+/// SPEC-0219, criteria 8 and 9: each thing the header of a PNG image must say.
+#[test]
+fn a_png_header_is_checked_item_by_item() {
+    let image = |depth: u8, colour: u8| {
+        let mut image = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+        image.extend([0, 0, 0, 3, 0, 0, 0, 2, depth, colour]);
+        image
+    };
+    for (depth, colour, bits) in [(8, 0, 8), (16, 0, 16), (8, 2, 24), (8, 6, 32)] {
+        assert!(png_holds(&image(depth, colour), 6, bits));
+        assert!(!png_holds(&image(depth, colour), 5, bits));
+        assert!(!png_holds(&image(depth, colour), 6, bits + 1));
+    }
+    assert!(!png_holds(&image(16, 2), 6, 16));
+    for at in [0, 12] {
+        let mut bad = image(8, 0);
+        bad[at] ^= 1;
+        assert!(!png_holds(&bad, 6, 8), "octet {at}");
+    }
+}
+
+/// SPEC-0219, criteria 3 and 13: the bitmap of a constant field, past its first octet.
+#[test]
+fn a_constant_field_follows_every_octet_of_its_bitmap() {
+    let message = no_groups(7.0, [0, 0]);
+    let points = fields(&message)[0].values.len();
+    let mut bitmap = vec![0; points.div_ceil(8)];
+    bitmap[1] = 0x41;
+    bitmap[2] = 0x80;
+    let six = [vec![0, 0, 0, 0, 6, 0], bitmap].concat();
+    let five = patch(&message, 5, 5, &3_u32.to_be_bytes());
+    let changed = with_section(&five, six);
+    let got = &fields(&changed)[0];
+    // The file scans the grid in the same way whether it has a bitmap or not: the same values as
+    // the crate's own packing with the same bitmap would give.
+    let all = &fields(&message)[0];
+    let columns = all.grid.columns;
+    let northward = section(&message, 3)[71] & 0x40 != 0;
+    let expected: Vec<usize> = [9, 15, 16]
+        .iter()
+        .map(|&at| {
+            let (row, column) = (at / columns, at % columns);
+            let row = if northward {
+                row
+            } else {
+                all.grid.rows - 1 - row
+            };
+            row * columns + column
+        })
+        .collect();
+    let kept: Vec<usize> = (0..points).filter(|&i| got.values[i].is_some()).collect();
+    let mut expected = expected;
+    expected.sort_unstable();
+    assert_eq!(kept, expected);
+}
+
+/// SPEC-0219, criteria 8 and 13: only a field with neither groups nor data is taken as constant.
+#[test]
+fn a_field_of_no_groups_with_data_is_refused() {
+    let message = no_groups(7.0, [0, 0]);
+    let data = with_section(&message, vec![0, 0, 0, 0, 7, 1]);
+    assert_eq!(refusal(&data), Some(Refusal::Malformed));
 }
