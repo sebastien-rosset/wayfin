@@ -269,6 +269,8 @@ pub struct Pipeline {
     joins: Joins,
     /// The time of the last tick.
     ticked: Monotonic,
+    /// The restored alerts that the actions have not been told of.
+    to_announce: Option<Arc<Vec<Alert>>>,
     /// A log is being read: its positions must not steer anything.
     replaying: bool,
 }
@@ -350,6 +352,7 @@ impl Pipeline {
             alert_output: AlertOutput::default(),
             joins: Joins::default(),
             ticked: Monotonic::ZERO,
+            to_announce: None,
             replaying: false,
         }
     }
@@ -1301,11 +1304,17 @@ impl Pipeline {
         self.beacons.take_up(&restored, now);
         self.dsc_calls.take_up(&restored, now);
         self.collision.take_up(&restored, now);
+        self.to_announce = Some(restored);
     }
 
     /// Whether an alert was restored and its producer has not spoken of it since.
     pub fn alert_restored(&self, identity: &Identity) -> bool {
         self.alerts.restored(identity)
+    }
+
+    /// The restored alerts, once, for whoever announces them.
+    pub fn take_restored(&mut self) -> Option<Arc<Vec<Alert>>> {
+        self.to_announce.take()
     }
 
     /// The last id that was given to an alert.

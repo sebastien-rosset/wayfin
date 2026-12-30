@@ -133,14 +133,17 @@ impl Beacons {
     /// Takes up the restored alerts (SPEC-0214): what a person ended stays quiet.
     pub fn take_up(&mut self, alerts: &[Alert], now: Monotonic) {
         for alert in alerts {
-            if is_closed_by_hand(&alert.identity)
-                && alert.condition == Condition::Ended
+            // Only as long as it would have been remembered without the restart: a beacon that
+            // speaks long after may be in distress again.
+            let recent = alert.ended.filter(|&at| now.since(at) < SILENT_AFTER);
+            if let Some(ended) = recent
+                && is_closed_by_hand(&alert.identity)
                 && alert.details.by.is_some()
             {
                 self.followed.insert(
                     alert.identity.clone(),
                     Followed {
-                        heard: now,
+                        heard: ended,
                         ended_by_hand: true,
                     },
                 );

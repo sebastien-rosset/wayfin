@@ -425,10 +425,13 @@ fn a_distress_that_a_person_ended_stays_quiet_when_repeated() {
     calls.take(
         engine_api::CallNews::Received(distress()),
         &mut before,
-        secs(1),
+        secs(AGAIN - 61),
     );
     let id = list(&before)[0].id;
-    assert_eq!(calls.end(id, "crew", &mut before, secs(2)), Some(Ok(())));
+    assert_eq!(
+        calls.end(id, "crew", &mut before, secs(AGAIN - 60)),
+        Some(Ok(()))
+    );
     let mut alerts = restart(&before);
     let mut calls = DscCalls::default();
     calls.take_up(&list(&alerts), secs(AGAIN));
@@ -525,6 +528,95 @@ fn a_compass_caution_waits_for_a_position_and_a_date() {
     variation.update(&mut store, &mut alerts, secs(AGAIN + 1), None);
     assert_eq!(
         condition(&alerts, crate::variation::UNRELIABLE),
+        Condition::Unknown
+    );
+}
+
+#[test]
+fn what_a_person_ended_long_before_the_restart_may_alarm_again() {
+    let sighting = |at| crate::beacons::Sighting {
+        mmsi: 972_000_001,
+        beacon: engine_api::DistressBeacon::ManOverboard,
+        state: None,
+        position: None,
+        heard: secs(at),
+    };
+    for (ended, alarms) in [(AGAIN - 3600, true), (AGAIN - 60, false)] {
+        let (mut beacons, mut before) = (Beacons::default(), Alerts::default());
+        beacons.sighted(sighting(ended - 1), &mut before, secs(ended - 1));
+        let id = list(&before)[0].id;
+        assert_eq!(beacons.end(id, "crew", &mut before, secs(ended)), Ok(()));
+        let mut alerts = restart(&before);
+        let mut beacons = Beacons::default();
+        beacons.take_up(&list(&alerts), secs(AGAIN));
+        beacons.sighted(sighting(AGAIN + 1), &mut alerts, secs(AGAIN + 1));
+        assert_eq!(
+            condition(&alerts, "mob") == Condition::Active,
+            alarms,
+            "{ended}"
+        );
+    }
+}
+
+#[test]
+fn a_rate_limit_is_judged_only_with_values_from_its_whole_time() {
+    let falls = Limit {
+        name: "glass".to_owned(),
+        bound: Bound::Falls {
+            by: 4.0,
+            over: Duration::from_secs(600),
+        },
+        delay: Duration::ZERO,
+        ..shallow()
+    };
+    let mut before = Alerts::default();
+    let mut monitor = watched(&mut before, std::slice::from_ref(&falls), 0);
+    samples(&mut monitor, &mut before, 1, 2, 20.0);
+    samples(&mut monitor, &mut before, 3, 4, 10.0);
+    let mut alerts = restart(&before);
+    let mut monitor = watched(&mut alerts, std::slice::from_ref(&falls), AGAIN);
+    // The first value comes long after the start.
+    let from = AGAIN + 3600;
+    samples(&mut monitor, &mut alerts, from, from + 599, 10.0);
+    assert_eq!(condition(&alerts, crate::limits::LIMIT), Condition::Unknown);
+    samples(&mut monitor, &mut alerts, from + 600, from + 602, 10.0);
+    assert_eq!(condition(&alerts, crate::limits::LIMIT), Condition::Ended);
+}
+
+#[test]
+fn an_acknowledged_collision_alarm_of_a_ship_never_heard_again_goes() {
+    let mut alerts = restart(&closing());
+    let mut assessor = Assessor::default();
+    assessor.take_up(&list(&alerts), secs(AGAIN));
+    let wait = collision::LOST_AFTER.as_secs() + 2;
+    for t in 1..=wait {
+        assessor.step(own(), [].iter(), &mut alerts, secs(AGAIN + t));
+    }
+    assert!(list(&alerts).is_empty(), "{:?}", list(&alerts));
+}
+
+#[test]
+fn a_course_that_cannot_be_read_ends_no_alert() {
+    let identity = Identity {
+        kind: crate::active_course::ARRIVAL.into(),
+        subject: Subject::OwnVessel,
+        origin: crate::active_course::ORIGIN,
+    };
+    let mut before = Alerts::default();
+    before.raise(
+        Raise {
+            identity,
+            priority: Priority::Caution,
+            details: Details::default(),
+        },
+        secs(1),
+    );
+    let mut alerts = restart(&before);
+    let mut navigator = crate::active_course::Navigator::default();
+    navigator.cannot_read();
+    navigator.tick(None, 100.0, &mut alerts, secs(AGAIN + 1));
+    assert_eq!(
+        condition(&alerts, crate::active_course::ARRIVAL),
         Condition::Unknown
     );
 }

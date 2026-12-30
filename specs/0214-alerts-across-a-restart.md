@@ -79,10 +79,12 @@ No new entry.
 | 10, 11 | `database` `tests/alerts.rs`, `engine` `tests/alerts_restart.rs` | integration |
 | 12 | `engine` `tests/alerts_restart.rs` | integration |
 
+
 ## Out of scope
 
 Exporting the history and showing it with the track: Review, in #373. Sounds and telling other places
-(#314).
+(#314). Remembering what a person ended and then acknowledged (#1023).
+Ending the alerts of a connection that was removed while the engine was off (#1024).
 
 ## Decisions
 

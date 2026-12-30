@@ -120,7 +120,12 @@ impl Service {
         self.tell(pipeline, now);
         let transitions = pipeline.drain_alert_transitions();
         let alerts = pipeline.alerts().load();
-        for due in self.actions.observe(&transitions, &alerts, now) {
+        let mut dues = match pipeline.take_restored() {
+            Some(restored) => self.actions.announce(&restored, now),
+            None => Vec::new(),
+        };
+        dues.extend(self.actions.observe(&transitions, &alerts, now));
+        for due in dues {
             self.runner.run(due);
         }
         self.runner.forget(&alerts);

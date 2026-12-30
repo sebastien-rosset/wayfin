@@ -193,16 +193,16 @@ impl DscCalls {
         for alert in alerts {
             let ended = alert.identity.origin == ORIGIN
                 && alert.identity.kind == DISTRESS
-                && alert.condition == Condition::Ended
                 && alert.details.by.is_some();
-            if let Some(call) = alert.details.call.as_deref().filter(|_| ended) {
+            let ended_at = alert.ended.filter(|&at| ended && now.since(at) < QUIET);
+            if let (Some(at), Some(call)) = (ended_at, alert.details.call.as_deref()) {
                 self.remember(
                     alert.identity.clone(),
                     Followed {
-                        heard: now,
+                        heard: at,
                         said: Said::of(call),
                         call: call.clone(),
-                        ended: Some(now),
+                        ended: Some(at),
                     },
                 );
             }

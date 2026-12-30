@@ -98,8 +98,8 @@ struct Watched {
     seen: Monotonic,
     /// The numbers are new: the next value is assessed with no delay.
     changed: bool,
-    /// When this limit began to be watched.
-    began: Monotonic,
+    /// When its first value was there.
+    first: Option<Monotonic>,
     not_a_number: bool,
     /// The alerts that may be live.
     raised: bool,
@@ -142,7 +142,7 @@ impl Watched {
             back: None,
             seen: now,
             changed: false,
-            began: now,
+            first: None,
             not_a_number: false,
             raised: false,
             blind: false,
@@ -230,6 +230,17 @@ impl Watched {
             }
         };
         let at_once = std::mem::take(&mut self.changed);
+        let first = *self.first.get_or_insert(now);
+        // Restored and not past it, it is not said again. A rate cannot be judged before there are
+        // values from as long as it is taken over.
+        let restored = self.raised && alerts.restored(&identity(LIMIT, &self.limit.name));
+        let too_early = matches!(self.limit.bound, Bound::Falls { over, .. }
+            | Bound::Rises { over, .. } if now.since(first) < over);
+        if restored && too_early && !past {
+            self.past = None;
+            self.back = None;
+            return;
+        }
         self.past = past.then(|| self.past.unwrap_or(now));
         self.back = back.then(|| self.back.unwrap_or(now));
         let lasted = |since: Option<Monotonic>| {
@@ -238,16 +249,9 @@ impl Watched {
         // After new numbers, anything that is not past them ends it.
         if self.raised && (lasted(self.back) || at_once && !past) {
             self.end(alerts, now);
-        } else if self.raised || lasted(self.past) {
-            // Restored and not past it, it is not said again while it is still being judged.
-            let restored = alerts.restored(&identity(LIMIT, &self.limit.name));
-            let too_early = matches!(self.limit.bound, Bound::Falls { over, .. }
-                | Bound::Rises { over, .. } if now.since(self.began) < over);
-            if !(restored && !past && (self.back.is_some() || too_early)) {
-                self.raise(values, alerts, now);
-            } else if too_early {
-                self.back = None;
-            }
+        } else if (self.raised || lasted(self.past)) && !(restored && !past && self.back.is_some())
+        {
+            self.raise(values, alerts, now);
         }
     }
 

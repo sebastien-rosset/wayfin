@@ -51,7 +51,7 @@ fn history(data: &Path) -> Vec<(Change, String, Option<String>)> {
         .collect()
 }
 
-// Criteria 1, 3, 4, 10 and 12.
+// Criteria 1, 3, 4 and 10.
 #[test]
 fn a_man_overboard_is_there_after_a_restart_with_what_was_done_about_it() {
     let data = data("mob");
@@ -210,4 +210,34 @@ fn a_file_that_cannot_be_read_is_left_unchanged_and_said_why() {
     assert!(why.contains("database"), "{why}");
     drop(engine);
     assert_eq!(std::fs::read(data.join("alerts.db")).expect("read"), junk);
+}
+
+// Criterion 12: the clock goes on by the time that the computer's clock says it was off, and never
+// less.
+#[test]
+fn a_restored_alert_is_as_old_as_it_was_and_the_time_off() {
+    const HOUR: i64 = 3_600_000;
+    for (name, moved, at_least) in [("off", -HOUR, 3600), ("behind", HOUR, 0)] {
+        let data = data(name);
+        let engine = engine::start(&data).expect("it starts");
+        engine.safety("crew").raise_mob().expect("raised");
+        listed(&engine, "mob");
+        let stopped_at = engine.read().now();
+        drop(engine);
+
+        let mut store = database::alerts::AlertStore::open(&data).expect("opens");
+        let mut saved = store.load().expect("read").expect("saved");
+        saved.time += moved;
+        store.save(&saved, &[]).expect("saved");
+        drop(store);
+
+        let engine = engine::start(&data).expect("it starts again");
+        let is = listed(&engine, "mob");
+        let now = engine.read().now();
+        assert!(now >= stopped_at, "{name}");
+        assert!(
+            now.since(is.raised) >= Duration::from_secs(at_least),
+            "{name}"
+        );
+    }
 }

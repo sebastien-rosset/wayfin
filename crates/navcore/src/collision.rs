@@ -505,8 +505,9 @@ impl Assessor {
                     continue;
                 }
                 let wanted = of_target(at, mmsi);
-                // Restored and not heard since: it cannot be told yet.
-                if alerts.restored(&wanted) {
+                // Restored and not heard since: there is as long to hear it as a target gets
+                // before it is lost.
+                if alerts.restored(&wanted) && now.since(alerts.restored_at()) < LOST_AFTER {
                     continue;
                 }
                 let live = listed

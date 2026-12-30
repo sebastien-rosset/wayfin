@@ -92,3 +92,26 @@ fn a_failed_action_stays_unknown_until_its_rule_is_tried_again() {
     // A rule that is no longer there cannot fail.
     assert_eq!(condition(&p, 2), Some(Condition::Ended));
 }
+
+// "It is announced like any unacknowledged alert": also by a rule that does not repeat.
+#[test]
+fn a_rule_that_does_not_repeat_runs_for_a_restored_alert() {
+    let mut actions = navcore::actions::Actions::default();
+    actions.set_rules(vec![Rule {
+        id: "notify".to_owned(),
+        label: "notify".to_owned(),
+        enabled: true,
+        priorities: None,
+        kinds: None,
+        subjects: None,
+        on: default_on(),
+        action: Action::Sound,
+        repeat: None,
+    }]);
+    let mob = engine_alert("mob", "beacons", Subject::OwnVessel);
+    let mut p = Pipeline::new(&[]);
+    p.restore_alerts(vec![restored(1, mob)], 1, ms(0));
+    let found = p.take_restored().expect("restored");
+    assert_eq!(actions.announce(&found, ms(1000)).len(), 1);
+    assert!(p.take_restored().is_none());
+}

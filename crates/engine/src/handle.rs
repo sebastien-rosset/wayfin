@@ -173,6 +173,8 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         values,
         alert_log,
         alert_status: None,
+        // Due at once, so that the clock of a run in which nothing changes is saved too.
+        alerts_kept: Instant::now().checked_sub(CLOCK_EVERY),
         offset: Offset::default(),
         run: Spans::default(),
         unmoved: Vec::new(),
@@ -207,6 +209,9 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         thread: Some(thread),
     })
 }
+
+/// How often the engine's clock is saved while there are alerts and nothing changes.
+const CLOCK_EVERY: Duration = Duration::from_secs(60);
 
 /// A running engine. Dropping it stops the engine and every connection.
 #[derive(Debug)]
@@ -750,6 +755,8 @@ struct Running {
     alert_log: AlertLog,
     /// What the engine last said of whether they are saved.
     alert_status: Option<Status>,
+    /// When the alerts were last given to be saved.
+    alerts_kept: Option<Instant>,
     /// Of the times that are written.
     offset: Offset,
     /// The points added before the date was known.
@@ -795,13 +802,28 @@ impl Running {
             self.publish(said);
             answers.into_iter().for_each(|give| give());
         }
+        // The clock as it is when the engine stops.
+        if !self.inputs.pipeline().alerts().load().is_empty() {
+            let transitions = self.inputs.take_transitions();
+            self.save_alerts(&transitions);
+        }
     }
 
     /// Gives what changed of the alerts to be saved, with the wall clock time of it.
     fn keep_alerts(&mut self, transitions: &[Transition]) {
-        if transitions.is_empty() {
-            return;
+        // With alerts on the list the clock is saved now and then as well, so that after a power
+        // cut it does not go on from long before.
+        let due = self
+            .alerts_kept
+            .is_some_and(|at| at.elapsed() >= CLOCK_EVERY)
+            && !self.inputs.pipeline().alerts().load().is_empty();
+        if !transitions.is_empty() || due {
+            self.save_alerts(transitions);
         }
+    }
+
+    fn save_alerts(&mut self, transitions: &[Transition]) {
+        self.alerts_kept = Some(Instant::now());
         let now = self.inputs.now();
         let time = self
             .inputs
