@@ -54,6 +54,7 @@ pub struct View {
     data: Arc<dyn Snapshot>,
     now: Monotonic,
     alerts: Arc<Vec<Alert>>,
+    alerts_refused: u64,
     anchor: Option<AnchorWatch>,
     course: Option<ActiveCourse>,
     date: EngineDate,
@@ -68,6 +69,7 @@ impl View {
             data,
             now,
             alerts: Arc::default(),
+            alerts_refused: 0,
             anchor: None,
             course: None,
             date: EngineDate::default(),
@@ -80,6 +82,18 @@ impl View {
     #[must_use]
     pub fn with_alerts(mut self, alerts: Arc<Vec<Alert>>) -> Self {
         self.alerts = alerts;
+        self
+    }
+
+    /// How many times a new alert found no room in the list (SPEC-0099).
+    pub fn alerts_refused(&self) -> u64 {
+        self.alerts_refused
+    }
+
+    /// The same view with this count of refused alerts.
+    #[must_use]
+    pub fn with_alerts_refused(mut self, refused: u64) -> Self {
+        self.alerts_refused = refused;
         self
     }
 

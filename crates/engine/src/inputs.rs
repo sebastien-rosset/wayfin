@@ -36,7 +36,7 @@ use ingest::receive::{Gateway, Received, Rejection, Sentences};
 use ingest::stream::frame::Framing;
 use ingest::stream::replay::Speed;
 use navcore::active_course::{DEFAULT_ARRIVAL_RADIUS, Fix, Navigator};
-use navcore::alerts::{Alerts, AlertsCell, Raise};
+use navcore::alerts::{Alerts, AlertsCell, Raise, RefusedCell};
 use navcore::anchor::{Watch, Watcher};
 use navcore::beacons::{Beacons, SILENT_AFTER, Sighting};
 use navcore::collision::{Assessor, Limits, Own};
@@ -1264,6 +1264,11 @@ impl Pipeline {
     /// The arrival radius where a leg says none.
     pub fn set_arrival_radius(&mut self, metres: f64) {
         self.arrival_radius = metres;
+    }
+
+    /// Where readers load how many alerts found no room (SPEC-0099).
+    pub fn alerts_refused(&self) -> RefusedCell {
+        self.alerts.refused_cell()
     }
 
     /// Where readers load the alerts (SPEC-0099).

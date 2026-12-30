@@ -34,6 +34,7 @@ fn stopped() -> Handle {
     Handle {
         cell: Store::new(navcore::store::Config::new()).cell(),
         alerts: navcore::alerts::Alerts::default().cell(),
+        alerts_refused: navcore::alerts::Alerts::default().refused_cell(),
         receivers: navcore::receivers::Receivers::default().cell(),
         radar: navcore::radar::Radar::default().cell(),
         // Nobody takes what is asked.

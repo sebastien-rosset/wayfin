@@ -197,6 +197,30 @@ fn a_connection_says_which_values_were_refused() {
     );
 }
 
+// SPEC-0099, criterion 13: 260 vessels in distress, four more than the list holds.
+#[test]
+fn a_client_reads_how_many_alerts_were_refused() {
+    let data = data("alerts-refused");
+    let (listener, address) = listener();
+    connect(&data, "vhf", &tcp(&address));
+    let engine = engine::start(&data).expect("it starts");
+    let mut stream = accept(&listener);
+    let text: String = (0..260_u64)
+        .map(|n| {
+            let mmsi = 3_380_400_000 + n * 10;
+            sentence(
+                '$',
+                &format!("CDDSC,12,{mmsi:010},12,06,00,1423108312,2019,,,S,"),
+            )
+        })
+        .collect();
+    stream.write_all(text.as_bytes()).expect("write");
+    let view = wait("a refusal", Duration::from_secs(10), || {
+        Some(engine.read()).filter(|view| view.alerts_refused() > 0)
+    });
+    assert_eq!(view.alerts().len(), 256);
+}
+
 // SPEC-0142: what is read from a connection says so, and one sentence's values are one observation.
 #[test]
 fn what_an_input_gives_says_so_and_one_sentence_is_one_observation() {

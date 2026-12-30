@@ -67,7 +67,12 @@ recovered so far, so that all of a caution's values can be seen to be back at on
 nothing. The store never says unknown.
 
 **Limits.** At most 256 alerts. When full, the oldest ended one goes, else the oldest acknowledged caution,
-else the new one is refused and counted. An alert that goes is reported as removed. At most 1024 transitions
+else one that is less urgent than the new one: of the least urgent priority there is, an acknowledged one
+before one that nobody has taken, then the oldest. An alert never goes for one of its own priority or a
+less urgent one. If none can go, the new one is refused and counted, and `engine-api` gives the count
+beside the alerts, so that a client can tell that there is more than it sees. The count is of refusals: a
+condition that keeps being said and keeps finding no room counts each time. An alert that goes is reported
+as removed. At most 1024 transitions
 wait to be taken; older ones are dropped and counted, as the store does with its events.
 
 **Engine.** The pipeline gives the manager the store's events of each tick. Readers get the alerts as an
@@ -95,6 +100,10 @@ immutable list published like the store's snapshot, and the transitions in order
 11. **Given** a lost source that is heard again and is not selected, because the crew now prefers the
     replacement, **when** it has given each of its values for the failback time, **then** the condition ends;
     one value still missing, or a gap, and it does not.
+12. **Given** a full list with no ended alert and no acknowledged caution, **when** a more urgent alert is
+    raised, **then** the least urgent one goes, an acknowledged one first, then the oldest, and the new one is
+    in the list; **when** none is less urgent, **then** it is refused.
+13. **Given** a refused alert, **then** a client of `engine-api` reads how many were refused.
 
 ## Budgets
 

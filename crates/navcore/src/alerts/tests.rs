@@ -439,6 +439,72 @@ fn raise(number: u32, priority: Priority) -> Raise {
     }
 }
 
+/// A full list: `of(n)` gives the priority of the alert raised `n`th. The ids, in order.
+fn full(alerts: &mut Alerts, of: impl Fn(u32) -> Priority) -> Vec<AlertId> {
+    let ids = (0..u32::try_from(MAX_ALERTS).expect("small"))
+        .map(|n| alerts.raise(raise(n, of(n)), secs(1)).expect("room"))
+        .collect();
+    alerts.drain_transitions();
+    ids
+}
+
+/// The id of the alert that went for the next one raised.
+fn displaced(alerts: &mut Alerts, number: u32, priority: Priority) -> AlertId {
+    alerts
+        .raise(raise(number, priority), secs(9))
+        .expect("room");
+    let gone = alerts.drain_transitions();
+    assert_eq!(gone[0].change, Change::Removed);
+    assert_eq!(list(alerts).len(), MAX_ALERTS);
+    gone[0].alert.id
+}
+
+// SPEC-0099, criterion 12.
+#[test]
+fn a_more_urgent_alert_displaces_the_least_urgent_one_acknowledged_then_oldest() {
+    let mut alerts = Alerts::default();
+    // Alarms, then two warnings, then two cautions.
+    let ids = full(&mut alerts, |n| match n {
+        252 | 253 => Priority::Warning,
+        254 | 255 => Priority::Caution,
+        _ => Priority::Alarm,
+    });
+    alerts
+        .acknowledge(ids[253], "crew", secs(2))
+        .expect("acknowledged");
+    alerts.drain_transitions();
+    assert_eq!(displaced(&mut alerts, 1000, Priority::Emergency), ids[254]);
+    assert_eq!(displaced(&mut alerts, 1001, Priority::Alarm), ids[255]);
+    assert_eq!(displaced(&mut alerts, 1002, Priority::Alarm), ids[253]);
+    assert_eq!(displaced(&mut alerts, 1003, Priority::Alarm), ids[252]);
+    assert_eq!(alerts.raise(raise(1004, Priority::Alarm), secs(9)), None);
+    assert_eq!(displaced(&mut alerts, 1005, Priority::Emergency), ids[0]);
+}
+
+// SPEC-0099, criterion 12: never for one of the same priority.
+#[test]
+fn a_full_list_of_emergencies_refuses_another() {
+    let mut alerts = Alerts::default();
+    full(&mut alerts, |_| Priority::Emergency);
+    assert_eq!(
+        alerts.raise(raise(1000, Priority::Emergency), secs(2)),
+        None
+    );
+    assert_eq!(alerts.refused(), 1);
+}
+
+// SPEC-0099, criterion 13.
+#[test]
+fn refusals_are_published() {
+    let mut alerts = Alerts::default();
+    let cell = alerts.refused_cell();
+    full(&mut alerts, |_| Priority::Emergency);
+    assert_eq!(*cell.load(), 0);
+    alerts.raise(raise(1000, Priority::Alarm), secs(2));
+    alerts.raise(raise(1000, Priority::Alarm), secs(3));
+    assert_eq!(*cell.load(), 2);
+}
+
 // Criterion 6.
 #[test]
 fn a_full_list_drops_the_ended_then_the_acknowledged_cautions_then_refuses() {
@@ -468,7 +534,7 @@ fn a_full_list_drops_the_ended_then_the_acknowledged_cautions_then_refuses() {
         .raise(raise(1001, Priority::Alarm), secs(4))
         .expect("room");
     assert_eq!(alerts.drain_transitions()[0].alert.id, ids[3]);
-    assert_eq!(alerts.raise(raise(1002, Priority::Alarm), secs(5)), None);
+    assert_eq!(alerts.raise(raise(1002, Priority::Caution), secs(5)), None);
     assert_eq!(alerts.refused(), 1);
     assert_eq!(list(&alerts).len(), MAX_ALERTS);
     // One already there is still updated.
@@ -1133,7 +1199,7 @@ fn an_emergency_takes_the_room_of_a_caution_nobody_has_taken() {
     }
     assert!(
         alerts
-            .raise(call(1000, Priority::Warning), secs(2))
+            .raise(call(1000, Priority::Caution), secs(2))
             .is_none()
     );
     assert!(
