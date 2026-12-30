@@ -26,7 +26,7 @@ fn limit(name: &str, below: f64) -> LimitSetting {
         bound: LimitBound::Below(below),
         priority: Priority::Warning,
         delay: Duration::from_secs(7),
-        margin: 0.5,
+        margin: Some(0.5),
         magnitude: false,
     }
 }
@@ -200,7 +200,7 @@ fn everything_wrong_is_named_and_no_name_differs_only_in_case() {
     let limits = handle.limit_control("plotter");
     let mut bad = limit("a b", f64::NAN);
     bad.path = "a\u{1b}b".to_owned();
-    bad.margin = f64::INFINITY;
+    bad.margin = Some(f64::INFINITY);
     bad.delay = Duration::from_millis(1500);
     let Err(LimitRefused::Invalid(why)) = limits.set_limit(&bad) else {
         panic!("taken");
@@ -228,7 +228,7 @@ fn a_rate_and_a_sector_are_set_and_read_back() {
     ] {
         let mut new = limit(name, 1.0);
         new.bound = bound;
-        new.margin = 0.0;
+        new.margin = Some(0.0);
         limits.set_limit(&new).expect("set");
         assert!(handle.limits().contains(&new), "{name}");
     }

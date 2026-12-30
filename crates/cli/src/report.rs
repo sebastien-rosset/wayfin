@@ -408,6 +408,7 @@ pub fn transition_words(transition: &Transition) -> String {
         Change::Ended => "condition ended",
         Change::Returned => "returned",
         Change::Removed => "removed",
+        Change::Worsened => "worsened",
     };
     let alert = &transition.alert;
     format!("alert {} {change}: {}", alert.id.0, described(alert))

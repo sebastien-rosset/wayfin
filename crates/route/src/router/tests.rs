@@ -234,6 +234,7 @@ impl Source for Chart {
                 scale: Value::Given(20_000),
                 vertical_datum: Value::Given(17),
                 sounding_datum: Value::Given(12),
+                signing: Default::default(),
             })
             .collect();
         then(&stored, &cells);

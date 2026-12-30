@@ -22,6 +22,12 @@ pub const SILENT_AFTER: Duration = Duration::from_secs(10 * 60);
 /// Most beacons and emitters followed at once; the one heard longest ago makes room.
 pub const MAX_FOLLOWED: usize = crate::targets::MAX_TARGETS + 64;
 
+/// Whether an alert of this identity was raised by a person, and so has no input to wait for after
+/// a restart (SPEC-0214).
+pub(crate) fn is_by_hand(identity: &Identity) -> bool {
+    identity.origin == ORIGIN && identity.kind == MOB && identity.subject == Subject::OwnVessel
+}
+
 /// What one AIS distress beacon was last heard to say.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Sighting {
@@ -84,15 +90,17 @@ fn raise(
     at: Monotonic,
 ) -> Option<AlertId> {
     let before = find(alerts, &identity);
+    // What was restored is the same incident.
+    let restored = alerts.restored(&identity);
     // Within one incident a hearing with no place keeps the last one; another one's is not this place.
     let position = position.or_else(|| {
         before
             .as_ref()
-            .filter(|a| a.condition == Condition::Active)
+            .filter(|a| a.condition == Condition::Active || restored)
             .and_then(|a| a.details.position)
     });
     // Heard again after it was silent is a new alarm, to be taken anew.
-    if before.is_some_and(|a| a.condition == Condition::Unknown) {
+    if before.is_some_and(|a| a.condition == Condition::Unknown) && !restored {
         alerts.end(&identity, at);
     }
     let details = Details {
@@ -122,6 +130,27 @@ enum State {
 }
 
 impl Beacons {
+    /// Takes up the restored alerts (SPEC-0214): what a person ended stays quiet.
+    pub fn take_up(&mut self, alerts: &[Alert], now: Monotonic) {
+        for alert in alerts {
+            // Only as long as it would have been remembered without the restart: a beacon that
+            // speaks long after may be in distress again.
+            let recent = alert.ended.filter(|&at| now.since(at) < SILENT_AFTER);
+            if let Some(ended) = recent
+                && is_closed_by_hand(&alert.identity)
+                && alert.details.by.is_some()
+            {
+                self.followed.insert(
+                    alert.identity.clone(),
+                    Followed {
+                        heard: ended,
+                        ended_by_hand: true,
+                    },
+                );
+            }
+        }
+    }
+
     /// Takes what an AIS beacon was last heard to say; the same hearing again changes nothing.
     pub fn sighted(&mut self, sighting: Sighting, alerts: &mut Alerts, now: Monotonic) {
         // The store holds a beacon long after it was heard.

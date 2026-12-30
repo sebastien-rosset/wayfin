@@ -14,10 +14,12 @@ workspace = true
 [dependencies]
 chart.workspace = true
 engine-api.workspace = true
+envstore.workspace = true
 flate2.workspace = true
 geodesy.workspace = true
 route.workspace = true
 rusqlite.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

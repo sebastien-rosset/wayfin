@@ -404,6 +404,7 @@ impl Records {
             scale,
             vertical_datum,
             sounding_datum,
+            signing: Default::default(),
         };
         let mut cell = Cell::new(
             header,

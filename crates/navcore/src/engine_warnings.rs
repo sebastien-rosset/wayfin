@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use engine_api::{Details, Identity, Monotonic, Origin, Priority, Subject};
+use engine_api::{Alert, Condition, Details, Identity, Monotonic, Origin, Priority, Subject};
 
 use crate::alerts::{Alerts, Raise};
 
@@ -117,6 +117,46 @@ fn unknown(live: &[BTreeSet<Identity>; SAID], alerts: &mut Alerts, now: Monotoni
 }
 
 impl EngineWarnings {
+    /// Takes up the restored warnings and faults (SPEC-0214): each is its device's to say or end.
+    pub fn take_up(&mut self, alerts: &[Alert], now: Monotonic) {
+        for alert in alerts {
+            let identity = &alert.identity;
+            let (Origin::Device { source, id }, Subject::Instance(name)) =
+                (&identity.origin, &identity.subject)
+            else {
+                continue;
+            };
+            let part = if identity.kind.starts_with("engine.") {
+                EnginePart::Engine
+            } else if identity.kind.starts_with("transmission.") {
+                EnginePart::Transmission
+            } else {
+                continue;
+            };
+            let number = name.strip_prefix("engine").and_then(|n| n.parse().ok());
+            let Some(instance) = number.filter(|_| alert.condition != Condition::Ended) else {
+                continue;
+            };
+            let said = if identity.kind.ends_with(".fault") {
+                CODES
+            } else {
+                usize::from(*id >= 16)
+            };
+            let key = (Arc::clone(source), part, instance);
+            if !self.heard.contains_key(&key) && self.heard.len() >= MAX_FOLLOWED {
+                continue;
+            }
+            let heard = self.heard.entry(key).or_insert_with(|| Heard {
+                at: now,
+                words: [now; SAID],
+                live: Default::default(),
+            });
+            if let Some(live) = heard.live.get_mut(said) {
+                live.insert(identity.clone());
+            }
+        }
+    }
+
     /// Takes what `device` says at `at`.
     pub fn report(
         &mut self,

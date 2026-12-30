@@ -186,3 +186,10 @@ path = "fuzz_targets/n2k_claim.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "grib"
+path = "fuzz_targets/grib.rs"
+test = false
+doc = false
+bench = false

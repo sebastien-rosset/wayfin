@@ -1,0 +1,126 @@
+//! SPEC-0220: the forecast commands of the headless binary.
+
+#![allow(clippy::expect_used)]
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+fn directory(name: &str) -> PathBuf {
+    let path = std::env::temp_dir().join(format!("cli-forecast-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&path);
+    std::fs::create_dir_all(&path).expect("directory");
+    path
+}
+
+fn run(data: &Path, arguments: &[&str]) -> (bool, String, String) {
+    let output = Command::new(env!("CARGO_BIN_EXE_engine"))
+        .arg("--data-dir")
+        .arg(data)
+        .args(arguments)
+        .stdin(Stdio::null())
+        .output()
+        .expect("the binary runs");
+    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+    (
+        output.status.success(),
+        text(&output.stdout),
+        text(&output.stderr),
+    )
+}
+
+fn done(data: &Path, arguments: &[&str]) -> String {
+    let (success, out, errors) = run(data, arguments);
+    assert!(success, "{arguments:?}: {errors}");
+    out
+}
+
+fn failed(data: &Path, arguments: &[&str]) -> String {
+    let (success, out, errors) = run(data, arguments);
+    assert!(!success, "{arguments:?}: {out}");
+    errors
+}
+
+fn test_file(name: &str) -> String {
+    format!(
+        "{}/../ingest/tests/grib2/{name}",
+        env!("CARGO_MANIFEST_DIR")
+    )
+}
+
+/// A data directory with one forecast, and its id.
+fn imported(name: &str) -> (PathBuf, String) {
+    let data = directory(name);
+    done(
+        &data,
+        &["forecast", "import", &test_file("gfs-atmos.grib2")],
+    );
+    let list = done(&data, &["forecasts"]);
+    assert_eq!(list.lines().count(), 1, "{list}");
+    let id = list.split_whitespace().next().expect("an id").to_owned();
+    (data, id)
+}
+
+/// SPEC-0220, criteria 1, 4 and 5: what was imported is sampled by a later run of the tool.
+#[test]
+fn a_forecast_is_imported_listed_and_sampled() {
+    let (data, _) = imported("sample");
+    let at = |time: &str| done(&data, &["forecast", "at", "38.5", "-123.5", time]);
+    let there = at("2026-12-30T00:00:00Z").to_lowercase();
+    assert!(
+        there.contains("wind") && there.contains("m/s") && !there.contains("beyond horizon"),
+        "{there}"
+    );
+    let later = at("2026-12-31T06:00:00Z").to_lowercase();
+    assert!(
+        later.contains("beyond horizon") && !later.contains("m/s"),
+        "{later}"
+    );
+    // Now, whenever that is.
+    let now = done(&data, &["forecast", "at", "38.5", "-123.5"]);
+    assert!(now.to_lowercase().contains("wind"), "{now}");
+    let elsewhere = done(&data, &["forecast", "at", "0", "0", "2026-12-30T00:00:00Z"]);
+    assert_eq!(elsewhere, "");
+}
+
+/// SPEC-0220, criteria 8 to 10: a second import, a refused file and a deletion.
+#[test]
+fn a_forecast_is_deleted_and_what_cannot_be_done_fails() {
+    let (data, id) = imported("delete");
+    done(
+        &data,
+        &["forecast", "import", &test_file("gfs-atmos.grib2")],
+    );
+    let list = done(&data, &["forecasts"]);
+    assert_eq!(list.lines().count(), 1, "{list}");
+    let errors = failed(&data, &["forecast", "import", &test_file("edition1.grib")]);
+    assert!(errors.contains("not imported"), "{errors}");
+    assert_eq!(done(&data, &["forecasts"]), list);
+    for arguments in [
+        &["forecast", "at", "91", "0"][..],
+        &["forecast", "at", "38.5", "-123.5", "tomorrow"],
+        &["forecast", "delete", "x"],
+    ] {
+        failed(&data, arguments);
+    }
+    done(&data, &["forecast", "delete", &id]);
+    assert_eq!(done(&data, &["forecasts"]), "");
+    let errors = failed(&data, &["forecast", "delete", &id]);
+    assert!(errors.contains("no forecast has the id"), "{errors}");
+}
+
+/// SPEC-0220, criterion 11: every command says that the store cannot be read, and gives no value.
+#[test]
+fn a_store_that_cannot_be_read_is_said_by_every_command() {
+    let data = directory("unreadable");
+    std::fs::write(data.join("forecasts.sqlite"), vec![7u8; 4096]).expect("garbage");
+    let file = test_file("gfs-atmos.grib2");
+    for arguments in [
+        &["forecasts"][..],
+        &["forecast", "import", &file],
+        &["forecast", "delete", "1"],
+        &["forecast", "at", "38.5", "-123.5"],
+    ] {
+        let errors = failed(&data, arguments);
+        assert!(errors.contains("cannot be read"), "{arguments:?}: {errors}");
+    }
+}

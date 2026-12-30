@@ -6,7 +6,9 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::f64::consts::TAU;
 use std::time::Duration;
 
-use engine_api::{Details, Identity, Monotonic, Origin, Priority, Subject};
+use engine_api::{
+    AlertId, Condition, Details, Identity, Monotonic, Origin, Priority, Repeats, Subject,
+};
 
 use crate::alerts::{Alerts, Raise};
 
@@ -23,6 +25,9 @@ pub const ORIGIN: Origin = Origin::Engine(Cow::Borrowed("limits"));
 pub const BLIND_AFTER: Duration = Duration::from_secs(30);
 /// How often the values of a live alert are told anew.
 pub const VALUES_EVERY: Duration = Duration::from_secs(1);
+
+/// How long after its end an alert that was taken off the list still returns as the same.
+pub const SAME_WITHIN: Duration = Duration::from_secs(3600);
 
 /// Which side of the number is past it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -98,14 +103,28 @@ struct Watched {
     seen: Monotonic,
     /// The numbers are new: the next value is assessed with no delay.
     changed: bool,
+    /// When its first value was there.
+    first: Option<Monotonic>,
     not_a_number: bool,
     /// The alerts that may be live.
     raised: bool,
     blind: bool,
     /// When the values of the alert were last told.
     told: Option<Monotonic>,
+    /// The last alert: its id, its count, and when it ended.
+    last: Option<Last>,
     /// For a rate: the highest (falling) or lowest (rising) value of each part of its time.
     recent: VecDeque<(Monotonic, f64)>,
+}
+
+/// What is remembered of the last `limit` alert, so that the next one can be the same.
+#[derive(Debug, Clone, Copy)]
+struct Last {
+    id: AlertId,
+    repeats: Repeats,
+    /// How far past the last fresh value was.
+    excess: f64,
+    ended: Option<Monotonic>,
 }
 
 /// Every limit that runs, and what is remembered of each.
@@ -140,12 +159,60 @@ impl Watched {
             back: None,
             seen: now,
             changed: false,
+            first: None,
             not_a_number: false,
             raised: false,
             blind: false,
             told: None,
+            last: None,
             recent: VecDeque::new(),
         }
+    }
+
+    /// How far past the limit a value is, in its unit; 0 or less when it is not. `moved` is how
+    /// far a rate has moved.
+    fn excess(&self, compared: f64, moved: f64) -> f64 {
+        match self.limit.bound {
+            Bound::Below(limit) => limit - compared,
+            Bound::Above(limit) => compared - limit,
+            Bound::Falls { by, .. } | Bound::Rises { by, .. } => moved - by,
+            Bound::Outside { from, to } => {
+                let width = (to - from).rem_euclid(TAU);
+                let along = (compared - from).rem_euclid(TAU);
+                if along <= width {
+                    -along.min(width - along)
+                } else {
+                    (along - width).min(TAU - along)
+                }
+            }
+        }
+    }
+
+    /// Takes up what the list holds of the alert, after a restart.
+    fn take_up(&mut self, alerts: &Alerts) {
+        let Some(alert) = alerts.get(&identity(LIMIT, &self.limit.name)) else {
+            return;
+        };
+        let Some(repeats) = alert.details.repeats else {
+            return;
+        };
+        let told = |name: &str| {
+            let values = &alert.details.values;
+            values.iter().find(|(of, _)| of == name).map(|&(_, v)| v)
+        };
+        let value = told("value").unwrap_or(repeats.worst);
+        let compared = if self.limit.magnitude {
+            value.abs()
+        } else {
+            value
+        };
+        let excess = self.excess(compared, told("change").unwrap_or(0.0));
+        self.last = Some(Last {
+            id: alert.id,
+            repeats,
+            excess,
+            ended: alert.ended,
+        });
     }
 
     /// How far the value has moved from the furthest the other way within `over`.
@@ -171,6 +238,10 @@ impl Watched {
     fn end(&mut self, alerts: &mut Alerts, now: Monotonic) {
         if std::mem::take(&mut self.raised) {
             alerts.end(&identity(LIMIT, &self.limit.name), now);
+            if let Some(last) = &mut self.last {
+                last.ended = Some(now);
+                last.repeats.acknowledged_excess = None;
+            }
         }
         self.told = None;
     }
@@ -200,6 +271,7 @@ impl Watched {
         };
         let margin = self.limit.margin;
         let mut values: Values = vec![("value".into(), value)];
+        let mut moved_by = 0.0;
         let (past, back) = match self.limit.bound {
             Bound::Below(limit) => {
                 values.push(("limit".into(), limit));
@@ -212,6 +284,7 @@ impl Watched {
             Bound::Falls { by, over } | Bound::Rises { by, over } => {
                 let falling = matches!(self.limit.bound, Bound::Falls { .. });
                 let moved = self.moved(value, over, falling, now);
+                moved_by = moved;
                 values.extend([("limit".into(), by), ("change".into(), moved)]);
                 (moved > by, moved <= by - margin)
             }
@@ -227,6 +300,17 @@ impl Watched {
             }
         };
         let at_once = std::mem::take(&mut self.changed);
+        let first = *self.first.get_or_insert(now);
+        // Restored and not past it, it is not said again. A rate cannot be judged before there are
+        // values from as long as it is taken over.
+        let restored = self.raised && alerts.restored(&identity(LIMIT, &self.limit.name));
+        let too_early = matches!(self.limit.bound, Bound::Falls { over, .. }
+            | Bound::Rises { over, .. } if now.since(first) < over);
+        if restored && too_early && !past {
+            self.past = None;
+            self.back = None;
+            return;
+        }
         self.past = past.then(|| self.past.unwrap_or(now));
         self.back = back.then(|| self.back.unwrap_or(now));
         let lasted = |since: Option<Monotonic>| {
@@ -235,8 +319,11 @@ impl Watched {
         // After new numbers, anything that is not past them ends it.
         if self.raised && (lasted(self.back) || at_once && !past) {
             self.end(alerts, now);
-        } else if self.raised || lasted(self.past) {
-            self.raise(values, alerts, now);
+        } else if (self.raised || lasted(self.past)) && !(restored && !past && self.back.is_some())
+        {
+            let excess = self.excess(compared, moved_by);
+            let since = self.past.unwrap_or(now);
+            self.raise(values, value, excess, since, alerts, now);
         }
     }
 
@@ -264,22 +351,96 @@ impl Watched {
         }
     }
 
-    fn raise(&mut self, values: Values, alerts: &mut Alerts, now: Monotonic) {
-        if self.told.is_some_and(|told| now.since(told) < VALUES_EVERY) {
+    /// Says that the value is past the limit: the count, the worst value and, of an acknowledged
+    /// alert, whether it got worse.
+    fn raise(
+        &mut self,
+        values: Values,
+        value: f64,
+        excess: f64,
+        since: Monotonic,
+        alerts: &mut Alerts,
+        now: Monotonic,
+    ) {
+        let identity = identity(LIMIT, &self.limit.name);
+        let listed = alerts.get(&identity);
+        let again = listed.is_none_or(|alert| alert.condition == Condition::Ended);
+        let acknowledged = listed.is_some_and(|alert| alert.acknowledged.is_some());
+        // One that is listed is the same however long ago it ended.
+        let before = self.last.filter(|last| {
+            listed.is_some()
+                || last
+                    .ended
+                    .is_some_and(|ended| now.since(ended) <= SAME_WITHIN)
+        });
+        let mut last = before.unwrap_or(Last {
+            id: AlertId(0),
+            repeats: Repeats {
+                times: 1,
+                last: since,
+                worst: value,
+                worst_excess: excess,
+                acknowledged_excess: None,
+            },
+            excess,
+            ended: None,
+        });
+        if again && before.is_some() {
+            last.repeats.times = last.repeats.times.saturating_add(1);
+            last.repeats.last = since;
+        }
+        if excess > last.repeats.worst_excess {
+            last.repeats.worst_excess = excess;
+            last.repeats.worst = value;
+        }
+        // What the crew last saw, which is what an acknowledgement since then took.
+        let seen = last.excess;
+        last.excess = excess;
+        let mut worse = false;
+        let mut news = again;
+        if !acknowledged {
+            last.repeats.acknowledged_excess = None;
+        } else if let Some(taken) = last.repeats.acknowledged_excess {
+            worse = excess - taken > self.limit.margin;
+            if worse {
+                last.repeats.acknowledged_excess = None;
+                news = true;
+            }
+        } else {
+            // Taken while back within the margin is taken at the limit.
+            let taken = seen.max(0.0);
+            worse = excess - taken > self.limit.margin;
+            last.repeats.acknowledged_excess = (!worse).then_some(taken);
+            news = true;
+        }
+        if !news && self.told.is_some_and(|told| now.since(told) < VALUES_EVERY) {
+            self.last = Some(last);
             return;
         }
         let raise = Raise {
-            identity: identity(LIMIT, &self.limit.name),
+            identity: identity.clone(),
             priority: self.limit.priority,
             details: Details {
                 values,
+                repeats: Some(last.repeats),
                 ..Details::default()
             },
         };
-        if alerts.raise(raise, now).is_some() {
-            self.raised = true;
-            self.told = Some(now);
+        let put = match before {
+            Some(before) => alerts.reopen(before.id, raise, now),
+            None => alerts.raise(raise, now),
+        };
+        let Some(id) = put else {
+            return;
+        };
+        if worse {
+            alerts.worsened(&identity, now);
         }
+        last.id = id;
+        last.ended = None;
+        self.last = Some(last);
+        self.raised = true;
+        self.told = Some(now);
     }
 }
 
@@ -316,12 +477,19 @@ impl Monitor {
                         watched.past = None;
                         watched.back = None;
                         watched.changed = true;
+                        if let Some(last) = &mut watched.last {
+                            last.repeats.acknowledged_excess = None;
+                            last.repeats.worst_excess = f64::NEG_INFINITY;
+                        }
                     }
                     watched.limit = limit.clone();
                     watched.told = None;
                 }
                 None => {
-                    let watched = Watched::new(limit.clone(), now);
+                    let mut watched = Watched::new(limit.clone(), now);
+                    watched.raised = alerts.restored(&identity(LIMIT, &limit.name));
+                    watched.blind = alerts.restored(&identity(BLIND, &limit.name));
+                    watched.take_up(alerts);
                     self.watched.insert(limit.name.clone(), watched);
                 }
             }
@@ -350,6 +518,25 @@ impl Monitor {
         };
         for gone in self.unread.iter().filter(|s| !unread.contains(s)) {
             alerts.end(&of(gone), now);
+        }
+        // A restored alert of a limit that is no longer there is over.
+        if !folder {
+            let gone: Vec<Identity> = alerts
+                .cell()
+                .load()
+                .iter()
+                .map(|alert| &alert.identity)
+                .filter(|identity| identity.origin == ORIGIN && alerts.restored(identity))
+                .filter(|identity| {
+                    let known = matches!(&identity.subject, Subject::Instance(name)
+                        if self.watched.contains_key(&**name));
+                    !known && !unread.contains(&identity.subject)
+                })
+                .cloned()
+                .collect();
+            for identity in gone {
+                alerts.end(&identity, now);
+            }
         }
         for new in unread.iter().filter(|s| !self.unread.contains(s)) {
             let raise = Raise {

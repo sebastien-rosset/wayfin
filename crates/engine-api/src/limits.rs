@@ -48,8 +48,9 @@ pub struct LimitSetting {
     pub priority: Priority,
     /// How long past it before the alert, in whole seconds up to 600.
     pub delay: Duration,
-    /// How far back over it ends the alert, in the value's unit.
-    pub margin: f64,
+    /// How far back over it ends the alert, in the value's unit. `None` when a limit is set is the
+    /// default for its value; a limit that is read says which.
+    pub margin: Option<f64>,
     /// Whether the absolute value is compared.
     pub magnitude: bool,
 }

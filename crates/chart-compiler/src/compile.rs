@@ -12,8 +12,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use chart::model::{Behind, Header, Staleness};
 use database::chart::{Added, ChartError, Charts, MAX_FILE, Protection, Sources};
-use engine_api::{ChartImported, ChartOutcome};
+use engine_api::{ChartImported, ChartOutcome, ChartSigning};
 
+use crate::certificate::INSTALLED;
 use crate::s57::crc::crc32;
 use crate::s57::{CatalogueEntry, Identity, MAX_BYTES, Read, Refusal, Update, Warning};
 use crate::s63::Keys;
@@ -215,8 +216,6 @@ const ARCHIVE: usize = 1 << 18;
 
 /// The signature of an S-100 catalogue, beside it.
 const CATALOGUE_SIGNATURE: &str = "CATALOG.SIGN";
-/// The certificate of the Scheme Administrator, in the data directory.
-const INSTALLED: &str = "IHO.PEM";
 
 /// A file of a cell as the catalogue lists it.
 struct Listed {
@@ -529,7 +528,7 @@ fn applied(
         }))
         .collect();
     // A base that no longer reads cannot take updates.
-    let Ok(Read { cell, warnings }) = product.read_cell(&base_plain, None, &updates) else {
+    let Ok(Read { mut cell, warnings }) = product.read_cell(&base_plain, None, &updates) else {
         return Ok(damaged);
     };
     let why = cell.header().behind.map(|behind| behind.why);
@@ -541,6 +540,14 @@ fn applied(
             warnings,
         });
     }
+    // What the stored cell was built from still counts.
+    cell.set_signing(
+        later
+            .iter()
+            .filter(|(number, _)| *number <= to)
+            .map(|(_, listed)| signing_of(product, listed))
+            .fold(stored.signing, together),
+    );
     for (number, bytes, _) in new {
         let listed = later.iter().find(|(one, _)| *one == number);
         let held = listed.and_then(|(_, listed)| listed.opened.as_ref());
@@ -683,6 +690,13 @@ fn compile_cell(
     let mut done = compile_listed(charts, root, name, files, keys)?;
     if matches!(done.outcome, Outcome::Added | Outcome::Replaced) {
         done.warnings.extend(signed(files));
+        // Updates that are verified do not make the cell they were applied to so.
+        let unverified = charts
+            .header(&done.name)?
+            .is_some_and(|header| header.signing == ChartSigning::Unverified);
+        if unverified && !done.warnings.contains(&Warning::Unverified) {
+            done.warnings.push(Warning::Unverified);
+        }
     }
     // The removal is not passed over in silence when nothing took the cell's place.
     Ok(
@@ -762,6 +776,27 @@ fn signers(
     Ok((signers, expired))
 }
 
+/// What one listed file says of who signed its cell: an S-101 file and one of a protected cell
+/// (S-63) are signed, an S-57 file is not.
+fn signing_of(product: Product, listed: &Listed) -> ChartSigning {
+    if product == Product::S57 && listed.opened.is_none() {
+        ChartSigning::NotSigned
+    } else if listed.judged.unverified {
+        ChartSigning::Unverified
+    } else {
+        ChartSigning::Verified
+    }
+}
+
+/// That of a cell built from files of both: only files that agree keep what they say.
+fn together(one: ChartSigning, other: ChartSigning) -> ChartSigning {
+    if one == other {
+        one
+    } else {
+        ChartSigning::Unverified
+    }
+}
+
 /// What becomes of a cell from the files the set has of it.
 fn compile_listed(
     charts: &mut Charts,
@@ -803,7 +838,15 @@ fn compile_listed(
         })
         .collect();
     match files.product.read_cell(&bytes, base.checksum, &updates) {
-        Ok(Read { cell, warnings }) => {
+        Ok(Read { mut cell, warnings }) => {
+            let reached = cell.header().update;
+            cell.set_signing(
+                files
+                    .updates
+                    .range(..=reached)
+                    .map(|(_, listed)| signing_of(files.product, listed))
+                    .fold(signing_of(files.product, base), together),
+            );
             let header = cell.header();
             let (name, mut behind) = (header.name.clone(), header.behind);
             if files.product == Product::S57 && named_as_s101(&name) {
