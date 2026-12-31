@@ -222,3 +222,29 @@ function savedPagesAreReadBack(logger as Test.Logger) as Boolean {
     Storage.setValue("pages", before);
     return read.size() == 2 && read[1]["k"] == KIND_NEXT;
 }
+
+// SPEC-0235, criterion 10: a value from a replayed log is marked, until a live one takes its place
+// or it is gone.
+(:test)
+function aReplayedValueIsMarked(logger as Test.Logger) as Boolean {
+    var data = new BoatData();
+    data.take([3, 6, 100, 0, 0]b, 1000);
+    var marked = data.replayed(1500) && data.get(SOG, 1500) != null;
+    var gone = !data.replayed(1000 + STALE);
+    data.take([1, 6, 100, 0, 0]b, 2000);
+    return marked && gone && !data.replayed(2000);
+}
+
+// SPEC-0235, criterion 10: a trend never draws replayed and live points in one line.
+(:test)
+function aTrendDoesNotMixReplayedAndLive(logger as Test.Logger) as Boolean {
+    var data = new BoatData();
+    var trends = new Trends();
+    var numbers = [SOG] as Array<Number>;
+    data.take([3, 6, 100, 0, 0]b, 0);
+    trends.sample(data, numbers, 0);
+    var marked = trends.replayed();
+    data.take([1, 6, 100, 0, 0]b, TREND_EVERY);
+    trends.sample(data, numbers, TREND_EVERY);
+    return marked && !trends.replayed() && trends.line(SOG, 10).size() == 1;
+}
