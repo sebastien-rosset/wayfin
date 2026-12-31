@@ -14,12 +14,12 @@ use ingest::grib::{self, Quantity, Statistic};
 mod dwd;
 pub(crate) mod ecmwf;
 mod hrrr;
-mod line;
+pub(crate) mod line;
 mod meteofrance;
 mod nomads;
 mod saildocs;
 #[cfg(test)]
-mod testing;
+pub(crate) mod testing;
 
 #[derive(Debug)]
 pub(crate) struct Forecasts {

@@ -8,7 +8,7 @@ use crate::download::{self, Failed};
 /// How long before the second and the third try, in pauses.
 const WAITS: [u32; 2] = [2, 8];
 
-pub(super) struct Line<'a> {
+pub(crate) struct Line<'a> {
     agent: ureq::Agent,
     pause: Duration,
     /// Answers done and to come, as the caller is told.

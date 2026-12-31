@@ -43,6 +43,7 @@ mod reference;
 mod replay;
 mod routing_profiles;
 mod signal_k;
+mod tides;
 mod track_log;
 mod values;
 mod watches;
@@ -51,6 +52,7 @@ use std::path::{Path, PathBuf};
 
 use engine_api::{
     ForecastChange, ForecastError, ForecastRead, LibraryChange, LibraryError, LibraryRead,
+    TideChange, TideError, TideRead,
 };
 
 pub use handle::{ClientSafety, Handle, start};
@@ -78,6 +80,24 @@ pub fn forecasts(
     data: &Path,
 ) -> Result<impl ForecastRead + ForecastChange + std::fmt::Debug + use<>, ForecastError> {
     forecast::Forecasts::open(data)
+}
+
+/// The tide stations of a data directory (SPEC-0256), made when there are none. It starts no
+/// connection, and works beside an engine that runs on the same directory.
+///
+/// # Errors
+///
+/// When the store cannot be read; it is left as it is.
+pub fn tides(
+    data: &Path,
+) -> Result<impl TideRead + TideChange + std::fmt::Debug + use<>, TideError> {
+    tides::Tides::open(data)
+}
+
+/// Reads NOAA's answers about tide stations, for the fuzz target (SPEC-0256).
+#[doc(hidden)]
+pub fn fuzz_tide_documents(bytes: &[u8]) {
+    tides::noaa::fuzz(bytes);
 }
 
 /// Reads an ECMWF index, for the fuzz target (SPEC-0222).
