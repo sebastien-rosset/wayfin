@@ -1,6 +1,8 @@
 //! SPEC-0223, against packages of a small made-up grid, with the order and headers of
 //! Météo-France's.
 
+use std::collections::BTreeMap;
+
 use engine_api::{
     Amount, Area, Download, Downloaded, ForecastChange, ForecastError, ForecastModel, ForecastRead,
     Measure, Position, Product, utc_millis,
@@ -110,6 +112,21 @@ fn package(run: u32, first: u32, last: u32) -> (Vec<u8>, Vec<(usize, usize)>) {
     (bytes, at)
 }
 
+/// Where in a package the message of a kind and a forecast hour is.
+fn index_of(first: u32, last: u32, kind: usize, hour: u32) -> usize {
+    let from = |over: bool| if over { first.max(1) } else { first };
+    let before: u32 = PACKAGE[..kind]
+        .iter()
+        .map(|kind| last - from(kind.4) + 1)
+        .sum();
+    (before + hour - from(PACKAGE[kind].4)) as usize
+}
+
+/// The last message wanted of an hour: its pressure.
+fn last_wanted(first: u32, last: u32, hour: u32) -> usize {
+    index_of(first, last, 5, hour)
+}
+
 /// The group of a path of the run of 18 UTC.
 fn group(path: &str) -> Option<(u32, u32)> {
     let (_, file) =
@@ -176,10 +193,12 @@ fn arome_is_downloaded_message_by_message_and_cut_to_the_area() {
     assert_eq!(wind.run, utc_millis("2026-12-30T18:00:00Z"));
     assert_eq!((&wind.hours[..], &wind.failed), (&[0, 6, 12][..], &None));
 
-    // Every request is a range: the start of a message, or a whole message wanted. Nothing past
-    // the last message wanted is read.
+    // Every request is a range. Each start is read once, in order, up to the last message wanted,
+    // and whole messages are asked for only for u, v, pressure and gust of the hours asked.
     let asked = asked.lock().expect("log").clone();
     let mut received = 0;
+    let mut starts = BTreeMap::new();
+    let mut whole = Vec::new();
     for (_, path, range) in &asked {
         let (first, last) = group(path).expect("a package");
         let (bytes, messages) = package(18, first, last);
@@ -188,13 +207,32 @@ fn arome_is_downloaded_message_by_message_and_cut_to_the_area() {
             .iter()
             .position(|&(start, _)| start == from)
             .expect("from the start of a message");
-        let whole = to == messages[index].1;
-        assert!(whole || to == from + 255, "{path} {from}-{to}");
         received += (to.min(bytes.len() - 1) - from + 1) as u64;
-        // The last message wanted of a package is its pressure, never the field after it.
-        let hours = (last - first + 1) as usize;
-        assert!(index < messages.len() - hours, "{path} {from}-{to}");
+        if to == from + 255 {
+            starts.entry(first).or_insert_with(Vec::new).push(index);
+        } else {
+            assert_eq!(to, messages[index].1, "{path}");
+            whole.push((first, index));
+        }
     }
+    let expected: BTreeMap<u32, Vec<usize>> =
+        [(0, last_wanted(0, 6, 6)), (7, last_wanted(7, 12, 12))]
+            .into_iter()
+            .map(|(first, last)| (first, (0..=last).collect()))
+            .collect();
+    assert_eq!(starts, expected);
+    whole.sort_unstable();
+    let mut wanted = Vec::new();
+    for (first, last, hour) in [(0, 6, 0), (0, 6, 6), (7, 12, 12)] {
+        for kind in [2, 3, 4, 5] {
+            // Hour 0 has no gust.
+            if !(hour == 0 && kind == 2) {
+                wanted.push((first, index_of(first, last, kind, hour)));
+            }
+        }
+    }
+    wanted.sort_unstable();
+    assert_eq!(whole, wanted);
     assert_eq!(wind.bytes, received);
 
     let forecasts = directory.open(&source);
@@ -216,6 +254,12 @@ fn arome_is_downloaded_message_by_message_and_cut_to_the_area() {
         dataset.model.attribution(),
         Some("Source: Météo-France, Licence Ouverte 2.0")
     );
+    // Centre 84 is Météo-France's too.
+    let other = engine_api::ModelRun {
+        centre: 84,
+        ..dataset.model
+    };
+    assert_eq!(other.attribution(), dataset.model.attribution());
     let place = Position::from_degrees(48.0, -4.0).expect("a place");
     let at = utc_millis("2026-12-31T00:00:00Z").expect("a time");
     let samples = forecasts.sample(&[(place, at)]).expect("sample");
@@ -401,4 +445,67 @@ fn what_arome_cannot_do_asks_nothing() {
         );
     }
     assert_eq!(count(&asked), 0);
+}
+
+// SPEC-0223, criterion 3
+#[test]
+fn four_runs_are_tried_and_no_more() {
+    let directory = Directory::new();
+    let (source, asked) = serve_ranges(|_, _| Answer::Body(404, Vec::new()));
+    let done = run(&directory, &source);
+    let why = done.products[0].failed.clone().expect("a failure").1;
+    assert!(why.contains("404"), "{why}");
+    let runs: Vec<String> = paths(&asked)
+        .iter()
+        .map(|path| path.split('/').nth(2).expect("a run").to_owned())
+        .collect();
+    assert_eq!(
+        runs,
+        [
+            "2026-12-30T18:00:00Z",
+            "2026-12-30T15:00:00Z",
+            "2026-12-30T12:00:00Z",
+            "2026-12-30T09:00:00Z"
+        ]
+    );
+}
+
+// SPEC-0223, criterion 3
+#[test]
+fn another_run_than_asked_and_endless_or_whole_answers_are_refused() {
+    type Server = fn(&str, Option<(usize, usize)>) -> Answer;
+    let cases: [(Server, &str); 3] = [
+        // The package of hours 0 to 6 holds another run's fields.
+        (
+            |path, range| match group(path) {
+                Some((0, last)) => part(&package(15, 0, last).0, range),
+                _ => published(path, range),
+            },
+            "not the run",
+        ),
+        // Small messages that never give what is wanted.
+        (
+            |path, range| match group(path) {
+                Some((0, _)) => part(&message(18, PACKAGE[6], 0, 1.0).repeat(1_100), range),
+                _ => published(path, range),
+            },
+            "too large",
+        ),
+        // A server that ignores the range and gives the whole package.
+        (
+            |path, range| match group(path) {
+                Some((0, last)) => Answer::Body(200, package(18, 0, last).0),
+                _ => published(path, range),
+            },
+            "too large",
+        ),
+    ];
+    for (server, why) in cases {
+        let directory = Directory::new();
+        let (source, _) = serve_ranges(server);
+        let done = run(&directory, &source);
+        let failed = done.products[0].failed.clone().expect("a failure");
+        assert!(failed.1.contains(why), "{failed:?} {why}");
+        assert_eq!(directory.open(&source).datasets().expect("datasets"), []);
+    }
 }

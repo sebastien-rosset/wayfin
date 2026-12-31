@@ -302,3 +302,6 @@ fn shown(value: &Sampled) -> String {
         ),
     }
 }
+
+#[cfg(test)]
+mod tests;
