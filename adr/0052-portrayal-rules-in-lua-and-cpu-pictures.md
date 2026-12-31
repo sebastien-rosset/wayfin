@@ -2,6 +2,7 @@
 
 - **Date:** 2026-12-31
 - **Decider:** product owner
+- **Amended by:** ADR-0053 (pictures are drawn with wgpu)
 
 ## Context
 

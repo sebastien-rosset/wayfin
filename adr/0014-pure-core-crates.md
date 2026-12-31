@@ -3,6 +3,7 @@
 - **Date:** 2026-12-20; who may use the renderer changed 2026-12-23 (ADR-0003)
 - **Decider:** product owner
 - **Amends:** ADR-0003, ADR-0006, ADR-0009
+- **Amended by:** ADR-0053 (`cli` may draw with `chart-render`)
 
 ## Context
 
