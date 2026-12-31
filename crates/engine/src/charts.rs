@@ -5,18 +5,21 @@ pub(crate) mod library;
 mod tests;
 
 use route::router::Halt;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use chart::model::Header;
+use chart::portray::Sheet;
 use chart::query::{AREA_CLASSES, DEPTH_CLASSES, Stored, area_answer, depth, search_box};
 use database::chart::{ChartError, Found};
 use engine_api::{
     Area, BoatDimensions, ChartCell, ChartClass, ChartFeatures, ChartPicture, ChartPictureError,
-    ChartPictureRequest, ChartPictures, ChartQueryError, ChartRead, CheckPoint, CheckedRoute,
-    CheckedSimplifyError, DepthAnswer, Distance, MAX_CHART_FEATURES, MAX_DEPTH_RADIUS_METRES,
-    PlannedRoute, Position, ProfileEntry, ProfileRead, RasterChart, Route, RouteAnswer,
-    RouteTiming, RoutingProblem, Saved, Simplified, Simplify, Stop,
+    ChartPictureRequest, ChartPictures, ChartQueryError, ChartRead, ChartValue, CheckPoint,
+    CheckedRoute, CheckedSimplifyError, DepthAnswer, Distance, MAX_CHART_FEATURES,
+    MAX_DEPTH_RADIUS_METRES, MAX_PICTURE_CELLS, PlannedRoute, Position, ProfileEntry, ProfileRead,
+    RasterChart, Route, RouteAnswer, RouteTiming, RoutingProblem, Saved, Simplified, Simplify,
+    Stop,
 };
 use route::check::{Revision, Source};
 
@@ -103,12 +106,41 @@ impl Source for Charts {
 
 impl ChartPictures for Charts {
     fn draw_chart(&self, request: &ChartPictureRequest) -> Result<ChartPicture, ChartPictureError> {
-        let whole = self
-            .store
-            .whole_cell(&request.cell)
-            .map_err(|error| ChartPictureError::Store(told(error)))?
-            .ok_or_else(|| ChartPictureError::UnknownCell(request.cell.clone()))?;
-        chart::portray::draw(&stored(&whole.features), &whole.topology, request)
+        let names: BTreeSet<&str> = request.cells.iter().map(String::as_str).collect();
+        if !(1..=MAX_PICTURE_CELLS).contains(&names.len()) {
+            return Err(ChartPictureError::Size);
+        }
+        let failed = |error| ChartPictureError::Store(told(error));
+        let installed = self.store.cells().map_err(failed)?;
+        let mut cells = Vec::new();
+        for name in names {
+            let whole = self
+                .store
+                .whole_cell(name)
+                .map_err(failed)?
+                .ok_or_else(|| ChartPictureError::UnknownCell(name.to_owned()))?;
+            let header = installed.iter().find(|cell| cell.name == name);
+            let scale = header.and_then(|cell| match cell.scale {
+                ChartValue::Given(scale) => Some(scale),
+                _ => None,
+            });
+            cells.push((name, scale, whole));
+        }
+        let features: Vec<_> = cells
+            .iter()
+            .map(|(_, _, whole)| stored(&whole.features))
+            .collect();
+        let sheets: Vec<_> = cells
+            .iter()
+            .zip(&features)
+            .map(|((cell, scale, whole), features)| Sheet {
+                cell,
+                scale: *scale,
+                features,
+                topology: &whole.topology,
+            })
+            .collect();
+        chart::portray::draw_cells(&sheets, request)
     }
 }
 

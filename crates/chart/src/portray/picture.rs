@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 
 use geodesy::Position;
 
-use super::Colours;
 use super::canvas::{At, Canvas};
 use super::catalogue::{Catalogue, read_text};
 use super::host::Portrayed;
@@ -13,7 +12,8 @@ use super::instructions::{self, Draw, LineStyle, Place, Symbol};
 use super::linestyles::{self, Style};
 use super::placement::{self, Anchor};
 use super::symbols::{self, Part};
-use crate::model::Group;
+use super::{Colours, Sheet};
+use crate::model::{Class, Group, Value};
 use crate::pieces::{EdgeRef, Point, Shape, Topology};
 use crate::query::Stored;
 use engine_api::{Area, ChartPicture, ChartPictureError, MAX_PICTURE_PIXELS, MIN_PICTURE_PIXELS};
@@ -382,6 +382,12 @@ fn paint(
     drawn
 }
 
+/// The files of the catalogue that drawing reads.
+struct Catalogued {
+    symbols: Files<Vec<Part>>,
+    styles: Files<Style>,
+}
+
 /// Draws one instruction on one feature. Says whether there was anything to draw it on.
 fn draw_one(
     picture: &mut Canvas,
@@ -440,23 +446,80 @@ fn place(draw: &Draw) -> Place {
 }
 
 pub(super) fn draw(
-    features: &[Stored<'_>],
-    topology: &Topology,
+    sheets: &[Sheet<'_>],
     frame: &Frame,
-    portrayed: &Portrayed,
+    portrayed: &[Portrayed],
     catalogue: &Catalogue,
 ) -> Result<ChartPicture, ChartPictureError> {
     let colours = &catalogue.colours;
-    let mut symbols = Files::new(&catalogue.symbols, "svg", symbols::read);
-    let mut styles = Files::new(&catalogue.line_styles, "xml", linestyles::read);
-    let no_data = colours.0.get(NO_DATA).ok_or_else(|| {
+    let mut files = Catalogued {
+        symbols: Files::new(&catalogue.symbols, "svg", symbols::read),
+        styles: Files::new(&catalogue.line_styles, "xml", linestyles::read),
+    };
+    let no_data = *colours.0.get(NO_DATA).ok_or_else(|| {
         ChartPictureError::Catalogue("the palette has no colour for no data".to_owned())
     })?;
-    let mut picture = Canvas::new(frame.width, frame.height, *no_data);
+    let mut picture = Canvas::new(frame.width, frame.height, no_data);
 
     let mut left_out = BTreeMap::<String, usize>::new();
-    let mut draws = Vec::new();
+    let (mut features_drawn, mut rules_failed) = (0, 0);
+    for (at, (sheet, portrayed)) in sheets.iter().zip(portrayed).enumerate() {
+        // Nothing of a less detailed cell is left where this one covers.
+        if at > 0 {
+            clear(&mut picture, frame, sheet.features, no_data);
+        }
+        features_drawn += draw_sheet(
+            &mut picture,
+            frame,
+            sheet,
+            portrayed,
+            &mut files,
+            colours,
+            &mut left_out,
+        );
+        rules_failed += portrayed.failed;
+    }
+
+    let png = picture
+        .png()
+        .map_err(|why| ChartPictureError::Catalogue(why.to_string()))?;
+    Ok(ChartPicture {
+        png,
+        width: frame.width,
+        height: frame.height,
+        features_drawn,
+        rules_failed,
+        left_out,
+    })
+}
+
+/// Clears the places that a cell says it covers.
+fn clear(picture: &mut Canvas, frame: &Frame, features: &[Stored<'_>], colour: [u8; 3]) {
+    let covered = features.iter().filter(|feature| {
+        feature.class == Class::Coverage
+            && feature.record.values.coverage_category == Value::Given(1)
+    });
+    for piece in covered.flat_map(|feature| feature.pieces) {
+        if let Shape::Area(rings) = &piece.shape {
+            let rings: Vec<_> = rings.iter().map(|ring| frame.line(ring)).collect();
+            picture.fill(&rings, colour, 1.0);
+        }
+    }
+}
+
+/// Draws one cell, and says how many of its features have something in the picture.
+fn draw_sheet(
+    picture: &mut Canvas,
+    frame: &Frame,
+    sheet: &Sheet<'_>,
+    portrayed: &Portrayed,
+    files: &mut Catalogued,
+    colours: &Colours,
+    left_out: &mut BTreeMap<String, usize>,
+) -> usize {
+    let (features, topology) = (sheet.features, sheet.topology);
     let scale = frame.denominator();
+    let mut draws = Vec::new();
     for (at, instructions) in portrayed.instructions.iter().enumerate() {
         let Some(instructions) = instructions else {
             continue;
@@ -492,23 +555,23 @@ pub(super) fn draw(
         };
         let done = match draw {
             Draw::Symbol(_, symbol) => {
-                let Some(parts) = symbols.get(&symbol.name) else {
+                let Some(parts) = files.symbols.get(&symbol.name) else {
                     *left_out.entry("PointInstruction".to_owned()).or_default() += 1;
                     continue;
                 };
-                stamp(&mut picture, frame, feature, symbol, parts, colours)
+                stamp(picture, frame, feature, symbol, parts, colours)
             }
             Draw::Styled(_, name, named) => {
                 let along = lines(feature, topology, named);
-                let done = styles
-                    .get(name)
-                    .map(|style| styled(&mut picture, frame, &along, style, &mut symbols, colours));
+                let done = files.styles.get(name).map(|style| {
+                    styled(picture, frame, &along, style, &mut files.symbols, colours)
+                });
                 if done.is_none_or(|(_, lacking)| lacking) {
                     *left_out.entry("LineInstruction".to_owned()).or_default() += 1;
                 }
                 done.is_some_and(|(drawn, _)| drawn)
             }
-            _ => draw_one(&mut picture, frame, feature, draw, topology, colours),
+            _ => draw_one(picture, frame, feature, draw, topology, colours),
         };
         if done {
             drawn[*at] = true;
@@ -523,17 +586,7 @@ pub(super) fn draw(
         }
     }
 
-    let png = picture
-        .png()
-        .map_err(|why| ChartPictureError::Catalogue(why.to_string()))?;
-    Ok(ChartPicture {
-        png,
-        width: frame.width,
-        height: frame.height,
-        features_drawn: drawn.iter().filter(|&&drawn| drawn).count(),
-        rules_failed: portrayed.failed,
-        left_out,
-    })
+    drawn.iter().filter(|&&drawn| drawn).count()
 }
 
 #[cfg(test)]

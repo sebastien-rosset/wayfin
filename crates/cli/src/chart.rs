@@ -1,4 +1,4 @@
-//! `chart draw`: a picture of an installed cell (SPEC-0270).
+//! `chart draw`: a picture of installed cells (SPEC-0270, SPEC-0276).
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -21,7 +21,9 @@ pub fn request(rest: &[OsString]) -> Option<Request> {
     if draw != "draw" {
         return None;
     }
-    let mut picture = ChartPictureRequest::new(cell.to_str()?, catalogue);
+    let mut cells = cell.to_str()?.split(',');
+    let mut picture = ChartPictureRequest::new(cells.next()?, catalogue);
+    picture.cells.extend(cells.map(str::to_owned));
     let mut options = options.iter().map(|option| option.to_str());
     let number = |text: Option<Option<&str>>| {
         text??

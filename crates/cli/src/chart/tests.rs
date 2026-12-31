@@ -22,7 +22,7 @@ fn every_option_is_read() {
     )
     .unwrap();
     let picture = read.picture;
-    assert_eq!(picture.cell, "US5");
+    assert_eq!(picture.cells, ["US5"]);
     assert_eq!(picture.catalogue.as_os_str(), "rules");
     assert_eq!(read.to.as_os_str(), "out.png");
     let area = picture.area.unwrap();
@@ -71,4 +71,11 @@ fn a_cell_that_is_not_installed_is_said_and_nothing_is_written() {
     assert!(why.contains("NONE"), "{why}");
     assert!(!out.exists());
     std::fs::remove_dir_all(data).unwrap();
+}
+
+/// SPEC-0276, criterion 6.
+#[test]
+fn cells_are_named_with_commas_between_them() {
+    let read = of("draw US5A,US5B rules out.png").unwrap();
+    assert_eq!(read.picture.cells, ["US5A", "US5B"]);
 }

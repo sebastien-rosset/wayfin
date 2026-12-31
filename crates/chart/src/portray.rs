@@ -43,6 +43,19 @@ pub fn fuzz_portray(bytes: &[u8]) {
     let _ = linestyles::read(&text);
 }
 
+/// One cell to draw.
+#[derive(Debug, Clone, Copy)]
+pub struct Sheet<'a> {
+    /// Its name.
+    pub cell: &'a str,
+    /// The denominator of its compilation scale, when it says it.
+    pub scale: Option<u32>,
+    /// Its features, as the store gives them.
+    pub features: &'a [Stored<'a>],
+    /// The edges they share.
+    pub topology: &'a Topology,
+}
+
 /// Draws the features of one cell, as the store gives them, with the edges they share.
 ///
 /// # Errors
@@ -53,10 +66,41 @@ pub fn draw(
     topology: &Topology,
     request: &ChartPictureRequest,
 ) -> Result<ChartPicture, ChartPictureError> {
+    let sheet = Sheet {
+        cell: request.cells.first().map_or("", String::as_str),
+        scale: None,
+        features,
+        topology,
+    };
+    draw_cells(&[sheet], request)
+}
+
+/// Draws several cells in one picture, the most detailed over the others (SPEC-0276).
+///
+/// # Errors
+///
+/// As for [`draw`].
+pub fn draw_cells(
+    sheets: &[Sheet<'_>],
+    request: &ChartPictureRequest,
+) -> Result<ChartPicture, ChartPictureError> {
+    let mut sheets = sheets.to_vec();
+    // The least detailed first: the larger the denominator, the less detail.
+    sheets.sort_by_key(|sheet| {
+        let scale = sheet.scale.unwrap_or(u32::MAX);
+        (std::cmp::Reverse(scale), sheet.cell)
+    });
+    let all: Vec<Stored<'_>> = sheets
+        .iter()
+        .flat_map(|sheet| sheet.features.iter().copied())
+        .collect();
     // Before the rules run: a request that cannot be drawn costs nothing.
-    let frame = picture::Frame::new(features, request.area.as_ref(), request.width)?;
+    let frame = picture::Frame::new(&all, request.area.as_ref(), request.width)?;
     let catalogue = catalogue::Catalogue::open(&request.catalogue, request.palette)
         .map_err(ChartPictureError::Catalogue)?;
-    let portrayed = host::portray(features, topology, &catalogue, request)?;
-    picture::draw(features, topology, &frame, &portrayed, &catalogue)
+    let portrayed = sheets
+        .iter()
+        .map(|sheet| host::portray(sheet.features, sheet.topology, &catalogue, request))
+        .collect::<Result<Vec<_>, _>>()?;
+    picture::draw(&sheets, &frame, &portrayed, &catalogue)
 }
