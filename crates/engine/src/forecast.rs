@@ -11,7 +11,10 @@ use envstore::grid::Grid;
 use envstore::sample::Component;
 use ingest::grib::{self, Quantity};
 
+mod ecmwf;
 mod nomads;
+#[cfg(test)]
+mod testing;
 
 #[derive(Debug)]
 pub(crate) struct Forecasts {

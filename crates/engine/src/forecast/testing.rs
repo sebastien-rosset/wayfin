@@ -1,0 +1,115 @@
+//! A local server and a data directory for the tests of downloads.
+
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use engine_api::utc_millis;
+
+use super::Forecasts;
+use super::nomads::Source;
+
+/// What the server does with a request.
+pub(super) enum Answer {
+    Body(u16, Vec<u8>),
+    /// Says it has this many bytes, sends the others, and closes.
+    CutOff(usize, Vec<u8>),
+}
+
+/// The requests in the order they came: when, the path, and the bytes asked for if not all.
+pub(super) type Asked = Arc<Mutex<Vec<(Instant, String, Option<(usize, usize)>)>>>;
+
+/// A server that answers as `answer` says from a path and the first and last byte asked for.
+pub(super) fn serve_ranges(
+    answer: impl Fn(&str, Option<(usize, usize)>) -> Answer + Send + 'static,
+) -> (Source, Asked) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let address = listener.local_addr().expect("address");
+    let asked: Asked = Arc::default();
+    let log = Arc::clone(&asked);
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { break };
+            let mut request = [0; 4096];
+            let read = stream.read(&mut request).unwrap_or(0);
+            let text = String::from_utf8_lossy(&request[..read]).to_lowercase();
+            let original = String::from_utf8_lossy(&request[..read]).into_owned();
+            let path = original
+                .split_whitespace()
+                .nth(1)
+                .unwrap_or_default()
+                .to_owned();
+            let range = text
+                .lines()
+                .find_map(|line| line.strip_prefix("range: bytes="))
+                .and_then(|range| range.trim().split_once('-'))
+                .and_then(|(first, last)| Some((first.parse().ok()?, last.parse().ok()?)));
+            log.lock()
+                .expect("log")
+                .push((Instant::now(), path.clone(), range));
+            let (status, length, body) = match answer(&path, range) {
+                Answer::Body(status, body) => (status, body.len(), body),
+                Answer::CutOff(length, body) => (200, length, body),
+            };
+            let head = format!(
+                "HTTP/1.1 {status} X\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n"
+            );
+            // A client may hang up on an answer that is too large.
+            let _ = stream
+                .write_all(head.as_bytes())
+                .and_then(|()| stream.write_all(&body));
+        }
+    });
+    let base = format!("http://{address}");
+    let source = Source {
+        address: base.clone(),
+        ecmwf: base,
+        https_only: false,
+        pause: Duration::ZERO,
+        now: || utc_millis("2026-12-30T20:00:00Z").expect("a time"),
+    };
+    (source, asked)
+}
+
+/// The same, for a server that is only asked for whole files.
+pub(super) fn serve(answer: impl Fn(&str) -> Answer + Send + 'static) -> (Source, Asked) {
+    serve_ranges(move |path, _| answer(path))
+}
+
+pub(super) fn paths(asked: &Asked) -> Vec<String> {
+    let asked = asked.lock().expect("log");
+    asked.iter().map(|(_, path, _)| path.clone()).collect()
+}
+
+/// A data directory of its own, removed when dropped.
+pub(super) struct Directory(PathBuf);
+
+impl Directory {
+    pub(super) fn new() -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let name = format!(
+            "forecast-download-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        );
+        let path = std::env::temp_dir().join(name);
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).expect("directory");
+        Self(path)
+    }
+
+    pub(super) fn open(&self, source: &Source) -> Forecasts {
+        let mut forecasts = Forecasts::open(&self.0).expect("open");
+        forecasts.source = source.clone();
+        forecasts
+    }
+}
+
+impl Drop for Directory {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
