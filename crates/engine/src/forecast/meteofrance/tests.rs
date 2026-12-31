@@ -251,15 +251,15 @@ fn arome_is_downloaded_message_by_message_and_cut_to_the_area() {
         [Measure::Wind, Measure::Gust, Measure::Pressure]
     );
     assert_eq!(
-        dataset.model.attribution(),
+        dataset.source.attribution(),
         Some("Source: Météo-France, Licence Ouverte 2.0")
     );
     // Centre 84 is Météo-France's too.
-    let other = engine_api::ModelRun {
-        centre: 84,
-        ..dataset.model
+    let engine_api::Source::Model(of) = &dataset.source else {
+        panic!("a model's: {:?}", dataset.source);
     };
-    assert_eq!(other.attribution(), dataset.model.attribution());
+    let other = engine_api::ModelRun { centre: 84, ..*of };
+    assert_eq!(other.attribution(), of.attribution());
     let place = Position::from_degrees(48.0, -4.0).expect("a place");
     let at = utc_millis("2026-12-31T00:00:00Z").expect("a time");
     let samples = forecasts.sample(&[(place, at)]).expect("sample");

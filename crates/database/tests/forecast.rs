@@ -12,6 +12,7 @@ use common::directory;
 use database::forecast::{FILE, Field, Forecasts};
 use engine_api::{
     Amount, DatasetId, ForecastError, ForecastQuality, ForecastSample, Measure, ModelRun, Position,
+    Source,
 };
 use envstore::grid::Grid;
 use envstore::sample::Component;
@@ -42,7 +43,7 @@ fn grid(rows: usize, columns: usize) -> Grid {
 
 fn filled(model: ModelRun, component: Component, valid: i64, value: f32) -> Field {
     Field {
-        model,
+        source: model.into(),
         component,
         valid,
         interval_start: None,
@@ -177,7 +178,7 @@ fn a_dataset_is_listed_and_named_with_its_age() {
     assert_eq!(listed.len(), 1);
     let summary = &listed[0];
     assert_eq!(done.datasets, [summary.id]);
-    assert_eq!(summary.model, MODEL);
+    assert_eq!(summary.source, MODEL.into());
     assert_eq!(summary.measures, [Measure::Wind, Measure::Pressure]);
     assert_eq!((summary.first, summary.last), (T, T + HOUR));
     assert_eq!(
@@ -193,8 +194,8 @@ fn a_dataset_is_listed_and_named_with_its_age() {
     for (now, age) in [(RUN + 7 * HOUR, 7 * HOUR), (RUN - HOUR, -HOUR)] {
         let all = store.sample(&[(at(10.0, 20.0), T)], now).expect("sample");
         assert_eq!(
-            (all[0][0].dataset, all[0][0].model, all[0][0].age),
-            (summary.id, MODEL, age)
+            (all[0][0].dataset, all[0][0].source.clone(), all[0][0].age),
+            (summary.id, MODEL.into(), age)
         );
     }
 }
@@ -270,13 +271,16 @@ fn each_run_model_and_member_answers_for_itself() {
         );
     }
     let listed = store.datasets().expect("list");
-    assert_eq!(listed.iter().map(|d| d.model).collect::<Vec<_>>(), models);
+    assert_eq!(
+        listed.iter().map(|d| d.source.clone()).collect::<Vec<_>>(),
+        models.map(Source::Model)
+    );
     let answers = sampled(&store, 10.0, 20.0, T);
     assert_eq!(answers.len(), models.len());
     for (value, model) in models.into_iter().enumerate() {
         let answer = answers
             .iter()
-            .find(|a| a.model == model)
+            .find(|a| a.source == model.into())
             .expect("its answer");
         assert_eq!(
             answer.values[0].amount,
@@ -525,7 +529,11 @@ fn ids_follow_one_another_however_often_a_dataset_is_added_to() {
         add(&mut store, vec![pressure(1.0)]);
     }
     let mut other = pressure(1.0);
-    other.model.process = 11;
+    other.source = ModelRun {
+        process: 11,
+        ..MODEL
+    }
+    .into();
     add(&mut store, vec![other]);
     let ids: Vec<_> = store
         .datasets()

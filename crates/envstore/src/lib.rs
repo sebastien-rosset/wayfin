@@ -4,5 +4,6 @@
 //! area x time x parameter tiles, sampled through one `sample(dataset, place, time)` interface.
 
 pub mod chunk;
+pub mod field;
 pub mod grid;
 pub mod sample;

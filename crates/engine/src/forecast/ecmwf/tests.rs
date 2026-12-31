@@ -171,7 +171,7 @@ fn ifs_is_downloaded_by_byte_range_and_cut_to_the_area() {
         }
         assert_eq!(dataset.first, twelve());
         assert_eq!(
-            dataset.model.attribution(),
+            dataset.source.attribution(),
             Some("Contains ECMWF open data (www.ecmwf.int), CC BY 4.0")
         );
     }

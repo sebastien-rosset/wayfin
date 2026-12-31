@@ -24,3 +24,4 @@ serde_json.workspace = true
 [dev-dependencies]
 proptest.workspace = true
 rusqlite.workspace = true
+s100-grid.workspace = true

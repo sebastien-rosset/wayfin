@@ -5,7 +5,7 @@ use std::path::Path;
 use database::forecast::{Field, Forecasts as Store};
 use engine_api::{
     Area, DatasetId, DatasetSummary, Download, Downloaded, EmailRequest, ForecastChange,
-    ForecastError, ForecastRead, ForecastSample, Imported, Measure, ModelRun, Position,
+    ForecastError, ForecastRead, ForecastSample, Imported, Measure, ModelRun, Position, Source,
 };
 use envstore::grid::Grid;
 use envstore::sample::Component;
@@ -170,12 +170,12 @@ fn stored(field: grib::Field) -> Field {
     };
     let grid = field.grid;
     Field {
-        model: ModelRun {
+        source: Source::Model(ModelRun {
             centre: field.identity.centre,
             process: model_of(field.identity.centre, field.identity.process),
             run: millis(field.identity.run),
             member: field.identity.member,
-        },
+        }),
         component,
         valid: millis(field.valid),
         interval_start: field.interval_start.map(millis),

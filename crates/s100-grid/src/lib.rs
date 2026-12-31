@@ -8,7 +8,10 @@ use std::fmt;
 use hdf5_pure::{Datatype, DatatypeByteOrder, File, FloatingPointType, Group};
 
 mod attributes;
+mod fields;
 mod time;
+
+pub use fields::Fields;
 
 use attributes::{integer, number, text};
 
