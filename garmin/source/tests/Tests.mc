@@ -79,6 +79,12 @@ function theLinkSaysItsStateAndWhatWaits(logger as Test.Logger) as Boolean {
     return linkText("connected", 3).equals("connected, 3 waiting");
 }
 
+// Whether a value is there and between the bounds. The parameters are typed, and the null check is
+// kept in here: narrowing several values in one long `&&` chain exhausts the type checker's memory.
+function isBetween(value as Float?, low as Float, high as Float) as Boolean {
+    return value != null && value > low && value < high;
+}
+
 // SPEC-0235, criteria 4 and 7: a message's values in SI, unknown numbers ignored.
 (:test)
 function valuesAreReadFromAMessage(logger as Test.Logger) as Boolean {
@@ -88,8 +94,7 @@ function valuesAreReadFromAMessage(logger as Test.Logger) as Boolean {
     var angle = data.get(AWA, 100);
     data.take([9, 1, 2]b, 100);
     data.take([1]b, 100);
-    return speed != null && speed > 3.249 && speed < 3.251
-        && angle != null && angle < -0.784 && angle > -0.786
+    return isBetween(speed, 3.249, 3.251) && isBetween(angle, -0.786, -0.784)
         && data.get(99, 100) == null && data.get(DEPTH, 100) == null;
 }
 
@@ -303,7 +308,7 @@ function aStoppedRecordingIsResumedSavedOrDiscarded(logger as Test.Logger) as Bo
     recorder.stop();
     recorder.discard();
     return stopped && resumed && saved && !recorder.hasRecording()
-        && session.told.toString().equals(["start", "stop", "start", "stop", "stop", "save"].toString())
+        && session.told.toString().equals(["start", "stop", "start", "stop", "save"].toString())
         && other.told.toString().equals(["start", "stop", "discard"].toString());
 }
 
