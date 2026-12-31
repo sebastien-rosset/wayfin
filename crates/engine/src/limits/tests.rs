@@ -17,7 +17,7 @@ fn a_limit_with_its_defaults() {
     assert_eq!(limit.bound, Bound::Below(3.0));
     assert_eq!(limit.priority, Priority::Alarm);
     assert_eq!(limit.delay, Duration::from_secs(5));
-    assert_eq!((limit.margin, limit.magnitude), (0.0, false));
+    assert_eq!((limit.margin, limit.magnitude), (0.3, false));
 }
 
 // Criterion 7.
@@ -123,4 +123,60 @@ fn a_rate_or_a_sector_that_cannot_be_watched_is_named() {
 fn a_margin_as_large_as_the_fall_is_read() {
     let text = "schema = 1\npath = \"a.b\"\nfalls = 1\nover = 60\nmargin = 1\n";
     assert!(read("a", text).is_ok(), "{:?}", read("a", text));
+}
+
+// SPEC-0110, criterion 20.
+#[test]
+fn a_limit_without_a_margin_has_one_for_its_value() {
+    let near = |fields: &str, want: f64| {
+        let got = read("x", &format!("schema = 1\n{fields}"))
+            .unwrap_or_else(|wrong| panic!("{fields}: {wrong:?}"))
+            .margin;
+        assert!((got - want).abs() < 1e-9, "{fields}: {got}");
+    };
+    near("path = \"environment.depth.belowKeel\"\nbelow = 3.7\n", 0.3);
+    near(
+        "path = \"environment.wind.speedApparent\"\nabove = 12\n",
+        2.0 * 1852.0 / 3600.0,
+    );
+    near(
+        "path = \"electrical.batteries.house.voltage\"\nbelow = 12\n",
+        0.6,
+    );
+    near("path = \"a.b\"\nbelow = -20\n", 1.0);
+    near(
+        "path = \"environment.wind.angleApparent\"\nbelow = 0.5\n",
+        5f64.to_radians(),
+    );
+    near(
+        "path = \"navigation.headingTrue\"\nfrom = 1\nto = 2\n",
+        5f64.to_radians(),
+    );
+    // At most a quarter of the arc, so that a value can be back inside by it.
+    near(
+        "path = \"navigation.headingTrue\"\nfrom = 1\nto = 1.1\n",
+        0.025,
+    );
+    // Not a share of a number that is counted from far below it.
+    near(
+        "path = \"environment.outside.temperature\"\nbelow = 275\n",
+        2.0,
+    );
+    near(
+        "path = \"propulsion.main.coolantTemperature\"\nabove = 363\n",
+        2.0,
+    );
+    near(
+        "path = \"environment.outside.pressure\"\nbelow = 100000\n",
+        100.0,
+    );
+    near("path = \"a.b\"\nfalls = 400\nover = 60\n", 20.0);
+    near(
+        "path = \"navigation.courseRhumbline.crossTrackError\"\nabove = 100\n",
+        5.0,
+    );
+    near(
+        "path = \"environment.depth.belowKeel\"\nbelow = 3\nmargin = 0\n",
+        0.0,
+    );
 }

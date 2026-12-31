@@ -44,6 +44,7 @@ fn stopped() -> Handle {
         // Nobody takes what is asked.
         asks: std::sync::mpsc::channel().0,
         origin: Instant::now(),
+        base: Duration::ZERO,
         shared: Arc::new(Mutex::new(shared)),
         zones: local_time::Zones::load(&std::env::temp_dir().join("no-such-directory")).0,
         magnetic: magnetic::Store::load(&std::env::temp_dir().join("no-such-directory")).0,
@@ -68,7 +69,7 @@ fn an_engine_that_stopped_is_failed_not_finished_and_shows_no_connection_as_up()
         bound: engine_api::LimitBound::Below(3.0),
         priority: engine_api::Priority::Alarm,
         delay: std::time::Duration::ZERO,
-        margin: 0.0,
+        margin: Some(0.0),
         magnitude: false,
     });
     assert!(engine.limits().is_empty());

@@ -6,9 +6,10 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use chart::report::{Line, write};
+use chart_compiler::certificate::{install_certificate, installed_certificate};
 use chart_compiler::compile::{CompileError, Report, compile, compile_each, imported};
 use chart_compiler::s63::{add_permits, permits, user_permit};
-use engine_api::PermitError;
+use engine_api::{CertificateError, PermitError};
 
 const USAGE: &str =
     "usage: chart-compiler compile [--report] <exchange set folder> <data directory>
@@ -22,6 +23,9 @@ fn main() -> ExitCode {
     let report = args.get(1).is_some_and(|arg| arg == "--report");
     if report {
         args.remove(1);
+    }
+    if let Some(done) = certificate_command(&args) {
+        return done;
     }
     if let Some(done) = permit_command(&args) {
         return done;
@@ -82,6 +86,30 @@ fn permit_command(args: &[OsString]) -> Option<ExitCode> {
         }
         Err(PermitError::Credentials(why)) => say(&Line::Credentials(why)),
         Err(PermitError::NotAPermitFile(why)) => say(&Line::NotAPermitFile(why)),
+        Err(error) => say(&Line::Store(error.to_string())),
+    }
+    Some(ExitCode::SUCCESS)
+}
+
+/// The commands about the certificate (SPEC-0213), answered in the lines of a report; none if
+/// the arguments are not one.
+fn certificate_command(args: &[OsString]) -> Option<ExitCode> {
+    let answer = match args {
+        [command, data] if command == "certificate" => installed_certificate(Path::new(data)),
+        [command, file, data] if command == "install-certificate" => {
+            install_certificate(Path::new(file), Path::new(data)).map(Some)
+        }
+        _ => return None,
+    };
+    match answer {
+        Ok(certificate) => {
+            if let Some(certificate) = certificate {
+                say(&Line::Certificate(certificate));
+            }
+            say(&Line::Done);
+        }
+        Err(CertificateError::NotACertificate(why)) => say(&Line::NotACertificate(why)),
+        Err(CertificateError::Store(why)) => say(&Line::Store(why)),
         Err(error) => say(&Line::Store(error.to_string())),
     }
     Some(ExitCode::SUCCESS)

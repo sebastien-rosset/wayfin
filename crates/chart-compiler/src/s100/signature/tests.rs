@@ -178,3 +178,14 @@ fn a_signature_file_that_is_not_one_is_refused() {
     padded.push(b' ');
     assert_eq!(read_standalone(&padded), Err(Refusal::TooLarge));
 }
+
+#[test]
+fn only_a_p384_key_checks_s100_signatures() {
+    // Criterion 10. A point on P-256 is uncompressed too, and shorter.
+    let mut read = installed(&certify("root", None, true, 40).der).unwrap();
+    assert!(read.checks_s100());
+    for (first, length) in [(4, 65), (3, P384_POINT)] {
+        read.key = vec![first; length].into();
+        assert!(!read.checks_s100(), "{first} {length}");
+    }
+}
