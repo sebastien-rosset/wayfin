@@ -110,3 +110,10 @@ opt-level = 2
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+# For the nightly mutation run (mise.toml). Every mutant runs the package's tests, which optimised
+# take a quarter of the time; debug assertions and overflow checks stay on.
+[profile.mutants]
+inherits = "test"
+opt-level = 1
+debug = "none"
