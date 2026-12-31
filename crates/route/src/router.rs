@@ -442,6 +442,32 @@ pub(crate) fn area_within(start: Position, goal: Position, times: f64, span: f64
     })
 }
 
+/// `area` widened to hold `through` with [`LEAST_BEYOND`] about it, or as it is where that would
+/// make it wider than [`SPAN`].
+fn holding(area: Area, through: &[Position], times: f64) -> Area {
+    let turned = |longitude: f64| longitude - 360.0 * (longitude / 360.0).round();
+    let mut held = area;
+    let mut wide = (area.east - area.west).rem_euclid(360.0);
+    let up = LEAST_BEYOND * times / DEGREE;
+    for place in through {
+        let latitude = place.latitude_degrees();
+        let across = up / latitude.to_radians().cos().max(0.1);
+        held.south = held.south.min(latitude - up).max(-89.9);
+        held.north = held.north.max(latitude + up).min(89.9);
+        // East of the west side, going east.
+        let east = turned(place.longitude_degrees() - held.west);
+        let west_of = (across - east).max(0.0);
+        let east_of = (east + across - wide).max(0.0);
+        held.west = turned(held.west - west_of);
+        wide += west_of + east_of;
+        held.east = turned(held.west + wide);
+    }
+    if held.north - held.south > SPAN || wide > SPAN {
+        return area;
+    }
+    held
+}
+
 /// Finds a route.
 ///
 /// # Errors
@@ -456,9 +482,32 @@ pub fn solve(
     solve_walled(problem, &Walls::default(), source, kept, halted)
 }
 
+/// [`solve`], looking also where the way through `through` goes, which may be further out than
+/// the two ends alone would have the router look (SPEC-0233).
+pub(crate) fn solve_through(
+    problem: &Problem,
+    through: &[Position],
+    source: &dyn Source,
+    kept: &Kept,
+    halted: &Halted<'_>,
+) -> Result<Solved, ChartQueryError> {
+    search(problem, through, &Walls::default(), source, kept, halted)
+}
+
 /// [`solve`] with no leg across what `walls` closes.
 pub(crate) fn solve_walled(
     problem: &Problem,
+    walls: &Walls,
+    source: &dyn Source,
+    kept: &Kept,
+    halted: &Halted<'_>,
+) -> Result<Solved, ChartQueryError> {
+    search(problem, &[], walls, source, kept, halted)
+}
+
+fn search(
+    problem: &Problem,
+    through: &[Position],
     walls: &Walls,
     source: &dyn Source,
     kept: &Kept,
@@ -527,6 +576,7 @@ pub(crate) fn solve_walled(
         let Some(area) = area(start, goal, times) else {
             break;
         };
+        let area = holding(area, through, times);
         // The same by day and at night: the profile states it once.
         let heeded = water::Heeded {
             traffic: on_water.night.traffic_rules,

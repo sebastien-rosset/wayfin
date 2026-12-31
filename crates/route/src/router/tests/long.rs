@@ -234,3 +234,136 @@ fn a_wide_area_has_a_coarse_grid() {
     let found = crate::long::coarse(&departing(), &whole, 200.0, &with([]), &|| None).unwrap();
     assert!(found.is_ok(), "{found:?}");
 }
+
+/// Criterion 11: a long wall beside the start, open only at its far end, 13 km north, and an end
+/// just across it. The two ends alone have the router look 11 km north; the way between them,
+/// which a piece of a passage has from the coarse pass, is held by the area that is looked at.
+#[test]
+fn a_piece_that_goes_far_round_is_looked_for_along_its_way() {
+    let water = |w, s, e, n| thing("B", Class::DepthArea, square(w, s, e, n)).depth(20.0);
+    let all = || square(-25_000.0, -25_000.0, 27_000.0, 25_000.0);
+    let chart = Chart(vec![
+        thing("B", Class::Coverage, all()).values(|v| v.coverage_category = Value::Given(1)),
+        thing("B", Class::DataQuality, all()).values(|v| v.zone_of_confidence = Value::Given(1)),
+        water(-25_000.0, -25_000.0, 1_400.0, 25_000.0),
+        water(1_600.0, -25_000.0, 27_000.0, 25_000.0),
+        water(1_400.0, 13_000.0, 1_600.0, 25_000.0),
+        thing(
+            "B",
+            Class::Land,
+            square(1_400.0, -25_000.0, 1_600.0, 13_000.0),
+        ),
+    ]);
+    let problem = Problem {
+        goal: at(3_000.0, -5_000.0),
+        ..departing()
+    };
+    let kept = Kept::holding(0);
+    let straight = super::super::solve(&problem, &chart, &kept, &|| None).unwrap();
+    assert!(
+        matches!(straight, Solved::NoRoute(NoRoute::NoWay(_))),
+        "{straight:?}"
+    );
+    let way = [at(0.0, 13_500.0), at(3_000.0, 13_500.0)];
+    let solved = super::super::solve_through(&problem, &way, &chart, &kept, &|| None).unwrap();
+    let Solved::Route { check, length, .. } = solved else {
+        panic!("{solved:?}");
+    };
+    assert!(check.clear, "{check:?}");
+    assert!(length.metres() > 30_000.0, "{length:?}");
+}
+
+fn boxed(south: f64, west: f64, north: f64, east: f64) -> Area {
+    Area {
+        south,
+        west,
+        north,
+        east,
+    }
+}
+
+/// Criterion 11: what `area` is widened to for a way through `places`, at `times` the margin.
+#[track_caller]
+fn held(area: Area, places: &[(f64, f64)], times: f64, wanted: Area) {
+    let places: Vec<_> = places
+        .iter()
+        .map(|&(latitude, longitude)| Position::from_degrees(latitude, longitude).unwrap())
+        .collect();
+    let found = super::super::holding(area, &places, times);
+    for (found, wanted) in [
+        (found.south, wanted.south),
+        (found.west, wanted.west),
+        (found.north, wanted.north),
+        (found.east, wanted.east),
+    ] {
+        assert!((found - wanted).abs() < 1e-9, "{found} and not {wanted}");
+    }
+}
+
+/// Criterion 11: 3 NM is 0.05° of latitude, and at 60° north 0.1° of longitude.
+#[test]
+fn an_area_is_widened_to_hold_the_way_with_the_margin_about_it() {
+    let area = boxed(59.9, 10.0, 60.1, 10.4);
+    held(area, &[(60.0, 10.2)], 1.0, area);
+    let across = |latitude: f64| 0.05 / latitude.to_radians().cos();
+    let north = boxed(59.9, 10.0, 60.35, 10.4);
+    held(area, &[(60.3, 10.2)], 1.0, north);
+    held(
+        area,
+        &[(60.3, 10.21)],
+        2.0,
+        boxed(59.9, 10.0, 60.4, 10.21 + 2.0 * across(60.3)),
+    );
+    held(area, &[(59.7, 10.2)], 1.0, boxed(59.65, 10.0, 60.1, 10.4));
+    let east = boxed(59.9, 10.0, 60.1, 10.6 + across(60.0));
+    held(area, &[(60.0, 10.6)], 1.0, east);
+    let west = boxed(59.9, 9.8 - across(60.0), 60.1, 10.4);
+    held(area, &[(60.0, 9.8)], 1.0, west);
+    held(
+        area,
+        &[(60.0, 9.8), (60.0, 10.6)],
+        1.0,
+        boxed(59.9, 9.7, 60.1, 10.7),
+    );
+}
+
+#[test]
+fn an_area_is_widened_across_the_date_line_and_near_a_pole() {
+    let area = boxed(59.9, 179.8, 60.1, -179.8);
+    held(
+        area,
+        &[(60.0, -179.5)],
+        1.0,
+        boxed(59.9, 179.8, 60.1, -179.4),
+    );
+    held(
+        area,
+        &[(60.0, 179.5)],
+        1.0,
+        boxed(59.9, 179.4, 60.1, -179.8),
+    );
+    // Near a pole a degree of longitude is taken as no less than a tenth of one of latitude, and
+    // the area stops short of the pole.
+    held(
+        boxed(89.0, 10.0, 89.5, 12.0),
+        &[(89.88, 11.0)],
+        1.0,
+        boxed(89.0, 10.0, 89.9, 12.0),
+    );
+    held(
+        boxed(-89.5, 10.0, -89.0, 12.0),
+        &[(-89.88, 10.2)],
+        1.0,
+        boxed(-89.9, 9.7, -89.0, 12.0),
+    );
+}
+
+/// Criterion 11: an area is never made wider than the 3° of one index.
+#[test]
+fn an_area_that_the_way_would_make_too_wide_is_left_as_it_was() {
+    let area = boxed(0.0, 0.0, 1.0, 1.0);
+    held(area, &[(3.5, 0.5)], 1.0, area);
+    held(area, &[(0.5, 3.5)], 1.0, area);
+    held(area, &[(2.95, 0.5)], 1.0, boxed(-0.0, 0.0, 3.0, 1.0));
+    held(area, &[(0.0, 2.95)], 1.0, boxed(-0.05, 0.0, 1.0, 3.0));
+}
