@@ -61,11 +61,24 @@ fn jobs_are_added_listed_paused_resumed_and_cancelled() {
     done(&data, &["job", "resume", "1"]);
     assert!(done(&data, &["jobs"]).starts_with("1 waiting,"));
     let newer = [
-        "job", "add", "--replace", "1", "forecast", "47", "-124", "49", "-122", "--model", "gfs",
+        "job",
+        "add",
+        "--replace",
+        "1",
+        "forecast",
+        "47",
+        "-124",
+        "49",
+        "-122",
+        "--model",
+        "gfs",
     ];
     assert_eq!(done(&data, &newer), "job 2 added\n");
     let listed = done(&data, &["jobs"]);
-    assert_eq!(listed, "2 waiting, priority 0: gfs forecast 47 -124 49 -122\n");
+    assert_eq!(
+        listed,
+        "2 waiting, priority 0: gfs forecast 47 -124 49 -122\n"
+    );
     done(&data, &["job", "cancel", "2"]);
     assert_eq!(done(&data, &["jobs"]), "");
     let (success, text) = run(&data, &["job", "cancel", "1"]);

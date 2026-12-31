@@ -120,6 +120,14 @@ pub trait JobChange {
     /// When it repeats too often or the store fails.
     fn add(&mut self, job: &NewJob) -> Result<JobId, JobError>;
 
+    /// Removes a job and adds another in one change, so that a newer request takes its place.
+    /// The old one stops at its next request if it runs.
+    ///
+    /// # Errors
+    ///
+    /// As [`JobChange::add`], or when there is no such job; nothing is changed then.
+    fn replace(&mut self, id: JobId, job: &NewJob) -> Result<JobId, JobError>;
+
     /// Keeps a job from running, and stops it at its next request if it runs.
     ///
     /// # Errors

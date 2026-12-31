@@ -337,7 +337,10 @@ fn a_job_is_replaced_by_a_newer_one() {
     let new = queue.replace(old, &job(12)).expect("replaced");
     let kept = only(&queue);
     assert_eq!((kept.id, hours(&kept.request)), (new, 12));
-    assert!(matches!(queue.replace(old, &job(3)), Err(JobError::NotFound(_))));
+    assert!(matches!(
+        queue.replace(old, &job(3)),
+        Err(JobError::NotFound(_))
+    ));
     assert_eq!(only(&queue).id, new);
 
     let other = Mutex::new(data.open());

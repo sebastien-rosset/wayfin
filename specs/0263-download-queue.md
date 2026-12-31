@@ -50,10 +50,24 @@ forecast ...`, `job pause|resume|cancel ID` and `job run`.
 A download run as a job makes the same requests as the same download asked for directly. An engine
 with no job file looks for one once a second.
 
+## Tests
+
+| Criterion | Test (path::name) | Kind |
+| --- | --- | --- |
+| 1 | `engine/src/jobs/tests.rs::a_job_is_kept_with_its_request` | integration |
+| 2 | `engine/src/jobs/tests.rs::due_jobs_start_by_priority_then_age` | integration |
+| 3 | `engine/src/jobs/tests.rs::a_job_waits_for_its_time_and_repeats` | integration |
+| 4 | `engine/src/jobs/tests.rs::a_paused_job_is_not_run_until_resumed` | integration |
+| 5 | `engine/src/jobs/tests.rs::a_cancelled_job_is_gone_and_stops` | integration |
+| 6 | `engine/src/jobs/tests.rs::a_download_that_falls_short_is_tried_later_and_later` | integration |
+| 7 and 9 | `engine/src/jobs/tests.rs::one_runner_has_a_directory_and_stops_when_told` | integration |
+| 8 | `engine/src/jobs/tests.rs::a_job_left_running_is_taken_up` | integration |
+| 10 | `engine/src/jobs/tests.rs::a_running_engine_runs_a_due_job` | integration |
+| 11 | `cli/tests/jobs.rs::jobs_are_added_listed_paused_resumed_and_cancelled` | integration |
+| 12 | `engine/src/jobs/tests.rs::a_job_is_replaced_by_a_newer_one`, `cli/tests/jobs.rs::jobs_are_added_listed_paused_resumed_and_cancelled` | integration |
+
 ## Out of scope
 
 - Fetching only what a repeat lacks: #1135.
 - Connection classes, rules and estimated sizes: #1152.
 - Other kinds of job: #1153, #1154, #1155.
-
-Not implemented: #1151

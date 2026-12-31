@@ -205,13 +205,19 @@ impl JobRead for Queue {
     }
 }
 
+/// Whether a job may be added.
+fn checked(new: &NewJob) -> Result<(), JobError> {
+    if new.every.is_some_and(|every| every < SHORTEST_REPEAT_MS) {
+        return Err(JobError::BadRequest(
+            "it repeats more often than every 15 minutes".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
 impl JobChange for Queue {
     fn add(&mut self, new: &NewJob) -> Result<JobId, JobError> {
-        if new.every.is_some_and(|every| every < SHORTEST_REPEAT_MS) {
-            return Err(JobError::BadRequest(
-                "it repeats more often than every 15 minutes".to_owned(),
-            ));
-        }
+        checked(new)?;
         self.store
             .add(
                 &written(&new.request),
@@ -221,6 +227,21 @@ impl JobChange for Queue {
             )
             .map(JobId)
             .map_err(failed)
+    }
+
+    fn replace(&mut self, id: JobId, new: &NewJob) -> Result<JobId, JobError> {
+        checked(new)?;
+        self.store
+            .replace(
+                id.0,
+                &written(&new.request),
+                i64::from(new.priority),
+                new.not_before,
+                new.every,
+            )
+            .map_err(failed)?
+            .map(JobId)
+            .ok_or(JobError::NotFound(id))
     }
 
     fn pause(&mut self, id: JobId) -> Result<(), JobError> {
