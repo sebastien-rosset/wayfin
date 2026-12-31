@@ -1,0 +1,165 @@
+//! SPEC-0261: current and water level files in the forecast store.
+
+#![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
+
+mod common;
+
+use common::directory;
+use database::forecast::Forecasts;
+use engine_api::{
+    Amount, CurrentDepth, ForecastError, ForecastQuality, ForecastSample, Imported, Measure,
+    Position, Source, WaterProduct, WaterRun,
+};
+use s100_grid::{Dataset, Values};
+
+fn file(name: &str) -> Dataset {
+    let path = format!(
+        "{}/../s100-grid/tests/data/{name}",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    Dataset::open(std::fs::read(path).expect("test file")).expect("read")
+}
+
+fn import(store: &mut Forecasts, name: &str) -> Result<Imported, ForecastError> {
+    store.add(
+        file(name)
+            .fields()
+            .map(|field| field.map_err(|why| ForecastError::Refused(format!("{why:?}")))),
+    )
+}
+
+/// What the only dataset says at a grid point of the file, and the time in milliseconds.
+fn at_point(store: &Forecasts, data: &Dataset, row: u32, column: u32, time: i64) -> ForecastSample {
+    let grid = data.grid();
+    let place = Position::from_degrees(
+        grid.south + f64::from(row) * grid.latitude_step,
+        grid.west + f64::from(column) * grid.longitude_step,
+    )
+    .expect("position");
+    let mut all = store.sample(&[(place, time)], 0).expect("sample");
+    assert_eq!(all[0].len(), 1);
+    all[0].remove(0)
+}
+
+/// Criteria 1, 2 and 3.
+#[test]
+fn currents_are_listed_and_sampled_after_reopening() {
+    let directory = directory("currents");
+    let done = import(
+        &mut Forecasts::open(&directory).expect("open"),
+        "s111-1.0-noaa.h5",
+    )
+    .expect("import");
+    let data = file("s111-1.0-noaa.h5");
+    assert_eq!(done.added, 2 * data.times().len());
+    let store = Forecasts::open(&directory).expect("open again");
+    let listed = store.datasets().expect("list");
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].measures, [Measure::Current]);
+    assert_eq!(
+        listed[0].source,
+        Source::Water(WaterRun {
+            product: WaterProduct::Current {
+                depth: 4.5,
+                kind: CurrentDepth::BelowSurface
+            },
+            area: "San_Francisco_Bay".to_owned(),
+            issued: data.issued().unwrap() * 1000,
+        })
+    );
+    assert_eq!(listed[0].first, data.times()[0] * 1000);
+    assert!((listed[0].area.south - data.grid().south).abs() < 1e-9);
+
+    let Values::Currents(values) = data.values(0).unwrap() else {
+        panic!("currents");
+    };
+    let (mut some, mut none) = (0, 0);
+    for row in 0..12 {
+        for column in 0..16 {
+            let sample = at_point(&store, &data, row, column, data.times()[0] * 1000);
+            let value = &sample.values[0];
+            match (values[(row * 16 + column) as usize], value.amount) {
+                (Some(current), Some(Amount::Current { speed, towards })) => {
+                    let (east, north) = (speed * towards.sin(), speed * towards.cos());
+                    assert!((east - f64::from(current.east)).abs() < 2e-3);
+                    assert!((north - f64::from(current.north)).abs() < 2e-3);
+                    some += 1;
+                }
+                // Never zero where the file has nothing.
+                (None, None) => {
+                    assert_eq!(value.quality, ForecastQuality::Missing);
+                    none += 1;
+                }
+                other => panic!("{row} {column}: {other:?}"),
+            }
+        }
+    }
+    assert!(some > 0 && none > 0);
+}
+
+/// Criteria 1, 2 and 4.
+#[test]
+fn water_levels_keep_their_datum_and_end_with_their_steps() {
+    let directory = directory("levels");
+    let mut store = Forecasts::open(&directory).expect("open");
+    import(&mut store, "s104-2.0-noaa.h5").expect("import");
+    let data = file("s104-2.0-noaa.h5");
+    let listed = store.datasets().expect("list");
+    assert_eq!(listed[0].measures, [Measure::WaterLevel]);
+    assert!(matches!(
+        &listed[0].source,
+        Source::Water(WaterRun {
+            product: WaterProduct::Level { .. },
+            ..
+        })
+    ));
+    let Values::Heights(heights) = data.values(0).unwrap() else {
+        panic!("heights");
+    };
+    let (at, height) = heights
+        .iter()
+        .enumerate()
+        .find_map(|(at, height)| Some((u32::try_from(at).unwrap(), (*height)?)))
+        .expect("a height");
+    let columns = u32::try_from(data.grid().columns).unwrap();
+    let sample = at_point(
+        &store,
+        &data,
+        at / columns,
+        at % columns,
+        data.times()[0] * 1000,
+    );
+    let Some(Amount::Number(metres)) = sample.values[0].amount else {
+        panic!("a height: {sample:?}");
+    };
+    assert!((metres - f64::from(height)).abs() < 1e-3);
+
+    let last = data.times()[data.times().len() - 1] * 1000;
+    let after = at_point(&store, &data, at / columns, at % columns, last + 1);
+    assert_eq!(after.values[0].quality, ForecastQuality::BeyondHorizon);
+    assert_eq!(after.values[0].amount, None);
+}
+
+/// Criteria 5 and 6.
+#[test]
+fn a_file_again_adds_nothing_and_another_product_is_its_own_dataset() {
+    let directory = directory("waters-again");
+    let mut store = Forecasts::open(&directory).expect("open");
+    import(&mut store, "s111-2.0-s100py.h5").expect("import");
+    let again = import(&mut store, "s111-2.0-s100py.h5").expect("again");
+    assert_eq!((again.added, again.replaced), (0, 0));
+    import(&mut store, "s104-2.0-noaa.h5").expect("levels");
+    import(&mut store, "s111-1.0-noaa.h5").expect("another area");
+    assert_eq!(store.datasets().expect("list").len(), 3);
+}
+
+/// Criterion 7.
+#[test]
+fn a_step_that_is_refused_keeps_nothing_of_the_file() {
+    let directory = directory("waters-refused");
+    let mut store = Forecasts::open(&directory).expect("open");
+    // The second step holds a value outside the product.
+    let refused = import(&mut store, "refused-speed-high.h5");
+    assert!(matches!(refused, Err(ForecastError::Refused(_))));
+    assert!(store.datasets().expect("list").is_empty());
+}

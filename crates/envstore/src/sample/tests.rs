@@ -425,3 +425,33 @@ fn only_the_grids_that_cover_the_place_take_part() {
     memory.steps[2].grid.latitude_step = 2.0;
     close(number(memory.one(10.0, 20.0, T)), 2.0);
 }
+
+/// SPEC-0261, criteria 2 and 3: a current is given where it flows to, between steps through its
+/// components, and not at all with one component missing.
+#[test]
+fn a_current_flows_towards_and_is_interpolated_as_components() {
+    let mut memory = Memory::default();
+    memory
+        .add(Component::CurrentEastward, T, None, [Some(1.0); 4])
+        .add(Component::CurrentNorthward, T, None, [Some(0.0); 4])
+        .add(Component::CurrentEastward, T + HOUR, None, [Some(0.0); 4])
+        .add(Component::CurrentNorthward, T + HOUR, None, [Some(1.0); 4]);
+    let position = Position::from_degrees(10.0, 20.0).expect("position");
+    let current = |memory: &mut Memory, time| {
+        let steps = memory.steps.clone();
+        let all = sample(&steps, memory, position, time).expect("sample");
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].measure, Measure::Current);
+        all[0].amount
+    };
+    let Some(Amount::Current { speed, towards }) = current(&mut memory, T) else {
+        panic!("a current");
+    };
+    assert!((speed - 1.0).abs() < 1e-9 && (towards - PI / 2.0).abs() < 1e-9);
+    let Some(Amount::Current { speed, towards }) = current(&mut memory, T + HOUR / 2) else {
+        panic!("a current");
+    };
+    assert!((speed - 0.5_f64.sqrt()).abs() < 1e-9 && (towards - PI / 4.0).abs() < 1e-9);
+    memory.values.insert(2, [None; 4]);
+    assert_eq!(current(&mut memory, T), None);
+}
