@@ -20,8 +20,9 @@ The manifest `third-party-data/sources.json` describes every source. There are t
     python3 tools/fetch_third_party_data.py snapshot --dry-run   # download to a temp dir, report only
 
 A snapshot entry may have `select`: {"catalogue": URL of an ISO 19115 ENC product catalogue,
-"bboxes": {"name": [west, south, east, north]}, "max_bytes": N}. Every cell whose bounding box
-touches one of the boxes is downloaded into dest/<cell>/. Only the Python standard library and
+"bboxes": {"name": [west, south, east, north]}, "max_bytes": N, "without_cells_of": folder}. Every cell whose bounding box
+touches one of the boxes is downloaded into dest/<cell>/, except a cell that the folder
+`without_cells_of` already holds. Only the Python standard library and
 `git` are used.
 """
 
@@ -203,12 +204,23 @@ def extract_zip(data: bytes, into: pathlib.Path) -> None:
         z.extractall(into)
 
 
-def fetch_select(entry: dict, out: pathlib.Path) -> dict:
+def held_cells(entry: dict, root: pathlib.Path) -> set:
+    """The names of the cells in the folder that `without_cells_of` names, which are not taken."""
+    other = entry["select"].get("without_cells_of")
+    if other is None:
+        return set()
+    if not (root / other).is_dir():
+        raise SystemExit(f"{entry['id']}: without_cells_of: {other} is not a folder")
+    return {p.name for p in (root / other).iterdir() if p.is_dir()}
+
+
+def fetch_select(entry: dict, out: pathlib.Path, root: pathlib.Path) -> dict:
     """Download the cells that the entry selects into out/<cell>/. Returns the FETCHED.json body."""
     select = entry["select"]
     catalogue, _ = download(select["catalogue"])
+    held = held_cells(entry, root)
     chosen = [c for c in parse_catalogue(catalogue)
-              if any(touches(c["bbox"], box) for box in select["bboxes"].values())]
+              if c["name"] not in held and any(touches(c["bbox"], box) for box in select["bboxes"].values())]
     if not chosen:
         raise SystemExit(f"{entry['id']}: the catalogue has no cell inside the selected boxes")
     record, total = [], 0
@@ -268,7 +280,7 @@ def fetch_entry(entry: dict, root: pathlib.Path | None = None, commit: str | Non
                 keep_only(out, entry["include"], work / "kept", entry.get("exclude"))
                 out = work / "kept"
         elif entry["kind"] == "http":
-            body = fetch_select(entry, out) if "select" in entry else {"files": fetch_files(entry, work, out)}
+            body = fetch_select(entry, out, root or ROOT) if "select" in entry else {"files": fetch_files(entry, work, out)}
             if is_snapshot(entry):
                 (out / "FETCHED.json").write_text(
                     json.dumps({"id": entry["id"], "fetched_utc": now_utc(), **body}, indent=2) + "\n",
