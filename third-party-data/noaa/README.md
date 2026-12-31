@@ -7,9 +7,9 @@ San Juan Islands, the Swinomish Channel, Deception Pass, Anacortes to Everett).
 than 3° (SPEC-0233). It leaves out the cells that `enc-ca` already holds.
 
 The data is committed as a **dated snapshot**, so the project builds and tests offline. A GitHub
-workflow makes the snapshot, because NOAA's servers are not reachable from every environment
-(`.github/workflows/third-party-data.yml`, run it by hand with "Run workflow"; it pushes a branch to
-review). Only the cells for the route areas are kept, chosen by bounding box from NOAA's own product
+workflow makes it, because NOAA's servers are not reachable from every environment
+(`.github/workflows/third-party-data.yml`, monthly or with "Run workflow"; it opens a pull request
+when a file changed). Only the cells for the route areas are kept, chosen by bounding box from NOAA's own product
 catalogue, because NOAA is renaming its ENC cells and a fixed list of names would break. A size limit
 in `sources.json` (`max_bytes`) stops a box change from pulling in a whole state.
 
@@ -25,7 +25,7 @@ from NOAA's station pages; if one is wrong or retired the snapshot fails loudly.
 
 Until the first snapshot is made the folders do not exist, and `verify` says so without failing.
 
-**Refreshing:** run the workflow, review the diff (new editions, new cells), commit. The tests read
+**Refreshing:** review the diff of the workflow's pull request (new editions, new cells) and merge it. The tests read
 clearances and tides from the data (SPEC-0003 criteria 25 and 26), so a newer edition should not
 break them; if it does, that is the finding.
 
