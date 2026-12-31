@@ -189,3 +189,48 @@ fn a_passage_wider_than_ten_degrees_is_too_far() {
         "{solved:?}"
     );
 }
+
+/// Criterion 10: a timing that is not allowed is said before a wide area is read, and a course with
+/// nothing on it is a passage like any other.
+#[test]
+fn a_wide_passage_is_checked_first_and_an_empty_course_goes_in_pieces() {
+    let wide = |timing| Problem {
+        start: Position::from_degrees(80.0, 10.0).unwrap(),
+        goal: Position::from_degrees(80.0, 14.0).unwrap(),
+        ..problem(timing)
+    };
+    let still = wide(RouteTiming::Departing {
+        at: NOON,
+        speed: 0.0,
+    });
+    let found = crate::long::solve_long(&still, &with([]), &Kept::holding(0), &|| None);
+    assert_eq!(found.unwrap_err(), ChartQueryError::BadRequest);
+    let course = engine_api::RaceCourse::default();
+    let solved = crate::race::solve_course(
+        &wide(RouteTiming::Any),
+        &course,
+        100.0,
+        &with([]),
+        &Kept::holding(0),
+        &|| None,
+    )
+    .unwrap();
+    // The chart is far from there: the pieces find no way, where the width alone was the answer.
+    assert!(
+        !matches!(solved, Solved::NoRoute(NoRoute::TooFar)),
+        "{solved:?}"
+    );
+}
+
+/// Criterion 10: an area that would need more squares than a grid holds is drawn in larger ones.
+#[test]
+fn a_wide_area_has_a_coarse_grid() {
+    let whole = engine_api::Area {
+        south: 40.0,
+        west: -130.0,
+        north: 50.0,
+        east: -120.0,
+    };
+    let found = crate::long::coarse(&departing(), &whole, 200.0, &with([]), &|| None).unwrap();
+    assert!(found.is_ok(), "{found:?}");
+}
