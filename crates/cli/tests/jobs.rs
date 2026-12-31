@@ -31,6 +31,7 @@ fn jobs_are_added_listed_paused_resumed_and_cancelled() {
     let _ = std::fs::remove_dir_all(&data);
     std::fs::create_dir_all(&data).expect("directory");
     let data: PathBuf = data;
+    done(&data, &["connection", "free"]);
     let added = done(
         &data,
         &[
@@ -85,5 +86,63 @@ fn jobs_are_added_listed_paused_resumed_and_cancelled() {
     assert!(!success && text.contains("no job has the id 1"), "{text}");
     let (success, _) = run(&data, &["job", "add", "forecast", "47"]);
     assert!(!success);
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+// SPEC-0264, criterion 7
+#[test]
+fn the_policy_is_shown_and_changed() {
+    let data = std::env::temp_dir().join(format!("cli-policy-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(&data).expect("directory");
+    assert_eq!(
+        done(&data, &["policy"]),
+        "connection unmarked\n\
+         free: charts, weather, currents, reference\n\
+         metered: weather, currents, reference\n\
+         expensive: nothing\n\
+         situation ocean race off: pauses charts, reference\n"
+    );
+    done(
+        &data,
+        &["job", "add", "forecast", "47", "-124", "49", "-122"],
+    );
+    assert!(done(&data, &["jobs"]).contains("held by the unmarked connection"));
+    done(&data, &["connection", "expensive"]);
+    done(&data, &["allow", "expensive", "weather"]);
+    done(&data, &["situation", "night", "pause", "weather,charts"]);
+    done(&data, &["situation", "night", "on"]);
+    assert!(done(&data, &["jobs"]).contains("held by the situation night"));
+    let shown = done(&data, &["policy"]);
+    assert!(shown.starts_with("connection expensive\n"), "{shown}");
+    assert!(shown.contains("expensive: weather\n"), "{shown}");
+    assert!(
+        shown.contains("situation night on: pauses weather, charts\n"),
+        "{shown}"
+    );
+    done(
+        &data,
+        &[
+            "job",
+            "add",
+            "--regardless",
+            "--replace",
+            "1",
+            "forecast",
+            "47",
+            "-124",
+            "49",
+            "-122",
+        ],
+    );
+    assert!(!done(&data, &["jobs"]).contains("held"));
+    for wrong in [
+        ["connection", "cheap", ""],
+        ["situation", "night", "maybe"],
+        ["allow", "unmarked", "weather"],
+    ] {
+        let arguments: Vec<_> = wrong.into_iter().filter(|w| !w.is_empty()).collect();
+        assert!(!run(&data, &arguments).0, "{arguments:?}");
+    }
     let _ = std::fs::remove_dir_all(&data);
 }

@@ -6,8 +6,8 @@ use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::time::Duration;
 
 use engine_api::{
-    Area, Download, ForecastModel, Job, JobChange, JobError, JobId, JobRead, JobRequest, JobState,
-    NewJob,
+    Area, Category, ConnectionClass, Download, DownloadPolicy, ForecastModel, Held, Job, JobChange,
+    JobError, JobId, JobRead, JobRequest, JobState, NewJob, Situation,
 };
 
 use super::{Outcome, Queue};
@@ -29,8 +29,15 @@ impl Directory {
         Self(path)
     }
 
+    /// The queue, on a free connection.
     fn open(&self) -> Queue {
-        Queue::open(&self.0).expect("open")
+        let mut queue = Queue::open(&self.0).expect("open");
+        let policy = DownloadPolicy {
+            connection: ConnectionClass::Free,
+            ..queue.policy().expect("policy")
+        };
+        queue.set_policy(&policy).expect("set");
+        queue
     }
 }
 
@@ -62,6 +69,7 @@ fn job(hours: u32) -> NewJob {
         priority: 0,
         not_before: None,
         every: None,
+        regardless: false,
     }
 }
 
@@ -304,7 +312,7 @@ fn a_job_left_running_is_taken_up() {
     data.open().add(&job(6)).expect("added");
     database::jobs::Jobs::open(&data.0)
         .expect("open")
-        .claim(0)
+        .claim(0, |_| true)
         .expect("claimed");
     let mut queue = data.open();
     assert_eq!(only(&queue).state, JobState::Running);
@@ -315,7 +323,7 @@ fn a_job_left_running_is_taken_up() {
 #[test]
 fn a_running_engine_runs_a_due_job() {
     let data = Directory::new();
-    // Out of range, so that nothing is asked of any server.
+    // Out of range, so that nothing is asked of any server. The connection is free.
     data.open().add(&job(10_000)).expect("added");
     let engine = crate::start(&data.0).expect("started");
     for _ in 0..200 {
@@ -360,4 +368,126 @@ fn a_job_is_replaced_by_a_newer_one() {
         )
         .expect("run");
     assert_eq!(hours(&only(&queue).request), 3);
+}
+
+fn policy(queue: &mut Queue, change: impl FnOnce(&mut DownloadPolicy)) {
+    let mut policy = queue.policy().expect("policy");
+    change(&mut policy);
+    queue.set_policy(&policy).expect("set");
+}
+
+// SPEC-0264, criterion 1
+#[test]
+fn a_new_directory_has_the_usual_policy() {
+    use Category::{Charts, CurrentsAndTides, Reference, Weather};
+    let data = Directory::new();
+    let policy = Queue::open(&data.0)
+        .expect("open")
+        .policy()
+        .expect("policy");
+    assert_eq!(policy.connection, ConnectionClass::Unmarked);
+    assert_eq!(policy.free, [Charts, Weather, CurrentsAndTides, Reference]);
+    assert_eq!(policy.metered, [Weather, CurrentsAndTides, Reference]);
+    assert_eq!(policy.expensive, []);
+    let race = Situation {
+        name: "ocean race".to_owned(),
+        active: false,
+        paused: vec![Charts, Reference],
+    };
+    assert_eq!(policy.situations, [race]);
+}
+
+// SPEC-0264, criterion 2
+#[test]
+fn a_policy_is_kept() {
+    let data = Directory::new();
+    let mut queue = data.open();
+    let set = DownloadPolicy {
+        connection: ConnectionClass::Expensive,
+        free: vec![],
+        metered: vec![Category::Charts],
+        expensive: vec![Category::Weather],
+        situations: vec![Situation {
+            name: "night".to_owned(),
+            active: true,
+            paused: vec![Category::CurrentsAndTides],
+        }],
+    };
+    queue.set_policy(&set).expect("set");
+    let reopened = Queue::open(&data.0).expect("open");
+    assert_eq!(reopened.policy().expect("policy"), set);
+}
+
+// SPEC-0264, criterion 3
+#[test]
+fn a_job_waits_for_a_connection_that_allows_it() {
+    let data = Directory::new();
+    let mut queue = data.open();
+    queue.add(&job(6)).expect("added");
+    for class in [ConnectionClass::Unmarked, ConnectionClass::Expensive] {
+        policy(&mut queue, |p| p.connection = class);
+        assert_eq!(run(&mut queue, 0, Outcome::Complete), Some(0));
+        assert_eq!(only(&queue).held, Some(Held::Connection(class)));
+    }
+    policy(&mut queue, |p| p.connection = ConnectionClass::Metered);
+    assert_eq!(only(&queue).held, None);
+    assert_eq!(run(&mut queue, 0, Outcome::Complete), Some(1));
+}
+
+// SPEC-0264, criterion 4
+#[test]
+fn a_situation_holds_what_it_pauses() {
+    let data = Directory::new();
+    let mut queue = data.open();
+    queue.add(&job(6)).expect("added");
+    policy(&mut queue, |p| {
+        p.situations[0].active = true;
+        p.situations[0].paused = vec![Category::Weather];
+    });
+    assert_eq!(run(&mut queue, 0, Outcome::Complete), Some(0));
+    assert_eq!(
+        only(&queue).held,
+        Some(Held::Situation("ocean race".to_owned()))
+    );
+    policy(&mut queue, |p| p.situations[0].active = false);
+    assert_eq!(run(&mut queue, 0, Outcome::Complete), Some(1));
+}
+
+// SPEC-0264, criterion 5
+#[test]
+fn a_job_added_regardless_runs() {
+    let data = Directory::new();
+    let mut queue = data.open();
+    policy(&mut queue, |p| p.connection = ConnectionClass::Unmarked);
+    let new = NewJob {
+        regardless: true,
+        ..job(6)
+    };
+    queue.add(&new).expect("added");
+    assert_eq!(only(&queue).held, None);
+    assert_eq!(run(&mut queue, 0, Outcome::Complete), Some(1));
+}
+
+// SPEC-0264, criterion 6
+#[test]
+fn a_running_job_stops_when_it_comes_to_be_held() {
+    let data = Directory::new();
+    let mut queue = data.open();
+    queue.add(&job(6)).expect("added");
+    let other = Mutex::new(data.open());
+    queue
+        .run_with(
+            &|| 0,
+            &|_, progress| {
+                assert!(progress(1, 4));
+                policy(&mut other.lock().expect("lock"), |p| {
+                    p.connection = ConnectionClass::Expensive;
+                });
+                assert!(!progress(2, 4));
+                Outcome::Stopped
+            },
+            &|| true,
+        )
+        .expect("run");
+    assert_eq!(only(&queue).state, JobState::Waiting);
 }
