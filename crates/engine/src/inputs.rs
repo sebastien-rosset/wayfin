@@ -737,7 +737,10 @@ impl Pipeline {
         {
             let outgoing = match outgoing {
                 Outgoing::Message(message) if self.takes_frames(usize::from(connection)) => {
-                    let frames = self.joins.carry(self.ticked, connection, message);
+                    let index = usize::from(connection);
+                    let slot = self.slots.get(index).and_then(Option::as_ref);
+                    let can = slot.is_some_and(|slot| slot.source.can);
+                    let frames = self.joins.carry(self.ticked, connection, message, can);
                     frames.map(Outgoing::from)
                 }
                 other => Some(other),
@@ -883,7 +886,10 @@ impl Pipeline {
         }
         if let Ok(id) = ConnectionId::try_from(index) {
             if slot.source.can {
-                self.joins.frame(id, bytes, at);
+                if self.joins.frame(id, bytes, at) {
+                    status.used += 1;
+                    return;
+                }
             } else if slot.source.format == Some(GatewayFormat::YachtDevicesRaw) {
                 self.joins.line(id, bytes, at);
             }

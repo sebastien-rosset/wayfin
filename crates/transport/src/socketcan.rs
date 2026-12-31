@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use ingest::n2k::candump::{MAX_INTERFACE_LEN, write_line};
 use ingest::n2k::{CanId, Frame};
-use ingest::output::Frames;
+use ingest::output::{Frames, Outgoing};
 
 use crate::connection::{Endpoint, Kind};
 
@@ -107,6 +107,14 @@ fn records(frames: &Frames) -> Vec<u8> {
         bytes.extend_from_slice(&record);
     }
     bytes
+}
+
+/// The records of what a CAN interface takes.
+fn encode(outgoing: &Outgoing) -> Option<Vec<u8>> {
+    match outgoing {
+        Outgoing::Frames(frames) => Some(records(frames)),
+        _ => None,
+    }
 }
 
 /// The frame that starts `bytes`, if they start with one.
@@ -287,8 +295,9 @@ impl Endpoint for SocketCan {
         Ok(Some(Box::new(Writer(out))))
     }
 
-    fn frame_bytes(&self, frames: &Frames) -> Vec<u8> {
-        records(frames)
+    /// Frames only: the bytes of anything else would be read as frames that nothing allowed.
+    fn encode(&self, outgoing: &Outgoing) -> Option<Vec<u8>> {
+        encode(outgoing)
     }
 
     fn kind(&self) -> Kind {

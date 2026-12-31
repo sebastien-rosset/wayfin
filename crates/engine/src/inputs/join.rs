@@ -18,7 +18,7 @@ use ingest::n2k::candump::{CandumpLine, parse_candump};
 use ingest::n2k::claim::{Claimer, Identity as BusIdentity};
 use ingest::n2k::gateway::{Direction, parse_yacht_devices_raw};
 use ingest::n2k::{Frame, Message};
-use ingest::output::{Frames, OutputMessage};
+use ingest::output::{Frames, Outgoing, OutputMessage};
 use navcore::alerts::{Alerts, Raise};
 use transport::ConnectionId;
 
@@ -38,6 +38,9 @@ const TROUBLE_HOLDS: Duration = Duration::from_secs(11);
 const DOWN_PATIENCE: Duration = Duration::from_secs(5);
 /// The most frames that are waited for on one connection.
 const MAX_WAITED: usize = 256;
+/// The age of a frame not yet given back by a CAN interface from which nothing of the boat is added
+/// behind it (SPEC-0251, Decision 1): a frame is on a working bus within milliseconds.
+const HELD_AFTER: Duration = Duration::from_millis(500);
 /// The address tried first by an engine that never held one.
 const FIRST_ADDRESS: u8 = 100;
 
@@ -144,6 +147,9 @@ pub struct Joins {
     ready: Vec<Ready>,
     trouble: Option<Monotonic>,
     cautioned: bool,
+    /// What was handed out and has not been read back, whatever became of the [`Join`]: a CAN
+    /// interface may give a frame back after the engine left the bus or moved to another address.
+    unreturned: VecDeque<(ConnectionId, Frame)>,
 }
 
 impl Default for Joins {
@@ -158,6 +164,7 @@ impl Default for Joins {
             ready: Vec::new(),
             trouble: None,
             cautioned: false,
+            unreturned: VecDeque::new(),
         }
     }
 }
@@ -315,23 +322,28 @@ impl Joins {
     }
 
     /// One `candump` line of a CAN interface (SPEC-0251). The interface gives back what was sent,
-    /// like any other frame: one with the identifier and data of a frame that is waited for is that
-    /// frame.
-    pub fn frame(&mut self, connection: ConnectionId, bytes: &[u8], now: Monotonic) {
-        let Some(join) = self.joins.get_mut(&connection) else {
-            return;
-        };
+    /// like any other frame: one with the identifier and data of a frame that was handed out is that
+    /// frame. `true` says so, and the line is then no input.
+    pub fn frame(&mut self, connection: ConnectionId, bytes: &[u8], now: Monotonic) -> bool {
         let text = std::str::from_utf8(bytes).ok();
         let Some(Ok(CandumpLine::Frame(found))) = text.map(parse_candump) else {
-            return;
+            return false;
         };
-        let at = since_start(now);
-        let same = |written: &Written| written.frame == found.frame;
-        if join.waited.iter().any(same) {
-            join.sent_back(at, found.frame);
-            return;
+        let ours = (connection, found.frame);
+        let ours = self.unreturned.iter().position(|&noted| noted == ours);
+        if let Some(at) = ours {
+            self.unreturned.remove(at);
         }
-        self.heard(connection, found.frame, at);
+        let at = since_start(now);
+        let waited = |join: &&mut Join| join.waited.iter().any(|w| w.frame == found.frame);
+        if let Some(join) = self.joins.get_mut(&connection).filter(waited) {
+            join.sent_back(at, found.frame);
+            return true;
+        }
+        if ours.is_none() {
+            self.heard(connection, found.frame, at);
+        }
+        ours.is_some()
     }
 
     /// What another device asks and claims.
@@ -363,11 +375,21 @@ impl Joins {
         now: Monotonic,
         connection: ConnectionId,
         message: OutputMessage,
+        can: bool,
     ) -> Option<Frames> {
         let join = self.joins.get_mut(&connection)?;
         let address = join.claimer.address().filter(|_| join.broken.is_none())?;
+        let stuck = can
+            && join
+                .waited
+                .front()
+                .is_some_and(|written| since_start(now).saturating_sub(written.at) >= HELD_AFTER);
+        if stuck {
+            return None;
+        }
         let frames = message.framed(address, join.sequence)?;
         join.wait_for(since_start(now), &frames);
+        self.note(connection, &frames);
         Some(frames)
     }
 
@@ -389,7 +411,23 @@ impl Joins {
 
     /// What is to be written for the address since the last call.
     pub fn take(&mut self) -> Vec<Ready> {
-        std::mem::take(&mut self.ready)
+        let ready = std::mem::take(&mut self.ready);
+        for said in &ready {
+            if let Outgoing::Frames(frames) = &said.outgoing {
+                self.note(said.connection, frames);
+            }
+        }
+        ready
+    }
+
+    /// Keeps what is handed out until it is read back.
+    fn note(&mut self, connection: ConnectionId, frames: &Frames) {
+        for &frame in frames.frames() {
+            if self.unreturned.len() >= MAX_WAITED {
+                self.unreturned.pop_front();
+            }
+            self.unreturned.push_back((connection, frame));
+        }
     }
 
     /// Who the engine is on the buses, so that what it says is not taken as input (criterion 10).
