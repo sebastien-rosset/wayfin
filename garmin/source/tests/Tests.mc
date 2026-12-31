@@ -11,25 +11,6 @@ function elapsedHasTwoDigitSeconds(logger as Test.Logger) as Boolean {
 }
 
 (:test)
-function onePressDoesNotStop(logger as Test.Logger) as Boolean {
-    return !new TwoPresses(3000).press(0);
-}
-
-(:test)
-function twoClosePressesStop(logger as Test.Logger) as Boolean {
-    var presses = new TwoPresses(3000);
-    presses.press(1000);
-    return presses.press(3999);
-}
-
-(:test)
-function aLatePressStartsOver(logger as Test.Logger) as Boolean {
-    var presses = new TwoPresses(3000);
-    presses.press(1000);
-    return !presses.press(4000) && presses.press(4100);
-}
-
-(:test)
 function aStoppedSessionIsNotShownAsRecording(logger as Test.Logger) as Boolean {
     return statusText(true, true, false, 5).equals("REC 0:05")
         && statusText(true, false, false, 5).equals("STOPPED")
@@ -98,6 +79,12 @@ function theLinkSaysItsStateAndWhatWaits(logger as Test.Logger) as Boolean {
     return linkText("connected", 3).equals("connected, 3 waiting");
 }
 
+// Whether a value is there and between the bounds. The parameters are typed, and the null check is
+// kept in here: narrowing several values in one long `&&` chain exhausts the type checker's memory.
+function isBetween(value as Float?, low as Float, high as Float) as Boolean {
+    return value != null && value > low && value < high;
+}
+
 // SPEC-0235, criteria 4 and 7: a message's values in SI, unknown numbers ignored.
 (:test)
 function valuesAreReadFromAMessage(logger as Test.Logger) as Boolean {
@@ -107,8 +94,7 @@ function valuesAreReadFromAMessage(logger as Test.Logger) as Boolean {
     var angle = data.get(AWA, 100);
     data.take([9, 1, 2]b, 100);
     data.take([1]b, 100);
-    return speed != null && speed > 3.249 && speed < 3.251
-        && angle != null && angle < -0.784 && angle > -0.786
+    return isBetween(speed, 3.249, 3.251) && isBetween(angle, -0.786, -0.784)
         && data.get(99, 100) == null && data.get(DEPTH, 100) == null;
 }
 
@@ -186,7 +172,7 @@ function aTrendHasAPointEveryHalfMinuteAndGaps(logger as Test.Logger) as Boolean
     for (var i = 2; i < 130; i++) {
         trends.sample(data, [TWS], i * 30000);
     }
-    return two && trends.line(TWS, 60).size() == 120 && trends.line(TWS, 10).size() == 20;
+    return (two && trends.line(TWS, 60).size() == 120 && trends.line(TWS, 10).size() == 20) as Boolean;
 }
 
 // SPEC-0235, criterion 8.
@@ -220,7 +206,7 @@ function savedPagesAreReadBack(logger as Test.Logger) as Boolean {
     pages.save();
     var read = validPages(Storage.getValue("pages"));
     Storage.setValue("pages", before);
-    return read.size() == 2 && read[1]["k"] == KIND_NEXT;
+    return (read.size() == 2 && read[1]["k"] == KIND_NEXT) as Boolean;
 }
 
 // SPEC-0235, criterion 10: a value from a replayed log is marked, until a live one takes its place
@@ -247,4 +233,111 @@ function aTrendDoesNotMixReplayedAndLive(logger as Test.Logger) as Boolean {
     data.take([1, 6, 100, 0, 0]b, TREND_EVERY);
     trends.sample(data, numbers, TREND_EVERY);
     return marked && !trends.replayed() && trends.line(SOG, 10).size() == 1;
+}
+
+// A session that only remembers what it was told.
+class FakeSession {
+    var running as Boolean = false;
+    var told as Array<String> = [] as Array<String>;
+
+    function start() as Boolean {
+        running = true;
+        told.add("start");
+        return true;
+    }
+
+    function stop() as Boolean {
+        running = false;
+        told.add("stop");
+        return true;
+    }
+
+    function save() as Boolean {
+        told.add("save");
+        return true;
+    }
+
+    function discard() as Boolean {
+        told.add("discard");
+        return true;
+    }
+
+    function isRecording() as Boolean {
+        return running;
+    }
+}
+
+// SPEC-0236, criteria 2 and 3: a press stops at once; Resume, Save and Discard act on it.
+(:test)
+function aStoppedRecordingIsResumedSavedOrDiscarded(logger as Test.Logger) as Boolean {
+    var session = new FakeSession();
+    var recorder = new Recorder();
+    recorder.hold(session);
+    recorder.stop();
+    var stopped = recorder.hasRecording() && !recorder.isRecording();
+    recorder.resume();
+    var resumed = recorder.isRecording();
+    recorder.stop();
+    recorder.save();
+    var saved = !recorder.hasRecording();
+    var other = new FakeSession();
+    recorder.hold(other);
+    recorder.stop();
+    recorder.discard();
+    return stopped && resumed && saved && !recorder.hasRecording()
+        && session.told.toString().equals(["start", "stop", "start", "stop", "save"].toString())
+        && other.told.toString().equals(["start", "stop", "discard"].toString());
+}
+
+// SPEC-0236, criterion 2: what a press does.
+(:test)
+function aPressStartsOrStopsOrAsks(logger as Test.Logger) as Boolean {
+    return pressDoes(false, false) == PRESS_STARTS
+        && pressDoes(true, true) == PRESS_STOPS
+        && pressDoes(true, false) == PRESS_ASKS;
+}
+
+// SPEC-0236, criteria 4 and 5: each change goes to at the helm, then off it, with one buzz or two.
+(:test)
+function theHelmMarkGoesBetweenAtAndOff(logger as Test.Logger) as Boolean {
+    var helm = new Helm();
+    var first = helm.state == HELM_NOT_SAID && helmText(helm.state).equals("");
+    helm.change();
+    var at = helm.state == HELM_AT && helmText(helm.state).equals("At helm") && buzzes(helm.state) == 1;
+    helm.change();
+    var off = helm.state == HELM_OFF && helmText(helm.state).equals("Off helm") && buzzes(helm.state) == 2;
+    helm.change();
+    return first && at && off && helm.state == HELM_AT;
+}
+
+// SPEC-0236, criterion 5: the state is on the line that tells of the link, when there is one.
+(:test)
+function theTopLineSaysTheHelmAndTheLink(logger as Test.Logger) as Boolean {
+    return topLine(HELM_NOT_SAID, "connected").equals("")
+        && topLine(HELM_AT, "connected").equals("At helm")
+        && topLine(HELM_NOT_SAID, "searching").equals("searching")
+        && topLine(HELM_OFF, "searching").equals("Off helm, searching");
+}
+
+// SPEC-0236, criterion 6: a record carries the state, and keeps it while it waits to be sent.
+(:test)
+function aRecordCarriesTheHelmMark(logger as Test.Logger) as Boolean {
+    var record = encodeRecord(1, 2, 100, markedTenth(5, HELM_OFF), [0, 0, 0, 0, 0, 0]);
+    var queue = new Queue(2);
+    queue.add(record);
+    var sent = queue.next();
+    return record[7] == 0x25 && markedTenth(9, HELM_AT) == 0x19 && markedTenth(3, HELM_NOT_SAID) == 3
+        && sent != null && sent[7] == 0xa5;
+}
+
+// SPEC-0236, criterion 1: the lower right button marks only while a recording runs.
+(:test)
+function theLowerRightButtonMarksWhileRecording(logger as Test.Logger) as Boolean {
+    var recorder = new Recorder();
+    var helm = new Helm();
+    var before = !pressLowerRight(recorder, helm) && helm.state == HELM_NOT_SAID;
+    recorder.hold(new FakeSession());
+    var marked = pressLowerRight(recorder, helm) && helm.state == HELM_AT;
+    recorder.stop();
+    return before && marked && !pressLowerRight(recorder, helm) && helm.state == HELM_AT;
 }

@@ -1,19 +1,20 @@
 import Toybox.Lang;
-import Toybox.System;
 import Toybox.WatchUi;
 
-// START records, UP and DOWN turn the pages, and holding UP opens the menu. Stopping takes two presses, because a bent wrist at a
-// wheel or a winch can push a button by itself.
+// START starts and stops the recording. While it records, the lower right button marks the helm, as
+// a touch held on the screen does at any time (SPEC-0236). UP and DOWN turn the pages, and holding UP
+// opens the menu.
 class MainDelegate extends WatchUi.BehaviorDelegate {
     private var mRecorder as Recorder;
-    private var mStop as TwoPresses = new TwoPresses(3000);
+    private var mHelm as Helm;
 
     private var mPages as Pages;
     private var mUnits as Units;
 
-    function initialize(recorder as Recorder, pages as Pages, units as Units) {
+    function initialize(recorder as Recorder, helm as Helm, pages as Pages, units as Units) {
         BehaviorDelegate.initialize();
         mRecorder = recorder;
+        mHelm = helm;
         mPages = pages;
         mUnits = units;
     }
@@ -32,12 +33,34 @@ class MainDelegate extends WatchUi.BehaviorDelegate {
         if (key != WatchUi.KEY_ENTER) {
             return false;
         }
-        if (!mRecorder.hasRecording()) {
+        var does = pressDoes(mRecorder.hasRecording(), mRecorder.isRecording());
+        if (does == PRESS_STARTS) {
             mRecorder.start();
-        } else if (mStop.press(System.getTimer())) {
-            mRecorder.save();
+        } else {
+            mRecorder.stop();
+            askWhatToDo(mRecorder);
         }
         WatchUi.requestUpdate();
+        return true;
+    }
+
+    // Acted on at the press, which only the button gives: a swipe can also come as "back".
+    function onKeyPressed(event as WatchUi.KeyEvent) as Boolean {
+        if (event.getKey() != WatchUi.KEY_ESC || !pressLowerRight(mRecorder, mHelm)) {
+            return false;
+        }
+        WatchUi.requestUpdate();
+        return true;
+    }
+
+    private function changeHelm() as Void {
+        mHelm.change();
+        WatchUi.requestUpdate();
+    }
+
+    // A touch held, unlike a tap or a swipe, is meant.
+    function onHold(event as WatchUi.ClickEvent) as Boolean {
+        changeHelm();
         return true;
     }
 
