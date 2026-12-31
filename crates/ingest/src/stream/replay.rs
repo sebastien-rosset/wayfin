@@ -4,10 +4,14 @@ use std::collections::VecDeque;
 use std::time::Duration;
 
 use crate::n2k::candump::{self, CandumpLine, parse_candump};
+use crate::n2k::fast::Limits;
 use crate::n2k::gateway::{
     ActisenseFrame, IkonvertLine, parse_actisense_ascii, parse_actisense_binary, parse_ikonvert,
     parse_yacht_devices_raw,
 };
+use crate::n2k::pgn::is_fast;
+use crate::n2k::stream::{GatewayFormat, GatewayReader};
+use crate::n2k::typed::{TimeSource, Typed, typed};
 use crate::nmea0183::checksum;
 use crate::nmea0183::tag::{self, TagTime};
 use crate::stream::frame::{Framing, LineFramer};
@@ -339,7 +343,7 @@ pub fn read_log(data: &[u8], default_gap: Duration) -> (Vec<Record>, LogStats) {
 /// sentences say one (SPEC-0238, criterion 11): the lines between two such times are spread evenly
 /// between them, and so are held until the second is read. Every other log is placed as
 /// [`Timeline`] places it, each line at once.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct Pacer {
     timeline: Timeline,
     /// The last time a sentence said, and where its line was placed.
@@ -347,6 +351,8 @@ pub struct Pacer {
     /// Lines after it, waiting for the next.
     held: Vec<Vec<u8>>,
     ready: VecDeque<(Duration, Vec<u8>)>,
+    /// Puts the NMEA 2000 messages together that say a time in several frames.
+    nmea2000: GatewayReader,
     /// A line had a time of its own: the times in sentences are not looked at.
     lines_are_timed: bool,
 }
@@ -359,6 +365,7 @@ impl Pacer {
             said: None,
             held: Vec::new(),
             ready: VecDeque::new(),
+            nmea2000: GatewayReader::new(GatewayFormat::Candump, Limits::default(), is_fast),
             lines_are_timed: false,
         }
     }
@@ -370,7 +377,8 @@ impl Pacer {
             self.push_now(line);
             return;
         }
-        match (sentence_time(&line), self.said) {
+        let said = sentence_time(&line).or_else(|| self.message_time(&line));
+        match (said, self.said) {
             (Some(time), Some((last, from))) => {
                 let step = (time + DAY - last).as_millis() % DAY.as_millis();
                 let step = Duration::from_millis(u64::try_from(step).unwrap_or(u64::MAX));
@@ -402,6 +410,34 @@ impl Pacer {
                 self.put(at, line);
             }
         }
+    }
+
+    /// The time of day that an NMEA 2000 message completed by this line says: PGN 126992 or
+    /// 129029, from a `candump`, iKonvert or Actisense ASCII line.
+    fn message_time(&mut self, line: &[u8]) -> Option<Duration> {
+        let text = std::str::from_utf8(line).ok()?;
+        let message = match parse_ikonvert(text) {
+            Ok(IkonvertLine::Message(message)) => message,
+            _ => match parse_actisense_ascii(text) {
+                Ok(message) => message,
+                // A recording is read at no particular time, so no message is too old to finish.
+                Err(_) => self.nmea2000.line(Duration::ZERO, line)?,
+            },
+        };
+        if !matches!(message.pgn, 126_992 | 129_029) {
+            return None;
+        }
+        let utc = match typed(message.pgn, &message.data)? {
+            Typed::SystemTime(time) if time.source != Some(TimeSource::LocalCrystalClock) => {
+                time.utc
+            }
+            Typed::GnssPosition(position) => position.utc,
+            _ => return None,
+        };
+        let seconds = Duration::try_from_secs_f64(utc.seconds?).ok()?;
+        Some(Duration::from_millis(
+            u64::try_from(seconds.as_millis()).ok()?,
+        ))
     }
 
     /// Takes a line that nothing after it may move: what was held comes first, a gap apart.
