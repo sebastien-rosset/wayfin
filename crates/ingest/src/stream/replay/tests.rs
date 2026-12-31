@@ -1005,3 +1005,36 @@ fn only_rmc_and_zda_sentences_say_the_time_of_a_line() {
     let log = said("GPGGA,094737") + &said("GPGGA,094747");
     assert_eq!(offsets(&log), [ms(0), ms(100)]);
 }
+
+#[test]
+fn the_last_time_of_a_day_is_a_time_and_nothing_past_it_is() {
+    let two = |first: &str, second: &str| {
+        offsets(&(said(&format!("GPRMC,{first},A")) + &said(&format!("GPRMC,{second},A"))))
+    };
+    assert_eq!(two("235958", "235959"), [ms(0), ms(1000)]);
+    // An hour, a minute or a second that no clock shows paces nothing.
+    assert_eq!(two("235959", "240000"), [ms(0), ms(100)]);
+    assert_eq!(two("095959", "096000"), [ms(0), ms(100)]);
+    assert_eq!(two("095959", "095960"), [ms(0), ms(100)]);
+}
+
+#[test]
+fn a_sentence_says_a_time_of_day_to_the_millisecond() {
+    let said_by = |body: &str| sentence_time(sentence(body).trim_end().as_bytes());
+    assert_eq!(said_by("GPRMC,123456.789,A"), Some(ms(45_296_789)));
+    assert_eq!(said_by("GPZDA,235959,31,12,2026"), Some(ms(86_399_000)));
+    assert_eq!(said_by("GPRMC,000000.5,A"), Some(ms(500)));
+    for none in [
+        "GPRMC,240000,A",
+        "GPRMC,006000,A",
+        "GPRMC,000060,A",
+        "GPRMC,1234567,A",
+        "GPRMC,12345,A",
+        "GPRMC,123456.7x,A",
+        "GPRMC,,V",
+        "GPGGA,123456",
+        "PRMC,123456",
+    ] {
+        assert_eq!(said_by(none), None, "{none}");
+    }
+}
