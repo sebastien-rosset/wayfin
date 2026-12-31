@@ -1,6 +1,7 @@
 //! The headless engine as a command-line tool: the connections saved in the data directory, and their
 //! live values printed (SPEC-0051, SPEC-0077). A client of the engine like any other (SPEC-0086).
 
+mod forecast;
 mod library;
 mod report;
 mod time;
@@ -35,6 +36,8 @@ commands: waypoints | routes | tracks | import FILE | delete ID
           variation LAT LON [YYYY-MM-DD]
           time [LAT LON] | timezones status | timezones update
           magnetic status | magnetic update [high]
+          forecasts | forecast import FILE | forecast delete ID
+          forecast at LAT LON [TIME]
 with no command, the engine runs and prints the live values
 with --interactive, it also reads commands about alerts, the anchor watch and the course from the input";
 
@@ -58,6 +61,7 @@ fn main() -> ExitCode {
                 Command::Variation(position, date) => variation::run(&data, *position, *date),
                 Command::Time(request) => time::run(&data, request),
                 Command::Magnetic(request) => variation::run_model(&data, request),
+                Command::Forecast(request) => forecast::run(&data, request),
                 command => library::run(&data, command),
             };
             return match done {

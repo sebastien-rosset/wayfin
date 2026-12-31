@@ -1,0 +1,13 @@
+# GRIB2 test files (SPEC-0219)
+
+Small areas cut from published forecasts of 29 December 2026, 00 UTC, by `make.py`, with what ecCodes
+reads in each (`*.expected`). Some are written again in another packing or scan order, and
+`lambert.grib2` and `edition1.grib` are ecCodes samples.
+
+| Files | Source | Terms |
+| --- | --- | --- |
+| `gfs-*`, and the variants made from them | NOAA GFS and GFS-Wave | US government work, public domain |
+| `ecmwf-*` | ECMWF open data (IFS), changed: cut to a small area | CC BY 4.0, © European Centre for Medium-Range Weather Forecasts (ECMWF), www.ecmwf.int |
+| `lambert.grib2`, `edition1.grib` | ecCodes samples | Apache-2.0 |
+
+ECMWF does not accept liability for any error or omission in the data.

@@ -70,6 +70,7 @@ fn header(name: &str, behind: Option<Behind>) -> Header {
         scale: Value::Given(12_000),
         vertical_datum: Value::Absent,
         sounding_datum: Value::Given(12),
+        signing: Default::default(),
     }
 }
 

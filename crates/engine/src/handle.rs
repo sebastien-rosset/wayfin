@@ -35,10 +35,12 @@ use transport::{ConnectionId, Reason, State};
 
 use crate::actions::{self, Service};
 use crate::active_course::{CourseOp, Keeper};
+use crate::alert_log::{AlertLog, Status};
 use crate::anchor::{self, Saved};
 use crate::config;
 use crate::copies::{self, Copies};
 use crate::inputs::Inputs;
+use crate::inputs::computer_clock;
 use crate::inputs::documents::{self, Files, Update, read_directory, read_folder};
 use crate::limits;
 use crate::magnetic;
@@ -46,6 +48,7 @@ use crate::recording::{self, Recorder};
 use crate::track_log::Pace;
 use crate::values::{self, Offset, Spans, ValuesLog};
 use crate::watches::Watches;
+use database::alerts::{Entry, Saved as SavedAlerts};
 
 /// How often the documents are read.
 const READ_EVERY: Duration = Duration::from_secs(1);
@@ -68,6 +71,12 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         said.push(Event::Problem(problem));
     }
     let mut inputs = Inputs::start(&[]);
+    // Before anything is read from the engine's clock, and before any producer speaks.
+    let (alert_log, saved_alerts) =
+        AlertLog::start(data).map_err(|error| format!("the engine could not start: {error}"))?;
+    if let Some(saved) = saved_alerts {
+        inputs.restore_alerts(saved);
+    }
     inputs.set_own_mmsi(
         saved
             .text(navcore::settings::OWN_MMSI)
@@ -130,6 +139,7 @@ pub fn start(data: &Path) -> Result<Handle, String> {
     let radar = inputs.pipeline().radar();
     let (asks, asked) = mpsc::channel();
     let origin = inputs.origin();
+    let base = inputs.base();
     let shared = Arc::new(Mutex::new(Shared {
         said,
         connections: Vec::new(),
@@ -174,6 +184,10 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         keeper,
         pace: Pace::new(interval),
         values,
+        alert_log,
+        alert_status: None,
+        // Due at once, so that the clock of a run in which nothing changes is saved too.
+        alerts_kept: Instant::now().checked_sub(CLOCK_EVERY),
         offset: Offset::default(),
         run: Spans::default(),
         unmoved: Vec::new(),
@@ -201,6 +215,7 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         radar,
         asks,
         origin,
+        base,
         shared,
         zones,
         magnetic,
@@ -208,6 +223,9 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         thread: Some(thread),
     })
 }
+
+/// How often the engine's clock is saved while there are alerts and nothing changes.
+const CLOCK_EVERY: Duration = Duration::from_secs(60);
 
 /// A running engine. Dropping it stops the engine and every connection.
 #[derive(Debug)]
@@ -224,6 +242,8 @@ pub struct Handle {
     radar: RadarCell,
     asks: Sender<Ask>,
     origin: Instant,
+    /// What the engine's clock showed at `origin`.
+    base: Duration,
     shared: Arc<Mutex<Shared>>,
     zones: local_time::Zones,
     pub(crate) magnetic: magnetic::Store,
@@ -438,8 +458,8 @@ impl LocalTimes for Handle {
     fn display_zone(&self) -> DisplayZone {
         // Read first: an engine that stopped has no fresh position.
         let failed = self.has_failed();
-        let now = crate::inputs::monotonic(self.origin.elapsed());
-        let computer = crate::inputs::computer_clock();
+        let now = crate::inputs::monotonic(self.base + self.origin.elapsed());
+        let computer = computer_clock();
         // Before the lock, which the engine's thread waits for.
         let file = self.zones.file();
         let computer_zone = local_time::this_computer(&file);
@@ -566,8 +586,8 @@ impl Engine for Handle {
         {
             course.values = None;
         }
-        let now = crate::inputs::monotonic(self.origin.elapsed());
-        let computer = crate::inputs::computer_clock();
+        let now = crate::inputs::monotonic(self.base + self.origin.elapsed());
+        let computer = computer_clock();
         let date = lock(&self.shared).dates.date(now, Some(computer));
         // What an engine that stopped last saw is not in view.
         let (receivers, radar) = if self.has_failed() {
@@ -747,6 +767,12 @@ struct Running {
     pace: Pace,
     /// Where the values are kept.
     values: ValuesLog,
+    /// The alerts on disk (SPEC-0214).
+    alert_log: AlertLog,
+    /// What the engine last said of whether they are saved.
+    alert_status: Option<Status>,
+    /// When the alerts were last given to be saved.
+    alerts_kept: Option<Instant>,
     /// Of the times that are written.
     offset: Offset,
     /// The points added before the date was known.
@@ -774,6 +800,7 @@ impl Running {
         while !stop.load(Ordering::Acquire) {
             let answers = self.take_asked();
             self.inputs.run_once();
+            self.say_whether_alerts_are_saved();
             let mut said = Said::default();
             self.report_states(&mut said);
             self.report_long_sentences(&mut said);
@@ -790,6 +817,59 @@ impl Running {
             self.log_track(&mut said);
             self.publish(said);
             answers.into_iter().for_each(|give| give());
+        }
+        // The clock as it is when the engine stops.
+        if !self.inputs.pipeline().alerts().load().is_empty() {
+            let transitions = self.inputs.take_transitions();
+            self.save_alerts(&transitions);
+        }
+    }
+
+    /// Gives what changed of the alerts to be saved, with the wall clock time of it.
+    fn keep_alerts(&mut self, transitions: &[Transition]) {
+        // With alerts on the list the clock is saved now and then as well, so that after a power
+        // cut it does not go on from long before.
+        let due = self
+            .alerts_kept
+            .is_some_and(|at| at.elapsed() >= CLOCK_EVERY)
+            && !self.inputs.pipeline().alerts().load().is_empty();
+        if !transitions.is_empty() || due {
+            self.save_alerts(transitions);
+        }
+    }
+
+    fn save_alerts(&mut self, transitions: &[Transition]) {
+        self.alerts_kept = Some(Instant::now());
+        let now = self.inputs.now();
+        let time = self
+            .inputs
+            .pipeline()
+            .date(now)
+            .millis
+            .unwrap_or_else(computer_clock);
+        let saved = SavedAlerts {
+            alerts: self.inputs.pipeline().alerts().load().to_vec(),
+            last_id: self.inputs.pipeline().last_alert_id(),
+            clock: now,
+            time: computer_clock(),
+        };
+        let history = transitions.iter().map(|transition| Entry {
+            time,
+            change: transition.change,
+            alert: transition.alert.clone(),
+        });
+        self.alert_log.keep(saved, history);
+    }
+
+    /// Raises the caution that the alerts are not saved, and ends it (SPEC-0214).
+    fn say_whether_alerts_are_saved(&mut self) {
+        let status = self.alert_log.status();
+        if self.alert_status.as_ref() != Some(&status) {
+            self.inputs.alerts_saved(match &status {
+                Status::Saving => None,
+                Status::NotSaving(why) => Some(why),
+            });
+            self.alert_status = Some(status);
         }
     }
 
@@ -1047,6 +1127,7 @@ impl Running {
         let connections = self.connections();
         let outputs = self.inputs.outputs(self.documents.files.in_force());
         let transitions = self.inputs.take_transitions();
+        self.keep_alerts(&transitions);
         let mut shared = lock(&self.shared);
         for notice in said.kept {
             shared.said.push(notice.event);

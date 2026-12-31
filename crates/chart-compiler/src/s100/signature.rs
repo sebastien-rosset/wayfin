@@ -18,6 +18,9 @@ const MOST: usize = 64;
 /// The most bytes of an installed certificate or of a listed one.
 const LONGEST: usize = 1 << 14;
 
+/// The bytes of an uncompressed point on P-384.
+const P384_POINT: usize = 97;
+
 /// The algorithm of S-100 files, as a catalogue names it.
 pub const ECDSA: &str = "ECDSA-384-SHA2";
 
@@ -85,6 +88,8 @@ pub struct Certificate {
     /// What its issuer signed, and the signature.
     signed: Vec<u8>,
     signature: Vec<u8>,
+    /// Whom it was issued to.
+    subject: String,
     /// Whether it may certify others.
     authority: bool,
     /// The last moment it holds, in seconds since 1970.
@@ -92,6 +97,24 @@ pub struct Certificate {
 }
 
 impl Certificate {
+    /// Whether its key is a P-384 point, which S-100 signatures are checked with.
+    #[must_use]
+    pub fn checks_s100(&self) -> bool {
+        self.key.len() == P384_POINT && self.key.first() == Some(&4)
+    }
+
+    /// Whom it was issued to.
+    #[must_use]
+    pub fn subject(&self) -> &str {
+        &self.subject
+    }
+
+    /// The last moment it holds, in seconds since 1970.
+    #[must_use]
+    pub fn until(&self) -> u64 {
+        self.until
+    }
+
     fn signed_by(&self, issuer: &Self) -> bool {
         verified(&issuer.key, &self.signed, &self.signature)
     }
@@ -113,6 +136,7 @@ pub fn certificate(der: &[u8]) -> Option<Certificate> {
     Some(Certificate {
         key: key.into(),
         signed: body.to_der().ok()?,
+        subject: body.subject().to_string(),
         signature: read.signature().as_bytes()?.to_vec(),
         authority: constraints.is_some_and(|(_, constraints)| constraints.ca),
         until: body.validity().not_after.to_unix_duration().as_secs(),
