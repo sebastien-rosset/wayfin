@@ -155,6 +155,7 @@ fn the_most_detailed_charts_of_a_square_decide() {
         scale: ChartValue::Absent,
         vertical_datum: ChartValue::Absent,
         sounding_datum: ChartValue::Absent,
+        signing: Default::default(),
     };
     let cells = [header("A", 2), header("H", 5)];
     let coarse_water = [coverage(all()), water(vec![all()], 10.0)];
