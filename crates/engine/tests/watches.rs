@@ -72,3 +72,21 @@ fn the_watches_are_not_listened_for_unless_asked() {
     let said = problems(&engine);
     assert!(!said.iter().any(|why| why.contains("watch")), "{said:?}");
 }
+
+// SPEC-0234, criterion 7: `send` without `receive` asks for the radio too.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn sending_alone_asks_for_the_radio() {
+    let data = directory("sending", Some("schema = 1\nsend = true\n"));
+    let engine = engine::start(&data).expect("an engine");
+    // The radio is opened on its own thread, so what is wrong is said later.
+    let started = std::time::Instant::now();
+    while !problems(&engine).iter().any(|why| why.contains("watch")) {
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(30),
+            "{:?}",
+            problems(&engine)
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
