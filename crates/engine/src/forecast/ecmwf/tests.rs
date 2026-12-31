@@ -398,3 +398,132 @@ fn an_ecmwf_download_stops_and_refuses_as_a_gfs_one_does() {
         assert!(!paths(&asked).iter().any(|p| p.contains("/06z/")));
     }
 }
+
+/// Every request fails once, the way `failure` says from a good answer, and is then answered.
+fn once(
+    failure: fn(Answer) -> Answer,
+) -> impl Fn(&str, Option<(usize, usize)>) -> Answer + Send + 'static {
+    let failed = std::sync::Mutex::new(std::collections::HashSet::new());
+    move |path, range| {
+        let answer = published(path, range);
+        let new = failed.lock().expect("log").insert((path.to_owned(), range));
+        match answer {
+            // A file that is not there stays not there.
+            Answer::Body(404, body) => Answer::Body(404, body),
+            answer if new => failure(answer),
+            answer => answer,
+        }
+    }
+}
+
+// SPEC-0254, criterion 1
+#[test]
+fn a_failure_that_can_pass_is_tried_again() {
+    let failures: [fn(Answer) -> Answer; 6] = [
+        |_| Answer::Body(429, Vec::new()),
+        |_| Answer::Body(500, Vec::new()),
+        |_| Answer::Body(502, Vec::new()),
+        |_| Answer::Body(503, Vec::new()),
+        |_| Answer::Body(504, Vec::new()),
+        |answer| match answer {
+            Answer::Body(_, body) => Answer::CutOff(body.len(), body[..body.len() / 2].to_vec()),
+            cut => cut,
+        },
+    ];
+    for failure in failures {
+        let (source, _) = serve_ranges(once(failure));
+        let directory = Directory::new();
+        let done = run(&mut directory.open(&source), &request(ForecastModel::Ifs));
+        for product in &done.products {
+            assert_eq!(
+                (&product.hours[..], &product.failed),
+                (&[0, 6, 12][..], &None)
+            );
+        }
+    }
+}
+
+/// How often the server was asked for a file of the wind, at the last hour.
+fn asked_for_the_wind(asked: &Asked) -> Vec<std::time::Instant> {
+    asked
+        .lock()
+        .expect("log")
+        .iter()
+        .filter(|(_, path, _)| path.contains("/20261230/12z/ifs/") && path.contains("/oper/"))
+        .map(|(at, _, _)| *at)
+        .collect()
+}
+
+// SPEC-0254, criterion 2
+#[test]
+fn a_failure_that_stays_is_tried_three_times() {
+    let (mut source, asked) = serve_ranges(|path, range| match path.contains("/oper/") {
+        true => Answer::Body(503, Vec::new()),
+        false => published(path, range),
+    });
+    source.pause = std::time::Duration::from_millis(20);
+    let directory = Directory::new();
+    let mut download = request(ForecastModel::Ifs);
+    download.waves = false;
+    let done = run(&mut directory.open(&source), &download);
+    let failed = done.products[0].failed.clone().expect("a failure");
+    assert!(failed.1.contains("503"), "{failed:?}");
+    let asked = asked.lock().expect("log");
+    // The run of 18 UTC is the first tried, and its index is what fails.
+    assert_eq!(asked.len(), 3);
+    assert!(asked[1].0 - asked[0].0 >= std::time::Duration::from_millis(40));
+    assert!(asked[2].0 - asked[1].0 >= std::time::Duration::from_millis(160));
+}
+
+// SPEC-0254, criterion 3
+#[test]
+fn a_failure_that_cannot_pass_is_asked_once() {
+    let failures: [fn() -> Answer; 3] = [
+        || Answer::Body(400, Vec::new()),
+        || Answer::Body(501, Vec::new()),
+        || Answer::Body(200, vec![0; (1 << 20) + 1]),
+    ];
+    for failure in failures {
+        let (source, asked) =
+            serve_ranges(move |path, range| match path.contains("/20261230/12z/") {
+                true => failure(),
+                false => published(path, range),
+            });
+        let directory = Directory::new();
+        let done = run(&mut directory.open(&source), &request(ForecastModel::Ifs));
+        assert!(done.products[0].failed.is_some());
+        let first = asked_for_the_wind(&asked);
+        assert_eq!(first.len(), 1);
+    }
+}
+
+// SPEC-0254, criterion 4
+#[test]
+fn a_stop_is_heard_between_requests() {
+    // Between the index and the first field of an hour, then before an index is asked again.
+    let servers: [fn(&str, Option<(usize, usize)>) -> Answer; 2] = [published, |path, range| {
+        match path.contains("/20261230/12z/") {
+            true => Answer::Body(503, Vec::new()),
+            false => published(path, range),
+        }
+    }];
+    for server in servers {
+        let (source, asked) = serve_ranges(server);
+        let directory = Directory::new();
+        let mut forecasts = directory.open(&source);
+        let mut download = request(ForecastModel::Ifs);
+        download.waves = false;
+        // The run of 12 UTC is the second tried: the first call is for the one not there.
+        let mut calls = 0;
+        let done = forecasts
+            .download(&download, &mut |_, _| {
+                calls += 1;
+                calls < 2
+            })
+            .expect("a download");
+        assert!(done.stopped);
+        assert_eq!(done.products[0].failed, None);
+        assert_eq!(asked_for_the_wind(&asked).len(), 1);
+        assert!(forecasts.datasets().expect("list").is_empty());
+    }
+}
