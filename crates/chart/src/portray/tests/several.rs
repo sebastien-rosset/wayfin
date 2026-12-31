@@ -79,3 +79,36 @@ fn the_more_detailed_cell_is_seen_where_it_covers() {
         assert_eq!(picture.features_drawn, 3);
     }
 }
+
+/// SPEC-0276, criterion 2: where the finer cell covers a place and draws nothing there, nothing
+/// of the coarser one is seen. A cell without coverage in an area clears nothing.
+#[test]
+fn a_covered_place_is_cleared_of_the_coarser_cell() {
+    let coarse_features = [land(0.0), land(1.0)];
+    let uncovered = Values {
+        coverage_category: Value::Given(2),
+        ..Values::default()
+    };
+    let no_coverage = made(Class::Coverage, "DataCoverage", square(1.0, 2.0), uncovered);
+    let fine_features = [coverage(0.0), no_coverage];
+    let topology = Topology::default();
+    let coarse_stored = stored("COARSE", &coarse_features);
+    let fine_stored = stored("FINE", &fine_features);
+    let sheet = |cell, scale, features| Sheet {
+        cell,
+        scale,
+        features,
+        topology: &topology,
+    };
+    // The one without a scale counts as the least detailed.
+    let sheets = [
+        sheet("FINE", Some(12_000), fine_stored.as_slice()),
+        sheet("COARSE", None, coarse_stored.as_slice()),
+    ];
+    let mut request = request();
+    request.area = None;
+    let picture = draw_cells(&sheets, &request).unwrap();
+    let day = colours(Palette::Day);
+    assert_eq!(colour_at(&picture, 0), day.0["NODTA"]);
+    assert_eq!(colour_at(&picture, 2), day.0["LANDA"]);
+}
