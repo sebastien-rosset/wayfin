@@ -309,3 +309,61 @@ fn engine_values_read_back_as_they_were_written() {
         }
     }
 }
+
+fn rapid(instance: u8) -> RelayValue {
+    RelayValue::EngineRapid {
+        instance,
+        revolutions: Some(20.0),
+        boost: None,
+    }
+}
+
+fn dynamic(instance: u8) -> RelayValue {
+    RelayValue::EngineDynamic(EngineValues {
+        instance,
+        temperature: Some(363.15),
+        ..EngineValues::default()
+    })
+}
+
+/// Whether the value is written at this time.
+fn written(g: &mut OutputGuard, millis: u64, value: RelayValue) -> bool {
+    let outcome = g.submit_relay(
+        Duration::from_millis(millis),
+        Protocol::Nmea2000,
+        Duration::ZERO,
+        value,
+    );
+    matches!(outcome.decision, Decision::Message(_))
+}
+
+/// SPEC-0252, criterion 2: each engine and each of the two messages is limited apart, the fast one
+/// to ten times a second and the slower one to twice.
+#[test]
+fn each_engine_message_has_its_own_interval() {
+    let mut g = guard(&[RelayKind::Engine]);
+    for value in [rapid(0), rapid(1), dynamic(0), dynamic(1)] {
+        assert!(written(&mut g, 1_000, value), "{value:?}");
+    }
+    for value in [rapid(0), rapid(1)] {
+        assert!(!written(&mut g, 1_099, value), "{value:?}");
+        assert!(written(&mut g, 1_100, value), "{value:?}");
+    }
+    for value in [dynamic(0), dynamic(1)] {
+        assert!(!written(&mut g, 1_499, value), "{value:?}");
+        assert!(written(&mut g, 1_500, value), "{value:?}");
+    }
+}
+
+/// SPEC-0188: the true and the magnetic heading do not hold each other back.
+#[test]
+fn the_two_headings_are_limited_apart() {
+    let mut g = guard(&[RelayKind::Heading]);
+    for magnetic in [false, true] {
+        let value = RelayValue::Heading {
+            angle: Angle::from_degrees(10.0),
+            magnetic,
+        };
+        assert!(written(&mut g, 1_000, value), "magnetic {magnetic}");
+    }
+}
