@@ -242,3 +242,18 @@ fn the_live_engine_is_not_paced() {
     assert_eq!(live.set_paused(true), Err(ReplayRefused::NotAReplay));
     assert_eq!(live.set_speed(2.0), Err(ReplayRefused::NotAReplay));
 }
+
+// SPEC-0165, criterion 8: the engine says of what it serves whether a log is being read.
+#[test]
+fn a_view_says_that_a_log_is_read() {
+    let boat = directory("said");
+    let quiet = directory("quiet");
+    let live = engine::start(&quiet).expect("an engine");
+    assert!(!live.read().is_replayed());
+    connect(&boat, "gps", &log(&boat, "live", 10));
+    let playing = engine::start(&boat).expect("an engine");
+    wait_for(&playing, 10.0);
+    assert!(playing.read().is_replayed());
+    let replay = engine::replay(&boat, &log(&boat, "trip", 48)).expect("a replay");
+    assert!(replay.read().is_replayed());
+}

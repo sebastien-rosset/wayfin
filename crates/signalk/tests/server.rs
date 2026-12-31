@@ -29,6 +29,8 @@ struct Boat {
     values: Vec<(&'static str, Reading)>,
     targets: Vec<Target>,
     course: Option<ActiveCourse>,
+    /// A log is being read.
+    replayed: bool,
 }
 
 impl Snapshot for Boat {
@@ -81,6 +83,7 @@ impl Engine for Held {
     fn read(&self) -> View {
         let boat = self.0.lock().expect("the boat").clone();
         let course = boat.course.clone();
+        let replayed = boat.replayed;
         View::new(Arc::new(boat), NOW)
             .with_date(EngineDate {
                 millis: Some(1_767_000_000_000),
@@ -88,6 +91,7 @@ impl Engine for Held {
                 computer_ahead: None,
             })
             .with_course(course)
+            .with_replayed(replayed)
     }
     fn connections(&self) -> Vec<Connection> {
         Vec::new()
@@ -261,6 +265,7 @@ fn boat() -> Boat {
     let mut suspect = own(Value::Number(1.0));
     suspect.quality = Quality::Suspect;
     Boat {
+        replayed: false,
         values: vec![
             (
                 "navigation.position",
@@ -550,6 +555,33 @@ fn the_stream_says_hello_and_sends_each_report_once() {
         value(&messages, SELF, "navigation.speedOverGround"),
         Some(&Json::Null)
     );
+}
+
+// SPEC-0165, criteria 8 and 9: when a log starts to be read, a client is told that what it was
+// sent is gone: the boat's own values, what the engine worked out and the course.
+#[test]
+fn nothing_of_a_played_log_is_served() {
+    let mut rig = Rig::new(everything());
+    let mut socket = rig.stream("");
+    let messages = rig.messages(&mut socket, Duration::from_millis(1500));
+    assert!(value(&messages, SELF, "navigation.speedOverGround").is_some());
+
+    rig.engine.0.lock().expect("the boat").replayed = true;
+    let messages = rig.messages(&mut socket, Duration::from_millis(600));
+    for path in [
+        "navigation.speedOverGround",
+        "navigation.magneticVariation",
+        "navigation.course.calcValues.distance",
+    ] {
+        assert_eq!(value(&messages, SELF, path), Some(&Json::Null), "{path}");
+    }
+    let (_, course) = rig.get("/signalk/v2/api/vessels/self/navigation/course");
+    assert!(
+        course["nextPoint"].is_null() && course["calcValues"].is_null(),
+        "{course}"
+    );
+    let (_, document) = rig.get("/signalk/v1/api/vessels/self");
+    assert!(document["navigation"].is_null(), "{document}");
 }
 
 #[test]

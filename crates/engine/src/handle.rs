@@ -146,6 +146,7 @@ pub(crate) fn start_on(data: &Path, clock: Option<Arc<RunClock>>) -> Result<Hand
     let devices = inputs.pipeline().devices();
     let received_routes = inputs.pipeline().received_routes();
     let radar = inputs.pipeline().radar();
+    let reading_log = inputs.reading_log();
     let (asks, asked) = mpsc::channel();
     let origin = inputs.origin();
     let base = inputs.base();
@@ -231,6 +232,7 @@ pub(crate) fn start_on(data: &Path, clock: Option<Arc<RunClock>>) -> Result<Hand
         devices,
         received_routes,
         radar,
+        reading_log,
         asks,
         origin,
         base,
@@ -296,6 +298,8 @@ pub struct Handle {
     devices: DevicesCell,
     received_routes: ReceivedRoutesCell,
     radar: RadarCell,
+    /// Whether a log is being read.
+    reading_log: Arc<AtomicBool>,
     asks: Sender<Ask>,
     origin: transport::Time,
     /// What the engine's clock showed at `origin`.
@@ -631,6 +635,11 @@ impl Engine for Handle {
     fn read(&self) -> View {
         // Loaded before the clock is read, so that no value is from after the time of the read.
         let data = self.cell.load();
+        // Read after the data: a log says it is read before any of it is stored.
+        let replayed = marked_replayed(
+            self.clock.is_some(),
+            self.reading_log.load(Ordering::SeqCst),
+        );
         let alerts = self.alerts.load();
         let mut anchor = lock(&self.shared).anchor.clone();
         // A distance that nothing renews is not shown as the distance now.
@@ -681,6 +690,7 @@ impl Engine for Handle {
             .with_radar_targets(radar)
             .with_anchor(anchor)
             .with_course(course)
+            .with_replayed(replayed)
     }
 
     fn outputs(&self) -> Vec<Output> {
@@ -810,7 +820,7 @@ fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
     shared.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Whether what is sent to watches is marked as replayed: all of a replay instance, whether or not
+/// Whether what is served or sent is marked as replayed: all of a replay instance, whether or not
 /// its log is still being read, and anything beside a log connection.
 fn marked_replayed(replay_instance: bool, reading_a_log: bool) -> bool {
     replay_instance || reading_a_log

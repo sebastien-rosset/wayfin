@@ -64,6 +64,7 @@ pub struct View {
     date: EngineDate,
     receivers: Arc<Vec<Receiver>>,
     radar_targets: Arc<Vec<crate::RadarTarget>>,
+    replayed: bool,
 }
 
 impl View {
@@ -82,6 +83,7 @@ impl View {
             date: EngineDate::default(),
             receivers: Arc::default(),
             radar_targets: Arc::default(),
+            replayed: false,
         }
     }
 
@@ -168,6 +170,20 @@ impl View {
         let mut view = self;
         view.date = date;
         view
+    }
+
+    /// Whether a log is being read, or the engine is a replay: what the view says of the boat and of
+    /// the stations around it may not be how they are now (SPEC-0165, criterion 8).
+    #[must_use]
+    pub fn is_replayed(&self) -> bool {
+        self.replayed
+    }
+
+    /// The same view, saying whether it is of a played log.
+    #[must_use]
+    pub fn with_replayed(mut self, replayed: bool) -> Self {
+        self.replayed = replayed;
+        self
     }
 
     /// The same view with these radar targets.
