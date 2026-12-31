@@ -42,7 +42,8 @@ pub trait ChartRead {
     /// The store cannot be used.
     fn rasters(&self) -> Result<Vec<RasterChart>, ChartQueryError>;
 
-    /// The WebP picture of one tile of a raster chart, or none where it has none.
+    /// The picture of one tile of a raster chart, or none where it has none: WebP, or from an
+    /// MBTiles file PNG, JPEG or WebP.
     ///
     /// # Errors
     ///
@@ -171,8 +172,8 @@ impl std::error::Error for RasterError {}
 
 /// Adding and removing charts (SPEC-0198).
 pub trait ChartChange {
-    /// Compiles a BSB/KAP file into the store, with the compiler as its own process, in place of
-    /// the raster chart of its number (SPEC-0237).
+    /// Compiles a BSB/KAP file (SPEC-0237) or an MBTiles file (SPEC-0238) into the store, with the compiler as its own process, in place of
+    /// the raster chart of its number.
     ///
     /// # Errors
     ///

@@ -42,8 +42,6 @@ At most 2,000,000 tiles of at most 4 MB each, zoom 0 to 22. The count is that of
    the store is as before.
 4. **Given** any bytes, **then** reading them does not panic.
 
-Not implemented: #825
-
 ## Design
 
 No UI; drawing is a UI issue. No new dependency: SQLite is already used.

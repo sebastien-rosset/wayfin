@@ -55,6 +55,27 @@ fn add(dir: &Path, bytes: &[u8]) -> (bool, Line) {
     (output.status.success(), read(text.trim_end()).unwrap())
 }
 
+/// SPEC-0238, criterion 1: an MBTiles file is told by its first bytes.
+#[test]
+fn an_mbtiles_file_is_added() {
+    let dir = Dir::new();
+    let file = dir.0.join("harbour.sqlite");
+    rusqlite::Connection::open(&file)
+        .unwrap()
+        .execute_batch(
+            "CREATE TABLE tiles(zoom_level, tile_column, tile_row, tile_data); \
+             INSERT INTO tiles VALUES (0, 0, 0, x'ffd8ff00')",
+        )
+        .unwrap();
+    let (ok, line) = add(&dir.0, &std::fs::read(&file).unwrap());
+    assert!(ok, "{line:?}");
+    let Line::Raster(chart) = line else {
+        panic!("{line:?}");
+    };
+    // The test's file is written under the name `chart.kap`.
+    assert_eq!((chart.number.as_str(), chart.max_zoom), ("chart", 0));
+}
+
 #[test]
 fn a_chart_is_added_and_a_refused_one_changes_nothing() {
     let dir = Dir::new();

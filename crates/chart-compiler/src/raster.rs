@@ -9,12 +9,15 @@ use std::f64::consts::PI;
 use std::io::{Cursor, Read as _};
 use std::path::Path;
 
+use database::chart::mbtiles::MbtilesError;
 use database::chart::{Charts, Tiles};
 use engine_api::{Area, RasterChart};
 use image_webp::{ColorType, WebPDecoder, WebPEncoder};
 
 use crate::kap::{self, Kap};
 
+/// The first bytes of an SQLite database.
+const SQLITE: &[u8] = b"SQLite format 3\0";
 /// The pixels of a tile's side.
 const SIDE: usize = 256;
 /// The bytes of a tile's pixels.
@@ -394,14 +397,29 @@ fn coarser(tiles: &Tiles, zoom: u8) -> Result<Tiles, RasterFailure> {
 ///
 /// The file cannot be read or placed, or the store cannot be used. The store is then as before.
 pub fn add_raster(file: &Path, data: &Path) -> Result<RasterChart, RasterFailure> {
+    let store = |error: database::chart::ChartError| RasterFailure::Store(format!("{error:?}"));
+    let mut source = std::fs::File::open(file).map_err(refused)?;
     let mut bytes = Vec::new();
-    std::fs::File::open(file)
-        .and_then(|file| file.take(kap::MAX_FILE as u64 + 1).read_to_end(&mut bytes))
+    source
+        .by_ref()
+        .take(SQLITE.len() as u64)
+        .read_to_end(&mut bytes)
+        .map_err(refused)?;
+    // An MBTiles file is an SQLite database, whatever its name (SPEC-0238).
+    if bytes == SQLITE {
+        let mut charts = Charts::open(data).map_err(store)?;
+        return charts.add_mbtiles(file).map_err(|error| match error {
+            MbtilesError::Refused(why) => RasterFailure::Refused(why),
+            MbtilesError::Store(why) => store(why),
+        });
+    }
+    source
+        .take(kap::MAX_FILE as u64 + 1)
+        .read_to_end(&mut bytes)
         .map_err(refused)?;
     let kap = kap::read(&bytes).map_err(refused)?;
     drop(bytes);
     let (chart, tiles) = pyramid(kap)?;
-    let store = |error: database::chart::ChartError| RasterFailure::Store(format!("{error:?}"));
     Charts::open(data)
         .map_err(store)?
         .put_raster(&chart, &tiles)
