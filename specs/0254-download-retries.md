@@ -15,7 +15,7 @@ obeyed at once, so that I neither pay for the same data twice nor wait for data 
 **Tried again.** A request that fails in a way that can pass is made again, up to twice more: no
 answer, an answer cut off, or status 429, 500, 502, 503 or 504. The engine waits 2 seconds before the
 second try and 8 before the third. Any other failure is not tried again: another status, an answer
-that is too large, or one that is not what was asked for.
+that is too large or not what was asked for, or a request that took the whole 5 minutes it is given.
 
 **Stop.** One forecast hour can take many requests. The caller is now also told, with the count
 unchanged, before each request after the first of an hour and before a request is made again, and can
@@ -35,7 +35,7 @@ stop there. A stop keeps the hours that are complete and is not a failure.
 ## Budgets
 
 A download without failures makes the same requests as before. A request that keeps failing adds 10
-seconds of waiting.
+seconds of waiting, and the time its tries take: up to 20 seconds each where no connection opens.
 
 ## Tests
 
@@ -43,11 +43,11 @@ seconds of waiting.
 | --- | --- | --- |
 | 1 | `engine/src/forecast/ecmwf/tests.rs::a_failure_that_can_pass_is_tried_again` | integration |
 | 2 | `engine/src/forecast/ecmwf/tests.rs::a_failure_that_stays_is_tried_three_times` | integration |
-| 3 | `engine/src/forecast/ecmwf/tests.rs::a_failure_that_cannot_pass_is_asked_once` | integration |
-| 4 | `engine/src/forecast/ecmwf/tests.rs::a_stop_is_heard_between_requests` | integration |
+| 3 | `engine/src/forecast/ecmwf/tests.rs::a_failure_that_cannot_pass_is_asked_once`, `engine/src/download.rs::a_request_that_ran_out_its_time_is_not_tried_again` | integration, unit |
+| 4 | `engine/src/forecast/ecmwf/tests.rs::a_stop_is_heard_between_requests`, `engine/src/forecast/ecmwf/tests.rs::a_stop_within_an_hour_keeps_the_hours_before_it` | integration |
 
 ## Out of scope
 
 - Keeping what a stopped or failed download had of an unfinished hour, and fetching only what is
-  missing when it is repeated: #1131.
-- Waiting as long as a server's `Retry-After` asks: #1131.
+  missing when it is repeated: #1135.
+- Waiting as long as a server's `Retry-After` asks: #1135.

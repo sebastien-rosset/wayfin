@@ -419,7 +419,8 @@ fn once(
 // SPEC-0254, criterion 1
 #[test]
 fn a_failure_that_can_pass_is_tried_again() {
-    let failures: [fn(Answer) -> Answer; 6] = [
+    let failures: [fn(Answer) -> Answer; 7] = [
+        |_| Answer::Nothing,
         |_| Answer::Body(429, Vec::new()),
         |_| Answer::Body(500, Vec::new()),
         |_| Answer::Body(502, Vec::new()),
@@ -508,7 +509,8 @@ fn a_stop_is_heard_between_requests() {
             false => published(path, range),
         }
     }];
-    for server in servers {
+    // The last stops during the wait, which is heard after it.
+    for (server, stops_at) in [(servers[0], 2), (servers[1], 2), (servers[1], 3)] {
         let (source, asked) = serve_ranges(server);
         let directory = Directory::new();
         let mut forecasts = directory.open(&source);
@@ -519,7 +521,7 @@ fn a_stop_is_heard_between_requests() {
         let done = forecasts
             .download(&download, &mut |_, _| {
                 calls += 1;
-                calls < 2
+                calls < stops_at
             })
             .expect("a download");
         assert!(done.stopped);
@@ -527,4 +529,29 @@ fn a_stop_is_heard_between_requests() {
         assert_eq!(asked_for_the_wind(&asked).len(), 1);
         assert!(forecasts.datasets().expect("list").is_empty());
     }
+}
+
+// SPEC-0254, criterion 4: hours that are complete stay, and what came of the next is counted.
+#[test]
+fn a_stop_within_an_hour_keeps_the_hours_before_it() {
+    let stopped = |within: bool| {
+        let (source, _) = serve_ranges(published);
+        let directory = Directory::new();
+        let mut download = request(ForecastModel::Ifs);
+        download.waves = false;
+        // Two answers are in: the last hour, held back, and hour 0.
+        let mut seen = 0;
+        let done = directory
+            .open(&source)
+            .download(&download, &mut |done, _| {
+                seen += usize::from(done == 2);
+                seen < 1 + usize::from(within)
+            })
+            .expect("a download");
+        assert!(done.stopped);
+        assert_eq!(done.products[0].failed, None);
+        assert_eq!(done.products[0].hours, [0]);
+        done.products[0].bytes
+    };
+    assert!(stopped(true) > stopped(false));
 }

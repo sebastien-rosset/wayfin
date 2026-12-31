@@ -18,6 +18,8 @@ pub(super) struct Line<'a> {
     pub stopped: bool,
     /// Whether the answer in hand has had a request.
     begun: bool,
+    /// The bytes of the answer in hand that have come.
+    pub received: u64,
 }
 
 impl<'a> Line<'a> {
@@ -35,6 +37,7 @@ impl<'a> Line<'a> {
             progress,
             stopped: false,
             begun: false,
+            received: 0,
         }
     }
 
@@ -50,6 +53,7 @@ impl<'a> Line<'a> {
     /// What is asked next is for another answer.
     pub fn answer_begins(&mut self) {
         self.begun = false;
+        self.received = 0;
     }
 
     /// As [`download::get`].
@@ -87,11 +91,17 @@ impl<'a> Line<'a> {
                     let Some(wait) = waits.next() else {
                         return Err(why);
                     };
-                    // A stop is heard before the wait, not after it.
+                    // Heard before the wait, so that a stop is not waited out, and after it.
                     self.hear()?;
                     pause(self.pause * wait);
+                    self.hear()?;
                 }
-                answer => return answer,
+                answer => {
+                    if let Ok(bytes) = &answer {
+                        self.received += bytes.len() as u64;
+                    }
+                    return answer;
+                }
             }
         }
     }

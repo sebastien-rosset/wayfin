@@ -264,7 +264,10 @@ impl Session<'_> {
                     found = Some((run, answered));
                     break;
                 }
-                Err(download::Failed::Stopped) => return Ok(()),
+                Err(download::Failed::Stopped) => {
+                    got.bytes += self.line.received;
+                    return Ok(());
+                }
                 // What NOMADS answers for a file it does not have.
                 Err(download::Failed::Status(code @ (403 | 404))) => status = code,
                 Err(why) => {
@@ -290,7 +293,10 @@ impl Session<'_> {
                 return Ok(());
             }
             let answer = match self.answer(got.product, run, hour) {
-                Err(download::Failed::Stopped) => return Ok(()),
+                Err(download::Failed::Stopped) => {
+                    got.bytes += self.line.received;
+                    return Ok(());
+                }
                 answer => answer,
             };
             let answer = answer

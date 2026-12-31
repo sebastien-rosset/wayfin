@@ -17,6 +17,8 @@ pub(super) enum Answer {
     Body(u16, Vec<u8>),
     /// Says it has this many bytes, sends the others, and closes.
     CutOff(usize, Vec<u8>),
+    /// Closes without a word.
+    Nothing,
 }
 
 /// The requests in the order they came: when, the path, and the bytes asked for if not all.
@@ -53,6 +55,7 @@ pub(super) fn serve_ranges(
             let (status, length, body) = match answer(&path, range) {
                 Answer::Body(status, body) => (status, body.len(), body),
                 Answer::CutOff(length, body) => (200, length, body),
+                Answer::Nothing => continue,
             };
             let head = format!(
                 "HTTP/1.1 {status} X\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n"
