@@ -74,8 +74,10 @@ fn job(hours: u32) -> NewJob {
 }
 
 fn hours(request: &JobRequest) -> u32 {
-    let JobRequest::Forecast(wanted) = request;
-    wanted.hours
+    match request {
+        JobRequest::Forecast(wanted) => wanted.hours,
+        _ => panic!("a forecast job"),
+    }
 }
 
 fn only(queue: &Queue) -> Job {
@@ -490,4 +492,63 @@ fn a_running_job_stops_when_it_comes_to_be_held() {
         )
         .expect("run");
     assert_eq!(only(&queue).state, JobState::Waiting);
+}
+
+fn of(request: JobRequest) -> NewJob {
+    NewJob { request, ..job(6) }
+}
+
+const REFERENCES: [JobRequest; 3] = [
+    JobRequest::TimeZones,
+    JobRequest::MagneticModel(ModelKind::Standard),
+    JobRequest::MagneticModel(ModelKind::High),
+];
+
+// SPEC-0266, criteria 1 and 2
+#[test]
+fn a_reference_update_is_a_job_of_reference_data() {
+    let data = Directory::new();
+    let mut queue = data.open();
+    for request in REFERENCES {
+        queue.add(&of(request)).expect("added");
+    }
+    let kept: Vec<_> = data.open().jobs().expect("jobs").iter().map(|j| j.request).collect();
+    assert_eq!(kept, REFERENCES);
+    policy(&mut queue, |p| p.situations[0].active = true);
+    let held = queue.jobs().expect("jobs");
+    let race = Some(Held::Situation("ocean race".to_owned()));
+    assert!(held.iter().all(|job| job.held == race));
+}
+
+// SPEC-0266, criterion 3
+#[test]
+fn a_reference_file_that_cannot_be_fetched_is_tried_again() {
+    for request in REFERENCES {
+        let data = Directory::new();
+        let mut queue = data.open();
+        let (address, asked) = crate::download::serve("404 Not Found", Vec::new());
+        queue.from = Some(address);
+        queue.add(&of(request)).expect("added");
+        assert_eq!(queue.run_due(&|| true).expect("run"), Some(1));
+        asked.recv().expect("asked");
+        let kept = only(&queue);
+        assert_eq!(kept.state, JobState::Waiting);
+        assert!(kept.problem.expect("why").contains("404"), "{request:?}");
+    }
+}
+
+// SPEC-0266, criteria 3 and 4
+#[test]
+fn nothing_newer_is_a_success_and_anything_else_is_tried_again() {
+    use engine_api::{ModelUpdateError, UpdateError};
+    assert!(matches!(super::zones_ended(&Err(UpdateError::Older)), Outcome::Complete));
+    assert!(matches!(
+        super::zones_ended(&Err(UpdateError::Refused("a page".to_owned()))),
+        Outcome::Short(_)
+    ));
+    assert!(matches!(super::model_ended(&Err(ModelUpdateError::Older)), Outcome::Complete));
+    assert!(matches!(
+        super::model_ended(&Err(ModelUpdateError::NotSaved("full".to_owned()))),
+        Outcome::Short(_)
+    ));
 }
