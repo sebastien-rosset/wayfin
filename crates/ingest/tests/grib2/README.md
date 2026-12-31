@@ -11,3 +11,5 @@ reads in each (`*.expected`). Some are written again in another packing or scan 
 | `lambert.grib2`, `edition1.grib` | ecCodes samples | Apache-2.0 |
 
 ECMWF does not accept liability for any error or omission in the data.
+
+- `hrrr-lambert.grib2`: HRRR (NOAA, public domain), run 00 UTC 31 December 2026, hour 6, as the GRIB filter answers for 47 to 49 N, 125 to 122 W. `hrrr-lambert.expected-resampled`: the grid and sample points computed with PROJ 'lcc' on a sphere from what ecCodes reads.

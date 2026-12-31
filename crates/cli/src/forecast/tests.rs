@@ -33,3 +33,12 @@ fn arome_is_asked_48_hours_in_steps_of_3_when_not_said() {
         (ForecastModel::Ifs, 120, 6)
     );
 }
+
+// SPEC-0224, criterion 6
+#[test]
+fn hrrr_is_asked_18_hours_in_steps_of_3_when_not_said() {
+    assert_eq!(
+        asked("download 47 -125 49 -123 --model hrrr"),
+        (ForecastModel::Hrrr, 18, 3)
+    );
+}
