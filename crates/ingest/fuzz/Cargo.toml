@@ -188,6 +188,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "watch_record"
+path = "fuzz_targets/watch_record.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "grib"
 path = "fuzz_targets/grib.rs"
 test = false

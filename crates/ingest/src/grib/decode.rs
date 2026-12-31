@@ -262,27 +262,10 @@ impl Packed<'_> {
         let five = self.representation;
         let data = self.data.get(5..).ok_or(Refusal::Malformed)?;
         let bits = *five.get(19).ok_or(Refusal::Malformed)?;
-        let number = |at: usize| -> Result<u32, Refusal> {
-            five.get(at..)
-                .and_then(|rest| rest.first_chunk::<4>())
-                .map(|bytes| u32::from_be_bytes(*bytes))
-                .ok_or(Refusal::Malformed)
-        };
         let good = match self.packing {
-            Packing::Simple => {
-                bits <= 32 && data.len() as u64 * 8 >= self.encoded as u64 * u64::from(bits)
-            }
-            // The number of groups.
-            Packing::Complex => bits <= 31 && number(31)? as usize <= self.encoded,
-            Packing::Spatial => {
-                // Octets 48 and 49: the order of differencing and the size of its first values.
-                let extra = five.get(47..49).ok_or(Refusal::Malformed)?;
-                bits <= 31
-                    && number(31)? as usize <= self.encoded
-                    && matches!(extra[0], 1 | 2)
-                    && extra[1] <= 4
-                    && data.len() >= (usize::from(extra[0]) + 1) * usize::from(extra[1])
-            }
+            Packing::Simple => simple_holds(bits, data, self.encoded),
+            Packing::Complex => groups_hold(five, self.encoded),
+            Packing::Spatial => spatial_holds(five, data, self.encoded),
             Packing::Jpeg2000 => bits == 0 || jpeg2000_holds(data, self.encoded),
             Packing::Png => bits == 0 || png_holds(data, self.encoded, bits),
             Packing::Ccsds => ccsds_holds(five, data),
@@ -293,6 +276,30 @@ impl Packed<'_> {
             Err(Refusal::Malformed)
         }
     }
+}
+
+/// Simple packing of a width the unpacking takes, with data for every value.
+pub(super) fn simple_holds(bits: u8, data: &[u8], values: usize) -> bool {
+    bits <= 32 && data.len() as u64 * 8 >= values as u64 * u64::from(bits)
+}
+
+/// Groups of complex packing: of a width the unpacking takes, and no more than there are values.
+pub(super) fn groups_hold(five: &[u8], values: usize) -> bool {
+    let width = five.get(19).is_some_and(|bits| *bits <= 31);
+    let groups = five.get(31..).and_then(|rest| rest.first_chunk::<4>());
+    width && groups.is_some_and(|groups| u32::from_be_bytes(*groups) as usize <= values)
+}
+
+/// Complex packing with spatial differencing: of the first or second order, with its first values
+/// and its overall minimum at the start of the data.
+pub(super) fn spatial_holds(five: &[u8], data: &[u8], values: usize) -> bool {
+    // Octets 48 and 49: the order of differencing and the size of its first values.
+    let Some(&[order @ (1 | 2), size]) = five.get(47..49).and_then(|at| at.first_chunk()) else {
+        return false;
+    };
+    groups_hold(five, values)
+        && size <= 4
+        && data.len() >= (usize::from(order) + 1) * usize::from(size)
 }
 
 /// CCSDS parameters that the unpacking takes, with samples laid out as it reads them.

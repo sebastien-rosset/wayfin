@@ -48,10 +48,13 @@ Option 3, in three steps so that no number is set without a measurement.
    are not excluded: they count as missed, which is why there is headroom. The pull request that
    adds a crate to the mutation job adds the crate's score to its description.
 2. **Pull requests run mutation testing on what they change** (`cargo mutants --in-diff`), and the
-   full run stays nightly. A package is judged against its minimum once at least 10 of its mutants
+   run over whole packages is nightly, one part at a time: all their mutants would take about 90
+   runner-hours (9,215 mutants of about 35 s each, estimated 2026-12-30), so each night tests a
+   tenth, spread over every file, and judges each package on that sample. A package is judged against its minimum once at least 10 of its mutants
    were tested; with fewer the result is reported only, because one survivor in three says little.
    The full run took 7 minutes on CI for `ingest` alone when this was added (#95), so the diff run
-   was added early, before it reached the 10 minutes that had been the trigger.
+   was added early, before it reached the 10 minutes that had been the trigger. By 2026-12-30 the
+   full run no longer fitted in a job's 6 hours and reported nothing (#881).
 3. **Line coverage is reported, then floored.** CI runs `cargo-llvm-cov` on the core crates and posts
    the per-crate line coverage in the pull request, without failing. After the first report, the
    floor for each crate is set to its measured value minus two points, and it never goes down: a
@@ -75,6 +78,7 @@ that adds a test with no assertion on a result is a review finding.
 
 ## Revisit when
 
-The full mutation run passes 10 minutes; the measured coverage shows a crate far below or above the
+The nightly part no longer fits in its jobs' time limit (take smaller parts, over more nights); the
+measured coverage shows a crate far below or above the
 90% goal for a reason the floor does not capture; or the repository's plan allows required checks, at
 which point the floors could be required status checks.

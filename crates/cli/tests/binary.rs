@@ -302,6 +302,7 @@ fn an_argument_that_is_not_text_is_refused_without_a_panic() {
 }
 
 /// The name of the default data directory: the repository's.
+#[cfg(target_os = "linux")]
 fn directory_name() -> &'static str {
     let url = env!("CARGO_PKG_REPOSITORY");
     url.rsplit('/').next().expect("a name")

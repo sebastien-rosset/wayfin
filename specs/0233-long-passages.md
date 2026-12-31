@@ -33,10 +33,8 @@ route, so that I do not have to cut the passage into legs myself.
 7. **Given** the time limit, **then** the pieces and the coarse pass share it, and a passage that it
    ends is answered as out of time, never with part of a route.
 8. **Given** a departure or an arrival time, **then** each piece is timed after the one before it.
-9. **Given** the passage from Olympia to buoy JA on the NOAA cells (166 NM), **then** one request
-   answers with a clear route, and the process peaks below `resident_mb_max`.
-
-Not implemented: #864
+9. **Given** the passage from south of the Tacoma Narrows to off Cape Flattery on the NOAA cells
+   (148 NM, more than one index takes), **then** one request answers with a clear route.
 
 ## Design
 
@@ -54,8 +52,9 @@ Not implemented: #864
 
 ## Budgets
 
-`resident_mb_max` of `goals/budgets.toml`. A single routing index today takes far more on a dense
-coast (2.5 GB for 166 NM of Puget Sound, #864), so the piece length is chosen to fit.
+`resident_mb_max` of `goals/budgets.toml`. The passage of criterion 9 peaks at 448 MB on a
+4-core x86-64 cloud machine, measured by hand; one index of a like passage takes 2.5 GB (#864).
+It takes 604 s there, past Standard's solve time limit: #1047.
 
 ## Tests
 
@@ -66,5 +65,7 @@ coast (2.5 GB for 166 NM of Puget Sound, #864), so the piece length is chosen to
 
 ## Out of scope
 
+- Olympia, whose South Sound cells the NOAA snapshot does not hold: #1046.
+- The solve time of a long passage: #1047.
 - Passages wider than 3°, and moves under wind and waves: #803.
 - Sharing chart data with display, and measuring with 2,000 cells: #1034.

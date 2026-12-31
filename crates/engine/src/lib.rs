@@ -43,6 +43,7 @@ mod routing_profiles;
 mod signal_k;
 mod track_log;
 mod values;
+mod watches;
 
 use std::path::{Path, PathBuf};
 

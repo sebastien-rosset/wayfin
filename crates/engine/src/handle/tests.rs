@@ -52,6 +52,7 @@ fn stopped() -> Handle {
         signal_k: None,
         thread: Some(thread),
         copies: None,
+        watches: None,
     }
 }
 
