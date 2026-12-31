@@ -11,8 +11,8 @@ route, so that I do not have to cut the passage into legs myself.
 
 ## Words
 
-- **Long passage:** one whose area holds more than the routing index takes, so that today the
-  answer is "too much".
+- **Long passage:** one whose area holds more than the routing index takes, or is wider than the
+  3° of one index.
 - **Coarse pass:** a search over a grid of squares that says only where a boat might float, made
   from the same charts as the detailed search.
 - **Via point:** a place that the coarse pass picks on the way.
@@ -35,10 +35,13 @@ route, so that I do not have to cut the passage into legs myself.
 8. **Given** a departure or an arrival time, **then** each piece is timed after the one before it.
 9. **Given** the passage from south of the Tacoma Narrows to off Cape Flattery on the NOAA cells
    (148 NM, more than one index takes), **then** one request answers with a clear route.
+10. **Given** a passage wider than 3° and at most 10° each way, **then** it is solved in pieces as
+    any long passage; wider than 10° is "too far".
 
 ## Design
 
-- The coarse grid has squares of about 200 m. It is read and drawn a tile of the chart store at a
+- The coarse grid has squares of about 200 m, larger where the area would need more than six
+  million of them (about 450 m at 10° each way). It is read and drawn a tile of the chart store at a
   time, so memory does not grow with the features of the whole area. A square is open where any
   part of it is charted deep enough for the draft and the clearance under the keel: the grid errs
   to open, and the pieces find what is closed.
@@ -60,12 +63,14 @@ It takes 604 s there, past Standard's solve time limit: #1047.
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
-| 1 to 8 | `crates/route/src/router/tests/long.rs` | unit |
+| 1 to 8, 10 | `crates/route/src/router/tests/long.rs` | unit |
 | 9 | `crates/chart-compiler/tests/router.rs` | replay, nightly |
 
 ## Out of scope
 
 - Olympia, whose South Sound cells the NOAA snapshot does not hold: #1046.
 - The solve time of a long passage: #1047.
-- Passages wider than 3°, and moves under wind and waves: #803.
+- Race course legs wider than 3°, and tuning and measuring wide passages: #1125.
+- Moves under wind and waves, passages wider than 10°, and a test on real charts of a passage wider
+  than 3° (the NOAA snapshot does not hold the coast): #803.
 - Sharing chart data with display, and measuring with 2,000 cells: #1034.

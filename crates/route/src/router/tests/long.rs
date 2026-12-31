@@ -140,3 +140,97 @@ fn an_arrival_is_timed_back_from_the_goal() {
             .all(|pair| pair[0].arrives == pair[1].departs)
     );
 }
+
+/// Criterion 10: a passage wider than the 3° of one index, in open water. So far north that 4° of
+/// longitude are 77 km, which keeps the test quick.
+#[test]
+fn a_passage_wider_than_one_index_is_solved_in_pieces() {
+    let start = Position::from_degrees(80.0, 10.0).unwrap();
+    let plane = Plane::at(start);
+    let corner = |x, y| plane.point(Xy { x, y });
+    let all = || {
+        let (west, east, south, north) = (-10_000.0, 90_000.0, -20_000.0, 20_000.0);
+        Shape::Area(vec![vec![
+            corner(west, south),
+            corner(east, south),
+            corner(east, north),
+            corner(west, north),
+        ]])
+    };
+    let chart = Chart(vec![
+        thing("B", Class::Coverage, all()).values(|v| v.coverage_category = Value::Given(1)),
+        thing("B", Class::DataQuality, all()).values(|v| v.zone_of_confidence = Value::Given(1)),
+        thing("B", Class::DepthArea, all()).depth(20.0),
+    ]);
+    let problem = Problem {
+        start,
+        goal: Position::from_degrees(80.0, 14.0).unwrap(),
+        ..departing()
+    };
+    let solved = crate::long::solve_long(&problem, &chart, &Kept::holding(0), &|| None).unwrap();
+    let Solved::Route { length, check, .. } = solved else {
+        panic!("{solved:?}");
+    };
+    assert!(check.clear, "{check:?}");
+    let direct = super::super::length(problem.start, problem.goal);
+    assert!(length.metres() < direct * 1.01, "{length:?} {direct}");
+}
+
+/// Criterion 10: wider than 10° is still too far.
+#[test]
+fn a_passage_wider_than_ten_degrees_is_too_far() {
+    let problem = Problem {
+        goal: Position::from_degrees(50.0, 21.0).unwrap(),
+        ..departing()
+    };
+    let solved = crate::long::solve_long(&problem, &with([]), &Kept::holding(0), &|| None).unwrap();
+    assert!(
+        matches!(solved, Solved::NoRoute(NoRoute::TooFar)),
+        "{solved:?}"
+    );
+}
+
+/// Criterion 10: a timing that is not allowed is said before a wide area is read, and a course with
+/// nothing on it is a passage like any other.
+#[test]
+fn a_wide_passage_is_checked_first_and_an_empty_course_goes_in_pieces() {
+    let wide = |timing| Problem {
+        start: Position::from_degrees(80.0, 10.0).unwrap(),
+        goal: Position::from_degrees(80.0, 14.0).unwrap(),
+        ..problem(timing)
+    };
+    let still = wide(RouteTiming::Departing {
+        at: NOON,
+        speed: 0.0,
+    });
+    let found = crate::long::solve_long(&still, &with([]), &Kept::holding(0), &|| None);
+    assert_eq!(found.unwrap_err(), ChartQueryError::BadRequest);
+    let course = engine_api::RaceCourse::default();
+    let solved = crate::race::solve_course(
+        &wide(RouteTiming::Any),
+        &course,
+        100.0,
+        &with([]),
+        &Kept::holding(0),
+        &|| None,
+    )
+    .unwrap();
+    // The chart is far from there: the pieces find no way, where the width alone was the answer.
+    assert!(
+        !matches!(solved, Solved::NoRoute(NoRoute::TooFar)),
+        "{solved:?}"
+    );
+}
+
+/// Criterion 10: an area that would need more squares than a grid holds is drawn in larger ones.
+#[test]
+fn a_wide_area_has_a_coarse_grid() {
+    let whole = engine_api::Area {
+        south: 40.0,
+        west: -130.0,
+        north: 50.0,
+        east: -120.0,
+    };
+    let found = crate::long::coarse(&departing(), &whole, 200.0, &with([]), &|| None).unwrap();
+    assert!(found.is_ok(), "{found:?}");
+}

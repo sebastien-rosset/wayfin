@@ -18,7 +18,7 @@ mod tests;
 /// Metres in a degree of latitude.
 const DEGREE: f64 = 111_120.0;
 
-/// The most squares of a grid: 3° each way at about 130 m.
+/// The most squares of a grid: 3° each way at about 130 m, 10° each way at about 450 m.
 const MOST: usize = 6_000_000;
 
 /// How far from an end an open square is looked for, in squares.
@@ -49,6 +49,16 @@ fn turned(degrees: f64) -> f64 {
 }
 
 impl Coarse {
+    /// The side of the smallest squares, in metres, that a grid of the area may have.
+    #[must_use]
+    pub fn finest(area: &Area) -> f64 {
+        let high = (area.north - area.south) * DEGREE;
+        let wide = (area.east - area.west).rem_euclid(360.0) * DEGREE;
+        let shrunk = f64::midpoint(area.south, area.north).to_radians().cos();
+        // A little over, for the squares that an edge cuts.
+        1.01 * (high * wide * shrunk.max(0.1) / MOST as f64).sqrt()
+    }
+
     /// A grid of squares of about `square` metres, all closed; none where the area is not one or
     /// holds too many.
     #[must_use]
@@ -164,7 +174,16 @@ impl Coarse {
                 touched.extend(self.square(x.floor() as isize, y.floor() as isize));
             }
         }
-        for row in 0..self.rows {
+        // Only the rows that the rings reach: a wide grid has thousands.
+        let (low, high) = edges
+            .iter()
+            .flat_map(|&((_, ay), (_, by))| [ay, by])
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), y| {
+                (low.min(y), high.max(y))
+            });
+        let first_row = (low - 0.5).floor().max(0.0) as usize;
+        let beyond_row = (high + 0.5).ceil().clamp(0.0, self.rows as f64) as usize;
+        for row in first_row..beyond_row {
             let y = row as f64 + 0.5;
             let mut crossed: Vec<f64> = edges
                 .iter()
