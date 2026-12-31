@@ -70,6 +70,7 @@ It takes 604 s there, past Standard's solve time limit: #1047.
 
 - Olympia, whose South Sound cells the NOAA snapshot does not hold: #1046.
 - The solve time of a long passage: #1047.
+- Race course legs wider than 3°, and tuning and measuring wide passages: #1125.
 - Moves under wind and waves, passages wider than 10°, and a test on real charts of a passage wider
   than 3° (the NOAA snapshot does not hold the coast): #803.
 - Sharing chart data with display, and measuring with 2,000 cells: #1034.

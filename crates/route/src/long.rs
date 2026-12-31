@@ -7,8 +7,10 @@ use geodesy::{Distance, Position, rhumb_line};
 
 use crate::check::Source;
 use crate::race::{close_away, timed};
-use crate::router::{Halt, Halted, JOIN_METRES, Kept, Problem, Solved, area_within, length, solve};
-use crate::sets;
+use crate::router::{
+    Halt, Halted, JOIN_METRES, Kept, Problem, Solved, area_within, length, points_of, solve,
+};
+use crate::{sets, timing};
 
 #[cfg(test)]
 mod tests;
@@ -207,6 +209,11 @@ pub(crate) fn in_pieces(
     let Some(whole) = area_within(problem.start, problem.goal, 2.0, WIDEST) else {
         return Ok(Solved::NoRoute(NoRoute::TooFar));
     };
+    // A width past one index is answered before the timing is looked at, so look at it here.
+    let line = points_of(&[problem.start, problem.goal]);
+    if timing::legs(&line, &problem.timing, problem.night_begins).is_none() {
+        return Err(ChartQueryError::BadRequest);
+    }
     let mut grid = match coarse(problem, &whole, sizes.square, source, halted)? {
         Ok(grid) => grid,
         Err(why) => return Ok(Solved::NoRoute(why)),
