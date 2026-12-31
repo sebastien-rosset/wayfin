@@ -4,4 +4,7 @@
 
 use libfuzzer_sys::fuzz_target;
 
-fuzz_target!(|bytes: &[u8]| chart_compiler::s63::fuzz_permits(bytes));
+// Made-up credentials: a manufacturer, its key and a hardware identity.
+fuzz_target!(|bytes: &[u8]| {
+    chart_compiler::s63::fuzz_permits(bytes, *b"10", *b"10121", *b"12345");
+});
