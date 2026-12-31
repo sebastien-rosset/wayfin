@@ -106,5 +106,5 @@ together.
 - Downloads: #980, #981, #982. Requests by email: #983.
 - Blending datasets and ranking them: #10. Observations: #11.
 - Tides and currents: #985, #986.
-- Deleting old runs by itself: datasets stay until deleted. A policy for it is part of #980.
+- Deleting old runs by itself: datasets stay until deleted. A policy for it is #1061.
 - Use by the router and the route check: #803, #757. A screen: #987.

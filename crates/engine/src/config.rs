@@ -20,6 +20,7 @@ pub fn registry() -> Result<Registry, DefinitionError> {
         navcore::settings::DEFINITIONS
             .iter()
             .chain(crate::signal_k::DEFINITIONS)
+            .chain(crate::watches::DEFINITIONS)
             .copied(),
     )
 }
