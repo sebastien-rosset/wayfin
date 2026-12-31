@@ -86,6 +86,8 @@ pub enum Draw {
     Edges(Place, LineStyle, Vec<u32>),
     /// A point symbol.
     Symbol(Place, Symbol),
+    /// The line, the outline or the named edges, drawn in a line style of the catalogue.
+    Styled(Place, String, Vec<u32>),
 }
 
 /// What the instructions of one feature say.
@@ -156,6 +158,12 @@ pub fn read(text: &str) -> Read {
                     } else {
                         Draw::Edges(place, style.clone(), named.clone())
                     });
+                    true
+                }
+                _ if rest != SIMPLE && !rest.is_empty() && !elsewhere => {
+                    let styles = rest.split(',').map(str::to_owned);
+                    read.draws
+                        .extend(styles.map(|style| Draw::Styled(place, style, named.clone())));
                     true
                 }
                 _ => false,
@@ -248,7 +256,7 @@ fn number(text: &str) -> Option<f64> {
 }
 
 /// `_simple_,interval,width,colour`, as `SimpleLineStyle` of the rules writes it, after its
-/// `Dash` when the line is dashed. Any other style is a named one, which is not drawn.
+/// `Dash` when the line is dashed. Any other style is named at the line instruction.
 fn line_style(rest: &str, dash: Option<f64>) -> Option<LineStyle> {
     let mut parts = rest.split(',');
     if parts.next()? != SIMPLE {

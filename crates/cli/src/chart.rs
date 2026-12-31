@@ -81,7 +81,7 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
     for (name, count) in &picture.left_out {
         say(&format!("not drawn: {count} {name}"));
     }
-    say("NOT FOR NAVIGATION: no text, patterns or complex line styles are drawn");
+    say("NOT FOR NAVIGATION: no text or area patterns are drawn");
     Ok(())
 }
 

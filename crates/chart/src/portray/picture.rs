@@ -1,7 +1,7 @@
 //! The picture: Web Mercator, north up, drawn on the CPU (ADR-0052).
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use geodesy::Position;
 
@@ -10,6 +10,7 @@ use super::canvas::{At, Canvas};
 use super::catalogue::{Catalogue, read_text};
 use super::host::Portrayed;
 use super::instructions::{self, Draw, LineStyle, Place, Symbol};
+use super::linestyles::{self, Style};
 use super::placement::{self, Anchor};
 use super::symbols::{self, Part};
 use crate::pieces::{EdgeRef, Point, Shape, Topology};
@@ -160,25 +161,122 @@ fn edges<'a>(
     drawn
 }
 
-/// The symbols read so far; none is one that the catalogue does not have or cannot be read.
-struct Symbols<'a> {
-    directory: &'a Path,
-    read: BTreeMap<String, Option<Vec<Part>>>,
+/// The files of one kind of the catalogue that have been read; none is one that it does not
+/// have or that cannot be read.
+struct Files<T> {
+    directory: PathBuf,
+    extension: &'static str,
+    reader: fn(&str) -> Result<T, String>,
+    read: BTreeMap<String, Option<T>>,
 }
 
-impl Symbols<'_> {
-    fn get(&mut self, name: &str) -> Option<&Vec<Part>> {
-        let directory = self.directory;
+impl<T> Files<T> {
+    fn new(
+        directory: &Path,
+        extension: &'static str,
+        reader: fn(&str) -> Result<T, String>,
+    ) -> Self {
+        Self {
+            directory: directory.to_owned(),
+            extension,
+            reader,
+            read: BTreeMap::new(),
+        }
+    }
+
+    fn get(&mut self, name: &str) -> Option<&T> {
+        let (directory, extension, reader) = (&self.directory, self.extension, self.reader);
         self.read
             .entry(name.to_owned())
             .or_insert_with(|| {
                 // A name, and not a path to somewhere else.
                 let named = name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
-                let text = named.then(|| read_text(&directory.join(format!("{name}.svg"))));
-                text.and_then(|text| symbols::read(&text.ok()?).ok())
+                let path = directory.join(format!("{name}.{extension}"));
+                let text = named.then(|| read_text(&path));
+                text.and_then(|text| reader(&text.ok()?).ok())
             })
             .as_ref()
     }
+}
+
+/// The lines of a feature that a style runs along: its edges that are to be drawn, joined where
+/// one goes on from the last, or the lines of its pieces when the store has no edges for it.
+fn lines(feature: &Stored<'_>, topology: &Topology, named: &[u32]) -> Vec<Vec<Point>> {
+    let Some(runs) = topology.features.get(&feature.place) else {
+        let pieces = feature.pieces.iter().filter(|_| named.is_empty());
+        return pieces
+            .filter_map(|piece| match &piece.shape {
+                Shape::Line(line) => Some(line.clone()),
+                _ => None,
+            })
+            .collect();
+    };
+    let mut lines: Vec<Vec<Point>> = Vec::new();
+    for run in runs {
+        let mut open = false;
+        for used in run {
+            let wanted = !used.masked
+                && !used.data_limit
+                && (named.is_empty() || named.contains(&used.edge));
+            let Some(edge) = topology.edges.get(&used.edge).filter(|_| wanted) else {
+                open = false;
+                continue;
+            };
+            let mut edge = edge.clone();
+            if used.reversed {
+                edge.reverse();
+            }
+            match lines.last_mut() {
+                Some(line) if open && line.last() == edge.first() => {
+                    line.extend(edge.into_iter().skip(1));
+                }
+                _ => lines.push(edge),
+            }
+            open = true;
+        }
+    }
+    lines
+}
+
+/// Draws a line style along the lines of a feature. Says whether anything was drawn, and whether
+/// the catalogue lacked a symbol of the style.
+fn styled(
+    picture: &mut Canvas,
+    frame: &Frame,
+    lines: &[Vec<Point>],
+    style: &Style,
+    symbols: &mut Files<Vec<Part>>,
+    colours: &Colours,
+) -> (bool, bool) {
+    let (mut drawn, mut lacking) = (false, false);
+    let Some(&colour) = colours.0.get(&style.colour) else {
+        return (drawn, lacking);
+    };
+    for line in lines {
+        let laid = linestyles::lay(&frame.line(line), style, PIXELS_A_MILLIMETRE);
+        for dash in &laid.dashes {
+            picture.stroke(dash, style.width * PIXELS_A_MILLIMETRE, None, colour);
+            drawn = true;
+        }
+        for (name, anchor) in laid.symbols {
+            let Some(parts) = symbols.get(name) else {
+                lacking = true;
+                continue;
+            };
+            // Its x axis lies along the line.
+            let symbol = Symbol {
+                name: name.to_owned(),
+                at: None,
+                offset: (0.0, 0.0),
+                rotation: -90.0,
+                along: true,
+                scale: 1.0,
+                place: 0.0,
+            };
+            drawn |= paint(picture, anchor, &symbol, parts, colours);
+        }
+    }
+    (drawn, lacking)
 }
 
 /// Where on a feature its symbol goes.
@@ -231,28 +329,41 @@ fn stamp(
 ) -> bool {
     let mut drawn = false;
     for anchor in anchors(frame, feature, symbol) {
-        let to = placement::placed(symbol, anchor, PIXELS_A_MILLIMETRE);
-        for part in parts {
-            let runs: Vec<Vec<At>> = part
-                .runs
-                .iter()
-                .map(|run| run.iter().map(|&at| to(at)).collect())
-                .collect();
-            if let Some((token, cover)) = &part.fill
-                && let Some(&colour) = colours.0.get(token)
-            {
-                picture.fill_soft(&runs, colour, *cover);
-                drawn = true;
+        drawn |= paint(picture, anchor, symbol, parts, colours);
+    }
+    drawn
+}
+
+/// Draws the parts of a symbol at an anchor.
+fn paint(
+    picture: &mut Canvas,
+    anchor: Anchor,
+    symbol: &Symbol,
+    parts: &[Part],
+    colours: &Colours,
+) -> bool {
+    let mut drawn = false;
+    let to = placement::placed(symbol, anchor, PIXELS_A_MILLIMETRE);
+    for part in parts {
+        let runs: Vec<Vec<At>> = part
+            .runs
+            .iter()
+            .map(|run| run.iter().map(|&at| to(at)).collect())
+            .collect();
+        if let Some((token, cover)) = &part.fill
+            && let Some(&colour) = colours.0.get(token)
+        {
+            picture.fill_soft(&runs, colour, *cover);
+            drawn = true;
+        }
+        if let Some((token, width)) = &part.stroke
+            && let Some(&colour) = colours.0.get(token)
+        {
+            let width = width * symbol.scale * PIXELS_A_MILLIMETRE;
+            for run in &runs {
+                picture.stroke(run, width, None, colour);
             }
-            if let Some((token, width)) = &part.stroke
-                && let Some(&colour) = colours.0.get(token)
-            {
-                let width = width * symbol.scale * PIXELS_A_MILLIMETRE;
-                for run in &runs {
-                    picture.stroke(run, width, None, colour);
-                }
-                drawn = true;
-            }
+            drawn = true;
         }
     }
     drawn
@@ -282,8 +393,8 @@ fn draw_one(
                 return edges(picture, frame, uses, style, topology, colours);
             }
         }
-        // Drawn by `stamp`, which needs the symbol.
-        Draw::Symbol(..) => return false,
+        // Drawn by `stamp` and `styled`, which need the files of the catalogue.
+        Draw::Symbol(..) | Draw::Styled(..) => return false,
         Draw::Fill(..) => {}
     }
     let mut drawn = false;
@@ -310,7 +421,8 @@ fn place(draw: &Draw) -> Place {
         Draw::Fill(place, ..)
         | Draw::Line(place, _)
         | Draw::Edges(place, ..)
-        | Draw::Symbol(place, _) => *place,
+        | Draw::Symbol(place, _)
+        | Draw::Styled(place, ..) => *place,
     }
 }
 
@@ -322,10 +434,8 @@ pub(super) fn draw(
     catalogue: &Catalogue,
 ) -> Result<ChartPicture, ChartPictureError> {
     let colours = &catalogue.colours;
-    let mut symbols = Symbols {
-        directory: &catalogue.symbols,
-        read: BTreeMap::new(),
-    };
+    let mut symbols = Files::new(&catalogue.symbols, "svg", symbols::read);
+    let mut styles = Files::new(&catalogue.line_styles, "xml", linestyles::read);
     let no_data = colours.0.get(NO_DATA).ok_or_else(|| {
         ChartPictureError::Catalogue("the palette has no colour for no data".to_owned())
     })?;
@@ -349,7 +459,7 @@ pub(super) fn draw(
         let place = place(draw);
         let kind = match draw {
             Draw::Fill(..) => 0,
-            Draw::Line(..) | Draw::Edges(..) => 1,
+            Draw::Line(..) | Draw::Edges(..) | Draw::Styled(..) => 1,
             Draw::Symbol(..) => 2,
         };
         (place.plane, place.priority, kind)
@@ -359,18 +469,29 @@ pub(super) fn draw(
         let Some(feature) = features.get(*at) else {
             continue;
         };
-        let done = if let Draw::Symbol(_, symbol) = draw {
-            let Some(parts) = symbols.get(&symbol.name) else {
-                *left_out.entry("PointInstruction".to_owned()).or_default() += 1;
-                continue;
-            };
-            stamp(&mut picture, frame, feature, symbol, parts, colours)
-        } else {
-            draw_one(&mut picture, frame, feature, draw, topology, colours)
+        let done = match draw {
+            Draw::Symbol(_, symbol) => {
+                let Some(parts) = symbols.get(&symbol.name) else {
+                    *left_out.entry("PointInstruction".to_owned()).or_default() += 1;
+                    continue;
+                };
+                stamp(&mut picture, frame, feature, symbol, parts, colours)
+            }
+            Draw::Styled(_, name, named) => {
+                let along = lines(feature, topology, named);
+                let done = styles
+                    .get(name)
+                    .map(|style| styled(&mut picture, frame, &along, style, &mut symbols, colours));
+                if done.is_none_or(|(_, lacking)| lacking) {
+                    *left_out.entry("LineInstruction".to_owned()).or_default() += 1;
+                }
+                done.is_some_and(|(drawn, _)| drawn)
+            }
+            _ => draw_one(&mut picture, frame, feature, draw, topology, colours),
         };
         if done {
             drawn[*at] = true;
-        } else if matches!(draw, Draw::Line(..))
+        } else if matches!(draw, Draw::Line(..) | Draw::Styled(..))
             && !topology.features.contains_key(&feature.place)
             && feature
                 .pieces

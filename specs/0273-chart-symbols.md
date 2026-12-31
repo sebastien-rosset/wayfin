@@ -42,5 +42,5 @@ request.
 
 ## Out of scope
 
-- Text, complex line styles and area patterns: #1192.
+- Text and area patterns: #1192. Complex line styles: SPEC-0274.
 - Keeping symbols apart at small scales: scale minima and decluttering are for the display.

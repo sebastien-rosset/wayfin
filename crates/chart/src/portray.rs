@@ -3,12 +3,13 @@
 //! The rules are Lua, read from a catalogue directory that the caller names. They give drawing
 //! instructions for each feature; [`instructions`] reads them and the picture draws the area
 //! fills, simple lines and point symbols. Everything else is counted and left out, so a picture is
-//! **not for navigation**: it shows no text, area pattern or complex line style.
+//! **not for navigation**: it shows no text or area pattern.
 
 mod canvas;
 mod catalogue;
 mod host;
 pub mod instructions;
+mod linestyles;
 mod picture;
 mod placement;
 mod symbols;
@@ -39,6 +40,7 @@ pub fn fuzz_portray(bytes: &[u8]) {
     let _ = catalogue::parameters_of(&text);
     let _ = crate::pieces::decode_runs(bytes);
     let _ = symbols::read(&text);
+    let _ = linestyles::read(&text);
 }
 
 /// Draws the features of one cell, as the store gives them, with the edges they share.

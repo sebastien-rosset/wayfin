@@ -23,7 +23,8 @@ Composite line styles are not drawn: no rule for a feature of the chart names on
 ## Acceptance criteria
 
 1. **Given** any line style of the catalogue that is not composite, **then** its interval, pen,
-   dashes and symbols are read.
+   dashes and symbols are read;
+   a dash of a negative length runs back from its start.
 2. **Given** any text as a line style, **then** reading it does not panic.
 3. **Given** a line, **then** each dash is drawn where it lies in every interval, around corners,
    and a dash that runs past the end of the line is cut there.

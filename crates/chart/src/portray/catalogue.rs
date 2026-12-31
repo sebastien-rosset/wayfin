@@ -31,6 +31,7 @@ pub(super) struct Parameter {
 pub(super) struct Catalogue {
     pub rules: PathBuf,
     pub symbols: PathBuf,
+    pub line_styles: PathBuf,
     pub colours: Colours,
     pub parameters: Vec<Parameter>,
 }
@@ -46,6 +47,7 @@ impl Catalogue {
         Ok(Self {
             rules,
             symbols: directory.join("Symbols"),
+            line_styles: directory.join("LineStyles"),
             colours: colours_of(&colours, palette)?,
             parameters: parameters_of(&parameters)?,
         })
