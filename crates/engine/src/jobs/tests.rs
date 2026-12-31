@@ -564,3 +564,56 @@ fn nothing_newer_is_a_success_and_anything_else_is_tried_again() {
         Outcome::Short(_)
     ));
 }
+
+fn to(latitude: f64, longitude: f64) -> Passage {
+    Passage {
+        model: ForecastModel::Gfs,
+        destination: Position::from_degrees(latitude, longitude).expect("a position"),
+        speed: 3.0,
+        wind: true,
+        waves: true,
+    }
+}
+
+// SPEC-0267, criteria 3 and 4
+#[test]
+fn a_passage_run_needs_the_position_and_ends_on_arrival() {
+    let data = Directory::new();
+    let mut queue = data.open();
+    queue.add(&of(JobRequest::Passage(to(21.3, -157.9)))).expect("added");
+    assert_eq!(queue.run_due(&|| true).expect("run"), Some(1));
+    let kept = only(&queue);
+    assert_eq!(kept.state, JobState::Waiting);
+    assert!(kept.problem.expect("why").contains("position"));
+
+    let data = Directory::new();
+    let mut queue = data.open();
+    queue.add(&of(JobRequest::Passage(to(21.3, -157.9)))).expect("added");
+    queue.here = Some(Position::from_degrees(21.301, -157.9).expect("a position"));
+    assert_eq!(queue.run_due(&|| true).expect("run"), Some(1));
+    assert_eq!(only(&queue).state, JobState::Done);
+}
+
+// SPEC-0267, criteria 5 and 6
+#[test]
+fn a_passage_job_is_checked_and_kept() {
+    let data = Directory::new();
+    let mut queue = data.open();
+    let good = to(21.3, -157.9);
+    for bad in [
+        Passage { model: ForecastModel::Hrrr, ..good },
+        Passage { speed: 0.1, ..good },
+        Passage { speed: 60.0, ..good },
+        Passage { speed: f64::NAN, ..good },
+        Passage { wind: false, waves: false, ..good },
+    ] {
+        let refused = queue.add(&of(JobRequest::Passage(bad)));
+        assert!(matches!(refused, Err(JobError::BadRequest(_))), "{bad:?}");
+    }
+    queue.add(&of(JobRequest::Passage(good))).expect("added");
+    assert_eq!(only(&data.open()).request, JobRequest::Passage(good));
+    policy(&mut queue, |p| p.connection = ConnectionClass::Metered);
+    assert_eq!(only(&queue).held, None);
+    policy(&mut queue, |p| p.connection = ConnectionClass::Expensive);
+    assert!(only(&queue).held.is_some());
+}

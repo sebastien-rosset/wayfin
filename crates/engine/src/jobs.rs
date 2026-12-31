@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 
 use crate::inputs::computer_clock;
 
+mod passage;
 mod policy;
 #[cfg(test)]
 mod tests;

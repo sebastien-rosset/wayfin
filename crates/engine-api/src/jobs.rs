@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use crate::{Download, ModelKind};
+use crate::{Download, ForecastModel, ModelKind, Position};
 
 /// The shortest interval at which a job repeats.
 pub const SHORTEST_REPEAT_MS: i64 = 15 * 60 * 1_000;
@@ -26,6 +26,23 @@ pub enum JobRequest {
     TimeZones,
     /// A newer magnetic model (SPEC-0174).
     MagneticModel(ModelKind),
+    /// The forecast for the way to a destination (SPEC-0267).
+    Passage(Passage),
+}
+
+/// A passage whose forecast a job keeps (SPEC-0267).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Passage {
+    /// Whose forecast: a global one.
+    pub model: ForecastModel,
+    /// Where the boat is bound.
+    pub destination: Position,
+    /// The speed it is expected to make, in metres a second.
+    pub speed: f64,
+    /// Wind, gust and pressure.
+    pub wind: bool,
+    /// Wave height, direction and period.
+    pub waves: bool,
 }
 
 /// A job to add.
