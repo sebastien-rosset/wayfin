@@ -1,0 +1,305 @@
+//! SPEC-0263: the queue of download jobs.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering::SeqCst};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use engine_api::{
+    Area, Download, ForecastModel, Job, JobChange, JobError, JobId, JobRead, JobRequest, JobState,
+    NewJob,
+};
+
+use super::{Outcome, Queue};
+
+const MINUTE: i64 = 60_000;
+
+struct Directory(PathBuf);
+
+impl Directory {
+    fn new() -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let path = std::env::temp_dir().join(format!(
+            "jobs-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, SeqCst)
+        ));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).expect("directory");
+        Self(path)
+    }
+
+    fn open(&self) -> Queue {
+        Queue::open(&self.0).expect("open")
+    }
+}
+
+impl Drop for Directory {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn request(hours: u32) -> JobRequest {
+    JobRequest::Forecast(Download {
+        model: ForecastModel::Hrrr,
+        area: Area {
+            south: -1.5,
+            north: 2.0,
+            west: 170.0,
+            east: -170.0,
+        },
+        wind: true,
+        waves: false,
+        hours,
+        step: 3,
+    })
+}
+
+fn job(hours: u32) -> NewJob {
+    NewJob {
+        request: request(hours),
+        priority: 0,
+        not_before: None,
+        every: None,
+    }
+}
+
+fn hours(request: &JobRequest) -> u32 {
+    let JobRequest::Forecast(wanted) = request;
+    wanted.hours
+}
+
+fn only(queue: &Queue) -> Job {
+    let mut jobs = queue.jobs().expect("jobs");
+    assert_eq!(jobs.len(), 1);
+    jobs.remove(0)
+}
+
+/// Runs the due jobs at `now`, each ending as `outcome` says.
+fn run(queue: &mut Queue, now: i64, outcome: Outcome) -> Option<usize> {
+    queue
+        .run_with(
+            &move || now,
+            &|_, progress| {
+                progress(2, 2);
+                outcome.clone()
+            },
+            &|| true,
+        )
+        .expect("run")
+}
+
+// SPEC-0263, criterion 1
+#[test]
+fn a_job_is_kept_with_its_request() {
+    let data = Directory::new();
+    let new = NewJob {
+        priority: 3,
+        not_before: Some(5),
+        every: Some(15 * MINUTE),
+        ..job(6)
+    };
+    let id = data.open().add(&new).expect("added");
+    let kept = only(&data.open());
+    assert_eq!(
+        (kept.id, kept.request, kept.priority, kept.not_before, kept.every),
+        (id, new.request, 3, Some(5), new.every)
+    );
+    assert_eq!((kept.state, kept.done, kept.problem), (JobState::Waiting, 0, None));
+}
+
+// SPEC-0263, criterion 2
+#[test]
+fn due_jobs_start_by_priority_then_age() {
+    let data = Directory::new();
+    let mut queue = data.open();
+    for (hours, priority) in [(1, 0), (2, 1), (3, 0), (4, 1), (5, -1)] {
+        queue.add(&NewJob { priority, ..job(hours) }).expect("added");
+    }
+    let started = Mutex::new(Vec::new());
+    let (open, most) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    let ran = queue
+        .run_with(
+            &|| 0,
+            &|wanted, progress| {
+                started.lock().expect("lock").push(hours(wanted));
+                most.fetch_max(open.fetch_add(1, SeqCst) + 1, SeqCst);
+                super::wait(Duration::from_millis(100));
+                open.fetch_sub(1, SeqCst);
+                progress(7, 7);
+                Outcome::Complete
+            },
+            &|| true,
+        )
+        .expect("run");
+    assert_eq!((ran, most.load(SeqCst)), (Some(5), 3));
+    let mut first = started.lock().expect("lock").clone();
+    first[..3].sort_unstable();
+    assert_eq!(first[..3], [1, 2, 4]);
+    let jobs = queue.jobs().expect("jobs");
+    assert!(jobs.iter().all(|j| j.state == JobState::Done && (j.done, j.total) == (7, 7)));
+}
+
+// SPEC-0263, criterion 3
+#[test]
+fn a_job_waits_for_its_time_and_repeats() {
+    let data = Directory::new();
+    let mut queue = data.open();
+    let new = NewJob {
+        not_before: Some(100),
+        every: Some(15 * MINUTE),
+        ..job(6)
+    };
+    queue.add(&new).expect("added");
+    assert_eq!(run(&mut queue, 99, Outcome::Complete), Some(0));
+    assert_eq!(run(&mut queue, 100, Outcome::Complete), Some(1));
+    let again = only(&queue);
+    assert_eq!(
+        (again.state, again.not_before),
+        (JobState::Waiting, Some(100 + 15 * MINUTE))
+    );
+    let often = NewJob {
+        every: Some(15 * MINUTE - 1),
+        ..job(6)
+    };
+    assert!(matches!(queue.add(&often), Err(JobError::BadRequest(_))));
+}
+
+// SPEC-0263, criterion 4
+#[test]
+fn a_paused_job_is_not_run_until_resumed() {
+    let data = Directory::new();
+    let mut queue = data.open();
+    let id = queue.add(&job(6)).expect("added");
+    queue.pause(id).expect("paused");
+    assert_eq!(run(&mut queue, 0, Outcome::Complete), Some(0));
+    queue.resume(id).expect("resumed");
+    let other = Mutex::new(data.open());
+    queue
+        .run_with(
+            &|| 0,
+            &|_, progress| {
+                assert!(progress(1, 4));
+                other.lock().expect("lock").pause(id).expect("paused");
+                assert!(!progress(2, 4));
+                Outcome::Stopped
+            },
+            &|| true,
+        )
+        .expect("run");
+    assert_eq!(only(&queue).state, JobState::Paused);
+    queue.resume(id).expect("resumed");
+    assert_eq!(run(&mut queue, 0, Outcome::Complete), Some(1));
+    assert_eq!(only(&queue).state, JobState::Done);
+    queue.resume(id).expect("resumed");
+    assert_eq!(only(&queue).state, JobState::Waiting);
+    assert!(matches!(queue.pause(JobId(9)), Err(JobError::NotFound(JobId(9)))));
+    assert!(matches!(queue.resume(JobId(9)), Err(JobError::NotFound(_))));
+}
+
+// SPEC-0263, criterion 5
+#[test]
+fn a_cancelled_job_is_gone_and_stops() {
+    let data = Directory::new();
+    let mut queue = data.open();
+    let id = queue.add(&job(6)).expect("added");
+    let other = Mutex::new(data.open());
+    queue
+        .run_with(
+            &|| 0,
+            &|_, progress| {
+                other.lock().expect("lock").cancel(id).expect("cancelled");
+                assert!(!progress(1, 4));
+                Outcome::Stopped
+            },
+            &|| true,
+        )
+        .expect("run");
+    assert_eq!(queue.jobs().expect("jobs"), []);
+    assert!(matches!(queue.cancel(id), Err(JobError::NotFound(_))));
+}
+
+// SPEC-0263, criterion 6
+#[test]
+fn a_download_that_falls_short_is_tried_later_and_later() {
+    let data = Directory::new();
+    let mut queue = data.open();
+    let id = queue.add(&job(6)).expect("added");
+    let mut now = 0;
+    for minutes in [1, 5, 15, 60, 60] {
+        let short = Outcome::Short("no answer".to_owned());
+        assert_eq!(run(&mut queue, now, short), Some(1));
+        let kept = only(&queue);
+        assert_eq!(
+            (kept.state, kept.not_before, kept.problem.as_deref()),
+            (JobState::Waiting, Some(now + minutes * MINUTE), Some("no answer"))
+        );
+        now += minutes * MINUTE;
+    }
+    assert_eq!(run(&mut queue, now, Outcome::Complete), Some(1));
+    assert_eq!(only(&queue).problem, None);
+    queue.resume(id).expect("resumed");
+    run(&mut queue, now, Outcome::Refused("out of range".to_owned()));
+    let kept = only(&queue);
+    assert_eq!(
+        (kept.state, kept.problem.as_deref()),
+        (JobState::Failed, Some("out of range"))
+    );
+    assert_eq!(run(&mut queue, i64::MAX, Outcome::Complete), Some(0));
+}
+
+// SPEC-0263, criteria 7 and 9
+#[test]
+fn one_runner_has_a_directory_and_stops_when_told() {
+    let data = Directory::new();
+    let mut queue = data.open();
+    queue.add(&job(6)).expect("added");
+    let other = Mutex::new(data.open());
+    let asked = AtomicUsize::new(0);
+    queue
+        .run_with(
+            &|| 0,
+            &|_, progress| {
+                let mut other = other.lock().expect("lock");
+                assert_eq!(run(&mut other, 0, Outcome::Complete), None);
+                asked.store(1, SeqCst);
+                assert!(!progress(1, 4));
+                Outcome::Stopped
+            },
+            &|| asked.load(SeqCst) == 0,
+        )
+        .expect("run");
+    assert_eq!(only(&queue).state, JobState::Waiting);
+}
+
+// SPEC-0263, criterion 8
+#[test]
+fn a_job_left_running_is_taken_up() {
+    let data = Directory::new();
+    data.open().add(&job(6)).expect("added");
+    database::jobs::Jobs::open(&data.0)
+        .expect("open")
+        .claim(0)
+        .expect("claimed");
+    let mut queue = data.open();
+    assert_eq!(only(&queue).state, JobState::Running);
+    assert_eq!(run(&mut queue, 0, Outcome::Complete), Some(1));
+}
+
+// SPEC-0263, criterion 10
+#[test]
+fn a_running_engine_runs_a_due_job() {
+    let data = Directory::new();
+    // Out of range, so that nothing is asked of any server.
+    data.open().add(&job(10_000)).expect("added");
+    let engine = crate::start(&data.0).expect("started");
+    for _ in 0..200 {
+        if only(&data.open()).state == JobState::Failed {
+            break;
+        }
+        super::wait(Duration::from_millis(50));
+    }
+    drop(engine);
+    assert_eq!(only(&data.open()).state, JobState::Failed);
+}

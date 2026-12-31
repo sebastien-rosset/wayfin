@@ -4,6 +4,7 @@
 pub mod alerts;
 pub mod chart;
 pub mod forecast;
+pub mod jobs;
 pub mod library;
 mod store;
 pub mod values;
