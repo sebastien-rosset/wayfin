@@ -162,6 +162,12 @@ pub struct Source {
     pub transducers: Vec<Assignment>,
     /// A log that is being played: its times are never the date now (SPEC-0153).
     pub log: bool,
+    /// A CAN interface: frames are written to it, and the engine is a device on its bus
+    /// (SPEC-0251).
+    pub can: bool,
+    /// On an engine's own bus: its engine values may be relayed, and nothing is written to it
+    /// (SPEC-0252).
+    pub engine_bus: bool,
     /// The server it is a place of (SPEC-0157).
     pub server: Option<String>,
     /// The port a UDP connection listens on, and the one it sends to.
@@ -570,8 +576,12 @@ impl Pipeline {
         let mut messages = false;
         if let Some((connection, chosen)) = &to {
             let slot = self.slots.get(usize::from(*connection));
-            let slot = slot.and_then(Option::as_ref).ok_or(NotAnOutput)?;
+            let slot = slot.and_then(Option::as_ref);
+            let slot = slot
+                .filter(|slot| !slot.source.engine_bus)
+                .ok_or(NotAnOutput)?;
             messages = match slot.source.format {
+                _ if slot.source.can => true,
                 None => false,
                 Some(GatewayFormat::ActisenseBinary | GatewayFormat::YachtDevicesRaw) => true,
                 Some(_) => return Err(NotAnOutput),
@@ -608,14 +618,21 @@ impl Pipeline {
         let mut targets = Vec::new();
         for (connection, kinds) in to {
             let slot = self.slots.get(usize::from(*connection));
-            let slot = slot.and_then(Option::as_ref).ok_or(NotAnOutput)?;
+            let slot = slot.and_then(Option::as_ref);
+            let slot = slot
+                .filter(|slot| !slot.source.engine_bus)
+                .ok_or(NotAnOutput)?;
             let protocol = match slot.source.format {
+                _ if slot.source.can => Protocol::Nmea2000,
                 None => Protocol::Nmea0183,
                 Some(GatewayFormat::ActisenseBinary | GatewayFormat::YachtDevicesRaw) => {
                     Protocol::Nmea2000
                 }
                 Some(_) => return Err(NotAnOutput),
             };
+            if protocol == Protocol::Nmea0183 && kinds.contains(&RelayKind::Engine) {
+                return Err(NotAnOutput);
+            }
             targets.push(Target {
                 connection: *connection,
                 kinds: kinds.clone(),
@@ -732,7 +749,10 @@ impl Pipeline {
         {
             let outgoing = match outgoing {
                 Outgoing::Message(message) if self.takes_frames(usize::from(connection)) => {
-                    let frames = self.joins.carry(self.ticked, connection, message);
+                    let index = usize::from(connection);
+                    let slot = self.slots.get(index).and_then(Option::as_ref);
+                    let can = slot.is_some_and(|slot| slot.source.can);
+                    let frames = self.joins.carry(self.ticked, connection, message, can);
                     frames.map(Outgoing::from)
                 }
                 other => Some(other),
@@ -749,7 +769,9 @@ impl Pipeline {
     /// device.
     fn takes_frames(&self, index: usize) -> bool {
         let slot = self.slots.get(index).and_then(Option::as_ref);
-        slot.is_some_and(|slot| slot.source.format == Some(GatewayFormat::YachtDevicesRaw))
+        slot.is_some_and(|slot| {
+            slot.source.can || slot.source.format == Some(GatewayFormat::YachtDevicesRaw)
+        })
     }
 
     /// Says who the engine is on a bus.
@@ -874,10 +896,15 @@ impl Pipeline {
             Reader::Sentences(sentences) => sentences.set_own(&own),
             Reader::Gateway(gateway) => gateway.set_own(&own),
         }
-        if slot.source.format == Some(GatewayFormat::YachtDevicesRaw)
-            && let Ok(id) = ConnectionId::try_from(index)
-        {
-            self.joins.line(id, bytes, at);
+        if let Ok(id) = ConnectionId::try_from(index) {
+            if slot.source.can {
+                if self.joins.frame(id, bytes, at) {
+                    status.used += 1;
+                    return;
+                }
+            } else if slot.source.format == Some(GatewayFormat::YachtDevicesRaw) {
+                self.joins.line(id, bytes, at);
+            }
         }
         match turn.reader.receive(read, bytes) {
             Ok(Received::Waiting) => status.used += 1,
@@ -899,7 +926,8 @@ impl Pipeline {
                     .partition(|statement| matches!(statement.content, Content::Record(_)));
                 let Some(at) = stamp else { return };
                 if !values.is_empty() {
-                    self.relay.hear(index, at, &mut values);
+                    self.relay
+                        .hear(index, at, slot.source.engine_bus, &mut values);
                     self.hear_date(index, at, &values);
                     self.store
                         .apply_group(at, engine_api::StatementOrigin::Input, values);
@@ -1544,6 +1572,7 @@ fn same_link(a: &Connection, b: &Connection) -> bool {
         a.late,
         &a.transducers,
         a.send_to,
+        a.engine_bus,
     ) == (
         &b.kind,
         b.format,
@@ -1551,6 +1580,7 @@ fn same_link(a: &Connection, b: &Connection) -> bool {
         b.late,
         &b.transducers,
         b.send_to,
+        b.engine_bus,
     )
 }
 
@@ -1729,6 +1759,8 @@ impl Inputs {
                 tier: documents::tier(connection.priority, connection.late),
                 transducers: connection.transducers.clone(),
                 log: matches!(connection.kind, Kind::Log(_)),
+                can: matches!(connection.kind, Kind::SocketCan(_)),
+                engine_bus: connection.engine_bus,
                 server: matches!(connection.kind, Kind::Listen(..)).then(|| connection.id.clone()),
                 udp: match &connection.kind {
                     Kind::Udp(address) => address
@@ -2178,7 +2210,8 @@ impl Inputs {
                         Kind::Tcp(_) | Kind::Serial(..) => true,
                         Kind::Udp(_) => connection.send_to.is_some(),
                         Kind::Listen(..) => true,
-                        Kind::Log(_) | Kind::SocketCan(_) => false,
+                        Kind::SocketCan(_) => true,
+                        Kind::Log(_) => false,
                     }
             });
             if !writable {

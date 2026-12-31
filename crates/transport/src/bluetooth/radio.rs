@@ -118,22 +118,27 @@ impl Radio for Adapter {
             value: None,
             descriptors: vec![],
         };
+        let mut characteristics: Vec<Characteristic> = offer
+            .notified
+            .iter()
+            .map(|&uuid| {
+                characteristic(
+                    uuid,
+                    CharacteristicProperty::Notify,
+                    AttributePermission::Readable,
+                )
+            })
+            .collect();
+        characteristics.push(characteristic(
+            offer.written,
+            CharacteristicProperty::WriteWithoutResponse,
+            AttributePermission::Writeable,
+        ));
         self.radio
             .add_service(&Service {
                 uuid: Uuid::from_u128(offer.service),
                 primary: true,
-                characteristics: vec![
-                    characteristic(
-                        offer.notified,
-                        CharacteristicProperty::Notify,
-                        AttributePermission::Readable,
-                    ),
-                    characteristic(
-                        offer.written,
-                        CharacteristicProperty::WriteWithoutResponse,
-                        AttributePermission::Writeable,
-                    ),
-                ],
+                characteristics,
             })
             .await
             .map_err(|error| error.to_string())

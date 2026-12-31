@@ -2,6 +2,7 @@
 //! are there before anything is read with it (ADR-0046).
 
 use super::decode::{Packed, Packing, Raster, Scan, supported};
+use super::lambert::{Lambert, Said};
 use super::{Grid, Identity, Limits, Quantity, Refusal, Skip, Statistic};
 use geodesy::Angle;
 
@@ -110,6 +111,48 @@ pub(super) fn walk(bytes: &[u8], limits: Limits) -> Result<Contents<'_>, Refusal
     }
 }
 
+/// What the start of a message says.
+pub(super) fn heading(bytes: &[u8]) -> Result<super::Heading, Refusal> {
+    let header = bytes.first_chunk::<16>().ok_or(Refusal::Truncated)?;
+    if !header.starts_with(b"GRIB") || header[7] != 2 {
+        return Err(Refusal::NotGrib);
+    }
+    let mut length = [0; 8];
+    length.copy_from_slice(&header[8..]);
+    let length = u64::from_be_bytes(length);
+    if length < 20 {
+        return Err(Refusal::BadLength);
+    }
+    let mut body = &bytes[16..];
+    let mut reference = None;
+    loop {
+        let size = Section(body).u32(0).map_err(|_| Refusal::Truncated)?;
+        let size = usize::try_from(size).map_err(|_| Refusal::BadLength)?;
+        if size < 5 {
+            return Err(Refusal::BadLength);
+        }
+        let (section, rest) = body.split_at_checked(size).ok_or(Refusal::Truncated)?;
+        body = rest;
+        let section = Section(section);
+        match section.u8(4)? {
+            1 => reference = Some(identification(section)?),
+            4 => {
+                let (centre, run) = reference.ok_or(Refusal::Malformed)?;
+                let product = product(header[6], centre, section)?.ok();
+                let valid = product
+                    .and_then(|product| product.end.or_else(|| run.checked_add(product.forecast)));
+                return Ok(super::Heading {
+                    length,
+                    run,
+                    valid: valid.unwrap_or(run),
+                    quantity: product.map(|product| product.quantity),
+                });
+            }
+            _ => {}
+        }
+    }
+}
+
 /// What the sections before a field's data have said.
 #[derive(Default)]
 struct State<'a> {
@@ -172,7 +215,10 @@ fn read_message<'a>(
                 state.points = Some(points);
                 state.raster = raster;
             }
-            4 => state.product = Some(product(discipline, section)?),
+            4 => {
+                let centre = state.reference.map_or(0, |(centre, _)| centre);
+                state.product = Some(product(discipline, centre, section)?);
+            }
             5 => state.representation = Some(bytes),
             6 => match section.u8(5)? {
                 0 => {
@@ -242,6 +288,57 @@ fn date_time(section: Section<'_>, at: usize) -> Result<i64, Refusal> {
 const MICRO: i64 = 1_000_000;
 const TURN: i64 = 360 * MICRO;
 
+/// Template 3.30: a Lambert conformal grid, if it is one that is read.
+fn lambert(section: Section<'_>, points: usize, limits: Limits) -> Result<Option<Raster>, Refusal> {
+    let number = |at| {
+        section
+            .u32(at)
+            .map(|n| usize::try_from(n).unwrap_or(usize::MAX))
+    };
+    let (columns, rows) = (number(30)?, number(34)?);
+    if columns.checked_mul(rows) != Some(points) {
+        return Err(Refusal::BadPointCount);
+    }
+    // Code table 3.2: the shape of the earth, a sphere.
+    let radius = match section.u8(14)? {
+        0 => 6_367_470.0,
+        1 => f64::from(section.u32(16)?) * 10_f64.powi(-i32::from(section.u8(15)?)),
+        6 => 6_371_229.0,
+        _ => return Ok(None),
+    };
+    let degrees = |at| {
+        #[allow(clippy::cast_precision_loss)]
+        section.signed(at).map(|angle| angle as f64 / 1e6)
+    };
+    // The North Pole on the plane, one centre, and points that go east, then north.
+    let scan = section.u8(64)?;
+    if section.u8(63)? != 0 || scan != 0x40 {
+        return Ok(None);
+    }
+    let said = Said {
+        radius,
+        columns,
+        rows,
+        first: (degrees(38)?, degrees(42)?),
+        central: degrees(51)?,
+        true_at: degrees(47)?,
+        parallels: (degrees(65)?, degrees(69)?),
+        spacing: (
+            f64::from(section.u32(55)?) / 1e3,
+            f64::from(section.u32(59)?) / 1e3,
+        ),
+    };
+    // Flag table 3.3, bit 5: winds along the grid's axes.
+    let turns = section.u8(46)? & 0x08 != 0;
+    Ok(
+        Lambert::new(said, turns, limits.points).map(|(lambert, grid)| Raster {
+            grid,
+            scan: Scan(scan),
+            lambert: Some(lambert),
+        }),
+    )
+}
+
 /// Section 3: the number of points and, for a grid that is read, where they are.
 fn grid(section: Section<'_>, limits: Limits) -> Result<(usize, Option<Raster>), Refusal> {
     let points = usize::try_from(section.u32(6)?).map_err(|_| Refusal::BadPointCount)?;
@@ -249,6 +346,9 @@ fn grid(section: Section<'_>, limits: Limits) -> Result<(usize, Option<Raster>),
         return Err(Refusal::BadPointCount);
     }
     let list_octets = section.u8(10)?;
+    if section.u16(12)? == 30 && list_octets == 0 {
+        return Ok((points, lambert(section, points, limits)?));
+    }
     if section.u16(12)? != 0 || list_octets != 0 {
         return Ok((points, None));
     }
@@ -310,7 +410,14 @@ fn grid(section: Section<'_>, limits: Limits) -> Result<(usize, Option<Raster>),
         rows,
         columns,
     };
-    Ok((points, Some(Raster { grid, scan })))
+    Ok((
+        points,
+        Some(Raster {
+            grid,
+            scan,
+            lambert: None,
+        }),
+    ))
 }
 
 /// What section 4 says of a field that is read.
@@ -326,7 +433,11 @@ struct Product {
     statistic: Option<Statistic>,
 }
 
-fn product(discipline: u8, section: Section<'_>) -> Result<Result<Product, Skip>, Refusal> {
+fn product(
+    discipline: u8,
+    centre: u16,
+    section: Section<'_>,
+) -> Result<Result<Product, Skip>, Refusal> {
     // Templates 4.0 and 4.1 are at one time, 4.8 and 4.11 over an interval.
     let (member_at, end_at) = match section.u16(7)? {
         0 => (None, None),
@@ -340,6 +451,8 @@ fn product(discipline: u8, section: Section<'_>) -> Result<Result<Product, Skip>
         (0, 2, 3) => Quantity::WindNorthward,
         (0, 2, 22) => Quantity::Gust,
         (0, 3, 0 | 1) => Quantity::Pressure,
+        // NCEP's own number for pressure at mean sea level, as its regional models give it.
+        (0, 3, 198) if centre == 7 => Quantity::Pressure,
         (10, 0, 3) => Quantity::WaveHeight,
         (10, 0, 10) => Quantity::PrimaryWaveDirection,
         (10, 0, 14) => Quantity::MeanWaveDirection,
@@ -466,6 +579,7 @@ fn field<'a>(
         representation,
         bitmap,
         data,
+        partner: None,
     });
     Ok(())
 }

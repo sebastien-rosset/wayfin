@@ -1,19 +1,14 @@
 //! SPEC-0221, against answers recorded from NOMADS.
 
-use std::io::{Read, Write};
-use std::net::TcpListener;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use engine_api::{
-    Area, Download, Downloaded, ForecastChange, ForecastError, ForecastRead, Position, Product,
-    utc_millis,
+    Area, Download, Downloaded, ForecastChange, ForecastError, ForecastModel, ForecastRead,
+    Position, Product, utc_millis,
 };
 
-use super::Source;
 use crate::forecast::Forecasts;
+use crate::forecast::testing::{Answer, Directory, paths, serve};
 
 const NOT_YET: &[u8] = include_bytes!("../../../tests/data/nomads/not-yet.html");
 
@@ -36,13 +31,6 @@ fn recorded(path: &str) -> Vec<u8> {
     bytes.to_vec()
 }
 
-/// What the server does with a request.
-enum Answer {
-    Body(u16, Vec<u8>),
-    /// Says it has this many bytes, sends the others, and closes.
-    CutOff(usize, Vec<u8>),
-}
-
 /// The recorded run of 12 UTC is there; any other is not.
 fn published(path: &str) -> Answer {
     if path.contains("t12z") {
@@ -52,51 +40,9 @@ fn published(path: &str) -> Answer {
     }
 }
 
-type Asked = Arc<Mutex<Vec<(Instant, String)>>>;
-
-fn serve(answer: impl Fn(&str) -> Answer + Send + 'static) -> (Source, Asked) {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
-    let address = listener.local_addr().expect("address");
-    let asked: Asked = Arc::default();
-    let log = Arc::clone(&asked);
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { break };
-            let mut request = [0; 4096];
-            let read = stream.read(&mut request).unwrap_or(0);
-            let line = String::from_utf8_lossy(&request[..read]);
-            let path = line
-                .split_whitespace()
-                .nth(1)
-                .unwrap_or_default()
-                .to_owned();
-            log.lock()
-                .expect("log")
-                .push((Instant::now(), path.clone()));
-            let (status, length, body) = match answer(&path) {
-                Answer::Body(status, body) => (status, body.len(), body),
-                Answer::CutOff(length, body) => (200, length, body),
-            };
-            let head = format!(
-                "HTTP/1.1 {status} X\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n"
-            );
-            // A client may hang up on an answer that is too large.
-            let _ = stream
-                .write_all(head.as_bytes())
-                .and_then(|()| stream.write_all(&body));
-        }
-    });
-    let source = Source {
-        address: format!("http://{address}"),
-        https_only: false,
-        pause: Duration::ZERO,
-        now: || utc_millis("2026-12-30T20:00:00Z").expect("a time"),
-    };
-    (source, asked)
-}
-
 fn request() -> Download {
     Download {
+        model: ForecastModel::Gfs,
         area: Area {
             south: 47.0,
             north: 49.0,
@@ -110,44 +56,10 @@ fn request() -> Download {
     }
 }
 
-struct Directory(PathBuf);
-
-impl Directory {
-    fn new() -> Self {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let name = format!(
-            "nomads-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        );
-        let path = std::env::temp_dir().join(name);
-        let _ = std::fs::remove_dir_all(&path);
-        std::fs::create_dir_all(&path).expect("directory");
-        Self(path)
-    }
-
-    fn open(&self, source: &Source) -> Forecasts {
-        let mut forecasts = Forecasts::open(&self.0).expect("open");
-        forecasts.source = source.clone();
-        forecasts
-    }
-}
-
-impl Drop for Directory {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 fn run(forecasts: &mut Forecasts, request: &Download) -> Downloaded {
     forecasts
         .download(request, &mut |_, _| true)
         .expect("download")
-}
-
-fn paths(asked: &Asked) -> Vec<String> {
-    let asked = asked.lock().expect("log");
-    asked.iter().map(|(_, path)| path.clone()).collect()
 }
 
 fn twelve() -> i64 {

@@ -10,7 +10,7 @@ const OFFER: Offer = Offer {
     name: "boat",
     service: 1,
     written: 2,
-    notified: 3,
+    notified: &[3, 4],
 };
 
 /// A radio that says what it is told to, and stops the service when it has no more to say.
@@ -70,11 +70,17 @@ impl Radio for Fake {
 }
 
 /// Runs the service with these values waiting to be notified. Gives how it ended and what was heard.
-fn run(radio: &mut Fake, values: &[&[u8]], patience: Duration) -> (Result<(), String>, Vec<Heard>) {
+fn run(
+    radio: &mut Fake,
+    values: &[(u128, &[u8])],
+    patience: Duration,
+) -> (Result<(), String>, Vec<Heard>) {
     let (said, heard) = mpsc::sync_channel(64);
     let (notify, waiting) = mpsc::sync_channel(64);
-    for value in values {
-        notify.send(value.to_vec()).expect("queued");
+    for &(characteristic, value) in values {
+        notify
+            .send((characteristic, value.to_vec()))
+            .expect("queued");
     }
     let stop = Arc::clone(&radio.stop);
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -99,13 +105,19 @@ fn written(characteristic: u128, byte: u8) -> Option<Event> {
 #[test]
 fn the_service_is_offered_writes_are_heard_and_values_notified() {
     let mut radio = Fake::new(&[true], vec![written(2, 7), written(3, 8)]);
-    let (ended, heard) = run(&mut radio, &[&[1, 2, 3]], LONG);
+    let (ended, heard) = run(&mut radio, &[(3, &[1, 2, 3]), (4, &[9])], LONG);
     assert_eq!(ended, Ok(()));
     // Only what was written to the written characteristic.
     assert_eq!(heard, vec![Heard::Written(vec![7])]);
     assert_eq!(
         radio.calls,
-        ["service 1", "advertise boat", "notify 3 [1, 2, 3]", "stop"]
+        [
+            "service 1",
+            "advertise boat",
+            "notify 3 [1, 2, 3]",
+            "notify 4 [9]",
+            "stop"
+        ]
     );
 }
 

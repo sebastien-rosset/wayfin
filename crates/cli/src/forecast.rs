@@ -6,9 +6,9 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 use engine_api::{
-    Amount, Area, DatasetId, Download, ForecastChange, ForecastError, ForecastQuality,
-    ForecastRead, ForecastSample, Measure, ModelRun, Position, Product, ProductDownload, Sampled,
-    utc_millis, utc_text,
+    Amount, Area, DatasetId, Download, ForecastChange, ForecastError, ForecastModel,
+    ForecastQuality, ForecastRead, ForecastSample, Measure, ModelRun, Position, Product,
+    ProductDownload, Sampled, utc_millis, utc_text,
 };
 
 use crate::say;
@@ -26,7 +26,8 @@ pub enum Request {
     At(Position, Option<i64>),
 }
 
-/// `forecast download SOUTH WEST NORTH EAST [--wind] [--waves] [--hours N] [--step H]`,
+/// `forecast download SOUTH WEST NORTH EAST [--wind] [--waves] [--hours N] [--step H]
+/// [--model gfs|ifs|aifs|arome|hrrr]`,
 /// `forecast import FILE`, `forecast delete ID` or `forecast at LAT LON [TIME]`.
 pub fn request(arguments: &[OsString]) -> Option<Request> {
     let word = |at: usize| arguments.get(at).and_then(|a| a.to_str());
@@ -57,20 +58,41 @@ fn download(arguments: &[OsString]) -> Option<Download> {
     let mut words = arguments.iter().map(|argument| argument.to_str());
     let mut degrees = || -> Option<f64> { words.next()??.parse().ok() };
     let (south, west, north, east) = (degrees()?, degrees()?, degrees()?, degrees()?);
-    let (mut wind, mut waves, mut hours, mut step) = (false, false, 120, 3);
+    let (mut wind, mut waves, mut hours, mut step) = (false, false, None, None);
+    let mut model = ForecastModel::Gfs;
     while let Some(word) = words.next() {
         match word? {
             "--wind" => wind = true,
             "--waves" => waves = true,
-            "--hours" => hours = words.next()??.parse().ok()?,
-            "--step" => step = words.next()??.parse().ok()?,
+            "--hours" => hours = Some(words.next()??.parse().ok()?),
+            "--step" => step = Some(words.next()??.parse().ok()?),
+            "--model" => {
+                model = match words.next()?? {
+                    "gfs" => ForecastModel::Gfs,
+                    "ifs" => ForecastModel::Ifs,
+                    "aifs" => ForecastModel::Aifs,
+                    "arome" => ForecastModel::Arome,
+                    "hrrr" => ForecastModel::Hrrr,
+                    _ => return None,
+                };
+            }
             _ => return None,
         }
     }
     if !(wind || waves) {
         (wind, waves) = (true, true);
     }
+    // ECMWF's fields are global: fewer of them unless asked. AROME goes 51 hours, and every run of
+    // HRRR 18.
+    let (usual_hours, usual_step) = match model {
+        ForecastModel::Gfs => (120, 3),
+        ForecastModel::Ifs | ForecastModel::Aifs => (120, 6),
+        ForecastModel::Arome => (48, 3),
+        ForecastModel::Hrrr => (18, 3),
+    };
+    let (hours, step) = (hours.unwrap_or(usual_hours), step.unwrap_or(usual_step));
     Some(Download {
+        model,
         area: Area {
             south,
             north,
@@ -108,7 +130,11 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
                     dataset.area.east,
                     dataset.bytes,
                     measures.join(", ")
-                )
+                )?;
+                dataset
+                    .model
+                    .attribution()
+                    .map_or(Ok(()), |text| writeln!(out, "  {text}"))
             }),
         Request::Import(path) => {
             let done = forecasts.import(&read(path)?).map_err(failed)?;
@@ -129,6 +155,28 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
                 .products
                 .iter()
                 .try_for_each(|product| write_download(&mut out, product));
+            // The centre whose licence asks for its name, and what was cut.
+            let centre = match request.model {
+                ForecastModel::Gfs | ForecastModel::Hrrr => None,
+                ForecastModel::Ifs | ForecastModel::Aifs => Some((98, "global fields")),
+                ForecastModel::Arome => Some((85, "whole fields")),
+            };
+            let written = written.and_then(|()| {
+                let Some((centre, fields)) = centre else {
+                    return Ok(());
+                };
+                let by = ModelRun {
+                    centre,
+                    process: 0,
+                    run: 0,
+                    member: None,
+                };
+                writeln!(
+                    out,
+                    "{}; cut to the area from the {fields}",
+                    by.attribution().unwrap_or_default()
+                )
+            });
             if done.products.iter().any(|product| product.failed.is_some()) {
                 return Err("not all of the forecast was downloaded".to_owned());
             }
@@ -257,3 +305,6 @@ fn shown(value: &Sampled) -> String {
         ),
     }
 }
+
+#[cfg(test)]
+mod tests;

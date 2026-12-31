@@ -14,8 +14,8 @@ use database::chart::{ChartError, Found};
 use engine_api::{
     Area, BoatDimensions, ChartCell, ChartClass, ChartFeatures, ChartQueryError, ChartRead,
     CheckPoint, CheckedRoute, CheckedSimplifyError, DepthAnswer, Distance, MAX_CHART_FEATURES,
-    MAX_DEPTH_RADIUS_METRES, PlannedRoute, Position, ProfileEntry, ProfileRead, Route, RouteAnswer,
-    RouteTiming, RoutingProblem, Saved, Simplified, Simplify, Stop,
+    MAX_DEPTH_RADIUS_METRES, PlannedRoute, Position, ProfileEntry, ProfileRead, RasterChart, Route,
+    RouteAnswer, RouteTiming, RoutingProblem, Saved, Simplified, Simplify, Stop,
 };
 use route::check::{Revision, Source};
 
@@ -107,6 +107,20 @@ impl ChartRead for Charts {
 
     fn installed(&self) -> Result<Vec<ChartCell>, ChartQueryError> {
         self.store.cells().map_err(told)
+    }
+
+    fn rasters(&self) -> Result<Vec<RasterChart>, ChartQueryError> {
+        self.store.rasters().map_err(told)
+    }
+
+    fn raster_tile(
+        &self,
+        number: &str,
+        zoom: u8,
+        x: u32,
+        y: u32,
+    ) -> Result<Option<Vec<u8>>, ChartQueryError> {
+        self.store.raster_tile(number, zoom, x, y).map_err(told)
     }
 
     fn features(

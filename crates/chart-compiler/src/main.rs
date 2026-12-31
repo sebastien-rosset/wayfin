@@ -8,6 +8,7 @@ use std::process::ExitCode;
 use chart::report::{Line, write};
 use chart_compiler::certificate::{install_certificate, installed_certificate};
 use chart_compiler::compile::{CompileError, Report, compile, compile_each, imported};
+use chart_compiler::raster::{RasterFailure, add_raster};
 use chart_compiler::s63::{add_permits, permits, user_permit};
 use engine_api::{CertificateError, PermitError};
 
@@ -15,7 +16,8 @@ const USAGE: &str =
     "usage: chart-compiler compile [--report] <exchange set folder> <data directory>
        chart-compiler user-permit <data directory>
        chart-compiler add-permits <PERMIT.TXT> <data directory>
-       chart-compiler permits <data directory>";
+       chart-compiler permits <data directory>
+       chart-compiler add-raster <KAP or GeoTIFF file> <data directory>";
 
 #[allow(clippy::print_stderr)]
 fn main() -> ExitCode {
@@ -23,6 +25,9 @@ fn main() -> ExitCode {
     let report = args.get(1).is_some_and(|arg| arg == "--report");
     if report {
         args.remove(1);
+    }
+    if let Some(done) = raster_command(&args) {
+        return done;
     }
     if let Some(done) = certificate_command(&args) {
         return done;
@@ -60,6 +65,30 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Adding a raster chart (SPEC-0237), answered in the lines of a report; none if the arguments are
+/// not that.
+fn raster_command(args: &[OsString]) -> Option<ExitCode> {
+    let [command, file, data] = args else {
+        return None;
+    };
+    if command != "add-raster" {
+        return None;
+    }
+    let data = Path::new(data);
+    let added = std::fs::create_dir_all(data)
+        .map_err(|error| RasterFailure::Store(error.to_string()))
+        .and_then(|()| add_raster(Path::new(file), data));
+    let (line, code) = match added {
+        Ok(chart) => (Line::Raster(chart), ExitCode::SUCCESS),
+        Err(RasterFailure::Refused(why)) => (Line::NotARaster(why), ExitCode::FAILURE),
+        Err(RasterFailure::Store(why)) => (Line::Store(why), ExitCode::FAILURE),
+    };
+    let mut out = std::io::stdout().lock();
+    // A reader that has gone away cannot be told anything.
+    let _ = writeln!(out, "{}", write(&line));
+    Some(code)
 }
 
 /// The commands about S-63 permits (SPEC-0218), answered in the lines of a report; none if the

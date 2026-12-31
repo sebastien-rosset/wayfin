@@ -266,3 +266,15 @@ On, the computer offers a Bluetooth service that watches write their records to;
 - Type: true or false
 - Default: false
 - A change applies: after a restart
+- Related: watch.send
+
+### `watch.send`
+
+Whether the boat's values are sent over Bluetooth to any watch near it.
+
+On, the wind, speed, heading, depth and active course values are sent over Bluetooth about once a second. Any watch near the boat can read them.
+
+- Type: true or false
+- Default: false
+- A change applies: after a restart
+- Related: watch.receive

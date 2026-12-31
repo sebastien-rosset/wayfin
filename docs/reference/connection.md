@@ -83,6 +83,16 @@ Which computers may connect to a listen connection.
 - Not stated: needed for listen
 - Related: port
 
+### `engine_bus`
+
+socketcan: whether the interface is an engine's own bus.
+
+On, the interface is read as an engine's own bus and nothing is written to it, so course_output, relay and alert_output are refused here. An NMEA 2000 connection asks for its engine values with the relay kind engine.
+
+- Type: true or false
+- Default: false
+- Related: kind, relay
+
 ## connection
 
 ### `name`
@@ -147,7 +157,7 @@ Tells the engine that this data is old when it arrives, so that its age is right
 
 What of the active course to write to it.
 
-Writes the active course to this connection, so that an autopilot or display can follow it. Off unless listed. It applies to tcp, serial, udp and listen. Sentences take sentence names; format actisense-binary or ydraw on tcp and serial takes xte, navigation and route.
+Writes the active course to this connection, so that an autopilot or display can follow it. Off unless listed. It applies to tcp, serial, udp, listen and socketcan. Sentences take sentence names; socketcan, and format actisense-binary or ydraw on tcp and serial, take xte, navigation and route.
 
 - Type: at most 16 texts, each matching `^(apb|rmb|xte|bod|bearing|waypoint|navigation|route)$`
 - Not stated: nothing of the course is written
@@ -165,11 +175,11 @@ Chooses magnetic or true for the written sentences that can carry only one refer
 
 ### `relay`
 
-tcp, serial, udp, listen: measured values of other connections to pass on to it; none when absent.
+Measured values of other connections to pass on to it.
 
-Passes measured values of other connections on to this one. A value is never written back where it came from. It applies to tcp, serial, udp and listen.
+Passes measured values of other connections on to this one. A value is never written back where it came from. It applies to tcp, serial, udp, listen and socketcan; only what the connection can carry is taken. The kind engine passes engine bus values to NMEA 2000 connections.
 
-- Type: at most 16 texts, each matching `^(position|cog-sog|heading|depth|speed|wind|water-temperature|rudder)$`
+- Type: at most 16 texts, each matching `^(position|cog-sog|heading|depth|speed|wind|water-temperature|rudder|engine)$`
 - Not stated: nothing is passed on
 - Related: send_to
 
@@ -177,7 +187,7 @@ Passes measured values of other connections on to this one. A value is never wri
 
 What to write alerts to it as.
 
-Writes the engine's alerts to this connection in these forms. It applies to tcp, serial, udp and listen. alr and alf are sentences; alert needs format actisense-binary on tcp or serial.
+Writes the engine's alerts to this connection in these forms. It applies to tcp, serial, udp and listen, not socketcan. alr and alf are sentences; alert needs format actisense-binary on tcp or serial.
 
 - Type: at most 16 texts, each matching `^(alr|alf|alert)$`
 - Not stated: no alert is written

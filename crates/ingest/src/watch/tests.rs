@@ -194,3 +194,57 @@ fn a_record_of_the_same_time_as_the_oldest_is_confirmed_after_it() {
     received.take(&same(1));
     assert_eq!(confirmed(&received, 1), Some(1));
 }
+
+// SPEC-0234, criteria 2 and 4: a value is a count of its step, rounded, held to 24 bits.
+#[test]
+fn a_value_is_the_nearest_count_of_its_step() {
+    assert_eq!(in_steps(3.257, 0.01), Some(326));
+    assert_eq!(in_steps(-0.7846, 0.001), Some(-785));
+    assert_eq!(in_steps(8_388_607.0, 1.0), Some(8_388_607));
+    assert_eq!(in_steps(-8_388_608.0, 1.0), Some(-8_388_608));
+    assert_eq!(in_steps(8_388_608.0, 1.0), None);
+    assert_eq!(in_steps(-8_388_609.0, 1.0), None);
+    assert_eq!(in_steps(f64::NAN, 1.0), None);
+    assert_eq!(in_steps(f64::INFINITY, 1.0), None);
+}
+
+// SPEC-0234, criteria 2 and 6: four values to a message, little-endian.
+#[test]
+fn values_are_packed_four_to_a_message() {
+    let values = [(1, 1), (2, -2), (3, 0x01_02_03), (4, 4), (16, 5)];
+    assert_eq!(
+        values_messages(&values, false),
+        vec![
+            vec![1, 1, 1, 0, 0, 2, 0xfe, 0xff, 0xff, 3, 3, 2, 1, 4, 4, 0, 0],
+            vec![1, 16, 5, 0, 0],
+        ]
+    );
+    assert!(values_messages(&[], false).is_empty());
+}
+
+// SPEC-0234, criterion 3: values of a replayed log go in messages of their own kind, so that no
+// lost message can make them pass for the boat's.
+#[test]
+fn replayed_values_say_so_in_every_message() {
+    let values = [(1, 1), (2, 2), (3, 3), (4, 4), (16, 5)];
+    let replayed = values_messages(&values, true);
+    let live = values_messages(&values, false);
+    assert_eq!(replayed.len(), 2);
+    for (replayed, live) in replayed.iter().zip(&live) {
+        assert_eq!(replayed[0], 3);
+        assert_eq!(replayed[1..], live[1..]);
+    }
+}
+
+// SPEC-0234, criterion 6: a name is cut between characters.
+#[test]
+fn a_name_is_cut_between_characters_to_fit() {
+    assert_eq!(name_message("Mark"), Some(b"\x02Mark".to_vec()));
+    assert_eq!(name_message(""), None);
+    // Eighteen letters and a character of two bytes: the whole character goes.
+    let long = format!("{}é", "a".repeat(18));
+    let message = name_message(&long).expect("a message");
+    assert_eq!(message.len(), 19);
+    assert_eq!(&message[1..], "a".repeat(18).as_bytes());
+    assert_eq!(name_message(&"b".repeat(40)).map(|m| m.len()), Some(LENGTH));
+}

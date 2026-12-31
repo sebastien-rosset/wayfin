@@ -35,6 +35,7 @@ fn connection(name: &str, kind: Kind) -> Connection {
         course_output: Vec::new(),
         course_bearings: Default::default(),
         relay: Vec::new(),
+        engine_bus: false,
         alert_output: Vec::new(),
         send_to: None,
     }

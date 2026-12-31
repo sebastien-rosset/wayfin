@@ -13,7 +13,7 @@ my profile's margins from everything the chart shows, so that I do not have to d
 ## What this is
 
 There is one router, for inland, coastal and ocean water, with and without weather (ADR-0020). This
-is its base: it goes round what the chart shows, at one speed, in an area of up to 3°. Weather, water
+is its base: it goes round what the chart shows, at one speed, in an area of up to 3° (wider passages in pieces, SPEC-0233). Weather, water
 levels and longer passages add moves and costs to the same search; they do not add another router.
 
 It is pure code in `route`: a problem goes in and an answer comes out (ADR-0018).
@@ -42,7 +42,7 @@ No route says why:
 
 | Why | When |
 | --- | --- |
-| too far | the start and goal do not fit in an area of 3° |
+| too far | the start and goal do not fit in an area of 10°; past 3° the passage is solved in pieces (SPEC-0233) |
 | too much | the area holds more than the routing index takes (SPEC-0195) |
 | start not clear, goal not clear | a leg cannot keep the margins at that end; the blocking findings there are given |
 | no way | no clear way was found in the area |

@@ -28,6 +28,20 @@ pub struct ModelRun {
     pub member: Option<u8>,
 }
 
+impl ModelRun {
+    /// What must be said of whose data this is, where the licence asks for it.
+    #[must_use]
+    pub fn attribution(self) -> Option<&'static str> {
+        match self.centre {
+            // Toulouse, Météo-France.
+            84 | 85 => Some("Source: Météo-France, Licence Ouverte 2.0"),
+            // ECMWF, whose open data is CC BY 4.0.
+            98 => Some("Contains ECMWF open data (www.ecmwf.int), CC BY 4.0"),
+            _ => None,
+        }
+    }
+}
+
 /// What a value is of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Measure {
@@ -155,6 +169,8 @@ pub struct Imported {
 /// What to download (SPEC-0221).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Download {
+    /// Whose forecast.
+    pub model: ForecastModel,
     /// The area wanted.
     pub area: Area,
     /// Wind, gust and pressure.
@@ -165,6 +181,22 @@ pub struct Download {
     pub hours: u32,
     /// Hours between forecast times.
     pub step: u32,
+}
+
+/// Whose forecast to download (SPEC-0221 to SPEC-0224).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ForecastModel {
+    /// NOAA's GFS and GFS-Wave.
+    #[default]
+    Gfs,
+    /// ECMWF's IFS.
+    Ifs,
+    /// ECMWF's machine-learned AIFS.
+    Aifs,
+    /// Météo-France's AROME, of 0.025° over France and around it.
+    Arome,
+    /// NOAA's HRRR, of 3 km over the contiguous United States.
+    Hrrr,
 }
 
 /// A part of a download: one model.

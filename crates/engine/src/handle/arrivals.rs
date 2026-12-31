@@ -98,7 +98,9 @@ impl Running {
     fn average_speed(&self, now: Monotonic) -> Option<f64> {
         let path = Path::new("navigation.speedOverGround").ok()?;
         let history = self.inputs.pipeline().history();
-        let samples = history.values(&path, Monotonic::from_nanos(0), now);
+        // Only what `average` looks at is copied out of the history.
+        let from = Monotonic::from_nanos(now.as_nanos().saturating_sub(10 * 60 * 1_000_000_000));
+        let samples = history.values(&path, from, now);
         let speeds = samples.into_iter().filter_map(|sample| match sample.value {
             Value::Number(speed) => Some((sample.at, speed)),
             _ => None,

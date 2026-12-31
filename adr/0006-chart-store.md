@@ -28,5 +28,5 @@ is tested. Display quilting and routing source selection are independent.
 
 ## Open
 
-The display tile scheme, and how tiles quantise and hold geometry. Record them here before the first
-tile is compiled.
+The vector display tile scheme, and how tiles quantise and hold geometry. Record them here before the
+first vector tile is compiled. The raster tile scheme is ADR-0049.
