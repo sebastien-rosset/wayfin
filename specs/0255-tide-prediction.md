@@ -33,7 +33,8 @@ the instant asked for. A constituent of another name is refused.
 
 ## Tests
 
-NOAA's constants and predictions for five stations, in `crates/envstore/tests/data/tides`.
+NOAA's constants and predictions for five stations, in `crates/envstore/tests/data/tides`, three days in
+each of 2016, 2025, 2026 and 2034. The furthest off are 2.7 cm and 0.012 m/s.
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
