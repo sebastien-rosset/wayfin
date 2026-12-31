@@ -104,3 +104,25 @@ fn a_chart_is_added_and_a_refused_one_changes_nothing() {
     let tile = charts.raster_tile("12", zoom, x, y).unwrap().unwrap();
     assert_eq!(&tile[8..12], b"WEBP");
 }
+
+/// SPEC-0240, criteria 1 and 4: a GeoTIFF is told by its first bytes and known by its file's name,
+/// and a refused one leaves the store as it was.
+#[test]
+fn a_geotiff_is_added_and_a_refused_one_changes_nothing() {
+    let dir = Dir::new();
+    let geotiff = include_bytes!("../src/geotiff/jpeg.tif");
+    let (ok, line) = add(&dir.0, geotiff);
+    assert!(ok, "{line:?}");
+    let Line::Raster(made) = line else {
+        panic!("{line:?}");
+    };
+    // The test's file is written under the name `chart.kap`.
+    assert_eq!(
+        (made.number.as_str(), made.name.as_str()),
+        ("chart", "chart")
+    );
+    let (ok, line) = add(&dir.0, &geotiff[..geotiff.len() / 2]);
+    assert!(!ok, "{line:?}");
+    let charts = Charts::open(&dir.0.join("data")).unwrap();
+    assert_eq!(charts.rasters().unwrap(), [made]);
+}

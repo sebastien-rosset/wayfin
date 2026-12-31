@@ -24,6 +24,7 @@ blowfish.workspace = true
 dsa.workspace = true
 toml.workspace = true
 image-webp.workspace = true
+tiff.workspace = true
 
 [dev-dependencies]
 criterion.workspace = true
