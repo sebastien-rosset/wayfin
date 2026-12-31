@@ -15,8 +15,8 @@ use engine_api::{
     LocalTimeError, LocalTimes, LoggedPoint, Magnetic, MagneticError, MagneticModel,
     MagneticUpdate, ModelKind, ModelUpdateError, ModelUpdated, Monotonic, NotAcknowledged,
     NotEnded, NotRaised, NotSilenced, Notice, Output, OutputChoice, OutputControl, OutputRefused,
-    Placed, Route, Safety, Sample, SignalKServer, TrackPoint, Tracked, Transition, UpdateError,
-    Updated, View, ZoneFileStatus, ZoneUpdate,
+    Placed, ReplayControl, ReplayPace, ReplayRefused, Route, Safety, Sample, SignalKServer,
+    TrackPoint, Tracked, Transition, UpdateError, Updated, View, ZoneFileStatus, ZoneUpdate,
 };
 use geodesy::magnetic::{Date, LegCourse, Variation};
 use geodesy::{Distance, Leg, Position};
@@ -31,7 +31,7 @@ use navcore::receivers::ReceiversCell;
 use navcore::store::SnapshotCell;
 
 use crate::local_time::{self, Display};
-use transport::{ConnectionId, Reason, State};
+use transport::{ConnectionId, Reason, RunClock, State};
 
 use crate::actions::{self, Service};
 use crate::active_course::{CourseOp, Keeper};
@@ -61,6 +61,11 @@ const READ_EVERY: Duration = Duration::from_secs(1);
 ///
 /// The directory is not one, or the engine's thread could not be started.
 pub fn start(data: &Path) -> Result<Handle, String> {
+    start_on(data, None)
+}
+
+/// [`start`], with time counted on a replay's clock when there is one.
+pub(crate) fn start_on(data: &Path, clock: Option<Arc<RunClock>>) -> Result<Handle, String> {
     let registry = config::registry().map_err(|_| "the settings of the app are badly defined")?;
     let saved = config::load(&registry, data)?;
     let mut said = Said::default();
@@ -72,6 +77,9 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         said.push(Event::Problem(problem));
     }
     let mut inputs = Inputs::start(&[]);
+    if let Some(clock) = &clock {
+        inputs.run_on(Arc::clone(clock));
+    }
     // Before anything is read from the engine's clock, and before any producer speaks.
     let (alert_log, saved_alerts) =
         AlertLog::start(data).map_err(|error| format!("the engine could not start: {error}"))?;
@@ -201,6 +209,7 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         magnetic: magnetic.clone(),
         in_force,
         feed: feed.map(|to| (to, Instant::now())),
+        clock: clock.clone(),
     };
     running.publish(Said::default());
     let stopped = Arc::clone(&stop);
@@ -210,6 +219,7 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         .map_err(|error| format!("the engine could not start: {error}"))?;
     Ok(Handle {
         replayed: None,
+        clock,
         signal_k,
         watches,
         copies: Some(copies),
@@ -235,12 +245,47 @@ pub fn start(data: &Path) -> Result<Handle, String> {
 /// How often the engine's clock is saved while there are alerts and nothing changes.
 const CLOCK_EVERY: Duration = Duration::from_secs(60);
 
+/// The slowest and the fastest a replay runs: faster than this the engine falls behind its own
+/// clock, and values would look older than they are.
+const SPEEDS: std::ops::RangeInclusive<f64> = 0.1..=50.0;
+
+impl ReplayControl for Handle {
+    fn pace(&self) -> Option<ReplayPace> {
+        self.clock.as_ref().map(|clock| ReplayPace {
+            speed: clock.speed(),
+            paused: clock.paused(),
+        })
+    }
+
+    fn set_paused(&self, paused: bool) -> Result<(), ReplayRefused> {
+        let clock = self.clock.as_ref().ok_or(ReplayRefused::NotAReplay)?;
+        // Looked at under the lock that the engine's thread ends under.
+        let shared = lock(&self.shared);
+        if !paused && shared.finished {
+            return Err(ReplayRefused::Ended);
+        }
+        clock.set_paused(paused);
+        Ok(())
+    }
+
+    fn set_speed(&self, speed: f64) -> Result<(), ReplayRefused> {
+        let clock = self.clock.as_ref().ok_or(ReplayRefused::NotAReplay)?;
+        if !SPEEDS.contains(&speed) {
+            return Err(ReplayRefused::Speed);
+        }
+        clock.set_speed(speed);
+        Ok(())
+    }
+}
+
 /// A running engine. Dropping it stops the engine and every connection.
 #[derive(Debug)]
 pub struct Handle {
     /// The working directory of a replay instance, removed when the handle is dropped; `None` for
     /// an engine on a boat's own directory.
     replayed: Option<Scratch>,
+    /// The clock of a replay.
+    clock: Option<Arc<RunClock>>,
     /// What the settings ask of a Signal K server.
     signal_k: Option<SignalKServer>,
     cell: SnapshotCell,
@@ -252,7 +297,7 @@ pub struct Handle {
     received_routes: ReceivedRoutesCell,
     radar: RadarCell,
     asks: Sender<Ask>,
-    origin: Instant,
+    origin: transport::Time,
     /// What the engine's clock showed at `origin`.
     base: Duration,
     shared: Arc<Mutex<Shared>>,
@@ -767,6 +812,8 @@ fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
 
 /// What the engine's thread has.
 struct Running {
+    /// The clock of a replay.
+    clock: Option<Arc<RunClock>>,
     inputs: Inputs,
     documents: Documents,
     /// By id and name: a connection that is opened anew has another id, and is spoken of afresh.
@@ -1188,6 +1235,12 @@ impl Running {
         shared.outputs = outputs;
         shared.limits.clone_from(&self.documents.limits_in_force);
         shared.finished = self.inputs.is_finished();
+        // A replay that has ended holds what it last had.
+        if shared.finished
+            && let Some(clock) = &self.clock
+        {
+            clock.set_paused(true);
+        }
     }
 
     fn connections(&self) -> Vec<Connection> {

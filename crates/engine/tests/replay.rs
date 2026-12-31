@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use engine_api::{Engine, Freshness, Key, Pace, ReplayControl, ReplayRefused, Value, View};
+use engine_api::{Engine, Freshness, Key, ReplayControl, ReplayPace, ReplayRefused, Value, View};
 
 /// A log that says it is at this latitude in degrees north.
 fn log(directory: &Path, name: &str, latitude: u8) -> PathBuf {
@@ -185,7 +185,7 @@ fn a_replay_plays_at_its_speed() {
     replay.set_speed(20.0).expect("a speed");
     assert_eq!(
         replay.pace(),
-        Some(Pace {
+        Some(ReplayPace {
             speed: 20.0,
             paused: false
         })
