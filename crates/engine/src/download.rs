@@ -411,6 +411,57 @@ mod tests {
         assert_eq!(server_of("http://127.0.0.1:81/x"), "http://127.0.0.1:81");
     }
 
+    /// A server whose first answer asks to be left alone this many seconds; how often it was
+    /// asked.
+    fn busy(seconds: u32) -> (String, Arc<AtomicUsize>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let address = format!("http://{}/file", listener.local_addr().expect("address"));
+        let asked = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&asked);
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { break };
+                let _ = stream.read(&mut [0; 4096]);
+                let status = if counted.fetch_add(1, SeqCst) == 0 {
+                    format!("503 Busy\r\nRetry-After: {seconds}")
+                } else {
+                    "200 OK".to_owned()
+                };
+                let answer = format!(
+                    "HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+                let _ = stream.write_all(answer.as_bytes());
+            }
+        });
+        (address, asked)
+    }
+
+    // SPEC-0265, criterion 5
+    #[test]
+    fn a_server_that_asks_for_a_wait_is_given_it() {
+        let (address, asked) = busy(1);
+        let agent = super::agent(false);
+        let first = super::get(&agent, &address, 10);
+        assert!(matches!(first, Err(Failed::Status(503))), "{first:?}");
+        let since = Instant::now();
+        super::get(&agent, &address, 10).expect("an answer");
+        assert!(since.elapsed() >= Duration::from_millis(900));
+        assert_eq!(asked.load(SeqCst), 2);
+    }
+
+    // SPEC-0265, criterion 6
+    #[test]
+    fn a_server_that_asks_for_long_is_not_asked() {
+        let (address, asked) = busy(3600);
+        let agent = super::agent(false);
+        let _ = super::get(&agent, &address, 10);
+        let since = Instant::now();
+        let second = super::get(&agent, &address, 10);
+        assert!(matches!(second, Err(Failed::Status(503))), "{second:?}");
+        assert!(since.elapsed() < Duration::from_secs(5));
+        assert_eq!(asked.load(SeqCst), 1);
+    }
+
     // SPEC-0262, criterion 3
     #[test]
     fn another_server_is_not_waited_for() {
