@@ -795,3 +795,21 @@ fn a_stopped_forecast_waits_and_the_shortest_repeat_is_a_quarter_hour() {
         Outcome::Complete
     ));
 }
+
+// SPEC-0267, criterion 4: the position is the one of the time the job runs.
+#[test]
+fn a_passage_job_asks_where_the_boat_is_when_it_runs() {
+    let data = Directory::new();
+    let mut queue = data.open();
+    queue
+        .add(&of(JobRequest::Passage(to(21.3, -157.9))))
+        .expect("added");
+    let asked = AtomicUsize::new(0);
+    let here = || {
+        asked.fetch_add(1, SeqCst);
+        None
+    };
+    assert_eq!(queue.run_from(&here, &|| true).expect("run"), Some(1));
+    assert_eq!(asked.load(SeqCst), 1);
+    assert!(only(&queue).problem.expect("why").contains("position"));
+}

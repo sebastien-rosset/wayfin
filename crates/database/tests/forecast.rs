@@ -543,3 +543,23 @@ fn ids_follow_one_another_however_often_a_dataset_is_added_to() {
         .collect();
     assert_eq!(ids, [1, 2]);
 }
+
+/// SPEC-0265, criterion 3: what a download asked for is no longer kept when any dataset of it goes.
+#[test]
+fn deleting_one_dataset_of_an_answer_forgets_the_answer() {
+    let data = directory("forecast-answer");
+    let mut store = Forecasts::open(&data).expect("open");
+    let earlier = ModelRun {
+        run: RUN - 1,
+        ..MODEL
+    };
+    let fields = vec![pressure(1.0), filled(earlier, PRESSURE, T, 2.0)];
+    store
+        .add_answer(Some("asked"), fields.into_iter().map(Ok))
+        .expect("added");
+    let datasets = store.datasets().expect("datasets");
+    assert_eq!(datasets.len(), 2);
+    assert!(store.has_answer("asked").expect("read"));
+    store.delete(datasets[0].id).expect("deleted");
+    assert!(!store.has_answer("asked").expect("read"));
+}

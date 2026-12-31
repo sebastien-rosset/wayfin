@@ -725,6 +725,11 @@ impl Forecasts {
     pub fn delete(&mut self, id: DatasetId) -> Result<(), ForecastError> {
         let key = i64::try_from(id.0).map_err(|_| ForecastError::NotFound(id))?;
         store::change(&mut self.connection, |transaction| {
+            // An answer that had this dataset is no longer all kept, whatever else it had.
+            transaction.execute(
+                "DELETE FROM answer WHERE asked IN (SELECT asked FROM answer WHERE dataset = ?1)",
+                [key],
+            )?;
             match transaction.execute("DELETE FROM dataset WHERE id = ?1", [key])? {
                 0 => Err(Failure(ForecastError::NotFound(id))),
                 _ => Ok(()),

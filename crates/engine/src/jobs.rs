@@ -52,7 +52,7 @@ type Run<'a> = dyn Fn(&JobRequest, &mut dyn FnMut(usize, usize) -> bool) -> Outc
 pub(crate) struct Queue {
     data: PathBuf,
     store: Jobs,
-    /// Where the boat is now, when it is known and fresh.
+    /// Where the boat is, for a run asked for through `engine-api`.
     here: Option<Position>,
     /// Where the tests have the reference files fetched from.
     #[cfg(test)]
@@ -429,9 +429,24 @@ impl JobChange for Queue {
     }
 
     fn run_due(&mut self, go_on: &(dyn Fn() -> bool + Sync)) -> Result<Option<usize>, JobError> {
+        let here = self.here;
+        self.run_from(&move || here, go_on)
+    }
+}
+
+/// Where the boat is now, when it is known and fresh.
+type Here<'a> = dyn Fn() -> Option<Position> + Sync + 'a;
+
+impl Queue {
+    /// Runs the due jobs, asking where the boat is when a job needs to know.
+    fn run_from(
+        &mut self,
+        here: &Here<'_>,
+        go_on: &(dyn Fn() -> bool + Sync),
+    ) -> Result<Option<usize>, JobError> {
         let files = Files {
             data: self.data.clone(),
-            here: self.here,
+            here,
             #[cfg(test)]
             from: self.from.clone(),
         };
@@ -444,14 +459,14 @@ impl JobChange for Queue {
 }
 
 /// What a run of a request works on.
-struct Files {
+struct Files<'a> {
     data: PathBuf,
-    here: Option<Position>,
+    here: &'a Here<'a>,
     #[cfg(test)]
     from: Option<String>,
 }
 
-impl Files {
+impl Files<'_> {
     /// Runs a request against its server.
     fn download(
         &self,
@@ -460,7 +475,7 @@ impl Files {
     ) -> Outcome {
         match request {
             JobRequest::Forecast(wanted) => forecast(&self.data, wanted, progress),
-            JobRequest::Passage(of) => match self.here {
+            JobRequest::Passage(of) => match (self.here)() {
                 None => Outcome::Short("the boat's position is not known".to_owned()),
                 Some(here) => passage::plan(here, of).map_or(Outcome::Complete, |wanted| {
                     forecast(&self.data, &wanted, progress)
@@ -533,15 +548,16 @@ pub(crate) fn forecast_ended(done: &Result<Downloaded, ForecastError>) -> Outcom
 
 /// Runs the due jobs of a directory until `stop` is set, for a running engine. A directory with no
 /// jobs is not given a store.
-pub(crate) fn run_while(data: &Path, stop: &Arc<AtomicBool>, here: &dyn Fn() -> Option<Position>) {
+pub(crate) fn run_while(
+    data: &Path,
+    stop: &Arc<AtomicBool>,
+    here: &(dyn Fn() -> Option<Position> + Sync),
+) {
     let go_on = || !stop.load(Ordering::Acquire);
     while go_on() {
         if data.join(store::FILE).exists() {
             // A client that reads the jobs is told what is wrong with their store.
-            let _ = Queue::open(data).and_then(|mut queue| {
-                queue.here = here();
-                queue.run_due(&go_on)
-            });
+            let _ = Queue::open(data).and_then(|mut queue| queue.run_from(here, &go_on));
         }
         wait(LOOK);
     }
