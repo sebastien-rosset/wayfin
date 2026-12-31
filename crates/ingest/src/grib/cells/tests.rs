@@ -128,9 +128,9 @@ fn a_point_takes_a_value_up_to_the_reach_and_no_farther() {
 // SPEC-0225, criterion 1: of cells equally far, the first found are kept.
 #[test]
 fn of_cells_equally_far_the_first_are_taken() {
-    let places = [(0.0, 1.0), (1.0, 2.0), (2.0, 1.0), (1.0, 0.0)];
-    let bins = bins(&places, (0.0, 0.0), 10.0, 1, 1);
-    // At the equator's degree, all four are one degree from the middle.
-    let found = stencil(&places, &bins, (1.0, 1.0), 2.0);
-    assert_eq!(taken(found).len(), 3);
+    let places = [(-1.0, 1.0), (0.0, 2.0), (1.0, 1.0), (0.0, 0.0)];
+    let bins = bins(&places, (-5.0, -5.0), 10.0, 1, 1);
+    // On the equator, where all four are exactly one degree from the middle.
+    let found = stencil(&places, &bins, (0.0, 1.0), 2.0);
+    assert_eq!(taken(found), [0, 1, 2]);
 }
