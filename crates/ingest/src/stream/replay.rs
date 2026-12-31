@@ -319,7 +319,7 @@ pub fn read_log(data: &[u8], default_gap: Duration) -> (Vec<Record>, LogStats) {
     let mut records: Vec<Record> = Vec::new();
     let mut pacer = Pacer::new(default_gap);
     let mut take = |pacer: &mut Pacer| {
-        while let Some((at, bytes)) = pacer.pop() {
+        for (at, bytes) in pacer.take() {
             records.push(Record { at, bytes });
         }
     };
@@ -419,14 +419,10 @@ impl Pacer {
         self.said = None;
     }
 
-    /// The next placed line and its offset, in the order the lines came.
-    pub fn pop(&mut self) -> Option<(Duration, Vec<u8>)> {
-        self.ready.pop_front()
-    }
-
-    /// Whether no placed line waits to be taken.
-    pub fn is_empty(&self) -> bool {
-        self.ready.is_empty()
+    /// The lines placed since the last call, each with its offset, in the order they came. All at
+    /// once, so that a caller never loops until the pacer says there is nothing left.
+    pub fn take(&mut self) -> VecDeque<(Duration, Vec<u8>)> {
+        std::mem::take(&mut self.ready)
     }
 
     /// What has been found so far.
