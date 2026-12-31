@@ -22,10 +22,15 @@ use engine_api::{
     LegMethod, MAX_CHECK_METRES, MAX_CHECK_POINTS, MAX_FINDINGS, RouteCheck,
 };
 use geodesy::{Distance, Position, geodesic, rhumb_line};
+use navcore::settings::{MAX_AIR_DRAFT, MAX_BEAM, MAX_DRAFT};
 
 use crate::buoyage::sides;
 use crate::fairway::{fairways, port_side};
 use crate::keep_off::{keep_off, within};
+use crate::settings::{
+    CABLE_MARGIN, DANGERS, LAND, LANE_ANGLE, LIT_MARKS, OVERHEAD, STRUCTURES as STRUCTURE_MARGIN,
+    UNDER_KEEL, UNLIT_MARKS, ZONE_MARGIN,
+};
 use crate::turbulence;
 
 /// A state of the features of a [`Source`]; only whether two are equal means anything.
@@ -73,7 +78,7 @@ const NEAR_HAZARDS: f64 = 500.0;
 const DETAILED: u8 = 4;
 
 /// The widest margin of position that data quality adds.
-const WIDEST: f64 = 500.0;
+const WIDEST: f64 = ZONE_MARGIN.limits.max;
 
 #[cfg(test)]
 thread_local! {
@@ -81,11 +86,8 @@ thread_local! {
     static ASKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// The least margin of position that zones C, D and U may be given: that of zone B.
-const LEAST_ZONE_MARGIN: f64 = 50.0;
-
 /// The largest clearance that a limit may ask for.
-const LARGEST_CLEARANCE: f64 = 3_704.0;
+const LARGEST_CLEARANCE: f64 = LAND.limits.max;
 
 /// How far apart a light and its mark may be charted.
 const SAME_PLACE: f64 = 1.0;
@@ -133,26 +135,25 @@ fn given<T: Copy>(value: &Value<T>) -> Option<T> {
 
 fn valid(limits: &CheckLimits) -> bool {
     let above = |value: f64, most: f64| value > 0.0 && value <= most;
-    let from = |value: f64, least: f64, most: f64| value >= least && value <= most;
-    above(limits.draft, 30.0)
-        && above(limits.air_draft, 100.0)
-        && above(limits.beam, 40.0)
-        && from(limits.under_keel, 0.1, 50.0)
-        && from(limits.overhead, 0.1, 50.0)
+    above(limits.draft, MAX_DRAFT)
+        && above(limits.air_draft, MAX_AIR_DRAFT)
+        && above(limits.beam, MAX_BEAM)
         && limits
             .cable_margin
-            .is_none_or(|margin| from(margin, 0.1, 50.0))
+            .is_none_or(|margin| CABLE_MARGIN.limits.holds(margin))
         && [
-            limits.land,
-            limits.dangers,
-            limits.lit_marks,
-            limits.unlit_marks,
-            limits.structures,
+            (UNDER_KEEL, limits.under_keel),
+            (OVERHEAD, limits.overhead),
+            (LAND, limits.land),
+            (DANGERS, limits.dangers),
+            (LIT_MARKS, limits.lit_marks),
+            (UNLIT_MARKS, limits.unlit_marks),
+            (STRUCTURE_MARGIN, limits.structures),
+            (ZONE_MARGIN, limits.zone_margin),
+            (LANE_ANGLE, limits.lane_angle),
         ]
         .into_iter()
-        .all(|clearance| from(clearance, 1.0, LARGEST_CLEARANCE))
-        && from(limits.zone_margin, LEAST_ZONE_MARGIN, WIDEST)
-        && from(limits.lane_angle, 5_f64.to_radians(), 45_f64.to_radians())
+        .all(|(number, value)| number.limits.holds(value))
 }
 
 /// The length of a leg in metres and its course where it starts.

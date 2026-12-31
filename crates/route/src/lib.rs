@@ -16,6 +16,7 @@ pub mod profile;
 pub mod race;
 pub mod router;
 pub mod sets;
+pub mod settings;
 pub mod simplify;
 pub mod timing;
 mod turbulence;
