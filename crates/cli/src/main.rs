@@ -40,7 +40,7 @@ commands: waypoints | routes | tracks | import FILE | delete ID
           forecasts | forecast import FILE | forecast delete ID
           forecast at LAT LON [TIME]
           forecast download SOUTH WEST NORTH EAST [--wind] [--waves] [--hours N] [--step H]
-          [--model gfs|ifs|aifs|arome|hrrr]
+          [--model gfs|ifs|aifs|arome|hrrr|icon-eu]
           replay FILE [--speed N]  (a recorded log beside the boat; nothing is saved, and only
           watches are sent to, marked as replayed, when the boat sends to them)
           describe [KIND [NAME]] | describe find WORD

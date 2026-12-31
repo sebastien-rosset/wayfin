@@ -3,9 +3,11 @@
 //! All input is untrusted. A file is refused as a whole or read; nothing panics.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use geodesy::{Angle, Position};
 
+mod cells;
 mod decode;
 mod lambert;
 mod message;
@@ -63,7 +65,7 @@ pub enum Skip {
     Quantity,
     /// A quantity it reads, at another level.
     Level,
-    /// A grid that is neither of latitude and longitude nor a Lambert grid that is read.
+    /// A grid that is not read, or cells whose positions the file does not hold.
     Grid,
     /// A product or a packing that is not read.
     Product,
@@ -220,6 +222,52 @@ impl Forecast<'_> {
     }
 }
 
+/// The most unstructured grids placed in one file: a model's file has one, and each one costs time
+/// and memory far beyond its size in the file.
+const MOST_MESHES: usize = 4;
+
+/// Gives the fields of each unstructured grid the places of its cells, from the fields of their
+/// latitudes and longitudes; drops those of a grid without.
+fn place(
+    fields: &mut Vec<Packed<'_>>,
+    positions: &[(bool, Packed<'_>)],
+    limits: Limits,
+) -> Result<(), Refusal> {
+    let mut meshes: Vec<(cells::Cells, Option<Arc<cells::Mesh>>)> = Vec::new();
+    for field in fields.iter_mut() {
+        let Some(of) = field.raster.cells else {
+            continue;
+        };
+        let mesh = if let Some((_, mesh)) = meshes.iter().find(|(known, _)| *known == of) {
+            mesh.clone()
+        } else if meshes.len() == MOST_MESHES {
+            None
+        } else {
+            let values = |latitude: bool| {
+                positions
+                    .iter()
+                    .find(|(is, field)| *is == latitude && field.raster.cells == Some(of))
+                    .map(|(_, field)| field.file_values())
+                    .transpose()
+            };
+            let mesh = match (values(true)?, values(false)?) {
+                (Some(latitudes), Some(longitudes)) => {
+                    cells::Mesh::new(&latitudes, &longitudes, limits.points).map(Arc::new)
+                }
+                _ => None,
+            };
+            meshes.push((of, mesh.clone()));
+            mesh
+        };
+        if let Some(mesh) = &mesh {
+            field.raster.grid = mesh.grid;
+        }
+        field.mesh = mesh;
+    }
+    fields.retain(|field| field.raster.cells.is_none() || field.mesh.is_some());
+    Ok(())
+}
+
 /// Checks a file and finds its fields, with the limits of SPEC-0219.
 ///
 /// # Errors
@@ -240,8 +288,12 @@ pub fn read_with(bytes: &[u8], limits: Limits) -> Result<Forecast<'_>, Refusal> 
     }
     let message::Contents {
         mut fields,
+        positions,
         mut skipped,
     } = message::walk(bytes, limits)?;
+    let before = fields.len();
+    place(&mut fields, &positions, limits)?;
+    skipped.add(Skip::Grid, before - fields.len());
     // A wind component is only returned with the other one of its run, time and grid.
     let components: HashMap<_, _> = fields
         .iter()

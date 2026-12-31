@@ -5,6 +5,9 @@ use std::fmt;
 
 use crate::{Area, Position};
 
+#[cfg(test)]
+mod tests;
+
 /// A dataset in one data directory.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DatasetId(pub u64);
@@ -33,6 +36,8 @@ impl ModelRun {
     #[must_use]
     pub fn attribution(self) -> Option<&'static str> {
         match self.centre {
+            // Offenbach, Deutscher Wetterdienst.
+            78 => Some("Source: Deutscher Wetterdienst, CC BY 4.0"),
             // Toulouse, Météo-France.
             84 | 85 => Some("Source: Météo-France, Licence Ouverte 2.0"),
             // ECMWF, whose open data is CC BY 4.0.
@@ -183,7 +188,7 @@ pub struct Download {
     pub step: u32,
 }
 
-/// Whose forecast to download (SPEC-0221 to SPEC-0224).
+/// Whose forecast to download (SPEC-0221 to SPEC-0225).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ForecastModel {
     /// NOAA's GFS and GFS-Wave.
@@ -197,6 +202,8 @@ pub enum ForecastModel {
     Arome,
     /// NOAA's HRRR, of 3 km over the contiguous United States.
     Hrrr,
+    /// Deutscher Wetterdienst's ICON-EU, of about 7 km over Europe.
+    IconEu,
 }
 
 /// A part of a download: one model.

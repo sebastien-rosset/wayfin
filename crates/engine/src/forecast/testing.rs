@@ -67,7 +67,8 @@ pub(super) fn serve_ranges(
     let source = Source {
         address: base.clone(),
         ecmwf: base.clone(),
-        meteofrance: base,
+        meteofrance: base.clone(),
+        dwd: base,
         https_only: false,
         pause: Duration::ZERO,
         now: || utc_millis("2026-12-30T20:00:00Z").expect("a time"),

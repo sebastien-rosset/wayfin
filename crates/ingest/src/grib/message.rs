@@ -1,6 +1,7 @@
 //! The framing and the headers of GRIB2 messages. Every length is checked against the bytes that
 //! are there before anything is read with it (ADR-0046).
 
+use super::cells::Cells;
 use super::decode::{Packed, Packing, Raster, Scan, supported};
 use super::lambert::{Lambert, Said};
 use super::{Grid, Identity, Limits, Quantity, Refusal, Skip, Statistic};
@@ -9,6 +10,8 @@ use geodesy::Angle;
 /// What a file holds.
 pub(super) struct Contents<'a> {
     pub fields: Vec<Packed<'a>>,
+    /// The fields of the latitudes (`true`) and longitudes of the cells of unstructured grids.
+    pub positions: Vec<(bool, Packed<'a>)>,
     pub skipped: Skipped,
 }
 
@@ -73,6 +76,7 @@ impl<'a> Section<'a> {
 pub(super) fn walk(bytes: &[u8], limits: Limits) -> Result<Contents<'_>, Refusal> {
     let mut contents = Contents {
         fields: Vec::new(),
+        positions: Vec::new(),
         skipped: Skipped::default(),
     };
     let mut rest = bytes;
@@ -160,6 +164,8 @@ struct State<'a> {
     points: Option<usize>,
     raster: Option<Raster>,
     product: Option<Result<Product, Skip>>,
+    /// Whether the field is the latitude or the longitude of cells.
+    position: Option<bool>,
     representation: Option<&'a [u8]>,
     bitmap: Option<Bitmap<'a>>,
     previous_bitmap: Option<Bitmap<'a>>,
@@ -218,6 +224,11 @@ fn read_message<'a>(
             4 => {
                 let centre = state.reference.map_or(0, |(centre, _)| centre);
                 state.product = Some(product(discipline, centre, section)?);
+                // Parameter category 191, numbers 1 and 2: the latitude and the longitude.
+                state.position = match (discipline, section.u8(9)?, section.u8(10)?) {
+                    (0, 191, number @ (1 | 2)) => Some(number == 1),
+                    _ => None,
+                };
             }
             5 => state.representation = Some(bytes),
             6 => match section.u8(5)? {
@@ -288,6 +299,28 @@ fn date_time(section: Section<'_>, at: usize) -> Result<i64, Refusal> {
 const MICRO: i64 = 1_000_000;
 const TURN: i64 = 360 * MICRO;
 
+/// Template 3.101: cells with no positions, under the name of their grid.
+fn unstructured(section: Section<'_>, count: usize) -> Result<Raster, Refusal> {
+    let nothing = Angle::from_degrees(0.0);
+    Ok(Raster {
+        // Made when the positions of the cells are known.
+        grid: Grid {
+            south: nothing,
+            west: nothing,
+            latitude_step: nothing,
+            longitude_step: nothing,
+            rows: 0,
+            columns: 0,
+        },
+        scan: Scan(0x40),
+        lambert: None,
+        cells: Some(Cells {
+            count,
+            name: section.bytes(19)?,
+        }),
+    })
+}
+
 /// Template 3.30: a Lambert conformal grid, if it is one that is read.
 fn lambert(section: Section<'_>, points: usize, limits: Limits) -> Result<Option<Raster>, Refusal> {
     let number = |at| {
@@ -335,6 +368,7 @@ fn lambert(section: Section<'_>, points: usize, limits: Limits) -> Result<Option
             grid,
             scan: Scan(scan),
             lambert: Some(lambert),
+            cells: None,
         }),
     )
 }
@@ -346,6 +380,9 @@ fn grid(section: Section<'_>, limits: Limits) -> Result<(usize, Option<Raster>),
         return Err(Refusal::BadPointCount);
     }
     let list_octets = section.u8(10)?;
+    if section.u16(12)? == 101 && list_octets == 0 {
+        return Ok((points, Some(unstructured(section, points)?)));
+    }
     if section.u16(12)? == 30 && list_octets == 0 {
         return Ok((points, lambert(section, points, limits)?));
     }
@@ -416,6 +453,7 @@ fn grid(section: Section<'_>, limits: Limits) -> Result<(usize, Option<Raster>),
             grid,
             scan,
             lambert: None,
+            cells: None,
         }),
     ))
 }
@@ -544,8 +582,21 @@ fn field<'a>(
     if !elsewhere && encoded != present {
         return Err(Refusal::BadPointCount);
     }
+    // The positions of cells are kept apart, and are no fields of the file.
+    let position = state
+        .position
+        .filter(|_| state.raster.is_some_and(|raster| raster.cells.is_some()));
     let product = match product {
         Ok(product) => product,
+        Err(_) if position.is_some() => Product {
+            // Not used: it says only that the values are taken as they are.
+            quantity: Quantity::Pressure,
+            process: 0,
+            member: None,
+            forecast: 0,
+            end: None,
+            statistic: None,
+        },
         Err(reason) => {
             contents.skipped.add(reason, 1);
             return Ok(());
@@ -562,7 +613,7 @@ fn field<'a>(
         return Ok(());
     };
     let start = run + product.forecast;
-    contents.fields.push(Packed {
+    let packed = Packed {
         identity: Identity {
             centre,
             process: product.process,
@@ -580,6 +631,11 @@ fn field<'a>(
         bitmap,
         data,
         partner: None,
-    });
+        mesh: None,
+    };
+    match position {
+        Some(latitude) => contents.positions.push((latitude, packed)),
+        None => contents.fields.push(packed),
+    }
     Ok(())
 }

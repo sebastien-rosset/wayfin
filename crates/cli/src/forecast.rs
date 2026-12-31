@@ -27,7 +27,7 @@ pub enum Request {
 }
 
 /// `forecast download SOUTH WEST NORTH EAST [--wind] [--waves] [--hours N] [--step H]
-/// [--model gfs|ifs|aifs|arome|hrrr]`,
+/// [--model gfs|ifs|aifs|arome|hrrr|icon-eu]`,
 /// `forecast import FILE`, `forecast delete ID` or `forecast at LAT LON [TIME]`.
 pub fn request(arguments: &[OsString]) -> Option<Request> {
     let word = |at: usize| arguments.get(at).and_then(|a| a.to_str());
@@ -73,6 +73,7 @@ fn download(arguments: &[OsString]) -> Option<Download> {
                     "aifs" => ForecastModel::Aifs,
                     "arome" => ForecastModel::Arome,
                     "hrrr" => ForecastModel::Hrrr,
+                    "icon-eu" => ForecastModel::IconEu,
                     _ => return None,
                 };
             }
@@ -89,6 +90,7 @@ fn download(arguments: &[OsString]) -> Option<Download> {
         ForecastModel::Ifs | ForecastModel::Aifs => (120, 6),
         ForecastModel::Arome => (48, 3),
         ForecastModel::Hrrr => (18, 3),
+        ForecastModel::IconEu => (48, 3),
     };
     let (hours, step) = (hours.unwrap_or(usual_hours), step.unwrap_or(usual_step));
     Some(Download {
@@ -158,8 +160,11 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
             // The centre whose licence asks for its name, and what was cut.
             let centre = match request.model {
                 ForecastModel::Gfs | ForecastModel::Hrrr => None,
-                ForecastModel::Ifs | ForecastModel::Aifs => Some((98, "global fields")),
-                ForecastModel::Arome => Some((85, "whole fields")),
+                ForecastModel::Ifs | ForecastModel::Aifs => {
+                    Some((98, "cut to the area from the global fields"))
+                }
+                ForecastModel::Arome => Some((85, "cut to the area from the whole fields")),
+                ForecastModel::IconEu => Some((78, "resampled and cut to the area")),
             };
             let written = written.and_then(|()| {
                 let Some((centre, fields)) = centre else {
@@ -171,11 +176,7 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
                     run: 0,
                     member: None,
                 };
-                writeln!(
-                    out,
-                    "{}; cut to the area from the {fields}",
-                    by.attribution().unwrap_or_default()
-                )
+                writeln!(out, "{}; {fields}", by.attribution().unwrap_or_default())
             });
             if done.products.iter().any(|product| product.failed.is_some()) {
                 return Err("not all of the forecast was downloaded".to_owned());

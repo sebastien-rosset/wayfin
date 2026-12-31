@@ -42,3 +42,12 @@ fn hrrr_is_asked_18_hours_in_steps_of_3_when_not_said() {
         (ForecastModel::Hrrr, 18, 3)
     );
 }
+
+// SPEC-0225, criterion 6
+#[test]
+fn icon_eu_is_asked_48_hours_in_steps_of_3_when_not_said() {
+    assert_eq!(
+        asked("download 47 -5 49 -3 --model icon-eu"),
+        (ForecastModel::IconEu, 48, 3)
+    );
+}

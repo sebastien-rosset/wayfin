@@ -77,4 +77,4 @@ by a local server.
 
 - Trying a failed request again, and stopping between the requests of one forecast hour: #1107.
 - HRRR: #1108. ICON-EU: #1109. They need their grids turned into one of latitude and longitude.
-- AROME's finer grid of 0.01° and its overseas areas. A screen: #987.
+- AROME's finer grid of 0.01° and its overseas areas: #1122. A screen: #987.
