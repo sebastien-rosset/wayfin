@@ -5,7 +5,8 @@ the boat's computer over Bluetooth (SPEC-0232), and shows whether it is connecte
 wait and which build it is, on its status page. It shows the boat's values on pages of a wind dial,
 numbers, trends and the next point, when the boat's `watch.toml` says `send = true` (SPEC-0234,
 SPEC-0235). UP and DOWN turn the pages, and holding UP changes them. It can also record: START begins an activity with the raw accelerometer
-and gyroscope samples in its FIT file, and START twice within 3 s saves it.
+and gyroscope samples in its FIT file, and START again stops it, to resume, save or discard. Holding
+START, or the screen, marks that you are at the helm, and again that you have left it (SPEC-0236).
 
 | Path | Holds |
 | --- | --- |

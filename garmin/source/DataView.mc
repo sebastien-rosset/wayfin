@@ -17,11 +17,13 @@ class DataView extends WatchUi.View {
     private var mTrends as Trends;
     private var mPages as Pages;
     private var mUnits as Units;
+    private var mHelm as Helm;
     private var mTimer as Timer.Timer = new Timer.Timer();
 
     function initialize(recorder as Recorder, link as Link, data as BoatData, trends as Trends,
-            pages as Pages, units as Units) {
+            pages as Pages, units as Units, helm as Helm) {
         View.initialize();
+        mHelm = helm;
         mRecorder = recorder;
         mLink = link;
         mData = data;
@@ -48,6 +50,8 @@ class DataView extends WatchUi.View {
         var page = mPages.current();
         if (page == null) {
             status(dc);
+            // The status page tells of the link itself.
+            text(dc, 500, 100, Graphics.FONT_XTINY, helmText(mHelm.state), Graphics.COLOR_WHITE);
             return;
         }
         var now = System.getTimer();
@@ -65,12 +69,15 @@ class DataView extends WatchUi.View {
                 nextPoint(dc, now);
                 break;
         }
-        var connected = mLink.state().equals("connected");
+        var link = mLink.state();
+        var connected = link.equals("connected");
+        var top = topLine(mHelm.state, link);
         // A trend keeps its points after the values are gone, so it stays marked.
         if (mData.replayed(now) || ((page["k"] as Number) == KIND_TREND && mTrends.replayed())) {
-            replayMark(dc, connected ? "REPLAY" : "REPLAY, " + mLink.state());
-        } else if (!connected) {
-            text(dc, 500, 60, Graphics.FONT_XTINY, mLink.state(), Graphics.COLOR_YELLOW);
+            replayMark(dc, top.length() == 0 ? "REPLAY" : "REPLAY, " + top);
+        } else {
+            text(dc, 500, 60, Graphics.FONT_XTINY, top,
+                connected ? Graphics.COLOR_WHITE : Graphics.COLOR_YELLOW);
         }
         if (mRecorder.isRecording()) {
             dc.setColor(Graphics.COLOR_RED, Graphics.COLOR_TRANSPARENT);

@@ -28,12 +28,25 @@ pub struct Record {
     pub second: u32,
     /// Tenths of a second after `second`.
     pub tenth: u8,
+    /// Whether the wearer had said they were at the helm (SPEC-0236).
+    pub helm: Helm,
     /// The watch keeps no record older than this one.
     pub oldest: bool,
     /// Mean acceleration on three axes, in thousandths of standard gravity, as the watch sends it.
     pub acceleration: [i16; 3],
     /// Mean turning rate on three axes, in tenths of a degree a second, as the watch sends it.
     pub turning: [i16; 3],
+}
+
+/// What a watch's wearer has said of the helm.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Helm {
+    /// Nothing yet.
+    NotSaid,
+    /// At the helm.
+    At,
+    /// Off the helm.
+    Off,
 }
 
 /// The bytes are not a record.
@@ -53,7 +66,14 @@ impl Record {
         let &[g, h, i, j, k, l, m, n, o, p, q, r] = means else {
             return Err(NotARecord);
         };
-        let tenth = mark & !OLDEST;
+        // Bit 6 is zero, so it stays in the tenth and is refused with a high one.
+        let tenth = mark & !(OLDEST | HELM);
+        let helm = match (mark & HELM) >> 4 {
+            0 => Helm::NotSaid,
+            1 => Helm::At,
+            2 => Helm::Off,
+            _ => return Err(NotARecord),
+        };
         if tenth > 9 {
             return Err(NotARecord);
         }
@@ -62,6 +82,7 @@ impl Record {
             sequence: u16::from_le_bytes([a, b]),
             second: u32::from_le_bytes([c, d, e, f]),
             tenth,
+            helm,
             oldest: mark & OLDEST != 0,
             acceleration: [[g, h], [i, j], [k, l]].map(i16::from_le_bytes),
             turning: [[m, n], [o, p], [q, r]].map(i16::from_le_bytes),
@@ -71,6 +92,8 @@ impl Record {
 
 /// The bit of the tenth's byte that says the watch keeps no older record.
 const OLDEST: u8 = 0x80;
+/// The bits of the same byte with the helm mark.
+const HELM: u8 = 0x30;
 
 /// How many records of a watch are remembered. A watch keeps 1200 (ten minutes), so anything it
 /// sends again is among these.
