@@ -8,7 +8,7 @@
 type Argument = [i8; 6];
 
 /// The nodal corrections of one kind.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 enum Base {
     M2,
     O1,
@@ -187,12 +187,86 @@ fn corrections(sky: &Sky) -> [(f64, f64); 10] {
 /// The furthest a mean or an amplitude is from nothing, m or m/s: no tide comes near it.
 const MOST: f64 = 100.0;
 
+/// A constituent that is not one of the 37, as a file defines it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Line {
+    /// Times of the lunar day and of the mean longitudes of the moon, the sun, the lunar perigee,
+    /// the moon's node backwards and the solar perigee, and quarter turns; `None` for a line that
+    /// is the sum of its members'.
+    pub doodson: Option<[i8; 7]>,
+    /// The known constituents whose nodal corrections it takes, each how many times.
+    pub members: Vec<(String, f64)>,
+}
+
+/// The most members a line has, and the most times one is taken.
+const MOST_MEMBERS: usize = 16;
+
+/// The argument and the corrections of a line; `None` where it is not one.
+fn defined(line: &Line) -> Option<(Argument, Vec<(Base, f64)>)> {
+    if line.members.len() > MOST_MEMBERS {
+        return None;
+    }
+    let mut nodal = Vec::new();
+    let mut summed = [0.0; 6];
+    for (name, times) in &line.members {
+        let known = CONSTITUENTS.iter().find(|known| known.name == name)?;
+        if !(times.abs() <= 16.0) {
+            return None;
+        }
+        nodal.extend(
+            known
+                .nodal
+                .iter()
+                .map(|&(base, power)| (base, power * times)),
+        );
+        for (sum, &of) in summed.iter_mut().zip(&known.argument) {
+            *sum += f64::from(of) * times;
+        }
+    }
+    let argument = match line.doodson {
+        // The node is not among the angles; no tidal line turns with it alone.
+        Some([day, moon, sun, perigee, 0, solar, quarters]) => [
+            day,
+            moon.checked_sub(day)?,
+            sun.checked_add(day)?,
+            perigee,
+            solar,
+            quarters,
+        ],
+        Some(_) => return None,
+        None if !line.members.is_empty() => {
+            let mut argument = [0; 6];
+            for (whole, sum) in argument.iter_mut().zip(summed) {
+                // A sum that is not whole, or does not fit, is not a line.
+                #[allow(clippy::cast_possible_truncation)]
+                let rounded = sum as i8;
+                if f64::from(rounded) != sum {
+                    return None;
+                }
+                *whole = rounded;
+            }
+            argument
+        }
+        None => return None,
+    };
+    Some((argument, nodal))
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Term {
+    name: String,
+    argument: Argument,
+    nodal: Vec<(Base, f64)>,
+    amplitude: f64,
+    /// The Greenwich phase, degrees.
+    phase: f64,
+}
+
 /// The mean level or flow of a station and its constituents.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Harmonics {
     mean: f64,
-    /// The constituent, its amplitude and its Greenwich phase in degrees.
-    terms: Vec<(usize, f64, f64)>,
+    terms: Vec<Term>,
 }
 
 impl Harmonics {
@@ -210,19 +284,38 @@ impl Harmonics {
     /// nothing added, for a name that is not known or is there already, or a number that is not
     /// one of a tide.
     pub fn add(&mut self, name: &str, amplitude: f64, phase: f64) -> bool {
-        let found = CONSTITUENTS.iter().position(|known| known.name == name);
-        match found {
-            Some(at)
-                if amplitude.abs() <= MOST
-                    && phase.is_finite()
-                    && self.terms.iter().all(|term| term.0 != at) =>
-            {
-                let phase = phase.rem_euclid(std::f64::consts::TAU);
-                self.terms.push((at, amplitude, phase.to_degrees()));
-                true
-            }
-            _ => false,
+        let found = CONSTITUENTS.iter().find(|known| known.name == name);
+        found.is_some_and(|known| {
+            let of = (known.argument, known.nodal.to_vec());
+            self.push(name, of, amplitude, phase)
+        })
+    }
+
+    /// Adds a constituent by its line, under a name of its own, as [`Self::add`] does.
+    pub fn add_line(&mut self, name: &str, line: &Line, amplitude: f64, phase: f64) -> bool {
+        defined(line).is_some_and(|of| self.push(name, of, amplitude, phase))
+    }
+
+    fn push(
+        &mut self,
+        name: &str,
+        (argument, nodal): (Argument, Vec<(Base, f64)>),
+        amplitude: f64,
+        phase: f64,
+    ) -> bool {
+        let usable = amplitude.abs() <= MOST
+            && phase.is_finite()
+            && self.terms.iter().all(|term| term.name != name);
+        if usable {
+            self.terms.push(Term {
+                name: name.to_owned(),
+                argument,
+                nodal,
+                amplitude,
+                phase: phase.rem_euclid(std::f64::consts::TAU).to_degrees(),
+            });
         }
+        usable
     }
 
     /// The height, or the speed along the flood axis, at a time in milliseconds since 1970 UTC.
@@ -230,26 +323,21 @@ impl Harmonics {
     pub fn at(&self, time: i64) -> f64 {
         let sky = Sky::at(time);
         let corrections = corrections(&sky);
-        self.terms
-            .iter()
-            .fold(self.mean, |sum, &(at, amplitude, phase)| {
-                let constituent = &CONSTITUENTS[at];
-                let (mut factor, mut angle) = (1.0, argument(constituent, &sky));
-                for &(base, power) in constituent.nodal {
-                    let (of_factor, of_angle) = corrections[base as usize];
-                    factor *= of_factor.powf(power.abs());
-                    angle += power * of_angle;
-                }
-                sum + factor * amplitude * (angle - phase).to_radians().cos()
-            })
+        self.terms.iter().fold(self.mean, |sum, term| {
+            let (mut factor, mut angle) = (1.0, argument(term.argument, &sky));
+            for &(base, power) in &term.nodal {
+                let (of_factor, of_angle) = corrections[base as usize];
+                factor *= of_factor.powf(power.abs());
+                angle += power * of_angle;
+            }
+            sum + factor * term.amplitude * (angle - term.phase).to_radians().cos()
+        })
     }
 }
 
 /// The astronomical argument of a constituent, degrees.
-fn argument(constituent: &Constituent, sky: &Sky) -> f64 {
-    constituent
-        .argument
-        .iter()
+fn argument(of: Argument, sky: &Sky) -> f64 {
+    of.iter()
         .zip(sky.angles)
         .map(|(&times, angle)| f64::from(times) * angle)
         .sum()

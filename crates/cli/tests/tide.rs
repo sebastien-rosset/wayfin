@@ -6,7 +6,11 @@
 use std::process::{Command, Stdio};
 
 fn run(arguments: &[&str]) -> (bool, String, String) {
-    let data = std::env::temp_dir().join(format!("cli-tide-{}", std::process::id()));
+    let data = std::env::temp_dir().join(format!(
+        "cli-tide-{}-{}",
+        std::process::id(),
+        std::thread::current().name().unwrap_or_default()
+    ));
     std::fs::create_dir_all(&data).expect("directory");
     let output = Command::new(env!("CARGO_BIN_EXE_engine"))
         .arg("--data-dir")
@@ -37,4 +41,31 @@ fn the_tool_reads_the_stations_and_says_what_it_cannot() {
         let (success, _, errors) = run(arguments);
         assert!(!success && errors.contains("usage"), "{errors}");
     }
+}
+
+// SPEC-0257, criterion 6
+#[test]
+fn a_database_file_is_imported_and_read() {
+    let file = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../engine/src/tides/testdata/stations.tcdb"
+    );
+    let (success, out, errors) = run(&["tide", "import", file]);
+    assert!(success && out.contains("2 stations kept"), "{out}{errors}");
+    let (_, out, _) = run(&["tide", "stations", "50", "-6", "51", "-5"]);
+    assert!(out.contains("above LAT") && out.contains("CC BY"), "{out}");
+    let (success, out, errors) = run(&[
+        "tide",
+        "at",
+        "ticon/newlyn",
+        "2026-03-20T00:00:00Z",
+        "--hours",
+        "1",
+    ]);
+    assert!(
+        success && out.contains(" m") && out.contains("CC BY"),
+        "{out}{errors}"
+    );
+    let (success, _, errors) = run(&["tide", "download", "50", "-6", "51", "-5", "--source", "x"]);
+    assert!(!success && errors.contains("usage"), "{errors}");
 }

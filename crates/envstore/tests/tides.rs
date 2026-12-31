@@ -2,7 +2,7 @@
 
 #![allow(clippy::expect_used)]
 
-use envstore::harmonic::{Harmonics, speed};
+use envstore::harmonic::{Harmonics, Line, speed};
 
 struct Station {
     harmonics: Harmonics,
@@ -119,5 +119,40 @@ fn what_is_not_known_is_refused() {
     assert!(!harmonics.add("M2", 1.0, 0.0));
     for time in [i64::MIN, 0, i64::MAX] {
         assert!(harmonics.at(time).is_finite(), "{time}");
+    }
+}
+
+// SPEC-0257, criterion 2
+#[test]
+fn a_defined_line_is_predicted_as_the_one_it_names() {
+    let line = |doodson, members: &[(&str, f64)]| Line {
+        doodson,
+        members: members.iter().map(|&(n, f)| (n.to_owned(), f)).collect(),
+    };
+    let height = |harmonics: &Harmonics| harmonics.at(1_700_000_000_000);
+    // N2 and M4 by their lines: Doodson numbers, or their members alone.
+    for (name, defined) in [
+        ("N2", line(Some([2, -1, 0, 1, 0, 0, 0]), &[("M2", 1.0)])),
+        ("M4", line(None, &[("M2", 2.0)])),
+    ] {
+        let (mut named, mut own) = (
+            Harmonics::new(0.0).expect("a mean"),
+            Harmonics::new(0.0).expect("a mean"),
+        );
+        assert!(named.add(name, 1.0, 0.3));
+        assert!(own.add_line("X", &defined, 1.0, 0.3), "{name}");
+        assert!(!own.add_line("X", &defined, 1.0, 0.3));
+        assert!((height(&named) - height(&own)).abs() < 1e-9, "{name}");
+    }
+    let mut harmonics = Harmonics::new(0.0).expect("a mean");
+    for refused in [
+        line(Some([2, 0, 0, 0, 1, 0, 0]), &[]),
+        line(Some([2, 0, 0, 0, 0, 0, 0]), &[("nothing", 1.0)]),
+        line(Some([2, 0, 0, 0, 0, 0, 0]), &[("M2", f64::NAN)]),
+        line(None, &[("M2", 0.3)]),
+        line(None, &[]),
+        line(Some([i8::MIN, i8::MAX, i8::MIN, 0, 0, 0, 0]), &[]),
+    ] {
+        assert!(!harmonics.add_line("X", &refused, 1.0, 0.0), "{refused:?}");
     }
 }

@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use engine_api::{Area, TideChange, TideError, TideKind, TideRead, utc_millis};
+use engine_api::{Area, TideChange, TideError, TideKind, TideRead, TideSource, utc_millis};
 
 use super::{Source, Tides};
 use crate::forecast::testing::{Answer, Asked, serve_at};
@@ -54,7 +54,8 @@ fn serving(answer: impl Fn(&str) -> Answer + Send + 'static) -> (Tides, Asked, P
     let data = directory();
     let mut tides = Tides::open(&data).expect("a store");
     tides.source = Source {
-        address,
+        address: address.clone(),
+        registry: address,
         https_only: false,
         pause: Duration::ZERO,
         retry: Duration::ZERO,
@@ -76,7 +77,7 @@ fn stations_of_an_area_are_fetched_and_predicted() {
     let (mut tides, asked, data) = served(noaa);
     let mut told = Vec::new();
     let done = tides
-        .download(SEATTLE, &mut |done, total| {
+        .download(SEATTLE, TideSource::Noaa, &mut |done, total| {
             told.push((done, total));
             true
         })
@@ -127,7 +128,9 @@ fn a_station_that_cannot_be_used_is_named_and_the_others_are_kept() {
             noaa(path)
         }
     });
-    let done = tides.download(SEATTLE, &mut |_, _| true).expect("fetched");
+    let done = tides
+        .download(SEATTLE, TideSource::Noaa, &mut |_, _| true)
+        .expect("fetched");
     assert_eq!(done.stations, 1);
     assert_eq!(done.failed.len(), 1, "{done:?}");
     assert_eq!(done.failed[0].0, "9447130");
@@ -150,7 +153,7 @@ fn what_cannot_be_asked_is_refused() {
             ..SEATTLE
         },
     ] {
-        let refused = tides.download(area, &mut |_, _| true);
+        let refused = tides.download(area, TideSource::Noaa, &mut |_, _| true);
         assert!(
             matches!(refused, Err(TideError::BadRequest(_))),
             "{refused:?}"
@@ -173,7 +176,7 @@ fn what_cannot_be_asked_is_refused() {
 fn a_download_can_be_stopped() {
     let (mut tides, _, _) = served(noaa);
     let done = tides
-        .download(SEATTLE, &mut |done, _| done < 1)
+        .download(SEATTLE, TideSource::Noaa, &mut |done, _| done < 1)
         .expect("fetched");
     assert_eq!((done.stations, done.stopped), (1, true), "{done:?}");
     assert_eq!(tides.stations(SEATTLE).expect("read").len(), 1);
@@ -197,10 +200,14 @@ fn a_second_download_replaces_what_it_can_and_keeps_the_rest() {
             _ => answer,
         })
     });
-    tides.download(SEATTLE, &mut |_, _| true).expect("fetched");
+    tides
+        .download(SEATTLE, TideSource::Noaa, &mut |_, _| true)
+        .expect("fetched");
     let before = tides.predict("9447130", &[0]).expect("predicted");
     asked_again.store(1, Ordering::Relaxed);
-    let done = tides.download(SEATTLE, &mut |_, _| true).expect("fetched");
+    let done = tides
+        .download(SEATTLE, TideSource::Noaa, &mut |_, _| true)
+        .expect("fetched");
     assert_eq!(done.stations, 1);
     assert!(done.failed[0].1.contains("M7"), "{done:?}");
     assert_eq!(tides.predict("9447130", &[0]).expect("kept"), before);
@@ -221,7 +228,9 @@ fn a_busy_server_is_asked_again_and_a_silent_one_is_given_up() {
             None => Answer::Nothing,
         }
     });
-    let done = tides.download(SEATTLE, &mut |_, _| true).expect("fetched");
+    let done = tides
+        .download(SEATTLE, TideSource::Noaa, &mut |_, _| true)
+        .expect("fetched");
     assert_eq!((done.stations, done.unanswered), (2, false), "{done:?}");
     assert_eq!(asked.lock().expect("log").len(), 6);
 
@@ -242,7 +251,9 @@ fn a_busy_server_is_asked_again_and_a_silent_one_is_given_up() {
             Answer::Nothing
         }
     });
-    let done = tides.download(SEATTLE, &mut |_, _| true).expect("fetched");
+    let done = tides
+        .download(SEATTLE, TideSource::Noaa, &mut |_, _| true)
+        .expect("fetched");
     assert!(done.unanswered && done.failed.len() == 3, "{done:?}");
     // Two lists, and three tries for each of three stations.
     assert_eq!(asked.lock().expect("log").len(), 11);
@@ -261,13 +272,143 @@ fn too_many_stations_are_refused_and_the_lists_can_be_stopped() {
             r#"{"stations":[]}"#.to_owned()
         })
     });
-    let refused = tides.download(SEATTLE, &mut |_, _| true);
+    let refused = tides.download(SEATTLE, TideSource::Noaa, &mut |_, _| true);
     assert!(
         matches!(refused, Err(TideError::BadRequest(_))),
         "{refused:?}"
     );
     assert_eq!(asked.lock().expect("log").len(), 2);
-    let done = tides.download(SEATTLE, &mut |_, _| false).expect("stopped");
+    let done = tides
+        .download(SEATTLE, TideSource::Noaa, &mut |_, _| false)
+        .expect("stopped");
+    assert!(done.stopped, "{done:?}");
+    assert_eq!(asked.lock().expect("log").len(), 2);
+}
+
+const DATABASE: &[u8] = include_bytes!("testdata/stations.tcdb");
+
+/// Seattle and Newlyn.
+const NORTH: Area = Area {
+    south: 40.0,
+    north: 60.0,
+    west: -130.0,
+    east: 0.0,
+};
+
+// SPEC-0257, criteria 1, 2 and 3
+#[test]
+fn stations_of_an_open_waters_file_are_kept_and_predicted() {
+    let (mut tides, asked, data) = served(noaa);
+    let done = tides.import(DATABASE, NORTH).expect("read");
+    assert_eq!((done.stations, done.failed.len()), (2, 0), "{done:?}");
+    assert!(asked.lock().expect("log").is_empty());
+    drop(tides);
+
+    let tides = Tides::open(&data).expect("opened again");
+    let stations = tides.stations(NORTH).expect("read");
+    let ids: Vec<_> = stations.iter().map(|station| station.id.as_str()).collect();
+    assert_eq!(ids, ["ticon/newlyn", "ticon/seattle"]);
+    assert_eq!(stations[0].datum.as_deref(), Some("LAT"));
+    assert_eq!(
+        stations[0].attribution.as_deref(),
+        Some("TICON-4, CC BY 4.0, modified")
+    );
+    // Newlyn's range is large: heights above LAT stay between it and HAT.
+    let day: Vec<_> = (0..48)
+        .map(|hour| utc_millis("2026-03-20T00:00:00Z").expect("a time") + hour * 3_600_000)
+        .collect();
+    let newlyn = tides.predict("ticon/newlyn", &day).expect("predicted");
+    assert!(newlyn.values.iter().all(|&v| (-0.2..6.4).contains(&v)));
+    assert!(newlyn.values.iter().any(|&v| v > 5.0), "{newlyn:?}");
+    // NOAA's prediction for Seattle: 2.412 m above MLLW.
+    let time = utc_millis("2026-03-01T00:00:00Z").expect("a time");
+    let seattle = tides.predict("ticon/seattle", &[time]).expect("predicted");
+    assert!((seattle.values[0] - 2.412).abs() < 0.1, "{seattle:?}");
+    // Only what is inside.
+    let mut only = Tides::open(&directory()).expect("a store");
+    assert_eq!(only.import(DATABASE, SEATTLE).expect("read").stations, 1);
+}
+
+// SPEC-0257, criterion 4
+#[test]
+fn a_file_that_is_not_the_database_is_refused() {
+    let (mut tides, _, _) = served(noaa);
+    let cut = &DATABASE[..DATABASE.len() / 2];
+    for bytes in [
+        &b""[..],
+        b"TCDB",
+        cut,
+        include_bytes!("testdata/newer.tcdb"),
+    ] {
+        let refused = tides.import(bytes, NORTH);
+        assert!(
+            matches!(refused, Err(TideError::BadRequest(_))),
+            "{refused:?}"
+        );
+    }
+    assert!(tides.stations(NORTH).expect("read").is_empty());
+    // Every length of a cut file is refused or read, never a panic.
+    for end in 0..DATABASE.len() {
+        let _ = tides.import(&DATABASE[..end], NORTH);
+    }
+}
+
+/// The package the registry gives: a gzipped tar with the database in it.
+fn package() -> Vec<u8> {
+    let mut tar = Vec::new();
+    for (name, body) in [
+        ("package/NOTICE", &b"x"[..]),
+        ("package/dist/generated/slackwater.tcdb", DATABASE),
+    ] {
+        let mut header = [0; 512];
+        header[..name.len()].copy_from_slice(name.as_bytes());
+        header[124..135].copy_from_slice(format!("{:011o}", body.len()).as_bytes());
+        tar.extend_from_slice(&header);
+        tar.extend_from_slice(body);
+        tar.resize(tar.len().next_multiple_of(512), 0);
+    }
+    tar.resize(tar.len() + 1024, 0);
+    let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    std::io::Write::write_all(&mut gzip, &tar).expect("written");
+    gzip.finish().expect("finished")
+}
+
+// SPEC-0257, criterion 5
+#[test]
+fn the_database_is_downloaded_from_the_registry() {
+    let address = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let base = std::sync::Arc::clone(&address);
+    let (mut tides, asked, _) = serving(move |path| match path {
+        "/@slackwater/database" => {
+            let base = base.lock().expect("address").clone();
+            Answer::Body(
+                200,
+                format!(
+                    r#"{{"dist-tags":{{"latest":"1","beta":"2"}},"versions":{{"2":{{"dist":{{"tarball":"{base}/database-2.tgz"}}}}}}}}"#
+                )
+                .into_bytes(),
+            )
+        }
+        "/database-2.tgz" => Answer::Body(200, package()),
+        _ => Answer::Body(404, Vec::new()),
+    });
+    address
+        .lock()
+        .expect("address")
+        .clone_from(&tides.source.registry);
+    let mut told = Vec::new();
+    let done = tides
+        .download(NORTH, TideSource::OpenWaters, &mut |done, total| {
+            told.push((done, total));
+            true
+        })
+        .expect("fetched");
+    assert_eq!(done.stations, 2);
+    assert_eq!(told.last(), Some(&(2, 2)));
+    assert_eq!(asked.lock().expect("log").len(), 2);
+    let done = tides
+        .download(NORTH, TideSource::OpenWaters, &mut |_, _| false)
+        .expect("stopped");
     assert!(done.stopped, "{done:?}");
     assert_eq!(asked.lock().expect("log").len(), 2);
 }
