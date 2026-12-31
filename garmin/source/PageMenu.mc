@@ -181,7 +181,9 @@ function apply(pages as Pages, what as Number, choice as Number) as Void {
     } else if (what == PICK_ADD_VALUE) {
         (changed["v"] as Array).add(choice);
     } else if (what >= PICK_VALUE) {
-        (changed["v"] as Array)[what - PICK_VALUE] = choice;
+        // Monkey C does not assign through a cast.
+        var values = changed["v"] as Array;
+        values[what - PICK_VALUE] = choice;
     }
     pages.replace(changed);
 }
