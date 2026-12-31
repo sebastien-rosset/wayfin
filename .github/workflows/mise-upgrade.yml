@@ -1,0 +1,95 @@
+name: mise upgrade
+
+# Opens a pull request when a tool of mise.toml or a mise.<env>.toml has a newer release, with the
+# lock files rewritten. Dependabot has no mise ecosystem (ADR-0024). It runs weekly and by hand, and
+# keeps one pull request: a later run replaces the branch `mise-upgrade`.
+#
+# It needs "Allow GitHub Actions to create and approve pull requests" (Settings, Actions, General).
+# GitHub holds the checks of a pull request a workflow opened until someone approves them.
+#
+# On a pull request that changes this workflow or its script it only lists what is outdated.
+
+on:
+  schedule:
+    - cron: "41 4 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "tools/mise_outdated.py"
+      - ".github/workflows/mise-upgrade.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mise-upgrade-${{ github.ref }}
+
+jobs:
+  list:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          version: 2026.12.14
+          install: false
+          cache: false
+      - name: Tools with a newer release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 tools/mise_outdated.py
+
+  upgrade:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+      GH_TOKEN: ${{ github.token }}
+      BRANCH: mise-upgrade
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          version: 2026.12.14
+          install: false
+          cache: false
+      - name: New versions
+        run: |
+          set -o pipefail
+          python3 tools/mise_outdated.py --write | tee "$RUNNER_TEMP/changes.txt"
+      - name: Lock files
+        run: |
+          if ! git diff --quiet; then mise run lock; fi
+      - name: Open or update the pull request
+        run: |
+          if git diff --quiet; then
+            echo "Every mise tool is current." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          git add 'mise*.toml' 'mise*.lock'
+          git commit -s -m "mise tools: newer releases" -m "Made by the mise upgrade workflow."
+          git push --force origin "$BRANCH"
+          {
+            echo "Charter job: None"
+            echo "Spec: none, tool versions"
+            echo "Issues: none"
+            echo
+            echo "Made by the mise upgrade workflow:"
+            echo
+            sed 's/^/- /' "$RUNNER_TEMP/changes.txt"
+          } > "$RUNNER_TEMP/body.md"
+          if [ -n "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')" ]; then
+            gh pr edit "$BRANCH" --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh pr create --head "$BRANCH" --base main --label dependencies \
+              --title "mise tools: newer releases" --body-file "$RUNNER_TEMP/body.md"
+          fi
