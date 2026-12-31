@@ -50,6 +50,8 @@ pub struct TidesDownloaded {
     pub failed: Vec<(String, String)>,
     /// Whether the caller stopped it before the end.
     pub stopped: bool,
+    /// Whether it ended early because the server no longer answered.
+    pub unanswered: bool,
 }
 
 /// Why something about tides was not done.

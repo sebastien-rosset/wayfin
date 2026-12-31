@@ -9,7 +9,7 @@ use engine_api::{
 };
 use envstore::harmonic::Harmonics;
 
-use crate::download;
+use crate::download::{self, Failed};
 use crate::forecast::line::{Line, pause};
 use noaa::{Constants, Listed};
 
@@ -22,6 +22,9 @@ const MOST_STATIONS: usize = 500;
 
 /// The most times one prediction is asked at.
 const MOST_TIMES: usize = 100_000;
+
+/// After this many stations in a row with no answer, the link is taken to be lost.
+const UNANSWERED: u32 = 3;
 
 /// The largest list of stations read; NOAA's are under 4 MB.
 const MOST_LIST: u64 = 32 << 20;
@@ -37,6 +40,8 @@ pub(crate) struct Source {
     pub https_only: bool,
     /// Between one request and the next.
     pub pause: Duration,
+    /// Retries wait 2 and 8 times this (SPEC-0254).
+    pub retry: Duration,
 }
 
 impl Default for Source {
@@ -45,6 +50,7 @@ impl Default for Source {
             address: "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi".to_owned(),
             https_only: true,
             pause: Duration::from_millis(100),
+            retry: Duration::from_secs(1),
         }
     }
 }
@@ -140,16 +146,22 @@ impl TideChange for Tides {
     ) -> Result<TidesDownloaded, TideError> {
         let area = checked(area)?;
         let source = self.source.clone();
-        // Nothing is said until the lists tell how many stations there are.
-        let mut quiet = |_: usize, _: usize| true;
+        // Until the lists have come it is not known how many stations there are: 0 of 0.
         let listed = {
             let mut line = Line::new(
                 download::agent(source.https_only),
-                source.pause,
+                source.retry,
                 0,
-                &mut quiet,
+                &mut *progress,
             );
-            listed(&mut line, &source, area)?
+            let listed = listed(&mut line, &source, area);
+            if line.stopped {
+                return Ok(TidesDownloaded {
+                    stopped: true,
+                    ..TidesDownloaded::default()
+                });
+            }
+            listed?
         };
         if listed.len() > MOST_STATIONS {
             return Err(TideError::BadRequest(format!(
@@ -159,11 +171,12 @@ impl TideChange for Tides {
         }
         let mut line = Line::new(
             download::agent(source.https_only),
-            source.pause,
+            source.retry,
             listed.len(),
             progress,
         );
         let mut done = TidesDownloaded::default();
+        let mut lost = 0;
         for station in listed {
             line.told(0);
             if line.stopped {
@@ -174,11 +187,19 @@ impl TideChange for Tides {
                 Ok(kept) => {
                     self.store.put(&kept)?;
                     done.stations += 1;
+                    lost = 0;
                 }
                 Err(_) if line.stopped => break,
-                Err(why) => done.failed.push((station.id, why)),
+                Err(why) => {
+                    lost = if why.unanswered { lost + 1 } else { 0 };
+                    done.failed.push((station.id, why.why));
+                }
             }
             line.told(1);
+            if lost == UNANSWERED {
+                done.unanswered = true;
+                break;
+            }
         }
         done.stopped = line.stopped;
         Ok(done)
@@ -188,6 +209,10 @@ impl TideChange for Tides {
 /// The stations of NOAA's two lists that are inside an area.
 fn listed(line: &mut Line<'_>, source: &Source, area: Area) -> Result<Vec<Listed>, TideError> {
     let mut list = |kind: &str| {
+        line.told(0);
+        if line.stopped {
+            return Err(TideError::Unfetched("stopped".to_owned()));
+        }
         line.answer_begins();
         let address = format!("{}/stations.json?type={kind}&units=metric", source.address);
         let bytes = line.get(&address, MOST_LIST);
@@ -204,18 +229,40 @@ fn listed(line: &mut Line<'_>, source: &Source, area: Area) -> Result<Vec<Listed
         .collect())
 }
 
+/// Why a station is not kept.
+struct Missed {
+    why: String,
+    /// Whether nothing, or not all of an answer, came.
+    unanswered: bool,
+}
+
+impl From<String> for Missed {
+    fn from(why: String) -> Self {
+        Self {
+            why,
+            unanswered: false,
+        }
+    }
+}
+
 /// One station's constants, checked.
-fn fetched(line: &mut Line<'_>, source: &Source, station: &Listed) -> Result<Kept, String> {
+fn fetched(line: &mut Line<'_>, source: &Source, station: &Listed) -> Result<Kept, Missed> {
     let mut ask = |path: String| {
         let bytes = line.get(&format!("{}/stations/{path}", source.address), MOST_ONE);
         pause(source.pause);
-        bytes.map_err(|why| why.to_string())
+        bytes.map_err(|why| Missed {
+            unanswered: matches!(
+                why,
+                Failed::Unreached(_) | Failed::Slow(_) | Failed::CutOff(_)
+            ),
+            why: why.to_string(),
+        })
     };
     let id = &station.id;
     let (mean, kind, constants) = if let Some((bin, depth)) = station.bin {
         let answer = ask(format!("{id}/harcon.json?units=metric&bin={bin}"))?;
         let constants = noaa::current_constants(&answer, bin)?;
-        let (mean, flood) = constants.flow.ok_or("no constants")?;
+        let (mean, flood) = constants.flow.ok_or_else(|| "no constants".to_owned())?;
         (mean, TideKind::Stream { flood, depth }, constants)
     } else {
         let constants: Constants =

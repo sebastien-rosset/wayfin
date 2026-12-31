@@ -44,7 +44,8 @@ States and its territories.
    no station is fetched.
 6. **Given** a download, **then** the caller is told how many stations are done of how many and may
    stop it; the stations already fetched are kept. A failure that can pass is tried again
-   (SPEC-0254), and requests are 0.1 s apart.
+   (SPEC-0254, after 2 s and 8 s), requests are 0.1 s apart, and after 3 stations in a row with no
+   answer the download ends and says so.
 7. The parser of NOAA's answers never panics, has a fuzz target, and refuses a station id that is not
    letters, digits and `_`, or a place that is not on the earth.
 8. **Given** the tool, **then** `tide download`, `tide stations` and `tide at` do the above, and it
@@ -60,6 +61,9 @@ NOAA's answers for two stations, in `crates/engine/src/tides/testdata`, served b
 | 4 | `engine::tides::tests::a_station_that_cannot_be_used_is_named_and_the_others_are_kept` | integration |
 | 3, 5 | `engine::tides::tests::what_cannot_be_asked_is_refused` | integration |
 | 6 | `engine::tides::tests::a_download_can_be_stopped` | integration |
+| 1, 4 | `engine::tides::tests::a_second_download_replaces_what_it_can_and_keeps_the_rest` | integration |
+| 4, 6 | `engine::tides::tests::a_busy_server_is_asked_again_and_a_silent_one_is_given_up` | integration |
+| 5, 6 | `engine::tides::tests::too_many_stations_are_refused_and_the_lists_can_be_stopped` | integration |
 | 7 | `engine::tides::noaa::tests::what_is_not_an_answer_is_refused`, fuzz `noaa_tides` | unit, fuzz |
 | 8 | `cli/tests/tide.rs::the_tool_reads_the_stations_and_says_what_it_cannot` | integration |
 

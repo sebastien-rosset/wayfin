@@ -21,8 +21,8 @@ fn directory() -> PathBuf {
     path
 }
 
-fn noaa(path: &str) -> Option<&'static str> {
-    Some(match path {
+fn noaa(path: &str) -> Option<String> {
+    let body = match path {
         "/stations.json?type=harcon&units=metric" => include_str!("testdata/tide-stations.json"),
         "/stations.json?type=currentpredictions&units=metric" => {
             include_str!("testdata/current-stations.json")
@@ -37,23 +37,27 @@ fn noaa(path: &str) -> Option<&'static str> {
             include_str!("testdata/PUG1515-harcon.json")
         }
         _ => return None,
-    })
+    };
+    Some(body.to_owned())
 }
 
 /// The store of a new directory, fetching from a server that answers as `answer` says.
-fn served(
-    answer: impl Fn(&str) -> Option<&'static str> + Send + 'static,
-) -> (Tides, Asked, PathBuf) {
-    let (address, asked) = serve_at(move |path, _| match answer(path) {
-        Some(body) => Answer::Body(200, body.as_bytes().to_vec()),
+fn served(answer: impl Fn(&str) -> Option<String> + Send + 'static) -> (Tides, Asked, PathBuf) {
+    serving(move |path| match answer(path) {
+        Some(body) => Answer::Body(200, body.into_bytes()),
         None => Answer::Body(404, Vec::new()),
-    });
+    })
+}
+
+fn serving(answer: impl Fn(&str) -> Answer + Send + 'static) -> (Tides, Asked, PathBuf) {
+    let (address, asked) = serve_at(move |path, _| answer(path));
     let data = directory();
     let mut tides = Tides::open(&data).expect("a store");
     tides.source = Source {
         address,
         https_only: false,
         pause: Duration::ZERO,
+        retry: Duration::ZERO,
     };
     (tides, asked, data)
 }
@@ -106,8 +110,11 @@ fn stations_of_an_area_are_fetched_and_predicted() {
     let time = utc_millis("2026-03-01T00:00:00Z").expect("a time");
     let height = tides.predict("9447130", &[time]).expect("predicted");
     assert!((height.values[0] - 2.412).abs() < 0.03, "{height:?}");
+    // And for the current: 14.5 cm/s of ebb.
     let stream = tides.predict("PUG1515", &[time]).expect("predicted");
-    assert!(stream.values[0].abs() < 2.0, "{stream:?}");
+    assert!((stream.values[0] + 0.145).abs() < 0.05, "{stream:?}");
+    assert_eq!(height.station.name, "Seattle");
+    assert!((height.station.position.latitude_degrees() - 47.602_639).abs() < 1e-3);
 }
 
 // SPEC-0256, criterion 4
@@ -115,7 +122,7 @@ fn stations_of_an_area_are_fetched_and_predicted() {
 fn a_station_that_cannot_be_used_is_named_and_the_others_are_kept() {
     let (mut tides, _, _) = served(|path| {
         if path.ends_with("datums.json?units=metric") {
-            Some(r#"{"units":"feet","datums":[]}"#)
+            Some(r#"{"units":"feet","datums":[]}"#.to_owned())
         } else {
             noaa(path)
         }
@@ -170,4 +177,97 @@ fn a_download_can_be_stopped() {
         .expect("fetched");
     assert_eq!((done.stations, done.stopped), (1, true), "{done:?}");
     assert_eq!(tides.stations(SEATTLE).expect("read").len(), 1);
+}
+
+// SPEC-0256, criteria 1 and 4
+#[test]
+fn a_second_download_replaces_what_it_can_and_keeps_the_rest() {
+    let asked_again = std::sync::Arc::new(AtomicUsize::new(0));
+    let round = std::sync::Arc::clone(&asked_again);
+    let (mut tides, _, _) = served(move |path| {
+        let second = round.load(Ordering::Relaxed) > 0;
+        let answer = noaa(path)?;
+        Some(match path {
+            "/stations/9447130/harcon.json?units=metric" if second => {
+                answer.replace("\"M2\"", "\"M7\"")
+            }
+            "/stations.json?type=currentpredictions&units=metric" if second => {
+                answer.replace("West Point", "Point West")
+            }
+            _ => answer,
+        })
+    });
+    tides.download(SEATTLE, &mut |_, _| true).expect("fetched");
+    let before = tides.predict("9447130", &[0]).expect("predicted");
+    asked_again.store(1, Ordering::Relaxed);
+    let done = tides.download(SEATTLE, &mut |_, _| true).expect("fetched");
+    assert_eq!(done.stations, 1);
+    assert!(done.failed[0].1.contains("M7"), "{done:?}");
+    assert_eq!(tides.predict("9447130", &[0]).expect("kept"), before);
+    let current = tides.predict("PUG1515", &[0]).expect("predicted");
+    assert!(current.station.name.starts_with("Point West"));
+}
+
+// SPEC-0256, criteria 4 and 6
+#[test]
+fn a_busy_server_is_asked_again_and_a_silent_one_is_given_up() {
+    let tries = AtomicUsize::new(0);
+    let (mut tides, asked, _) = serving(move |path| {
+        if tries.fetch_add(1, Ordering::Relaxed) == 0 {
+            return Answer::Body(503, Vec::new());
+        }
+        match noaa(path) {
+            Some(body) => Answer::Body(200, body.into_bytes()),
+            None => Answer::Nothing,
+        }
+    });
+    let done = tides.download(SEATTLE, &mut |_, _| true).expect("fetched");
+    assert_eq!((done.stations, done.unanswered), (2, false), "{done:?}");
+    assert_eq!(asked.lock().expect("log").len(), 6);
+
+    // Five stations, and nothing answers about any of them.
+    let (mut tides, asked, _) = serving(|path| {
+        if path.contains("type=harcon") {
+            let station = |n: u8| {
+                format!(r#"{{"id":"{n}","name":"a","lat":47.5,"lng":-122.5,"tidal":true}}"#)
+            };
+            let all: Vec<_> = (1..=5).map(station).collect();
+            Answer::Body(
+                200,
+                format!(r#"{{"stations":[{}]}}"#, all.join(",")).into_bytes(),
+            )
+        } else if path.contains("currentpredictions") {
+            Answer::Body(200, br#"{"stations":[]}"#.to_vec())
+        } else {
+            Answer::Nothing
+        }
+    });
+    let done = tides.download(SEATTLE, &mut |_, _| true).expect("fetched");
+    assert!(done.unanswered && done.failed.len() == 3, "{done:?}");
+    // Two lists, and three tries for each of three stations.
+    assert_eq!(asked.lock().expect("log").len(), 11);
+}
+
+// SPEC-0256, criteria 5 and 6
+#[test]
+fn too_many_stations_are_refused_and_the_lists_can_be_stopped() {
+    let (mut tides, asked, _) = served(|path| {
+        let station =
+            |n: u16| format!(r#"{{"id":"{n}","name":"a","lat":47.5,"lng":-122.5,"tidal":true}}"#);
+        let all: Vec<_> = (0..501).map(station).collect();
+        Some(if path.contains("type=harcon") {
+            format!(r#"{{"stations":[{}]}}"#, all.join(","))
+        } else {
+            r#"{"stations":[]}"#.to_owned()
+        })
+    });
+    let refused = tides.download(SEATTLE, &mut |_, _| true);
+    assert!(
+        matches!(refused, Err(TideError::BadRequest(_))),
+        "{refused:?}"
+    );
+    assert_eq!(asked.lock().expect("log").len(), 2);
+    let done = tides.download(SEATTLE, &mut |_, _| false).expect("stopped");
+    assert!(done.stopped, "{done:?}");
+    assert_eq!(asked.lock().expect("log").len(), 2);
 }

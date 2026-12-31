@@ -45,7 +45,8 @@ impl<'a> Line<'a> {
     pub fn told(&mut self, answered: usize) {
         self.done += answered;
         // The last answer leaves nothing to stop.
-        if !(self.progress)(self.done, self.total) && self.done < self.total {
+        let more = self.done < self.total || self.total == 0;
+        if !(self.progress)(self.done, self.total) && more {
             self.stopped = true;
         }
     }

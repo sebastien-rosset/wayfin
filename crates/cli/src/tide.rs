@@ -8,6 +8,7 @@ use engine_api::{
     Area, TideChange, TideError, TideKind, TideRead, TideStation, utc_millis, utc_text,
 };
 
+use crate::library::shown;
 use crate::say;
 
 const HOUR: i64 = 3_600_000;
@@ -89,7 +90,7 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
             let mut said = None;
             let done = tides
                 .download(*area, &mut |done, total| {
-                    if said.replace(done) != Some(done) {
+                    if total > 0 && said.replace(done) != Some(done) {
                         say(&format!("{done} of {total}"));
                     }
                     true
@@ -98,8 +99,11 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
             let written = writeln!(out, "{} stations kept", done.stations).and_then(|()| {
                 done.failed
                     .iter()
-                    .try_for_each(|(id, why)| writeln!(out, "{id}: {why}"))
+                    .try_for_each(|(id, why)| writeln!(out, "{id}: {}", shown(why)))
             });
+            if done.unanswered {
+                return Err("the server no longer answers; ask again later".to_owned());
+            }
             if !done.failed.is_empty() {
                 return Err("not every station was fetched".to_owned());
             }
@@ -149,6 +153,7 @@ fn write_station(out: &mut impl Write, station: &TideStation) -> io::Result<()> 
         station.id,
         station.position.latitude_degrees(),
         station.position.longitude_degrees(),
-        station.name
+        // The name is the server's text.
+        shown(&station.name)
     )
 }
