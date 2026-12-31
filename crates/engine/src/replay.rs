@@ -4,7 +4,10 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+
+use transport::RunClock;
 
 use crate::handle::{self, Handle};
 
@@ -61,7 +64,8 @@ pub fn replay(boat: &Path, log: &Path) -> Result<Handle, String> {
         .ok_or_else(|| format!("{}: its name is not text", log.display()))?;
     let document = format!("schema = 1\nkind = \"log\"\nfile = {}\n", quoted(file));
     std::fs::write(scratch.0.join("connections").join("replay.toml"), document).map_err(failed)?;
-    Ok(handle::start(&scratch.0)?.replaying(scratch))
+    let clock = Arc::new(RunClock::new());
+    Ok(handle::start_on(&scratch.0, Some(clock))?.replaying(scratch))
 }
 
 fn copy(boat: &Path, scratch: &Path) -> io::Result<()> {
