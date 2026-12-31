@@ -68,12 +68,13 @@ by a local server.
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
 | 1, 2, 6 | `engine/src/forecast/meteofrance/tests.rs::arome_is_downloaded_message_by_message_and_cut_to_the_area`, `engine/src/forecast/meteofrance/tests.rs::an_area_partly_outside_keeps_the_part_inside` | integration |
-| 3 | `engine/src/forecast/meteofrance/tests.rs::a_bad_answer_ends_an_arome_download_there`, `engine/src/forecast/meteofrance/tests.rs::a_run_not_yet_published_gives_the_one_before`, `engine/src/forecast/meteofrance/tests.rs::an_arome_download_stops_and_repeats_as_others_do` | integration |
-| 4 | `engine/src/forecast/meteofrance/tests.rs::what_arome_cannot_do_asks_nothing` | integration |
+| 3 | `engine/src/forecast/meteofrance/tests.rs::a_bad_answer_ends_an_arome_download_there`, `engine/src/forecast/meteofrance/tests.rs::a_run_not_yet_published_gives_the_one_before`, `engine/src/forecast/meteofrance/tests.rs::an_arome_download_stops_and_repeats_as_others_do`, `engine/src/forecast/meteofrance/tests.rs::four_runs_are_tried_and_no_more`, `engine/src/forecast/meteofrance/tests.rs::another_run_than_asked_and_endless_or_whole_answers_are_refused` | integration |
+| 4 | `engine/src/forecast/meteofrance/tests.rs::what_arome_cannot_do_asks_nothing`, `cli/src/forecast/tests.rs::arome_is_asked_48_hours_in_steps_of_3_when_not_said` | integration |
 | 5 | `engine/src/forecast/meteofrance/tests.rs::arome_is_downloaded_message_by_message_and_cut_to_the_area` | integration |
 | 7 | `ingest/src/grib/tests.rs::the_start_of_a_message_says_what_and_how_long_it_is`, `ingest/src/grib/tests.rs::the_start_of_a_message_is_refused_and_never_panics` | unit |
 
 ## Out of scope
 
-- HRRR and ICON-EU: #982. They need their grids turned into one of latitude and longitude.
+- Trying a failed request again, and stopping between the requests of one forecast hour: #1107.
+- HRRR: #1108. ICON-EU: #1109. They need their grids turned into one of latitude and longitude.
 - AROME's finer grid of 0.01° and its overseas areas. A screen: #987.

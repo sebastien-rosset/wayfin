@@ -183,7 +183,7 @@ pub struct Download {
     pub step: u32,
 }
 
-/// Whose forecast to download (SPEC-0221, SPEC-0222).
+/// Whose forecast to download (SPEC-0221 to SPEC-0223).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ForecastModel {
     /// NOAA's GFS and GFS-Wave.
