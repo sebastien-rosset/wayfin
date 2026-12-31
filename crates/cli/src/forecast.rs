@@ -22,6 +22,8 @@ pub enum Request {
     Import(PathBuf),
     Delete(DatasetId),
     Download(Download),
+    /// The email that asks for a forecast, on a grid of this many degrees.
+    Email(Download, f64),
     /// At a place, at a time or now.
     At(Position, Option<i64>),
 }
@@ -146,6 +148,7 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
                 done.added, done.replaced, done.unchanged, done.skipped
             )
         }
+        Request::Email(..) => return Err("not yet".to_owned()),
         Request::Download(request) => {
             let done = forecasts
                 .download(request, &mut |done, total| {
