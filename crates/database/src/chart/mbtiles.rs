@@ -1,4 +1,4 @@
-//! Adding the tiles of an MBTiles file to the chart store (SPEC-0238). Its tiles are Web Mercator
+//! Adding the tiles of an MBTiles file to the chart store (SPEC-0239). Its tiles are Web Mercator
 //! tiles already and are kept as they are (ADR-0049).
 
 #[cfg(test)]

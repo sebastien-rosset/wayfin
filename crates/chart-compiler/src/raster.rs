@@ -405,7 +405,7 @@ pub fn add_raster(file: &Path, data: &Path) -> Result<RasterChart, RasterFailure
         .take(SQLITE.len() as u64)
         .read_to_end(&mut bytes)
         .map_err(refused)?;
-    // An MBTiles file is an SQLite database, whatever its name (SPEC-0238).
+    // An MBTiles file is an SQLite database, whatever its name (SPEC-0239).
     if bytes == SQLITE {
         let mut charts = Charts::open(data).map_err(store)?;
         return charts.add_mbtiles(file).map_err(|error| match error {

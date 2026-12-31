@@ -172,7 +172,7 @@ impl std::error::Error for RasterError {}
 
 /// Adding and removing charts (SPEC-0198).
 pub trait ChartChange {
-    /// Compiles a BSB/KAP file (SPEC-0237) or an MBTiles file (SPEC-0238) into the store, with the compiler as its own process, in place of
+    /// Compiles a BSB/KAP file (SPEC-0237) or an MBTiles file (SPEC-0239) into the store, with the compiler as its own process, in place of
     /// the raster chart of its number.
     ///
     /// # Errors
