@@ -1051,8 +1051,12 @@ fn can_lines(pgn: u32, data: Vec<u8>) -> String {
         .unwrap()
         .iter()
         .map(|frame| {
-            let data: String = frame.data().iter().map(|b| format!("{b:02X}")).collect();
-            format!("can0 {:08X}#{data}\r\n", frame.id().raw())
+            let data: String = frame.data().iter().map(|b| format!(" {b:02X}")).collect();
+            format!(
+                "  can0  {:08X}   [{}] {data}\r\n",
+                frame.id().raw(),
+                frame.data().len()
+            )
         })
         .collect()
 }
