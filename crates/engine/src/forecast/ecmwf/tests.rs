@@ -312,3 +312,18 @@ fn the_same_ecmwf_download_again_leaves_the_store_as_it_was() {
     run(&mut forecasts, &request(ForecastModel::Ifs));
     assert_eq!(forecasts.datasets().expect("list"), before);
 }
+
+/// SPEC-0222, criterion 3: ECMWF names the gust `10fg3` at some forecast hours.
+#[test]
+fn a_gust_of_three_hours_is_the_gust() {
+    let (source, _) = serve_ranges(|path, range| match published(path, range) {
+        Answer::Body(status, body) if path.ends_with("-oper-fc.index") => {
+            let text = String::from_utf8(body).expect("text");
+            Answer::Body(status, text.replace("\"10fg\"", "\"10fg3\"").into_bytes())
+        }
+        other => other,
+    });
+    let directory = Directory::new();
+    let done = run(&mut directory.open(&source), &request(ForecastModel::Ifs));
+    assert_eq!(done.products[0].hours, [0, 6, 12]);
+}

@@ -30,7 +30,8 @@ pub(super) fn wanted(
         (Product::Wind, _) => &[
             ("10u", Quantity::WindEastward),
             ("10v", Quantity::WindNorthward),
-            ("10fg", Quantity::Gust),
+            // From 93 to 144 h the gust of the last three hours is named `10fg3`.
+            ("10fg|10fg3", Quantity::Gust),
             ("msl", Quantity::Pressure),
         ],
     }
@@ -85,7 +86,10 @@ fn ranges(index: &[u8], wanted: &[(&str, Quantity)]) -> Result<Vec<(u64, u64)>, 
         .map(|(name, _)| {
             let line = lines
                 .iter()
-                .find(|line| line["param"] == *name && line["levtype"] == "sfc")
+                .find(|line| {
+                    let param = line["param"].as_str();
+                    name.split('|').any(|name| param == Some(name)) && line["levtype"] == "sfc"
+                })
                 .ok_or_else(|| Failed::Unusable(format!("the index lacks {name}")))?;
             match (line["_offset"].as_u64(), line["_length"].as_u64()) {
                 (Some(_), Some(length)) if length > MOST_FIELD => Err(Failed::TooLarge),
