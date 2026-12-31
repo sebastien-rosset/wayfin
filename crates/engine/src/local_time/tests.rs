@@ -318,3 +318,18 @@ fn the_published_address_is_of_the_repository_and_https() {
     assert!(super::PUBLISHED.starts_with("https://"));
     assert!(super::PUBLISHED.ends_with("/releases/download/timezones-v1/timezones.tzf"));
 }
+
+// SPEC-0266, criterion 6
+#[test]
+fn a_file_another_instance_saved_is_taken_at_the_next_look() {
+    let data = folder("looked");
+    let held = Zones::load(&data).0;
+    let before = held.status().made;
+    held.look();
+    assert_eq!(held.status().made, before);
+    zones(&data, served("200 OK", made(10)))
+        .update()
+        .expect("updated");
+    held.look();
+    assert_eq!(held.status().made, before + 10);
+}

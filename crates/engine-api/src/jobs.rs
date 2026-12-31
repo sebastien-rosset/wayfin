@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use crate::Download;
+use crate::{Download, ModelKind};
 
 /// The shortest interval at which a job repeats.
 pub const SHORTEST_REPEAT_MS: i64 = 15 * 60 * 1_000;
@@ -22,6 +22,10 @@ impl fmt::Display for JobId {
 pub enum JobRequest {
     /// A forecast (SPEC-0221).
     Forecast(Download),
+    /// The newer time zone file (SPEC-0155).
+    TimeZones,
+    /// A newer magnetic model (SPEC-0174).
+    MagneticModel(ModelKind),
 }
 
 /// A job to add.

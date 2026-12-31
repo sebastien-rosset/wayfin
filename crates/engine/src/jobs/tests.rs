@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use engine_api::{
     Area, Category, ConnectionClass, Download, DownloadPolicy, ForecastModel, Held, Job, JobChange,
-    JobError, JobId, JobRead, JobRequest, JobState, NewJob, Situation,
+    JobError, JobId, JobRead, JobRequest, JobState, ModelKind, NewJob, Situation,
 };
 
 use super::{Outcome, Queue};
@@ -512,7 +512,13 @@ fn a_reference_update_is_a_job_of_reference_data() {
     for request in REFERENCES {
         queue.add(&of(request)).expect("added");
     }
-    let kept: Vec<_> = data.open().jobs().expect("jobs").iter().map(|j| j.request).collect();
+    let kept: Vec<_> = data
+        .open()
+        .jobs()
+        .expect("jobs")
+        .iter()
+        .map(|j| j.request)
+        .collect();
     assert_eq!(kept, REFERENCES);
     policy(&mut queue, |p| p.situations[0].active = true);
     let held = queue.jobs().expect("jobs");
@@ -541,12 +547,18 @@ fn a_reference_file_that_cannot_be_fetched_is_tried_again() {
 #[test]
 fn nothing_newer_is_a_success_and_anything_else_is_tried_again() {
     use engine_api::{ModelUpdateError, UpdateError};
-    assert!(matches!(super::zones_ended(&Err(UpdateError::Older)), Outcome::Complete));
+    assert!(matches!(
+        super::zones_ended(&Err(UpdateError::Older)),
+        Outcome::Complete
+    ));
     assert!(matches!(
         super::zones_ended(&Err(UpdateError::Refused("a page".to_owned()))),
         Outcome::Short(_)
     ));
-    assert!(matches!(super::model_ended(&Err(ModelUpdateError::Older)), Outcome::Complete));
+    assert!(matches!(
+        super::model_ended(&Err(ModelUpdateError::Older)),
+        Outcome::Complete
+    ));
     assert!(matches!(
         super::model_ended(&Err(ModelUpdateError::NotSaved("full".to_owned()))),
         Outcome::Short(_)

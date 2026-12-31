@@ -146,3 +146,23 @@ fn the_policy_is_shown_and_changed() {
     }
     let _ = std::fs::remove_dir_all(&data);
 }
+
+// SPEC-0266, criterion 5
+#[test]
+fn reference_updates_are_added_and_listed() {
+    let data = std::env::temp_dir().join(format!("cli-reference-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(&data).expect("directory");
+    done(&data, &["connection", "free"]);
+    done(&data, &["job", "add", "timezones"]);
+    done(&data, &["job", "add", "--every", "720", "magnetic"]);
+    done(&data, &["job", "add", "magnetic", "--high"]);
+    assert_eq!(
+        done(&data, &["jobs"]),
+        "1 waiting, priority 0: time zones\n\
+         2 waiting, priority 0, every 720 h: magnetic model\n\
+         3 waiting, priority 0: high resolution magnetic model\n"
+    );
+    assert!(!run(&data, &["job", "add", "timezones", "now"]).0);
+    let _ = std::fs::remove_dir_all(&data);
+}

@@ -10,7 +10,8 @@ use std::time::Duration;
 use database::jobs::{self as store, Jobs, Stored};
 use engine_api::{
     Area, Category, Download, DownloadPolicy, ForecastChange, ForecastError, ForecastModel, Held,
-    Job, JobChange, JobError, JobId, JobRead, JobRequest, JobState, NewJob, SHORTEST_REPEAT_MS,
+    Job, JobChange, JobError, JobId, JobRead, JobRequest, JobState, MagneticUpdate, ModelKind,
+    ModelUpdateError, ModelUpdated, NewJob, SHORTEST_REPEAT_MS, UpdateError, Updated,
 };
 use serde_json::{Value, json};
 
@@ -50,6 +51,9 @@ type Run<'a> = dyn Fn(&JobRequest, &mut dyn FnMut(usize, usize) -> bool) -> Outc
 pub(crate) struct Queue {
     data: PathBuf,
     store: Jobs,
+    /// Where the tests have the reference files fetched from.
+    #[cfg(test)]
+    from: Option<String>,
 }
 
 impl Queue {
@@ -57,6 +61,8 @@ impl Queue {
         Ok(Self {
             data: data.to_owned(),
             store: Jobs::open(data).map_err(failed)?,
+            #[cfg(test)]
+            from: None,
         })
     }
 
@@ -181,6 +187,7 @@ fn run_one(
 fn category(request: &JobRequest) -> Category {
     match request {
         JobRequest::Forecast(_) => Category::Weather,
+        JobRequest::TimeZones | JobRequest::MagneticModel(_) => Category::Reference,
     }
 }
 
@@ -316,22 +323,78 @@ impl JobChange for Queue {
     }
 
     fn run_due(&mut self, go_on: &(dyn Fn() -> bool + Sync)) -> Result<Option<usize>, JobError> {
-        let data = self.data.clone();
+        let files = Files {
+            data: self.data.clone(),
+            #[cfg(test)]
+            from: self.from.clone(),
+        };
         let download =
             move |request: &JobRequest, progress: &mut dyn FnMut(usize, usize) -> bool| {
-                downloaded(&data, request, progress)
+                files.download(request, progress)
             };
         self.run_with(&computer_clock, &download, go_on)
     }
 }
 
-/// Runs a request against its server.
-fn downloaded(
+/// What a run of a request works on.
+struct Files {
+    data: PathBuf,
+    #[cfg(test)]
+    from: Option<String>,
+}
+
+impl Files {
+    /// Runs a request against its server.
+    fn download(
+        &self,
+        request: &JobRequest,
+        progress: &mut dyn FnMut(usize, usize) -> bool,
+    ) -> Outcome {
+        match request {
+            JobRequest::Forecast(wanted) => forecast(&self.data, wanted, progress),
+            JobRequest::TimeZones => {
+                let zones = crate::local_time::Zones::load(&self.data).0;
+                #[cfg(test)]
+                let zones = match &self.from {
+                    Some(from) => zones.fetching_from(from.clone(), false),
+                    None => zones,
+                };
+                zones_ended(&zones.update())
+            }
+            JobRequest::MagneticModel(kind) => {
+                let models = crate::magnetic::Store::load(&self.data).0;
+                #[cfg(test)]
+                let models = match &self.from {
+                    Some(from) => models.fetching_from(from.clone(), false),
+                    None => models,
+                };
+                model_ended(&models.update_magnetic_model(*kind))
+            }
+        }
+    }
+}
+
+/// A file that is no newer than the one held is what was wanted; anything else may pass.
+fn zones_ended(done: &Result<Updated, UpdateError>) -> Outcome {
+    match done {
+        Ok(_) | Err(UpdateError::Older) => Outcome::Complete,
+        Err(error) => Outcome::Short(error.to_string()),
+    }
+}
+
+/// As [`zones_ended`].
+fn model_ended(done: &Result<ModelUpdated, ModelUpdateError>) -> Outcome {
+    match done {
+        Ok(_) | Err(ModelUpdateError::Older) => Outcome::Complete,
+        Err(error) => Outcome::Short(error.to_string()),
+    }
+}
+
+fn forecast(
     data: &Path,
-    request: &JobRequest,
+    wanted: &Download,
     progress: &mut dyn FnMut(usize, usize) -> bool,
 ) -> Outcome {
-    let JobRequest::Forecast(wanted) = request;
     let done = crate::forecast::Forecasts::open(data)
         .and_then(|mut forecasts| forecasts.download(wanted, progress));
     match done {
@@ -410,7 +473,14 @@ const MODELS: [(ForecastModel, &str); 6] = [
 
 /// A request as the store keeps it.
 fn written(request: &JobRequest) -> String {
-    let JobRequest::Forecast(wanted) = request;
+    let wanted = match request {
+        JobRequest::Forecast(wanted) => wanted,
+        JobRequest::TimeZones => return json!({ "kind": "time zones" }).to_string(),
+        JobRequest::MagneticModel(kind) => {
+            let high = *kind == ModelKind::High;
+            return json!({ "kind": "magnetic model", "high": high }).to_string();
+        }
+    };
     let model = MODELS
         .iter()
         .find(|(model, _)| *model == wanted.model)
@@ -430,8 +500,19 @@ fn written(request: &JobRequest) -> String {
 
 fn read_request(text: &str) -> Option<JobRequest> {
     let value: Value = serde_json::from_str(text).ok()?;
-    if value.get("kind")?.as_str()? != "forecast" {
-        return None;
+    match value.get("kind")?.as_str()? {
+        "forecast" => {}
+        "time zones" => return Some(JobRequest::TimeZones),
+        "magnetic model" => {
+            let high = value.get("high")?.as_bool()?;
+            let kind = if high {
+                ModelKind::High
+            } else {
+                ModelKind::Standard
+            };
+            return Some(JobRequest::MagneticModel(kind));
+        }
+        _ => return None,
     }
     let name = value.get("model")?.as_str()?;
     let (model, _) = MODELS.iter().find(|(_, known)| *known == name)?;

@@ -6,7 +6,7 @@ use std::path::Path;
 
 use engine_api::{
     Category, ConnectionClass, DownloadPolicy, Held, Job, JobChange, JobError, JobId, JobRead,
-    JobRequest, JobState, NewJob, Situation,
+    JobRequest, JobState, ModelKind, NewJob, Situation,
 };
 
 const HOUR_MS: i64 = 60 * 60 * 1_000;
@@ -45,7 +45,7 @@ pub enum Change {
     Pauses(String, Vec<Category>),
 }
 
-/// `job add [--every HOURS] [--priority N] [--replace ID] [--regardless] forecast SOUTH WEST NORTH EAST ...` (as `forecast
+/// `job add [--every HOURS] [--priority N] [--replace ID] [--regardless] forecast|timezones|magnetic SOUTH WEST NORTH EAST ...` (as `forecast
 /// download`), `job pause ID`, `job resume ID`, `job cancel ID` or `job run`.
 pub fn request(arguments: &[OsString]) -> Option<Request> {
     let word = |at: usize| arguments.get(at).and_then(|a| a.to_str());
@@ -201,18 +201,29 @@ fn added(mut arguments: &[OsString]) -> Option<(NewJob, Option<JobId>)> {
             }
             "--priority" => priority = rest.first()?.to_str()?.parse().ok()?,
             "--replace" => old = Some(JobId(rest.first()?.to_str()?.parse().ok()?)),
-            "forecast" => break,
+            "forecast" | "timezones" | "magnetic" => break,
             _ => return None,
         }
         arguments = rest.get(1..)?;
     }
-    let mut download = vec![OsString::from("download")];
-    download.extend_from_slice(arguments.get(1..)?);
-    let crate::forecast::Request::Download(wanted) = crate::forecast::request(&download)? else {
-        return None;
+    let words: Vec<_> = arguments.iter().skip(1).map(|a| a.to_str()).collect();
+    let request = match (arguments.first()?.to_str()?, words.as_slice()) {
+        ("timezones", []) => JobRequest::TimeZones,
+        ("magnetic", []) => JobRequest::MagneticModel(ModelKind::Standard),
+        ("magnetic", [Some("--high")]) => JobRequest::MagneticModel(ModelKind::High),
+        ("forecast", _) => {
+            let mut download = vec![OsString::from("download")];
+            download.extend_from_slice(arguments.get(1..)?);
+            let asked = crate::forecast::request(&download)?;
+            let crate::forecast::Request::Download(wanted) = asked else {
+                return None;
+            };
+            JobRequest::Forecast(wanted)
+        }
+        _ => return None,
     };
     let job = NewJob {
-        request: JobRequest::Forecast(wanted),
+        request,
         priority,
         not_before: None,
         every,
@@ -280,17 +291,25 @@ fn write_job(out: &mut impl Write, job: &Job) -> io::Result<()> {
     if job.state == JobState::Running {
         write!(out, ", {} of {}", job.done, job.total)?;
     }
-    let JobRequest::Forecast(wanted) = job.request;
-    let area = wanted.area;
-    write!(
-        out,
-        ": {} forecast {} {} {} {}",
-        crate::forecast::model_word(wanted.model),
-        area.south,
-        area.west,
-        area.north,
-        area.east
-    )?;
+    match job.request {
+        JobRequest::Forecast(wanted) => {
+            let area = wanted.area;
+            write!(
+                out,
+                ": {} forecast {} {} {} {}",
+                crate::forecast::model_word(wanted.model),
+                area.south,
+                area.west,
+                area.north,
+                area.east
+            )?;
+        }
+        JobRequest::TimeZones => write!(out, ": time zones")?,
+        JobRequest::MagneticModel(ModelKind::Standard) => write!(out, ": magnetic model")?,
+        JobRequest::MagneticModel(ModelKind::High) => {
+            write!(out, ": high resolution magnetic model")?;
+        }
+    }
     match &job.held {
         Some(Held::Connection(class)) => {
             write!(out, ", held by the {} connection", class_word(*class))?;

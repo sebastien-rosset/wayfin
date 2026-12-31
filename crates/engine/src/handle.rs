@@ -208,6 +208,7 @@ pub(crate) fn start_on(data: &Path, clock: Option<Arc<RunClock>>) -> Result<Hand
         unmoved: Vec::new(),
         dated: Dated::No,
         magnetic: magnetic.clone(),
+        zones: zones.clone(),
         in_force,
         feed: feed.map(|to| (to, Instant::now())),
         clock: clock.clone(),
@@ -868,6 +869,7 @@ struct Running {
     unmoved: Vec<(i64, i64, i64)>,
     dated: Dated,
     magnetic: magnetic::Store,
+    zones: local_time::Zones,
     /// The magnetic models that the inputs have.
     in_force: Arc<magnetic::InForce>,
     /// Where the watch link takes the values, and when they were last given.
@@ -897,6 +899,7 @@ impl Running {
                 self.documents.look(&mut self.inputs, &mut said);
                 self.keeper.look(&mut self.inputs);
                 self.magnetic.look();
+                self.zones.look();
                 self.take_models(&mut said);
                 looked = Instant::now();
             }
