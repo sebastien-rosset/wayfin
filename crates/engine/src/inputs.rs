@@ -165,6 +165,9 @@ pub struct Source {
     /// A CAN interface: frames are written to it, and the engine is a device on its bus
     /// (SPEC-0251).
     pub can: bool,
+    /// On an engine's own bus: its engine values may be relayed, and nothing is written to it
+    /// (SPEC-0252).
+    pub engine_bus: bool,
     /// The server it is a place of (SPEC-0157).
     pub server: Option<String>,
     /// The port a UDP connection listens on, and the one it sends to.
@@ -573,7 +576,10 @@ impl Pipeline {
         let mut messages = false;
         if let Some((connection, chosen)) = &to {
             let slot = self.slots.get(usize::from(*connection));
-            let slot = slot.and_then(Option::as_ref).ok_or(NotAnOutput)?;
+            let slot = slot.and_then(Option::as_ref);
+            let slot = slot
+                .filter(|slot| !slot.source.engine_bus)
+                .ok_or(NotAnOutput)?;
             messages = match slot.source.format {
                 _ if slot.source.can => true,
                 None => false,
@@ -612,7 +618,10 @@ impl Pipeline {
         let mut targets = Vec::new();
         for (connection, kinds) in to {
             let slot = self.slots.get(usize::from(*connection));
-            let slot = slot.and_then(Option::as_ref).ok_or(NotAnOutput)?;
+            let slot = slot.and_then(Option::as_ref);
+            let slot = slot
+                .filter(|slot| !slot.source.engine_bus)
+                .ok_or(NotAnOutput)?;
             let protocol = match slot.source.format {
                 _ if slot.source.can => Protocol::Nmea2000,
                 None => Protocol::Nmea0183,
@@ -621,6 +630,9 @@ impl Pipeline {
                 }
                 Some(_) => return Err(NotAnOutput),
             };
+            if protocol == Protocol::Nmea0183 && kinds.contains(&RelayKind::Engine) {
+                return Err(NotAnOutput);
+            }
             targets.push(Target {
                 connection: *connection,
                 kinds: kinds.clone(),
@@ -914,7 +926,8 @@ impl Pipeline {
                     .partition(|statement| matches!(statement.content, Content::Record(_)));
                 let Some(at) = stamp else { return };
                 if !values.is_empty() {
-                    self.relay.hear(index, at, &mut values);
+                    self.relay
+                        .hear(index, at, slot.source.engine_bus, &mut values);
                     self.hear_date(index, at, &values);
                     self.store
                         .apply_group(at, engine_api::StatementOrigin::Input, values);
@@ -1559,6 +1572,7 @@ fn same_link(a: &Connection, b: &Connection) -> bool {
         a.late,
         &a.transducers,
         a.send_to,
+        a.engine_bus,
     ) == (
         &b.kind,
         b.format,
@@ -1566,6 +1580,7 @@ fn same_link(a: &Connection, b: &Connection) -> bool {
         b.late,
         &b.transducers,
         b.send_to,
+        b.engine_bus,
     )
 }
 
@@ -1745,6 +1760,7 @@ impl Inputs {
                 transducers: connection.transducers.clone(),
                 log: matches!(connection.kind, Kind::Log(_)),
                 can: matches!(connection.kind, Kind::SocketCan(_)),
+                engine_bus: connection.engine_bus,
                 server: matches!(connection.kind, Kind::Listen(..)).then(|| connection.id.clone()),
                 udp: match &connection.kind {
                     Kind::Udp(address) => address

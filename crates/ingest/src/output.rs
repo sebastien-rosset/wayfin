@@ -16,7 +16,12 @@ mod records;
 mod relay;
 pub use alerts::{AlertFormat, AlertLevel, AlertReport, carried_text};
 pub use records::{RelayRecord, Written};
-pub use relay::{Protocol, RelayKind, RelayValue};
+pub use relay::{EngineValues, Protocol, RelayKind, RelayValue};
+
+/// Where the slots of an engine's slower message start among those limited apart.
+const SLOW: usize = 2;
+/// How often at most that message is written for one engine (SPEC-0252).
+const SLOW_INTERVAL: Duration = Duration::from_millis(500);
 
 /// The sentences that can be sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -99,9 +104,10 @@ impl OutputKind {
 
     /// Whether silence on it raises a caution (ADR-0013 rule 4).
     fn watched(self) -> bool {
-        // Ships and calls come when they come: silence on them says nothing.
+        // Ships and calls come when they come, and an engine is silent when it is off: silence on
+        // them says nothing.
         self.autopilot()
-            || matches!(self, OutputKind::Relay(kind) if !matches!(kind, RelayKind::Ais | RelayKind::Dsc))
+            || matches!(self, OutputKind::Relay(kind) if !matches!(kind, RelayKind::Ais | RelayKind::Dsc | RelayKind::Engine))
     }
 
     /// Its place in [`OutputKind::ALL`], which the guard keeps a channel by.
@@ -324,7 +330,7 @@ struct Channel {
     since: Duration,
     last_sent: Option<Duration>,
     /// The same for each of the two reports a channel can have: the magnetic heading is the second.
-    last_of: [Option<Duration>; 2],
+    last_of: [Option<Duration>; 4],
     stopped: bool,
 }
 
@@ -352,7 +358,7 @@ impl Channel {
 #[derive(Debug, Clone)]
 pub struct OutputGuard {
     policy: OutputPolicy,
-    channels: [Channel; 20],
+    channels: [Channel; 21],
 }
 
 impl OutputGuard {
@@ -363,7 +369,7 @@ impl OutputGuard {
         }
         Ok(Self {
             policy,
-            channels: [Channel::default(); 20],
+            channels: [Channel::default(); 21],
         })
     }
 
@@ -419,7 +425,7 @@ impl OutputGuard {
             }
             Ok(text) => Ok(channel.sent(now, kind, Decision::Send(Sentence(text)))),
         };
-        self.judge(now, kind, origin, age, false, allowed)
+        self.judge(now, kind, origin, age, 0, allowed)
     }
 
     /// As [`submit`](Self::submit), for an output of NMEA 2000. `encode` gives the values, which the
@@ -469,7 +475,7 @@ impl OutputGuard {
                 _ => Err((Held::Unwritable, StopReason::Invalid)),
             }
         };
-        self.judge(now, kind, origin, age, false, allowed)
+        self.judge(now, kind, origin, age, 0, allowed)
     }
 
     /// What holds for every output, whatever it sends: `allowed` is called only when something will
@@ -480,10 +486,14 @@ impl OutputGuard {
         kind: OutputKind,
         origin: Origin,
         age: Duration,
-        second: bool,
+        slot: usize,
         allowed: impl FnOnce(&mut Channel) -> Result<Outcome, (Held, StopReason)>,
     ) -> Outcome {
-        let interval = self.interval(kind);
+        let interval = if kind == OutputKind::Relay(RelayKind::Engine) && slot >= SLOW {
+            SLOW_INTERVAL
+        } else {
+            self.interval(kind)
+        };
         let max_age = self.policy.max_age;
         let channel = &mut self.channels[kind.index()];
         let hold = |held, notice| Outcome {
@@ -499,13 +509,13 @@ impl OutputGuard {
         if age > max_age {
             return hold(Held::Stale, channel.stop(kind, StopReason::Stale));
         }
-        let last = channel.last_of.get(usize::from(second)).copied().flatten();
+        let last = channel.last_of.get(slot).copied().flatten();
         if last.is_some_and(|last| now.saturating_sub(last) < interval) {
             return hold(Held::TooSoon, None);
         }
         match allowed(channel) {
             Ok(outcome) => {
-                if let Some(last) = channel.last_of.get_mut(usize::from(second)) {
+                if let Some(last) = channel.last_of.get_mut(slot) {
                     *last = Some(now);
                 }
                 outcome

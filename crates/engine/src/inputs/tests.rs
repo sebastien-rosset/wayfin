@@ -19,6 +19,7 @@ mod date;
 mod datum;
 mod dsc_bus;
 mod dsc_datum;
+mod engine_relay;
 mod j1939;
 mod magnetic;
 mod priority;
