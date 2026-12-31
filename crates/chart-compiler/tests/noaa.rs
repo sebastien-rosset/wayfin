@@ -64,11 +64,11 @@ fn every_noaa_base_cell_is_read() {
         }
     }
     assert_eq!(refused, []);
-    assert_eq!((cells, features, soundings), (186, 148_121, 94_747));
+    assert_eq!((cells, features, soundings), (226, 172_903, 125_297));
     // S-101 does not allow every value that the cells hold (SPEC-0202, criterion 5).
     let all = warnings.len();
     warnings.retain(|(_, warning)| !matches!(warning, Warning::Disallowed { .. }));
-    assert_eq!(all - warnings.len(), 661);
+    assert_eq!(all - warnings.len(), 717);
     assert_eq!(warnings, []);
 }
 
@@ -126,11 +126,11 @@ fn every_noaa_cell_takes_its_updates() {
     // S-101 does not allow every value that the cells hold (SPEC-0202, criterion 5).
     let all = warnings.len();
     warnings.retain(|(_, warning)| !matches!(warning, Warning::Disallowed { .. }));
-    assert_eq!(all - warnings.len(), 671);
+    assert_eq!(all - warnings.len(), 726);
     assert_eq!(warnings, []);
     assert_eq!(
         (cells, applied, features, soundings),
-        (186, 91, 148_508, 94_777)
+        (226, 128, 173_373, 125_327)
     );
 }
 
@@ -205,9 +205,9 @@ fn the_noaa_cells_compile_into_a_store_that_holds_them() {
         assert!(!report.failed(), "{report:?}");
         cells.extend(report.cells);
     }
-    assert_eq!(cells.len(), 186);
+    assert_eq!(cells.len(), 226);
     let charts = Charts::open(&data).unwrap();
-    assert_eq!(charts.cells().unwrap().len(), 186);
+    assert_eq!(charts.cells().unwrap().len(), 226);
 
     // SPEC-0200, criterion 7: every file that a feature names and its set carries is kept.
     let mut kept = 0;
@@ -260,7 +260,7 @@ fn the_noaa_cells_compile_into_a_store_that_holds_them() {
             );
         }
     }
-    assert_eq!((features, soundings), (148_508, 94_777));
+    assert_eq!((features, soundings), (173_373, 125_327));
     let held: usize = charts
         .find(
             &Area {
@@ -279,7 +279,7 @@ fn the_noaa_cells_compile_into_a_store_that_holds_them() {
             _ => 0,
         })
         .sum();
-    assert_eq!(held, 94_777);
+    assert_eq!(held, 125_327);
 
     // The features, from the store and not the reader: those that are somewhere by one search,
     // those that are nowhere one by one.
@@ -294,7 +294,7 @@ fn the_noaa_cells_compile_into_a_store_that_holds_them() {
         .iter()
         .filter(|(cell, place)| charts.feature(cell, *place).unwrap().is_some())
         .count();
-    assert_eq!(somewhere + nowhere, 148_508);
+    assert_eq!(somewhere + nowhere, 173_373);
 
     let step = (places.len() / 1000).max(1);
     let (mut asked, mut inside) = (0, 0);
