@@ -1,0 +1,296 @@
+//! SPEC-0240, criteria 1, 2, 4 and 5.
+
+use tiff::encoder::{Compression, DeflateLevel};
+use tiff::encoder::{TiffEncoder, colortype};
+
+use super::*;
+use crate::raster::decoded;
+
+/// Keys of a geographic WGS84 file whose positions are of pixel corners.
+const GEOGRAPHIC: &[u16] = &[1, 1, 0, 2, 1024, 0, 1, 2, 2048, 0, 1, 4326];
+
+/// What a test's file holds beside its pixels.
+struct Tags<'a> {
+    keys: &'a [u16],
+    /// The position of the north-west corner and the size of a pixel.
+    at: Option<((f64, f64), (f64, f64))>,
+    no_data: Option<&'a str>,
+    map: Option<&'a [u16]>,
+    compression: Compression,
+}
+
+impl Default for Tags<'_> {
+    fn default() -> Self {
+        Self {
+            keys: GEOGRAPHIC,
+            at: Some(((-123.0, 48.0), (0.001, 0.001))),
+            no_data: None,
+            map: None,
+            compression: Compression::Uncompressed,
+        }
+    }
+}
+
+fn file<C: colortype::ColorType<Inner = u8>>(width: u32, data: &[u8], tags: &Tags<'_>) -> Vec<u8> {
+    let height = data.len() as u32 / width / C::BITS_PER_SAMPLE.len() as u32;
+    let mut bytes = Cursor::new(Vec::new());
+    let mut encoder = TiffEncoder::new(&mut bytes)
+        .unwrap()
+        .with_compression(tags.compression);
+    let mut image = encoder.new_image::<C>(width, height).unwrap();
+    let directory = image.encoder();
+    directory
+        .write_tag(Tag::GeoKeyDirectoryTag, tags.keys)
+        .unwrap();
+    if let Some(((x, y), (sx, sy))) = tags.at {
+        let tie = [0.0, 0.0, 0.0, x, y, 0.0];
+        directory
+            .write_tag(Tag::ModelTiepointTag, &tie[..])
+            .unwrap();
+        directory
+            .write_tag(Tag::ModelPixelScaleTag, &[sx, sy, 0.0][..])
+            .unwrap();
+    }
+    if let Some(none) = tags.no_data {
+        directory.write_tag(Tag::GdalNodata, none).unwrap();
+    }
+    if let Some(map) = tags.map {
+        directory.write_tag(Tag::ColorMap, map).unwrap();
+    }
+    image.write_data(data).unwrap();
+    bytes.into_inner()
+}
+
+/// The colour of the finest tile at a latitude and longitude.
+fn seen(made: &(RasterChart, Tiles), latitude: f64, longitude: f64) -> Option<[u8; 3]> {
+    let zoom = made.0.max_zoom;
+    let across = 256.0 * f64::from(1_u32 << zoom);
+    let (u, v) = world(latitude, longitude);
+    let (x, y) = ((u * across) as u32, (v * across) as u32);
+    let tile = decoded(made.1.get(&(zoom, x / 256, y / 256))?).unwrap();
+    let at = ((y % 256) * 256 + x % 256) as usize * 4;
+    (tile[at + 3] > 0).then(|| [tile[at], tile[at + 1], tile[at + 2]])
+}
+
+/// Four pixels, west to east, of one row each a colour, repeated down eight rows.
+fn four<const N: usize>(pixels: [[u8; N]; 4]) -> Vec<u8> {
+    let row: Vec<u8> = pixels.iter().flat_map(|p| p.repeat(8)).collect();
+    row.repeat(8)
+}
+
+/// The colour in the middle of each of the four runs of a file of `four`.
+fn colours(bytes: Vec<u8>) -> [Option<[u8; 3]>; 4] {
+    let made = pyramid(bytes, "map").unwrap();
+    [4.0, 12.0, 20.0, 28.0].map(|column| seen(&made, 47.996, -123.0 + column * 0.001))
+}
+
+#[test]
+fn each_kind_of_picture_is_tiled() {
+    let tags = Tags::default();
+    let rgb = [[10, 20, 30], [40, 50, 60], [70, 80, 90], [1, 2, 3]];
+    let expected = rgb.map(Some);
+    for compression in [
+        Compression::Uncompressed,
+        Compression::Lzw,
+        Compression::Deflate(DeflateLevel::Fast),
+    ] {
+        let tags = Tags {
+            compression,
+            ..Tags::default()
+        };
+        assert_eq!(
+            colours(file::<colortype::RGB8>(32, &four(rgb), &tags)),
+            expected
+        );
+    }
+    let grey = four([[9], [99], [199], [255]]);
+    assert_eq!(
+        colours(file::<colortype::Gray8>(32, &grey, &tags)),
+        [9, 99, 199, 255].map(|g| Some([g; 3]))
+    );
+    let rgba = four([
+        [10, 20, 30, 255],
+        [40, 50, 60, 0],
+        [70, 80, 90, 1],
+        [1, 2, 3, 255],
+    ]);
+    assert_eq!(
+        colours(file::<colortype::RGBA8>(32, &rgba, &tags)),
+        [
+            Some([10, 20, 30]),
+            None,
+            Some([70, 80, 90]),
+            Some([1, 2, 3])
+        ]
+    );
+}
+
+#[test]
+fn a_palette_picture_has_its_colours_and_no_data_is_transparent() {
+    let mut map = vec![0_u16; 768];
+    for (number, colour) in [[10, 20, 30], [40, 50, 60]].iter().enumerate() {
+        for (part, &value) in colour.iter().enumerate() {
+            map[part * 256 + number] = value << 8;
+        }
+    }
+    let tags = Tags {
+        map: Some(&map),
+        no_data: Some("7"),
+        ..Tags::default()
+    };
+    let mut bytes = file::<colortype::Gray8>(32, &four([[0], [1], [7], [0]]), &tags);
+    // The encoder writes no palette pictures: say it is one.
+    let entry = bytes
+        .windows(8)
+        .position(|w| w == [6, 1, 3, 0, 1, 0, 0, 0])
+        .unwrap();
+    bytes[entry + 8] = 3;
+    let first = Some([10, 20, 30]);
+    assert_eq!(colours(bytes), [first, Some([40, 50, 60]), None, first]);
+}
+
+#[test]
+fn each_system_places_a_position_at_its_pixel() {
+    let zone = Zone {
+        number: 10,
+        south: false,
+    };
+    let (easting, northing) = zone.forward(48.0, -123.0);
+    let across = 2.0 * PI * RADIUS;
+    let (u, v) = world(48.0, -123.0);
+    let utm: &[u16] = &[1, 1, 0, 2, 1024, 0, 1, 1, 3072, 0, 1, 32610];
+    let nad: &[u16] = &[1, 1, 0, 2, 1024, 0, 1, 1, 3072, 0, 1, 26910];
+    let mercator: &[u16] = &[1, 1, 0, 2, 1024, 0, 1, 1, 3072, 0, 1, 3857];
+    let cases = [
+        (GEOGRAPHIC, (-123.0, 48.0), 0.001),
+        (utm, (easting, northing), 100.0),
+        (nad, (easting, northing), 100.0),
+        (mercator, ((u - 0.5) * across, (0.5 - v) * across), 100.0),
+    ];
+    for (keys, corner, size) in cases {
+        let tags = Tags {
+            keys,
+            at: Some((corner, (size, size))),
+            ..Tags::default()
+        };
+        // The north-west pixel of 8 by 8 is another colour than the rest.
+        let mut data = vec![200; 64];
+        data[0] = 100;
+        let made = pyramid(file::<colortype::Gray8>(8, &data, &tags), "map").unwrap();
+        let bounds = made.0.bounds;
+        assert!((bounds.north - 48.0).abs() < 0.001, "{bounds:?}");
+        assert!((bounds.west + 123.0).abs() < 0.001, "{bounds:?}");
+        // Inside the first pixel, a quarter of the way from its corner; then the next one east.
+        let part = |of: f64| (bounds.east - bounds.west) / 8.0 * of;
+        let south = (bounds.north - bounds.south) / 32.0;
+        assert_eq!(
+            seen(&made, 48.0 - south, -123.0 + part(0.25)),
+            Some([100; 3]),
+            "{keys:?}"
+        );
+        assert_eq!(
+            seen(&made, 48.0 - south, -123.0 + part(1.5)),
+            Some([200; 3]),
+            "{keys:?}"
+        );
+    }
+}
+
+#[test]
+fn a_matrix_and_points_place_the_picture() {
+    let tie = [1.0, 2.0, 0.0, 10.0, 20.0, 0.0];
+    let scale = [2.0, 3.0, 0.0];
+    let from_tie = Affine::of(None, Some(&tie), Some(&scale)).unwrap();
+    assert_eq!(from_tie.at((1.0, 2.0)), (10.0, 20.0));
+    assert_eq!(from_tie.at((2.0, 3.0)), (12.0, 17.0));
+    let matrix = [
+        2.0, 0.5, 0.0, 8.0, 0.25, -3.0, 0.0, 26.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+    ];
+    let from_matrix = Affine::of(Some(&matrix), Some(&tie), Some(&scale)).unwrap();
+    assert_eq!(from_matrix, Affine([2.0, 0.5, 8.0, 0.25, -3.0, 26.0]));
+    let back = from_matrix
+        .inverse()
+        .unwrap()
+        .at(from_matrix.at((5.0, 7.0)));
+    assert!((back.0 - 5.0).abs() < 1e-9 && (back.1 - 7.0).abs() < 1e-9);
+    // Positions of pixel middles put the corner half a pixel north-west.
+    assert_eq!(from_tie.of_points().at((0.5, 0.5)), from_tie.at((0.0, 0.0)));
+    assert!(Affine([1.0, 1.0, 0.0, 1.0, 1.0, 0.0]).inverse().is_none());
+    assert!(Affine::of(None, Some(&tie), None).is_none());
+}
+
+fn why(bytes: Vec<u8>) -> String {
+    match pyramid(bytes, "map") {
+        Err(RasterFailure::Refused(why)) => why,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn what_cannot_be_read_or_placed_is_refused() {
+    let data = vec![1; 64];
+    let gray = |tags: &Tags<'_>| file::<colortype::Gray8>(8, &data, tags);
+    let other: &[u16] = &[1, 1, 0, 2, 1024, 0, 1, 1, 3072, 0, 1, 27700];
+    let tags = Tags {
+        keys: other,
+        ..Tags::default()
+    };
+    assert!(why(gray(&tags)).contains("EPSG:27700"));
+    let geographic: &[u16] = &[1, 1, 0, 2, 1024, 0, 1, 2, 2048, 0, 1, 4267];
+    let tags = Tags {
+        keys: geographic,
+        ..Tags::default()
+    };
+    assert!(why(gray(&tags)).contains("EPSG:4267"));
+    let tags = Tags {
+        at: None,
+        ..Tags::default()
+    };
+    assert!(why(gray(&tags)).contains("where it is"));
+    let tags = Tags {
+        at: Some(((0.0, 0.0), (0.0, 1.0))),
+        ..Tags::default()
+    };
+    assert!(why(gray(&tags)).contains("place"));
+    let mut plain = Cursor::new(Vec::new());
+    TiffEncoder::new(&mut plain)
+        .unwrap()
+        .write_image::<colortype::Gray8>(8, 8, &data)
+        .unwrap();
+    assert!(why(plain.into_inner()).contains("coordinates"));
+    let tags = Tags {
+        no_data: Some("1"),
+        ..Tags::default()
+    };
+    assert!(why(gray(&tags)).contains("nothing"));
+    let whole = gray(&Tags::default());
+    why(whole[..whole.len() / 2].to_vec());
+    why(b"II*\0\xff\xff\xff\xff".to_vec());
+    assert!(is_tiff(&whole) && !is_tiff(b"BSB/"));
+}
+
+/// The file was written by libtiff (through Pillow): JPEG, which holds colour as `YCbCr`.
+#[test]
+fn a_jpeg_picture_is_tiled_in_its_colours() {
+    let expected = [[200, 30, 30], [30, 160, 60], [40, 60, 190], [128, 128, 128]];
+    for bytes in [&include_bytes!("jpeg.tif")[..], include_bytes!("ycbcr.tif")] {
+        for (seen, expected) in colours(bytes.to_vec()).iter().zip(expected) {
+            let seen: [u8; 3] = seen.unwrap();
+            let near = |(&a, b): (&u8, u8)| a.abs_diff(b) <= 4;
+            assert!(seen.iter().zip(expected).all(near), "{seen:?} {expected:?}");
+        }
+    }
+}
+
+/// Criterion 5; the fuzz target tries far more. Every byte of a small file in turn is changed.
+#[test]
+fn a_damaged_file_does_not_panic() {
+    let whole = file::<colortype::Gray8>(8, &[1; 64], &Tags::default());
+    for at in 0..whole.len() {
+        for value in [0, 0x7f, 0xff] {
+            let mut bytes = whole.clone();
+            bytes[at] = value;
+            drop(pyramid(bytes, "map"));
+        }
+    }
+}

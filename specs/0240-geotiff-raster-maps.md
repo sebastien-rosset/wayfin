@@ -38,21 +38,23 @@ Those of SPEC-0237: a file of at most 512 MB, at most 40,000 pixels a side and 4
    a limit, **then** it is refused with why and the store is as before.
 5. **Given** any bytes, **then** reading them does not panic.
 
-Not implemented: #825
-
 ## Design
 
 No UI. New dependency `tiff` (ADR-0050).
 
 ## Budgets
 
-None in `goals/budgets.toml`. The implementation states compile time and peak memory for a picture of
-10,000 by 10,000 pixels.
+None in `goals/budgets.toml`. A UTM picture of 10,000 by 10,000 pixels (LZW, RGB, 5 m a pixel)
+compiles in 7 s with a peak of 364 MB into 34 MB of tiles (4-core x86-64 cloud machine, release
+build). Positions are interpolated over blocks of 16 tile pixels where that is within a tenth of a
+picture pixel; projecting every pixel took 72 s.
 
 ## Out of scope
 
 - Other coordinate systems and pictures of 16 bits or floating point (elevation data): a file of
   either is refused. An issue is filed for each when a crew needs one.
+- A palette picture in a BigTIFF file, and a picture stored plane by plane: refused, as GeoTIFF maps
+  are seldom written so.
 - More than the first picture of a file (overviews): the pyramid is made from the first.
 
 ## Decisions
