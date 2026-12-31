@@ -30,11 +30,17 @@ pub enum Request {
 
 /// `forecast download SOUTH WEST NORTH EAST [--wind] [--waves] [--hours N] [--step H]
 /// [--model gfs|ifs|aifs|arome|hrrr|icon-eu]`,
+/// `forecast request SOUTH WEST NORTH EAST [--wind] [--waves] [--hours N] [--step H] [--spacing D]
+/// [--model gfs|ifs]`,
 /// `forecast import FILE`, `forecast delete ID` or `forecast at LAT LON [TIME]`.
 pub fn request(arguments: &[OsString]) -> Option<Request> {
     let word = |at: usize| arguments.get(at).and_then(|a| a.to_str());
     if word(0)? == "download" {
-        return download(arguments.get(1..)?).map(Request::Download);
+        return wanted(arguments.get(1..)?, false).map(|(wanted, _)| Request::Download(wanted));
+    }
+    if word(0)? == "request" {
+        return wanted(arguments.get(1..)?, true)
+            .map(|(wanted, spacing)| Request::Email(wanted, spacing));
     }
     match (word(0)?, arguments.len()) {
         ("import", 2) => Some(Request::Import(arguments.get(1)?.into())),
@@ -55,19 +61,22 @@ pub fn request(arguments: &[OsString]) -> Option<Request> {
     }
 }
 
-/// What to download, with the defaults of SPEC-0221.
-fn download(arguments: &[OsString]) -> Option<Download> {
+/// What to download, with the defaults of SPEC-0221, or to ask for by email, with those of
+/// SPEC-0253 and the grid spacing.
+fn wanted(arguments: &[OsString], email: bool) -> Option<(Download, f64)> {
     let mut words = arguments.iter().map(|argument| argument.to_str());
     let mut degrees = || -> Option<f64> { words.next()??.parse().ok() };
     let (south, west, north, east) = (degrees()?, degrees()?, degrees()?, degrees()?);
     let (mut wind, mut waves, mut hours, mut step) = (false, false, None, None);
     let mut model = ForecastModel::Gfs;
+    let mut spacing = 1.0;
     while let Some(word) = words.next() {
         match word? {
             "--wind" => wind = true,
             "--waves" => waves = true,
             "--hours" => hours = Some(words.next()??.parse().ok()?),
             "--step" => step = Some(words.next()??.parse().ok()?),
+            "--spacing" if email => spacing = words.next()??.parse().ok()?,
             "--model" => {
                 model = match words.next()?? {
                     "gfs" => ForecastModel::Gfs,
@@ -88,6 +97,7 @@ fn download(arguments: &[OsString]) -> Option<Download> {
     // ECMWF's fields are global: fewer of them unless asked. AROME goes 51 hours, and every run of
     // HRRR 18.
     let (usual_hours, usual_step) = match model {
+        _ if email => (72, 6),
         ForecastModel::Gfs => (120, 3),
         ForecastModel::Ifs | ForecastModel::Aifs => (120, 6),
         ForecastModel::Arome => (48, 3),
@@ -95,7 +105,7 @@ fn download(arguments: &[OsString]) -> Option<Download> {
         ForecastModel::IconEu => (48, 3),
     };
     let (hours, step) = (hours.unwrap_or(usual_hours), step.unwrap_or(usual_step));
-    Some(Download {
+    let download = Download {
         model,
         area: Area {
             south,
@@ -107,7 +117,8 @@ fn download(arguments: &[OsString]) -> Option<Download> {
         waves,
         hours,
         step,
-    })
+    };
+    Some((download, spacing))
 }
 
 pub fn run(data: &Path, request: &Request) -> Result<(), String> {
@@ -148,7 +159,14 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
                 done.added, done.replaced, done.unchanged, done.skipped
             )
         }
-        Request::Email(..) => return Err("not yet".to_owned()),
+        Request::Email(wanted, spacing) => {
+            let email = forecasts.email_request(wanted, *spacing).map_err(failed)?;
+            writeln!(
+                out,
+                "to: {}\n{}\nreply of about {} bytes",
+                email.to, email.body, email.estimated_bytes
+            )
+        }
         Request::Download(request) => {
             let done = forecasts
                 .download(request, &mut |done, total| {
