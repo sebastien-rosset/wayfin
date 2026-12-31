@@ -18,6 +18,11 @@ The manifest `third-party-data/sources.json` describes every source. There are t
     python3 tools/fetch_third_party_data.py update ID --ref REF  # move a git source to REF
     python3 tools/fetch_third_party_data.py snapshot [id ...]    # refresh snapshot folders
     python3 tools/fetch_third_party_data.py snapshot --dry-run   # download to a temp dir, report only
+    python3 tools/fetch_third_party_data.py refresh [id ...]     # take what upstream changed
+
+`refresh` is what the scheduled workflow runs: it redoes snapshots and moves git sources that follow
+a branch, and writes only where the kept files differ. A source pinned to a release is not moved,
+because code names its folder; a newer release is reported as `newer release: ...`.
 
 A snapshot entry may have `select`: {"catalogue": URL of an ISO 19115 ENC product catalogue,
 "bboxes": {"name": [west, south, east, north]}, "max_bytes": N, "without_cells_of": folder}. Every cell whose bounding box
@@ -32,6 +37,7 @@ import hashlib
 import io
 import json
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -355,6 +361,81 @@ def command_snapshot(args) -> int:
     return 0
 
 
+def content_hash(folder: pathlib.Path) -> str:
+    """`tree_hash` without FETCHED.json, whose time differs at every download."""
+    with tempfile.TemporaryDirectory() as tmp:
+        copy = pathlib.Path(tmp) / "copy"
+        shutil.copytree(folder, copy, ignore=shutil.ignore_patterns("FETCHED.json"))
+        return tree_hash(copy)
+
+
+def is_branch(url: str, ref: str) -> bool:
+    return bool(git("ls-remote", url, f"refs/heads/{ref}"))
+
+
+def pinned_release(entry: dict) -> tuple | None:
+    """(repository URL, tag) of a source pinned to a release, or None."""
+    if entry["kind"] == "git":
+        return (entry["url"], entry["ref"]) if not is_branch(entry["url"], entry["ref"]) else None
+    for spec in entry.get("files", []):
+        found = re.match(r"https://raw\.githubusercontent\.com/([^/]+/[^/]+)/(v[0-9.]+)/", spec["url"])
+        if found:
+            return (f"https://github.com/{found[1]}.git", found[2])
+    return None
+
+
+def newer_release(url: str, tag: str) -> str | None:
+    """The highest `vN.N.N` tag of a repository, if it is above `tag`."""
+    def number(name: str) -> tuple:
+        return tuple(int(part) for part in name[1:].split("."))
+
+    if not re.fullmatch(r"v\d+(\.\d+)*", tag):
+        return None
+    out = git("ls-remote", "--tags", "--refs", url)
+    names = [line.rsplit("/", 1)[-1] for line in out.splitlines()]
+    best = max((n for n in names if re.fullmatch(r"v\d+(\.\d+)*", n)), key=number, default=tag)
+    return best if number(best) > number(tag) else None
+
+
+def refresh_entry(entry: dict, root: pathlib.Path) -> bool:
+    """Take what upstream changed into the folder and the entry. False if the kept files are the same."""
+    commit = None
+    if entry["kind"] == "git":
+        if not is_branch(entry["url"], entry["ref"]):
+            return False
+        commit = resolve_ref(entry["url"], entry["ref"])
+        if commit == entry["commit"]:
+            return False
+    elif not is_snapshot(entry):
+        return False
+    dest = root / entry["dest"]
+    with tempfile.TemporaryDirectory() as tmp:
+        fresh = pathlib.Path(tmp) / "fresh"
+        fetch_entry(entry, root=root, commit=commit, dest=fresh)
+        if dest.is_dir() and content_hash(fresh) == content_hash(dest):
+            return False
+        replace_folder(fresh, dest)
+    entry["tree_sha256"] = tree_hash(dest)
+    if commit:
+        entry["commit"] = commit
+    else:
+        entry["snapshot_utc"] = now_utc()
+    return True
+
+
+def command_refresh(args) -> int:
+    sources = load_manifest()
+    for entry in selected(sources, args.ids, lambda e: True):
+        if refresh_entry(entry, ROOT):
+            save_manifest(sources)
+            print(f"changed: {entry['id']}")
+        release = pinned_release(entry)
+        newer = newer_release(*release) if release else None
+        if newer:
+            print(f"newer release: {entry['id']} is at {release[1]}, {newer} is out")
+    return 0
+
+
 def command_update(args) -> int:
     sources = load_manifest()
     entry = next((e for e in sources if e["id"] == args.id), None)
@@ -380,6 +461,9 @@ def main(argv: list | None = None) -> int:
     snap.add_argument("ids", nargs="*")
     snap.add_argument("--dry-run", action="store_true", help="download to a temporary folder and report")
     snap.set_defaults(run=command_snapshot)
+    refresh = sub.add_parser("refresh")
+    refresh.add_argument("ids", nargs="*")
+    refresh.set_defaults(run=command_refresh)
     update = sub.add_parser("update")
     update.add_argument("id")
     update.add_argument("--ref", required=True)

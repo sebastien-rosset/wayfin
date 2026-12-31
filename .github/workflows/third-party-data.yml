@@ -1,9 +1,14 @@
 name: Third-party data
 
-# Checks the committed third-party data against third-party-data/sources.json, and makes the NOAA
-# snapshots. GitHub runners reach NOAA, so the snapshot is made here: run this workflow by hand
-# ("Run workflow") and it pushes a branch with the new files for review. NOAA's terms are summarised in
-# third-party-data/noaa/README.md.
+# Checks the committed third-party data against third-party-data/sources.json, and keeps it current.
+# Monthly, and by hand ("Run workflow"), it takes what upstream changed (NOAA snapshots, and git
+# sources that follow a branch) and keeps one pull request on the branch `third-party-data-refresh`,
+# which a later run replaces. For a source pinned to a release it opens an issue instead, because
+# code names its folder. GitHub runners reach NOAA, so the snapshot is made here. NOAA's terms are
+# summarised in third-party-data/noaa/README.md.
+#
+# It needs "Allow GitHub Actions to create and approve pull requests" (Settings, Actions, General).
+# GitHub holds the checks of a pull request a workflow opened until someone approves them.
 
 on:
   pull_request:
@@ -12,10 +17,13 @@ on:
       - "third-party-data/**"
       - ".github/workflows/third-party-data.yml"
       - "mise.toml"
+  # Monthly, not more often: every new chart edition stays in the git history.
+  schedule:
+    - cron: "23 5 1 * *"
   workflow_dispatch:
     inputs:
       ids:
-        description: "Snapshot ids, space separated (empty means all)"
+        description: "Source ids, space separated (empty means all)"
         required: false
         default: ""
 
@@ -48,27 +56,65 @@ jobs:
           mise run -q data:snapshot-dry-run | tee dry-run.txt
           { echo '## Snapshot dry run'; echo '```'; cat dry-run.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
-  # By hand: download, select, and push a branch to review. Open the pull request from that branch.
-  snapshot:
-    if: github.event_name == 'workflow_dispatch'
+  refresh:
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     permissions:
       contents: write
+      issues: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BRANCH: third-party-data-refresh
     steps:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
         with:
           version: 2026.12.14
-      - name: Snapshot
-        run: mise run data:snapshot ${{ inputs.ids }}
-      - name: Push a branch with the result
+      - name: Take what upstream changed
+        env:
+          IDS: ${{ inputs.ids }}
         run: |
-          branch="snapshot/third-party-data-$(date -u +%Y%m%d-%H%M%S)"
+          set -o pipefail
+          mise run -q data:refresh $IDS | tee "$RUNNER_TEMP/report.txt"
+      - name: Committed folders match the manifest
+        run: mise run data:verify
+      - name: Open or update the pull request
+        run: |
+          if [ -z "$(git status --porcelain -- third-party-data)" ]; then
+            echo "The data is current." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -b "$branch"
+          git checkout -b "$BRANCH"
           git add third-party-data
-          git commit -s -m "Third-party data snapshot $(date -u +%Y-%m-%d)" -m "Made by the third-party-data workflow. See FETCHED.json in each folder for editions and hashes."
-          git push origin "$branch"
-          echo "Pushed branch $branch. Open a pull request from it." >> "$GITHUB_STEP_SUMMARY"
+          git commit -s -m "Third-party data: what upstream changed" -m "Made by the third-party-data workflow. See sources.json and each FETCHED.json."
+          git push --force origin "$BRANCH"
+          {
+            echo "Charter job: None"
+            echo "Spec: none, third-party data"
+            echo "Issues: none"
+            echo
+            echo "Made by the third-party-data workflow. The editions and dates in the folders' READMEs are not updated by it."
+            echo
+            sed -n 's/^changed: /- /p' "$RUNNER_TEMP/report.txt"
+          } > "$RUNNER_TEMP/body.md"
+          if [ -n "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')" ]; then
+            gh pr edit "$BRANCH" --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh pr create --head "$BRANCH" --base main --label dependencies \
+              --title "Third-party data: what upstream changed" --body-file "$RUNNER_TEMP/body.md"
+          fi
+      - name: An issue for each newer release
+        run: |
+          gh issue list --state all --label deferred --limit 1000 --json title --jq '.[].title' > "$RUNNER_TEMP/titles.txt"
+          sed -n 's/^newer release: //p' "$RUNNER_TEMP/report.txt" | while read -r line; do
+            title="Third-party data: $line"
+            if ! grep -qxF "$title" "$RUNNER_TEMP/titles.txt"; then
+              gh issue create --label deferred --title "$title" --body "Found by the third-party-data workflow. Code names the folder of this source, so it is moved by hand: third-party-data/sources.json, the folder, its README and whatever names it.
+
+          Done when: the source is at that release or a later one, or the reason for staying is recorded here."
+            fi
+          done
