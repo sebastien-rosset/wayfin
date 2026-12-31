@@ -84,6 +84,10 @@ pub const TICK: Duration = Duration::from_millis(50);
 /// Events that may wait for the engine; more lines than this are dropped and counted.
 const QUEUE: usize = 1024;
 
+/// How long a connection may take to open for the first time before what cannot be handed to it
+/// counts as lost (SPEC-0145, criterion 13).
+const OPENING_PATIENCE: Duration = Duration::from_secs(1);
+
 /// The longest a closing UDP connection is waited for: its reads time out ten times as often.
 const UDP_CLOSE: Duration = Duration::from_secs(1);
 
@@ -1563,6 +1567,8 @@ struct Running {
     // Dropped in this order: the threads stop, then the server closes.
     handles: Vec<Handle>,
     server: Option<TcpServer>,
+    /// When it was opened.
+    since: Monotonic,
 }
 
 /// Whether a change from one to the other needs the connection to be opened anew.
@@ -1756,6 +1762,7 @@ impl Inputs {
             ids: Vec::new(),
             handles: Vec::new(),
             server,
+            since: self.now(),
         };
         let mut places = running.server.as_ref().map(TcpServer::places);
         let mut places = places.take().into_iter().flatten();
@@ -2354,6 +2361,23 @@ impl Inputs {
             .find(|running| running.ids.contains(&connection))
     }
 
+    /// Whether the connection is still being opened for the first time, and not for too long: it
+    /// has neither connected nor failed. A server is open as soon as it listens: with no client,
+    /// what is due is lost.
+    fn opening(&self, connection: ConnectionId, now: Monotonic) -> bool {
+        self.running_of(connection).is_some_and(|running| {
+            running.server.is_none()
+                && now.since(running.since) < OPENING_PATIENCE
+                && running.ids.iter().all(|&id| {
+                    let status = self.pipeline.statuses.get(usize::from(id));
+                    status.is_some_and(|status| {
+                        status.down.is_none()
+                            && matches!(status.state, None | Some(State::Connecting))
+                    })
+                })
+        })
+    }
+
     /// The sentences that a connection took and could not write.
     fn output_failures(&self, connection: Option<ConnectionId>) -> u64 {
         let running = connection.and_then(|id| self.running_of(id));
@@ -2411,6 +2435,10 @@ impl Inputs {
             let taken = self
                 .running_of(ready.connection)
                 .is_some_and(|running| send_to_all(&running.handles, ready.outgoing).is_ok());
+            // What is due again is sent once it is open.
+            if !taken && self.opening(ready.connection, now) {
+                continue;
+            }
             if !taken && alerted.contains(&ready.connection) {
                 alert_unsent = true;
             }

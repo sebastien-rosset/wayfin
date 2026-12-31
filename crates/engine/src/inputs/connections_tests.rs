@@ -15,6 +15,8 @@ use ingest::nmea0183::checksum;
 use transport::tcp::server::parse_allowlist;
 use transport::{Reason, State};
 
+mod tests;
+
 const RMC: &str = "GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W";
 
 fn line(body: &str) -> Vec<u8> {
