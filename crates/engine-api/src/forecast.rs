@@ -28,6 +28,15 @@ pub struct ModelRun {
     pub member: Option<u8>,
 }
 
+impl ModelRun {
+    /// What must be said of whose data this is, where the licence asks for it.
+    #[must_use]
+    pub fn attribution(self) -> Option<&'static str> {
+        // Centre 98 is ECMWF, whose open data is CC BY 4.0.
+        (self.centre == 98).then_some("Contains ECMWF open data (www.ecmwf.int), CC BY 4.0")
+    }
+}
+
 /// What a value is of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Measure {
@@ -155,6 +164,8 @@ pub struct Imported {
 /// What to download (SPEC-0221).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Download {
+    /// Whose forecast.
+    pub model: ForecastModel,
     /// The area wanted.
     pub area: Area,
     /// Wind, gust and pressure.
@@ -165,6 +176,18 @@ pub struct Download {
     pub hours: u32,
     /// Hours between forecast times.
     pub step: u32,
+}
+
+/// Whose forecast to download (SPEC-0221, SPEC-0222).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ForecastModel {
+    /// NOAA's GFS and GFS-Wave.
+    #[default]
+    Gfs,
+    /// ECMWF's IFS.
+    Ifs,
+    /// ECMWF's machine-learned AIFS.
+    Aifs,
 }
 
 /// A part of a download: one model.

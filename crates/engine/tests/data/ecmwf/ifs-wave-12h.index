@@ -1,0 +1,6 @@
+{"date": "20261230", "time": "1200", "expver": "0001", "class": "od", "type": "fc", "stream": "wave", "step": "12", "levtype": "sfc", "domain": "g", "param": "wmb", "_offset": 0, "_length": 8}
+{"date": "20261230", "time": "1200", "expver": "0001", "class": "od", "type": "fc", "stream": "wave", "step": "12", "levtype": "sfc", "domain": "g", "param": "mp2", "_offset": 8, "_length": 8}
+{"date": "20261230", "time": "1200", "expver": "0001", "class": "od", "type": "fc", "stream": "wave", "step": "12", "levtype": "sfc", "domain": "g", "param": "swh", "_offset": 16, "_length": 1029}
+{"date": "20261230", "time": "1200", "expver": "0001", "class": "od", "type": "fc", "stream": "wave", "step": "12", "levtype": "sfc", "domain": "g", "param": "mwd", "_offset": 1045, "_length": 1029}
+{"date": "20261230", "time": "1200", "expver": "0001", "class": "od", "type": "fc", "stream": "wave", "step": "12", "levtype": "sfc", "domain": "g", "param": "pp1d", "_offset": 2074, "_length": 1029}
+{"date": "20261230", "time": "1200", "expver": "0001", "class": "od", "type": "fc", "stream": "wave", "step": "12", "levtype": "sfc", "domain": "g", "param": "mwp", "_offset": 3103, "_length": 1029}

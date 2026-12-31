@@ -4,14 +4,17 @@ use std::path::Path;
 
 use database::forecast::{Field, Forecasts as Store};
 use engine_api::{
-    DatasetId, DatasetSummary, Download, Downloaded, ForecastChange, ForecastError, ForecastRead,
-    ForecastSample, Imported, Measure, ModelRun, Position,
+    Area, DatasetId, DatasetSummary, Download, Downloaded, ForecastChange, ForecastError,
+    ForecastRead, ForecastSample, Imported, Measure, ModelRun, Position,
 };
 use envstore::grid::Grid;
 use envstore::sample::Component;
-use ingest::grib::{self, Quantity};
+use ingest::grib::{self, Quantity, Statistic};
 
+pub(crate) mod ecmwf;
 mod nomads;
+#[cfg(test)]
+mod testing;
 
 #[derive(Debug)]
 pub(crate) struct Forecasts {
@@ -40,18 +43,7 @@ impl ForecastRead for Forecasts {
 
 impl ForecastChange for Forecasts {
     fn import(&mut self, grib: &[u8]) -> Result<Imported, ForecastError> {
-        let file = grib::read(grib).map_err(refused)?;
-        let skipped = file.skipped().iter().map(|(_, count)| count).sum();
-        let mut fields = file.fields().peekable();
-        if fields.peek().is_none() {
-            return Err(ForecastError::Refused(
-                "it has nothing that is read".to_owned(),
-            ));
-        }
-        // Decoded one at a time, inside the one change.
-        let fields = fields.map(|field| field.map(stored).map_err(refused));
-        let done = self.store.add(fields)?;
-        Ok(Imported { skipped, ..done })
+        self.import_area(grib, None)
     }
 
     fn download(
@@ -65,6 +57,62 @@ impl ForecastChange for Forecasts {
     fn delete(&mut self, id: DatasetId) -> Result<(), ForecastError> {
         self.store.delete(id)
     }
+}
+
+impl Forecasts {
+    /// Imports a file, or of each of its fields only the part around an area.
+    pub(crate) fn import_area(
+        &mut self,
+        grib: &[u8],
+        area: Option<Area>,
+    ) -> Result<Imported, ForecastError> {
+        let file = grib::read(grib).map_err(refused)?;
+        let skipped: usize = file.skipped().iter().map(|(_, count)| count).sum();
+        let mut fields = file.fields().peekable();
+        if fields.peek().is_none() {
+            return Err(ForecastError::Refused(
+                "it has nothing that is read".to_owned(),
+            ));
+        }
+        // Decoded one at a time, inside the one change.
+        // A maximum over no time is no maximum: ECMWF writes a gust of 0 for hour 0.
+        let mut empty = 0;
+        let fields = fields.filter(|field| {
+            let none = matches!(field, Ok(field) if field.interval_start == Some(field.valid)
+                && field.statistic == Some(Statistic::Maximum));
+            empty += usize::from(none);
+            !none
+        });
+        let fields = fields.map(|field| {
+            let field = field.map(stored).map_err(refused)?;
+            match area {
+                Some(area) => cut(field, area),
+                None => Ok(field),
+            }
+        });
+        let done = self.store.add(fields)?;
+        Ok(Imported {
+            skipped: skipped + empty,
+            ..done
+        })
+    }
+}
+
+/// The part of a field around an area.
+fn cut(field: Field, area: Area) -> Result<Field, ForecastError> {
+    let (grid, values) = field
+        .grid
+        .crop(
+            &field.values,
+            (area.south, area.north),
+            (area.west, area.east),
+        )
+        .ok_or_else(|| ForecastError::Refused("it does not reach the area".to_owned()))?;
+    Ok(Field {
+        grid,
+        values,
+        ..field
+    })
 }
 
 fn refused(why: grib::Refusal) -> ForecastError {
