@@ -3,7 +3,7 @@
 - **Charter job:** Navigate
 - **Owner:** product owner
 - **Decision records:** ADR-0011, ADR-0052
-- **Issues:** #1175 (part of #712)
+- **Issues:** part of #1175 (part of #712)
 
 ## User story
 
@@ -37,4 +37,7 @@ None of `goals/budgets.toml` applies.
 
 ## Out of scope
 
+- Marking where the picture is at a larger scale than the chart was made for, and choosing cells
+  by the scale of the picture: at a small scale, detail below its scale minimum is missing from a
+  finer cell and the coarser cell's is not shown in its place. #1175.
 - Choosing the cells of an area without being told their names, and tiles: #1176.
