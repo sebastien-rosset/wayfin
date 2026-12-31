@@ -220,3 +220,20 @@ fn a_symbol_has_its_size_in_millimetres() {
     let high = (0..100).filter(|&y| dark(50, y)).count() as f64;
     assert!((high - 2.0 * pixels).abs() <= 1.0, "{high}");
 }
+
+/// SPEC-0275: the scale is that of the middle latitude, at 96 pixels an inch.
+#[test]
+fn the_scale_of_a_picture_is_that_of_its_middle() {
+    // Ten pixels a degree: 11,131.949 m a pixel at the equator, and a pixel of 0.264583 mm.
+    let equator = Frame {
+        top: 5.0,
+        ..frame()
+    };
+    assert!((equator.denominator() - 42_073_350.0).abs() < 100.0);
+    // The Mercator northing of 60 degrees north, where a degree of longitude is half as long.
+    let north = Frame {
+        top: 60_f64.to_radians().tan().asinh().to_degrees() + 5.0,
+        ..frame()
+    };
+    assert!((north.denominator() - 21_036_675.0).abs() < 100.0);
+}
