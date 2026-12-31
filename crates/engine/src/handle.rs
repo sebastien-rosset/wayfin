@@ -47,7 +47,7 @@ use crate::magnetic;
 use crate::recording::{self, Recorder};
 use crate::track_log::Pace;
 use crate::values::{self, Offset, Spans, ValuesLog};
-use crate::watches::Watches;
+use crate::watches::{self, Watches};
 use database::alerts::{Entry, Saved as SavedAlerts};
 
 /// How often the documents are read.
@@ -160,17 +160,22 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         lock(&problems).said.push(Event::Problem(problem));
     })
     .map_err(|error| format!("the engine could not start: {error}"))?;
-    let watches = if crate::watches::asked(&saved) {
+    let asked_of_watches = crate::watches::asked(&saved);
+    let (watches, feed) = if asked_of_watches.receive || asked_of_watches.send {
         let heard = Arc::clone(&shared);
-        Watches::start(data, move |event| lock(&heard).said.push(event))
-            .map_err(|why| {
+        match Watches::start(data, asked_of_watches, move |event| {
+            lock(&heard).said.push(event);
+        }) {
+            Ok((watches, feed)) => (Some(watches), feed),
+            Err(why) => {
                 lock(&shared)
                     .said
-                    .push(Event::Problem(format!("watch reports: {why}")));
-            })
-            .ok()
+                    .push(Event::Problem(format!("watch link: {why}")));
+                (None, None)
+            }
+        }
     } else {
-        None
+        (None, None)
     };
     let stop = Arc::new(AtomicBool::new(false));
     let mut running = Running {
@@ -194,6 +199,7 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         dated: Dated::No,
         magnetic: magnetic.clone(),
         in_force,
+        feed: feed.map(|to| (to, Instant::now())),
     };
     running.publish(Said::default());
     let stopped = Arc::clone(&stop);
@@ -783,6 +789,8 @@ struct Running {
     magnetic: magnetic::Store,
     /// The magnetic models that the inputs have.
     in_force: Arc<magnetic::InForce>,
+    /// Where the watch link takes the values, and when they were last given.
+    feed: Option<(SyncSender<Vec<Vec<u8>>>, Instant)>,
 }
 
 /// How far the correction of this run's times is (SPEC-0156).
@@ -816,6 +824,7 @@ impl Running {
             }
             self.log_track(&mut said);
             self.publish(said);
+            self.feed_watches();
             answers.into_iter().for_each(|give| give());
         }
         // The clock as it is when the engine stops.
@@ -870,6 +879,24 @@ impl Running {
                 Status::NotSaving(why) => Some(why),
             });
             self.alert_status = Some(status);
+        }
+    }
+
+    /// Once a second, gives the watch link the values as they are now (SPEC-0234).
+    fn feed_watches(&mut self) {
+        if !matches!(&self.feed, Some((_, last)) if last.elapsed() >= watches::FEED_EVERY) {
+            return;
+        }
+        let end = self.course_arrivals(None).ok().and_then(|arrivals| {
+            let last = arrivals.points.last()?;
+            last.distance.zip(last.seconds)
+        });
+        let view = View::new(self.inputs.pipeline().cell().load(), self.inputs.now())
+            .with_course(self.inputs.course().1);
+        if let Some((to, last)) = &mut self.feed {
+            // A link that is behind misses a second.
+            let _ = to.try_send(watches::feed(&view, end, self.inputs.is_replaying()));
+            *last = Instant::now();
         }
     }
 

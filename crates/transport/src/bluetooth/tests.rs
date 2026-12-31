@@ -12,8 +12,8 @@ fn what_is_notified_is_handed_to_the_radio() {
         notify,
         _stop: radio::Stop::default(),
     };
-    peripheral.notify(vec![5, 1, 0]);
+    peripheral.notify(3, vec![5, 1, 0]);
     // The radio is behind: the newer value is lost, and nothing waits.
-    peripheral.notify(vec![5, 2, 0]);
-    assert_eq!(values.try_iter().collect::<Vec<_>>(), [vec![5, 1, 0]]);
+    peripheral.notify(3, vec![5, 2, 0]);
+    assert_eq!(values.try_iter().collect::<Vec<_>>(), [(3, vec![5, 1, 0])]);
 }
