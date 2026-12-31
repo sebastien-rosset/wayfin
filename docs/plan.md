@@ -176,7 +176,7 @@ Charts are compiled once, when added, into a store built for the GPU. The runtim
 
 ### Compile step (chart compiler)
 
-1. **Ingest.** Read S-57 (ISO 8211) and S-101 cells, S-63 after permit decryption, BSB/KAP through GDAL, and MBTiles or GeoTIFF. Apply update files (.001, .002 and so on) during ingest.
+1. **Ingest.** Read S-57 (ISO 8211) and S-101 cells, S-63 after permit decryption, BSB/KAP (ADR-0049), and MBTiles or GeoTIFF. Apply update files (.001, .002 and so on) during ingest.
 2. **Normalise.** Map S-57 and S-101 features into one internal feature model that keeps every attribute portrayal needs: DRVAL1/2, VALSOU, VALDCO, QUAPOS, SCAMIN, light sectors and so on.
 3. **Tile.** Cut features into a tile pyramid. Geometry stays in WGS84 lon/lat, quantised per tile. Areas are triangulated (earcut or lyon); lines keep their cumulative length for dash patterns.
 4. **Index.** Build R\*-trees for picking, route checks and look-ahead. Record per cell its coverage (M\_COVR), compilation scale and the list of available depth contours.
