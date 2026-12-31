@@ -1,4 +1,4 @@
-# SPEC-0238: Adding an MBTiles raster map and reading its tiles
+# SPEC-0239: Adding an MBTiles raster map and reading its tiles
 
 - **Charter job:** Navigate
 - **Owner:** product owner
