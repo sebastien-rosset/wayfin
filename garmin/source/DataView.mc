@@ -67,7 +67,7 @@ class DataView extends WatchUi.View {
         }
         var connected = mLink.state().equals("connected");
         // A trend keeps its points after the values are gone, so it stays marked.
-        if (mData.replayed(now) || (page["k"] as Number == KIND_TREND && mTrends.replayed())) {
+        if (mData.replayed(now) || ((page["k"] as Number) == KIND_TREND && mTrends.replayed())) {
             replayMark(dc, connected ? "REPLAY" : "REPLAY, " + mLink.state());
         } else if (!connected) {
             text(dc, 500, 60, Graphics.FONT_XTINY, mLink.state(), Graphics.COLOR_YELLOW);
