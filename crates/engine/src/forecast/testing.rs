@@ -13,7 +13,7 @@ use super::Forecasts;
 use super::nomads::Source;
 
 /// What the server does with a request.
-pub(super) enum Answer {
+pub(crate) enum Answer {
     Body(u16, Vec<u8>),
     /// Says it has this many bytes, sends the others, and closes.
     CutOff(usize, Vec<u8>),
@@ -22,12 +22,12 @@ pub(super) enum Answer {
 }
 
 /// The requests in the order they came: when, the path, and the bytes asked for if not all.
-pub(super) type Asked = Arc<Mutex<Vec<(Instant, String, Option<(usize, usize)>)>>>;
+pub(crate) type Asked = Arc<Mutex<Vec<(Instant, String, Option<(usize, usize)>)>>>;
 
-/// A server that answers as `answer` says from a path and the first and last byte asked for.
-pub(super) fn serve_ranges(
+/// The same server for another source: the address it answers at.
+pub(crate) fn serve_at(
     answer: impl Fn(&str, Option<(usize, usize)>) -> Answer + Send + 'static,
-) -> (Source, Asked) {
+) -> (String, Asked) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     let address = listener.local_addr().expect("address");
     let asked: Asked = Arc::default();
@@ -66,7 +66,14 @@ pub(super) fn serve_ranges(
                 .and_then(|()| stream.write_all(&body));
         }
     });
-    let base = format!("http://{address}");
+    (format!("http://{address}"), asked)
+}
+
+/// A server that answers as `answer` says from a path and the first and last byte asked for.
+pub(super) fn serve_ranges(
+    answer: impl Fn(&str, Option<(usize, usize)>) -> Answer + Send + 'static,
+) -> (Source, Asked) {
+    let (base, asked) = serve_at(answer);
     let source = Source {
         address: base.clone(),
         ecmwf: base.clone(),

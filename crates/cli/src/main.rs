@@ -5,6 +5,7 @@ mod describe;
 mod forecast;
 mod library;
 mod report;
+mod tide;
 mod time;
 mod typed;
 mod values;
@@ -43,6 +44,9 @@ commands: waypoints | routes | tracks | import FILE | delete ID
           [--model gfs|ifs|aifs|arome|hrrr|icon-eu]
           forecast request SOUTH WEST NORTH EAST [--wind] [--waves] [--hours N] [--step H]
           [--spacing D] [--model gfs|ifs]  (the email to send to Saildocs for a forecast)
+          tide download SOUTH WEST NORTH EAST [--source noaa|openwaters]  (stations there)
+          tide import FILE [SOUTH WEST NORTH EAST]  (an Open Waters database file)
+          tide stations [SOUTH WEST NORTH EAST] | tide at ID [TIME] [--hours N] [--step MINUTES]
           replay FILE [--speed N]  (a recorded log beside the boat; nothing is saved, and only
           watches are sent to, marked as replayed, when the boat sends to them)
           describe [KIND [NAME]] | describe find WORD
@@ -77,6 +81,7 @@ fn main() -> ExitCode {
                 Command::Time(request) => time::run(&data, request),
                 Command::Magnetic(request) => variation::run_model(&data, request),
                 Command::Forecast(request) => forecast::run(&data, request),
+                Command::Tide(request) => tide::run(&data, request),
                 command => library::run(&data, command),
             };
             return match done {

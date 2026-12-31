@@ -1,0 +1,19 @@
+{
+ "count": 2,
+ "stations": [
+  {
+   "id": "9414290",
+   "name": "San Francisco",
+   "lat": 37.806305,
+   "lng": -122.46589,
+   "tidal": true
+  },
+  {
+   "id": "9447130",
+   "name": "Seattle",
+   "lat": 47.60264,
+   "lng": -122.3393,
+   "tidal": true
+  }
+ ]
+}

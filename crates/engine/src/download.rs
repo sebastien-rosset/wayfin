@@ -142,6 +142,37 @@ fn unanswered(error: ureq::Error) -> Failed {
     }
 }
 
+/// The bytes of a large file, within a time of its own; `go_on` is asked as they come, and
+/// stops them.
+pub(crate) fn get_while(
+    agent: &ureq::Agent,
+    address: &str,
+    most: u64,
+    within: Duration,
+    go_on: &mut dyn FnMut() -> bool,
+) -> Result<Vec<u8>, Failed> {
+    let request = agent
+        .get(address)
+        .config()
+        .timeout_global(Some(within))
+        .build();
+    let mut response = request.call().map_err(unanswered)?;
+    let mut body = response.body_mut().with_config().limit(most).reader();
+    let mut bytes = Vec::new();
+    let mut part = vec![0; 64 << 10];
+    loop {
+        let read = std::io::Read::read(&mut body, &mut part)
+            .map_err(|error| Failed::CutOff(error.to_string()))?;
+        if read == 0 {
+            return Ok(bytes);
+        }
+        bytes.extend_from_slice(&part[..read]);
+        if !go_on() {
+            return Err(Failed::Stopped);
+        }
+    }
+}
+
 /// The bytes at an address, at most `most` of them.
 pub(crate) fn fetch(address: &str, https_only: bool, most: u64) -> Result<Vec<u8>, String> {
     get(&agent(https_only), address, most).map_err(|error| error.to_string())

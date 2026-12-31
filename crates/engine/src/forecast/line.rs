@@ -8,7 +8,7 @@ use crate::download::{self, Failed};
 /// How long before the second and the third try, in pauses.
 const WAITS: [u32; 2] = [2, 8];
 
-pub(super) struct Line<'a> {
+pub(crate) struct Line<'a> {
     agent: ureq::Agent,
     pause: Duration,
     /// Answers done and to come, as the caller is told.
@@ -45,7 +45,8 @@ impl<'a> Line<'a> {
     pub fn told(&mut self, answered: usize) {
         self.done += answered;
         // The last answer leaves nothing to stop.
-        if !(self.progress)(self.done, self.total) && self.done < self.total {
+        let more = self.done < self.total || self.total == 0;
+        if !(self.progress)(self.done, self.total) && more {
             self.stopped = true;
         }
     }
@@ -74,6 +75,25 @@ impl<'a> Line<'a> {
     /// As [`download::get_start`].
     pub fn get_start(&mut self, address: &str, offset: u64, most: u64) -> Result<Vec<u8>, Failed> {
         self.ask(|agent| download::get_start(agent, address, offset, most))
+    }
+
+    /// A large file, as [`download::get_while`]: the caller is heard while it comes, at most
+    /// once for each part.
+    pub fn get_large(
+        &mut self,
+        address: &str,
+        most: u64,
+        within: Duration,
+    ) -> Result<Vec<u8>, Failed> {
+        let (done, total) = (self.done, self.total);
+        let progress = &mut self.progress;
+        let mut stopped = false;
+        let answer = download::get_while(&self.agent, address, most, within, &mut || {
+            stopped = !progress(done, total);
+            !stopped
+        });
+        self.stopped |= stopped;
+        answer
     }
 
     fn ask(
@@ -118,6 +138,6 @@ impl<'a> Line<'a> {
 
 // The requests are spaced out, as the servers ask of their clients.
 #[allow(clippy::disallowed_methods)]
-pub(super) fn pause(length: Duration) {
+pub(crate) fn pause(length: Duration) {
     std::thread::sleep(length);
 }

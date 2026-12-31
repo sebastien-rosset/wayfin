@@ -1,0 +1,140 @@
+//! Tides: the stations of a data directory and what they predict (SPEC-0256). SI units, angles in
+//! radians, times in milliseconds since 1970 UTC.
+
+use std::fmt;
+
+use crate::{Area, Position};
+
+/// What a station is of.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum TideKind {
+    /// The height of the water above the station's datum, m.
+    Height,
+    /// The speed of the stream along its flood axis, m/s: positive floods, negative ebbs.
+    Stream {
+        /// The direction the flood sets towards, from true north.
+        flood: f64,
+        /// How deep the values are, m, where it is known.
+        depth: Option<f64>,
+    },
+}
+
+/// A station that has constants of its own.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TideStation {
+    /// NOAA's id of it.
+    pub id: String,
+    /// NOAA's name of it.
+    pub name: String,
+    /// Where it is.
+    pub position: Position,
+    /// What it is of.
+    pub kind: TideKind,
+    /// The datum its heights are above, such as `MLLW` or `LAT`; `None` for a stream.
+    pub datum: Option<String>,
+    /// The credit its source's licence requires wherever its data is shown.
+    pub attribution: Option<String>,
+}
+
+/// Where stations are downloaded from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TideSource {
+    /// NOAA CO-OPS: US waters, tides and currents (SPEC-0256).
+    #[default]
+    Noaa,
+    /// Open Waters' database: tides elsewhere (SPEC-0257).
+    OpenWaters,
+}
+
+/// What a station predicts at the times asked for.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TidePrediction {
+    /// The station.
+    pub station: TideStation,
+    /// One value for each time, in the order asked: m or m/s as [`TideKind`] says.
+    pub values: Vec<f64>,
+}
+
+/// What a download of stations did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TidesDownloaded {
+    /// The stations fetched and kept.
+    pub stations: usize,
+    /// The stations that were not, and why.
+    pub failed: Vec<(String, String)>,
+    /// Whether the caller stopped it before the end.
+    pub stopped: bool,
+    /// Whether it ended early because the server no longer answered.
+    pub unanswered: bool,
+}
+
+/// Why something about tides was not done.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TideError {
+    /// It is not something that can be asked for; nothing is done.
+    BadRequest(String),
+    /// There is no station with this id.
+    NotFound(String),
+    /// The list of stations did not come; nothing is kept.
+    Unfetched(String),
+    /// The store cannot be read; it is left as it is.
+    Unreadable(String),
+    /// The database failed.
+    Failed(String),
+}
+
+impl fmt::Display for TideError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::BadRequest(why) => write!(f, "not done: {why}"),
+            Self::NotFound(id) => write!(f, "no tide station has the id {id}"),
+            Self::Unfetched(why) => write!(f, "the stations were not fetched: {why}"),
+            Self::Unreadable(why) => write!(f, "the tide stations cannot be read: {why}"),
+            Self::Failed(why) => write!(f, "the tide stations failed: {why}"),
+        }
+    }
+}
+
+impl std::error::Error for TideError {}
+
+/// The tide stations of one data directory, as far as reading goes (ADR-0003, the read group).
+pub trait TideRead {
+    /// The stations in an area, by id.
+    ///
+    /// # Errors
+    ///
+    /// When it is not an area, or the store fails.
+    fn stations(&self, area: Area) -> Result<Vec<TideStation>, TideError>;
+
+    /// What a station predicts at each time.
+    ///
+    /// # Errors
+    ///
+    /// When there is no such station, there are more than 100,000 times, or the store fails.
+    fn predict(&self, id: &str, times: &[i64]) -> Result<TidePrediction, TideError>;
+}
+
+/// The operations that change the tide stations (ADR-0003, the change group).
+pub trait TideChange {
+    /// Fetches the stations of an area and keeps each as it comes. `progress` is told how many
+    /// stations are done of how many, and stops the download by returning `false`. It is also told
+    /// with the count unchanged between requests.
+    ///
+    /// # Errors
+    ///
+    /// When the area is not one or has too many stations, the lists do not come, or the store
+    /// fails.
+    fn download(
+        &mut self,
+        area: Area,
+        source: TideSource,
+        progress: &mut dyn FnMut(usize, usize) -> bool,
+    ) -> Result<TidesDownloaded, TideError>;
+
+    /// Keeps the stations of an area from an Open Waters database file, all of them or none.
+    ///
+    /// # Errors
+    ///
+    /// When the area is not one, the file is refused or the store fails.
+    fn import(&mut self, database: &[u8], area: Area) -> Result<TidesDownloaded, TideError>;
+}

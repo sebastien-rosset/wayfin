@@ -1,0 +1,41 @@
+{
+ "count": 4,
+ "stations": [
+  {
+   "id": "ACT0091",
+   "name": "Eastport, Friar Roads",
+   "lat": 44.9,
+   "lng": -66.98333,
+   "type": "S",
+   "currbin": 1,
+   "depth": null
+  },
+  {
+   "id": "PUG1515",
+   "name": "West Point, West of",
+   "lat": 47.662071228027344,
+   "lng": -122.44168090820312,
+   "type": "H",
+   "currbin": 15,
+   "depth": 4.88
+  },
+  {
+   "id": "PUG1515",
+   "name": "West Point, West of",
+   "lat": 47.662071228027344,
+   "lng": -122.44168090820312,
+   "type": "H",
+   "currbin": 10,
+   "depth": 14.94
+  },
+  {
+   "id": "PUG1515",
+   "name": "West Point, West of",
+   "lat": 47.662071228027344,
+   "lng": -122.44168090820312,
+   "type": "H",
+   "currbin": 1,
+   "depth": 32.92
+  }
+ ]
+}

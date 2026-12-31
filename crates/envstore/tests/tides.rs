@@ -2,7 +2,7 @@
 
 #![allow(clippy::expect_used)]
 
-use envstore::harmonic::{Harmonics, speed};
+use envstore::harmonic::{Harmonics, Line, doodson, speed};
 
 struct Station {
     harmonics: Harmonics,
@@ -120,4 +120,61 @@ fn what_is_not_known_is_refused() {
     for time in [i64::MIN, 0, i64::MAX] {
         assert!(harmonics.at(time).is_finite(), "{time}");
     }
+}
+
+// SPEC-0257, criterion 2
+#[test]
+fn a_defined_line_is_predicted_as_the_one_it_names() {
+    let line = |doodson, members: &[(&str, f64)]| Line {
+        doodson,
+        members: members.iter().map(|&(n, f)| (n.to_owned(), f)).collect(),
+    };
+    let height = |harmonics: &Harmonics| harmonics.at(1_700_000_000_000);
+    // N2 and M4 by their lines: Doodson numbers and the members whose corrections they take.
+    for (name, defined) in [
+        ("N2", line([2, -1, 0, 1, 0, 0, 0], &[("M2", 1.0)])),
+        ("M4", line([4, 0, 0, 0, 0, 0, 0], &[("M2", 2.0)])),
+    ] {
+        let (mut named, mut own) = (
+            Harmonics::new(0.0).expect("a mean"),
+            Harmonics::new(0.0).expect("a mean"),
+        );
+        assert!(named.add(name, 1.0, 0.3));
+        assert!(own.add_line("X", &defined, 1.0, 0.3), "{name}");
+        assert!(!own.add_line("X", &defined, 1.0, 0.3));
+        assert!((height(&named) - height(&own)).abs() < 1e-9, "{name}");
+    }
+    let mut harmonics = Harmonics::new(0.0).expect("a mean");
+    for refused in [
+        line([2, 0, 0, 0, 1, 0, 0], &[]),
+        line([2, 0, 0, 0, 0, 0, 0], &[("nothing", 1.0)]),
+        line([2, 0, 0, 0, 0, 0, 0], &[("M2", f64::NAN)]),
+        line([i8::MIN, i8::MAX, i8::MIN, 0, 0, 0, 0], &[]),
+    ] {
+        assert!(!harmonics.add_line("X", &refused, 1.0, 0.0), "{refused:?}");
+    }
+}
+
+// SPEC-0257, criterion 2
+#[test]
+fn a_line_has_the_numbers_and_the_limits_it_says() {
+    // Doodson's numbers of constituents, as tables give them.
+    for (name, numbers) in [
+        ("M2", [2, 0, 0, 0, 0, 0, 0]),
+        ("N2", [2, -1, 0, 1, 0, 0, 0]),
+        ("S2", [2, 2, -2, 0, 0, 0, 0]),
+        ("T2", [2, 2, -3, 0, 0, 1, 0]),
+        ("O1", [1, -1, 0, 0, 0, 0, 1]),
+    ] {
+        assert_eq!(doodson(name), Some(numbers), "{name}");
+    }
+    assert_eq!(doodson("M7"), None);
+    let line = |members: usize, times: f64| Line {
+        doodson: [2, 0, 0, 0, 0, 0, 0],
+        members: vec![("M2".to_owned(), times); members],
+    };
+    let mut harmonics = Harmonics::new(0.0).expect("a mean");
+    assert!(harmonics.add_line("A", &line(16, 16.0), 1.0, 0.0));
+    assert!(!harmonics.add_line("B", &line(17, 1.0), 1.0, 0.0));
+    assert!(!harmonics.add_line("C", &line(1, -16.5), 1.0, 0.0));
 }

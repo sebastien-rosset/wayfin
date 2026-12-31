@@ -19,6 +19,8 @@ pub enum Command {
     Magnetic(crate::variation::Model),
     /// The forecasts (SPEC-0220).
     Forecast(crate::forecast::Request),
+    /// The tide stations (SPEC-0256).
+    Tide(crate::tide::Request),
     Waypoints,
     Routes,
     Tracks,
@@ -62,6 +64,9 @@ pub fn command(name: &OsStr, rest: Vec<OsString>) -> Result<Command, String> {
         Some("forecasts") => none(Command::Forecast(crate::forecast::Request::List)),
         Some("forecast") => crate::forecast::request(&rest)
             .map(Command::Forecast)
+            .ok_or_else(wrong),
+        Some("tide") => crate::tide::request(&rest)
+            .map(Command::Tide)
             .ok_or_else(wrong),
         Some("routes") => none(Command::Routes),
         Some("tracks") => none(Command::Tracks),
@@ -154,6 +159,7 @@ pub fn run(data: &Path, command: &Command) -> Result<(), String> {
         | Command::Variation(..)
         | Command::Time(_)
         | Command::Forecast(_)
+        | Command::Tide(_)
         | Command::Magnetic(_)
         | Command::Describe(_) => {
             return Err("not a command of the library".to_owned());

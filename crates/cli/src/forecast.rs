@@ -256,7 +256,7 @@ fn write_download(out: &mut impl Write, product: &ProductDownload) -> io::Result
 /// The computer's time.
 // The tool is a head: it reads the clock to ask about now.
 #[allow(clippy::disallowed_methods)]
-fn now() -> Result<i64, String> {
+pub fn now() -> Result<i64, String> {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .ok()
