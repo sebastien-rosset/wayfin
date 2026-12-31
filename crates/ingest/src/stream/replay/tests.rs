@@ -981,3 +981,27 @@ fn once_a_line_has_a_time_of_its_own_sentence_times_are_never_looked_at() {
         .collect();
     assert_eq!(at, [ms(0), ms(100), ms(200), ms(300)]);
 }
+
+#[test]
+fn a_pacer_is_empty_until_a_line_is_placed() {
+    let mut pacer = Pacer::new(DEFAULT_GAP);
+    assert!(pacer.is_empty());
+    pacer.push(said("SDDPT,5.3,0.4,").trim_end().into());
+    assert!(!pacer.is_empty());
+    pacer.pop();
+    assert!(pacer.is_empty());
+}
+
+#[test]
+fn as_many_lines_as_may_be_held_are_still_spread() {
+    let log = said("GPRMC,094737,A")
+        + &said("SDDPT,5.3,0.4,").repeat(MOST_HELD)
+        + &said("GPRMC,094747,A");
+    assert_eq!(offsets(&log).last(), Some(&ms(10_000)));
+}
+
+#[test]
+fn only_rmc_and_zda_sentences_say_the_time_of_a_line() {
+    let log = said("GPGGA,094737") + &said("GPGGA,094747");
+    assert_eq!(offsets(&log), [ms(0), ms(100)]);
+}
