@@ -129,8 +129,9 @@ Replay (`stream::replay`):
     saturate and do not overflow.
 
 32. **Given** lines placed one at a time with `Timeline::place`, **then** the offsets and the `LogStats` are
-    those of `read_log` over the same bytes (`read_log` is built on it), so a reader that never holds the
-    whole log places lines exactly as one that does (SPEC-0021, criterion 16). `due(speed, at)` is the wall
+    those of `read_log` over the same bytes, so a reader that never holds the whole log places lines
+    exactly as one that does (SPEC-0021, criterion 16). A log paced by the times its sentences say is
+    placed by `Pacer` instead, which holds at most 1000 lines (SPEC-0238, criterion 11). `due(speed, at)` is the wall
     time at which a record at offset `at` is due, as `Replay` computes it, and `Speed::check` is the test
     of the ratio that `Replay::new` applies.
 31. **Mutation score** of the new code is at least 0.85 (ADR-0025). The fuzz targets `stream_frame` and

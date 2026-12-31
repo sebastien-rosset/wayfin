@@ -180,7 +180,7 @@ impl Read for Chunky {
 }
 
 fn unpaced<R: Read>(input: R) -> LogReader<R> {
-    LogReader::new(input, Timeline::new(DEFAULT_GAP), Speed::Unpaced)
+    LogReader::new(input, DEFAULT_GAP, Speed::Unpaced)
 }
 
 /// Reads `reader` to its end, and fails the test instead of hanging when it does not end. Gives what it
@@ -365,7 +365,7 @@ fn a_line_is_placed_from_its_first_1024_bytes_however_it_is_read() {
         });
         let (out, reader) = read_all_in_time(reader);
         assert_eq!(out.len(), data.len(), "{chunk}");
-        assert_eq!(reader.timeline.stats().timed, 1, "{chunk}");
+        assert_eq!(reader.pacer.stats().timed, 1, "{chunk}");
     }
 }
 

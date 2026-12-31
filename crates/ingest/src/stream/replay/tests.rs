@@ -921,7 +921,15 @@ fn the_lines_between_two_sentence_times_are_spread_evenly() {
     .concat();
     assert_eq!(
         offsets(&log),
-        [ms(0), ms(100), ms(1100), ms(2100), ms(3100), ms(3200), ms(3300)]
+        [
+            ms(0),
+            ms(100),
+            ms(1100),
+            ms(2100),
+            ms(3100),
+            ms(3200),
+            ms(3300)
+        ]
     );
 }
 
