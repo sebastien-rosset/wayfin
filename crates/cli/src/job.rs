@@ -4,7 +4,10 @@ use std::ffi::OsString;
 use std::io::{self, Write};
 use std::path::Path;
 
-use engine_api::{Job, JobChange, JobError, JobId, JobRead, JobRequest, JobState, NewJob};
+use engine_api::{
+    Category, ConnectionClass, DownloadPolicy, Held, Job, JobChange, JobError, JobId, JobRead,
+    JobRequest, JobState, NewJob, Situation,
+};
 
 const HOUR_MS: i64 = 60 * 60 * 1_000;
 
@@ -23,9 +26,26 @@ pub enum Request {
     Cancel(JobId),
     /// Run the jobs that are due, then end.
     Run,
+    /// The download policy.
+    Policy,
+    /// Change the download policy.
+    Set(Change),
 }
 
-/// `job add [--every HOURS] [--priority N] [--replace ID] forecast SOUTH WEST NORTH EAST ...` (as `forecast
+/// A change of the download policy (SPEC-0264).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Change {
+    /// The connection in use.
+    Connection(ConnectionClass),
+    /// The categories a class of connection allows.
+    Allow(ConnectionClass, Vec<Category>),
+    /// Switch a situation on or off.
+    Switch(String, bool),
+    /// The categories a situation pauses; a new one is off.
+    Pauses(String, Vec<Category>),
+}
+
+/// `job add [--every HOURS] [--priority N] [--replace ID] [--regardless] forecast SOUTH WEST NORTH EAST ...` (as `forecast
 /// download`), `job pause ID`, `job resume ID`, `job cancel ID` or `job run`.
 pub fn request(arguments: &[OsString]) -> Option<Request> {
     let word = |at: usize| arguments.get(at).and_then(|a| a.to_str());
@@ -40,11 +60,141 @@ pub fn request(arguments: &[OsString]) -> Option<Request> {
     }
 }
 
+const CLASSES: [(ConnectionClass, &str); 4] = [
+    (ConnectionClass::Unmarked, "unmarked"),
+    (ConnectionClass::Free, "free"),
+    (ConnectionClass::Metered, "metered"),
+    (ConnectionClass::Expensive, "expensive"),
+];
+
+const CATEGORIES: [(Category, &str); 4] = [
+    (Category::Charts, "charts"),
+    (Category::Weather, "weather"),
+    (Category::CurrentsAndTides, "currents"),
+    (Category::Reference, "reference"),
+];
+
+fn class_word(class: ConnectionClass) -> &'static str {
+    CLASSES
+        .iter()
+        .find(|(known, _)| *known == class)
+        .map_or("", |(_, word)| word)
+}
+
+fn class(word: &str) -> Option<ConnectionClass> {
+    let found = CLASSES.iter().find(|(_, known)| *known == word);
+    found.map(|(class, _)| *class)
+}
+
+/// Categories as `charts,weather`, or `nothing`.
+fn categories(words: &str) -> Option<Vec<Category>> {
+    if words == "nothing" {
+        return Some(Vec::new());
+    }
+    words
+        .split(',')
+        .map(|word| {
+            let found = CATEGORIES.iter().find(|(_, known)| *known == word);
+            found.map(|(category, _)| *category)
+        })
+        .collect()
+}
+
+fn listed(categories: &[Category]) -> String {
+    let words: Vec<_> = categories
+        .iter()
+        .filter_map(|category| {
+            let found = CATEGORIES.iter().find(|(known, _)| known == category);
+            found.map(|(_, word)| *word)
+        })
+        .collect();
+    if words.is_empty() {
+        "nothing".to_owned()
+    } else {
+        words.join(", ")
+    }
+}
+
+/// `connection CLASS`, `allow CLASS CATEGORIES`, `situation NAME on|off` or
+/// `situation NAME pause CATEGORIES`.
+pub fn change(command: &str, arguments: &[OsString]) -> Option<Request> {
+    let words: Vec<_> = arguments
+        .iter()
+        .map(|a| a.to_str())
+        .collect::<Option<_>>()?;
+    let change = match (command, words.as_slice()) {
+        ("connection", [word]) => Change::Connection(class(word)?),
+        ("allow", [word, what]) => {
+            let class = class(word).filter(|class| *class != ConnectionClass::Unmarked)?;
+            Change::Allow(class, categories(what)?)
+        }
+        ("situation", [name, "on"]) => Change::Switch((*name).to_owned(), true),
+        ("situation", [name, "off"]) => Change::Switch((*name).to_owned(), false),
+        ("situation", [name, "pause", what]) => {
+            Change::Pauses((*name).to_owned(), categories(what)?)
+        }
+        _ => return None,
+    };
+    Some(Request::Set(change))
+}
+
+fn changed(mut policy: DownloadPolicy, change: &Change) -> Result<DownloadPolicy, String> {
+    match change {
+        Change::Connection(class) => policy.connection = *class,
+        Change::Allow(class, what) => match class {
+            ConnectionClass::Free => policy.free.clone_from(what),
+            ConnectionClass::Metered => policy.metered.clone_from(what),
+            ConnectionClass::Expensive => policy.expensive.clone_from(what),
+            ConnectionClass::Unmarked => return Err("an unmarked connection allows nothing".into()),
+        },
+        Change::Switch(name, active) => {
+            policy
+                .situations
+                .iter_mut()
+                .find(|situation| situation.name == *name)
+                .ok_or_else(|| format!("no situation is named {name}"))?
+                .active = *active;
+        }
+        Change::Pauses(name, what) => {
+            match policy.situations.iter_mut().find(|s| s.name == *name) {
+                Some(situation) => situation.paused.clone_from(what),
+                None => policy.situations.push(Situation {
+                    name: name.clone(),
+                    active: false,
+                    paused: what.clone(),
+                }),
+            }
+        }
+    }
+    Ok(policy)
+}
+
+fn write_policy(out: &mut impl Write, policy: &DownloadPolicy) -> io::Result<()> {
+    writeln!(out, "connection {}", class_word(policy.connection))?;
+    writeln!(out, "free: {}", listed(&policy.free))?;
+    writeln!(out, "metered: {}", listed(&policy.metered))?;
+    writeln!(out, "expensive: {}", listed(&policy.expensive))?;
+    policy.situations.iter().try_for_each(|situation| {
+        writeln!(
+            out,
+            "situation {} {}: pauses {}",
+            situation.name,
+            if situation.active { "on" } else { "off" },
+            listed(&situation.paused)
+        )
+    })
+}
+
 fn added(mut arguments: &[OsString]) -> Option<(NewJob, Option<JobId>)> {
-    let (mut every, mut priority, mut old) = (None, 0, None);
+    let (mut every, mut priority, mut old, mut regardless) = (None, 0, None, false);
     loop {
         let (option, rest) = arguments.split_first()?;
         match option.to_str()? {
+            "--regardless" => {
+                regardless = true;
+                arguments = rest;
+                continue;
+            }
             "--every" => {
                 let hours: i64 = rest.first()?.to_str()?.parse().ok()?;
                 every = Some(hours.checked_mul(HOUR_MS)?);
@@ -66,6 +216,7 @@ fn added(mut arguments: &[OsString]) -> Option<(NewJob, Option<JobId>)> {
         priority,
         not_before: None,
         every,
+        regardless,
     };
     Some((job, old))
 }
@@ -98,6 +249,12 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
         }
         Request::Cancel(id) => {
             jobs.cancel(*id).map_err(failed)?;
+            Ok(())
+        }
+        Request::Policy => write_policy(&mut out, &jobs.policy().map_err(failed)?),
+        Request::Set(change) => {
+            let policy = changed(jobs.policy().map_err(failed)?, change)?;
+            jobs.set_policy(&policy).map_err(failed)?;
             Ok(())
         }
         Request::Run => match jobs.run_due(&|| true).map_err(failed)? {
@@ -134,6 +291,13 @@ fn write_job(out: &mut impl Write, job: &Job) -> io::Result<()> {
         area.north,
         area.east
     )?;
+    match &job.held {
+        Some(Held::Connection(class)) => {
+            write!(out, ", held by the {} connection", class_word(*class))?;
+        }
+        Some(Held::Situation(name)) => write!(out, ", held by the situation {name}")?,
+        None => {}
+    }
     if let Some(problem) = &job.problem {
         write!(out, " ({problem})")?;
     }

@@ -54,11 +54,21 @@ A job that is added to repeat (SPEC-0263) is what downloads by itself.
 
 The policy is one row, read before a job starts and between its requests.
 
+## Tests
+
+| Criterion | Test (path::name) | Kind |
+| --- | --- | --- |
+| 1 | `engine/src/jobs/tests.rs::a_new_directory_has_the_usual_policy` | integration |
+| 2 | `engine/src/jobs/tests.rs::a_policy_is_kept` | integration |
+| 3 | `engine/src/jobs/tests.rs::a_job_waits_for_a_connection_that_allows_it` | integration |
+| 4 | `engine/src/jobs/tests.rs::a_situation_holds_what_it_pauses` | integration |
+| 5 | `engine/src/jobs/tests.rs::a_job_added_regardless_runs` | integration |
+| 6 | `engine/src/jobs/tests.rs::a_running_job_stops_when_it_comes_to_be_held` | integration |
+| 7 | `cli/tests/jobs.rs::the_policy_is_shown_and_changed` | integration |
+
 ## Out of scope
 
 - A size budget for a metered connection: #1163.
 - Telling networks apart, and a platform's hint of a metered one: #1164. Until then the class stays
   as set when the boat changes network.
 - Other kinds of job: #1153, #1154, #1155.
-
-Not implemented: #1152

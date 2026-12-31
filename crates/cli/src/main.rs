@@ -49,8 +49,10 @@ commands: waypoints | routes | tracks | import FILE | delete ID
           tide download SOUTH WEST NORTH EAST [--source noaa|openwaters]  (stations there)
           tide import FILE [SOUTH WEST NORTH EAST]  (an Open Waters database file)
           tide stations [SOUTH WEST NORTH EAST] | tide at ID [TIME] [--hours N] [--step MINUTES]
-          jobs | job add [--every HOURS] [--priority N] [--replace ID] forecast ... (as forecast download)
+          jobs | job add [--every HOURS] [--priority N] [--replace ID] [--regardless] forecast ... (as forecast download)
           job pause ID | job resume ID | job cancel ID | job run  (run the due jobs, then end)
+          policy | connection unmarked|free|metered|expensive | allow CLASS CATEGORIES
+          situation NAME on|off | situation NAME pause CATEGORIES  (charts,weather,currents,reference)
           replay FILE [--speed N]  (a recorded log beside the boat; nothing is saved, and only
           watches are sent to, marked as replayed, when the boat sends to them)
           describe [KIND [NAME]] | describe find WORD

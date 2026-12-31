@@ -1,5 +1,5 @@
 //! The queue of download jobs (SPEC-0263): what is due is run, what falls short is run later, and
-//! one process runs the jobs of a data directory.
+//! one process runs the jobs of a data directory. The download policy says what waits (SPEC-0264).
 
 use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
@@ -9,13 +9,14 @@ use std::time::Duration;
 
 use database::jobs::{self as store, Jobs, Stored};
 use engine_api::{
-    Area, Download, ForecastChange, ForecastError, ForecastModel, Job, JobChange, JobError, JobId,
-    JobRead, JobRequest, JobState, NewJob, SHORTEST_REPEAT_MS,
+    Area, Category, Download, DownloadPolicy, ForecastChange, ForecastError, ForecastModel, Held,
+    Job, JobChange, JobError, JobId, JobRead, JobRequest, JobState, NewJob, SHORTEST_REPEAT_MS,
 };
 use serde_json::{Value, json};
 
 use crate::inputs::computer_clock;
 
+mod policy;
 #[cfg(test)]
 mod tests;
 
@@ -93,7 +94,11 @@ impl Queue {
             let mut result = Ok(());
             loop {
                 while result.is_ok() && running < AT_ONCE && go_on() {
-                    match self.store.claim(now()) {
+                    let claimed = self.policy().and_then(|policy| {
+                        let may = |job: &Stored| held(&policy, job).is_none();
+                        self.store.claim(now(), may).map_err(failed)
+                    });
+                    match claimed {
                         Ok(Some(job)) => {
                             let (data, ended) = (&data, ended.clone());
                             threads.spawn(move || {
@@ -104,7 +109,7 @@ impl Queue {
                             started += 1;
                         }
                         Ok(None) => break,
-                        Err(error) => result = Err(failed(error)),
+                        Err(error) => result = Err(error),
                     }
                 }
                 if running == 0 {
@@ -140,6 +145,13 @@ fn run_one(
     let mut queue = Queue::open(data)?;
     let (id, turn) = (job.id, job.turn);
     let mine = move |job: &Stored| job.state == store::RUNNING && job.turn == turn;
+    let allowed = |queue: &Queue, job: &Stored| {
+        // A policy that cannot be read just now does not end the download.
+        queue
+            .policy()
+            .map_or(true, |policy| held(&policy, job).is_none())
+    };
+    let claimed = job.clone();
     let outcome = match read_request(&job.request) {
         Some(request) => run(&request, &mut |done, total| {
             let kept = queue.store.update(id, |job| {
@@ -150,7 +162,7 @@ fn run_one(
             });
             // A store that is busy just now does not end the download.
             let still = !matches!(&kept, Ok(found) if !found.as_ref().is_some_and(mine));
-            still && go_on()
+            still && allowed(&queue, &claimed) && go_on()
         }),
         None => Outcome::Refused("what it asks cannot be read".to_owned()),
     };
@@ -163,6 +175,22 @@ fn run_one(
         })
         .map_err(failed)?;
     Ok(())
+}
+
+/// What a request is of.
+fn category(request: &JobRequest) -> Category {
+    match request {
+        JobRequest::Forecast(_) => Category::Weather,
+    }
+}
+
+/// What keeps a stored job from running.
+fn held(policy: &DownloadPolicy, job: &Stored) -> Option<Held> {
+    if job.regardless {
+        return None;
+    }
+    // One that cannot be read is let through, to fail for what it is.
+    policy::holds(policy, category(&read_request(&job.request)?))
 }
 
 /// What a job is after a run.
@@ -196,12 +224,24 @@ fn end(job: &mut Stored, outcome: Outcome, now: i64) {
 
 impl JobRead for Queue {
     fn jobs(&self) -> Result<Vec<Job>, JobError> {
+        let policy = self.policy()?;
         self.store
             .all()
             .map_err(failed)?
             .into_iter()
-            .map(job)
+            .map(|stored| {
+                let held = held(&policy, &stored);
+                job(stored).map(|job| Job { held, ..job })
+            })
             .collect()
+    }
+
+    fn policy(&self) -> Result<DownloadPolicy, JobError> {
+        match self.store.policy().map_err(failed)? {
+            None => Ok(DownloadPolicy::default()),
+            Some(text) => policy::read(&text)
+                .ok_or_else(|| JobError::Unreadable("a damaged download policy".to_owned())),
+        }
     }
 }
 
@@ -224,6 +264,7 @@ impl JobChange for Queue {
                 i64::from(new.priority),
                 new.not_before,
                 new.every,
+                new.regardless,
             )
             .map(JobId)
             .map_err(failed)
@@ -238,6 +279,7 @@ impl JobChange for Queue {
                 i64::from(new.priority),
                 new.not_before,
                 new.every,
+                new.regardless,
             )
             .map_err(failed)?
             .map(JobId)
@@ -265,6 +307,12 @@ impl JobChange for Queue {
         } else {
             Err(JobError::NotFound(id))
         }
+    }
+
+    fn set_policy(&mut self, policy: &DownloadPolicy) -> Result<(), JobError> {
+        self.store
+            .set_policy(&policy::written(policy))
+            .map_err(failed)
     }
 
     fn run_due(&mut self, go_on: &(dyn Fn() -> bool + Sync)) -> Result<Option<usize>, JobError> {
@@ -346,6 +394,8 @@ fn job(stored: Stored) -> Result<Job, JobError> {
         done: usize::try_from(stored.done).map_err(|_| damaged())?,
         total: usize::try_from(stored.total).map_err(|_| damaged())?,
         problem: stored.problem,
+        regardless: stored.regardless,
+        held: None,
     })
 }
 

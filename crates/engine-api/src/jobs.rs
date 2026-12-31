@@ -35,6 +35,87 @@ pub struct NewJob {
     pub not_before: Option<i64>,
     /// How long after it succeeded it is due again, in milliseconds; `None` for once.
     pub every: Option<i64>,
+    /// It runs whatever the download policy says.
+    pub regardless: bool,
+}
+
+/// What a download is of (SPEC-0264).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Category {
+    /// Charts.
+    Charts,
+    /// Weather.
+    Weather,
+    /// Currents and tides.
+    CurrentsAndTides,
+    /// What the app looks things up in: time zones, the magnetic model.
+    Reference,
+}
+
+/// What the connection in use costs, as the crew or a client says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ConnectionClass {
+    /// Nobody has said: nothing starts by itself.
+    #[default]
+    Unmarked,
+    /// It costs nothing to use.
+    Free,
+    /// It is paid by what is received, as cellular is.
+    Metered,
+    /// Every byte counts, as over satellite.
+    Expensive,
+}
+
+/// Something the crew switches on that pauses downloads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Situation {
+    /// Its name.
+    pub name: String,
+    /// Whether it is so now.
+    pub active: bool,
+    /// The categories it pauses.
+    pub paused: Vec<Category>,
+}
+
+/// What may be downloaded by the jobs, and when (SPEC-0264).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DownloadPolicy {
+    /// The connection in use.
+    pub connection: ConnectionClass,
+    /// The categories a free connection allows.
+    pub free: Vec<Category>,
+    /// The categories a metered connection allows.
+    pub metered: Vec<Category>,
+    /// The categories an expensive connection allows.
+    pub expensive: Vec<Category>,
+    /// The situations.
+    pub situations: Vec<Situation>,
+}
+
+impl Default for DownloadPolicy {
+    fn default() -> Self {
+        use Category::{Charts, CurrentsAndTides, Reference, Weather};
+        Self {
+            connection: ConnectionClass::Unmarked,
+            free: vec![Charts, Weather, CurrentsAndTides, Reference],
+            metered: vec![Weather, CurrentsAndTides, Reference],
+            expensive: Vec::new(),
+            situations: vec![Situation {
+                name: "ocean race".to_owned(),
+                active: false,
+                paused: vec![Charts, Reference],
+            }],
+        }
+    }
+}
+
+/// What keeps a job from running.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Held {
+    /// The connection does not allow its category.
+    Connection(ConnectionClass),
+    /// An active situation pauses its category.
+    Situation(String),
 }
 
 /// Where a job stands.
@@ -73,6 +154,10 @@ pub struct Job {
     pub total: usize,
     /// Why the last run did not get everything.
     pub problem: Option<String>,
+    /// Whether it runs whatever the download policy says.
+    pub regardless: bool,
+    /// What in the policy keeps it from running.
+    pub held: Option<Held>,
 }
 
 /// Why an operation on jobs failed.
@@ -109,6 +194,13 @@ pub trait JobRead {
     ///
     /// When they cannot be read.
     fn jobs(&self) -> Result<Vec<Job>, JobError>;
+
+    /// The download policy.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be read.
+    fn policy(&self) -> Result<DownloadPolicy, JobError>;
 }
 
 /// The operations that change the jobs (ADR-0003, the change group).
@@ -148,6 +240,13 @@ pub trait JobChange {
     ///
     /// When there is no such job or the store fails.
     fn cancel(&mut self, id: JobId) -> Result<(), JobError>;
+
+    /// Sets the download policy; a running job it holds stops at its next request.
+    ///
+    /// # Errors
+    ///
+    /// When the store fails.
+    fn set_policy(&mut self, policy: &DownloadPolicy) -> Result<(), JobError>;
 
     /// Runs the jobs that are due, until none is or `go_on` says no; how many were started, or
     /// `None` when another runner has the data directory.
