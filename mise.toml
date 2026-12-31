@@ -174,6 +174,37 @@ description = "Build everything, tests included, for ARM Linux (aarch64)"
 env = { CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER = "aarch64-linux-gnu-gcc" }
 run = "cargo build --workspace --all-targets --target aarch64-unknown-linux-gnu"
 
+# Phones and tablets: compile checks only, nothing is run. Not named `build:*`, so that `mise run
+# build` needs no phone SDK.
+
+# Needs the Android NDK, with ANDROID_NDK_HOME saying where it is. API level 21 is the lowest that
+# both Rust and the NDK support, so the check promises nothing about which Android versions an app
+# will support.
+[tasks.cross-android]
+description = "Build everything, tests included, for Android (aarch64)"
+run = '''
+set -eu
+rustup target add aarch64-linux-android
+ndk="${ANDROID_NDK_HOME:?set it to the directory of the Android NDK}"
+bin="$(echo "$ndk"/toolchains/llvm/prebuilt/*/bin)"
+export CC_aarch64_linux_android="$bin/aarch64-linux-android21-clang"
+export CXX_aarch64_linux_android="$bin/aarch64-linux-android21-clang++"
+export AR_aarch64_linux_android="$bin/llvm-ar"
+export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC_aarch64_linux_android"
+cargo build --workspace --all-targets --target aarch64-linux-android
+'''
+
+# Needs a Mac with Xcode, for Apple's iOS SDK. Left alone, Rust links for iOS 10 while C code is
+# compiled for the SDK's version, and the link fails. iOS 13 is the first with `___chkstk_darwin`,
+# which C code of the benchmarks calls.
+[tasks.cross-ios]
+description = "Build everything, tests included, for iOS (aarch64, on a Mac)"
+env = { IPHONEOS_DEPLOYMENT_TARGET = "13.0" }
+run = [
+  "rustup target add aarch64-apple-ios",
+  "cargo build --workspace --all-targets --target aarch64-apple-ios",
+]
+
 # ADR-0025: fails when a package's score is below its minimum in goals/budgets.toml; surviving mutants
 # alone do not fail it. Add crates as they gain code.
 [tasks.mutants]

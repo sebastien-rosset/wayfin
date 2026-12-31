@@ -9,6 +9,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use crate::clock::Time;
+
 use ingest::n2k::gateway::actisense_send_frame;
 use ingest::output::Outgoing;
 use ingest::stream::baud::{BaudConfig, BaudDetector, Verdict};
@@ -77,6 +79,16 @@ pub trait Endpoint: Send + 'static {
     fn writer(&self, reader: &Self::Reader) -> io::Result<Option<Box<dyn Write + Send>>> {
         let _ = reader;
         Ok(None)
+    }
+
+    /// The bytes that [`Endpoint::writer`] takes for `outgoing`; `None` for what this endpoint
+    /// does not write.
+    fn encode(&self, outgoing: &Outgoing) -> Option<Vec<u8>> {
+        Some(match outgoing {
+            Outgoing::Sentence(sentence) => format!("{}\r\n", sentence.as_str()).into_bytes(),
+            Outgoing::Message(message) => actisense_send_frame(message),
+            Outgoing::Frames(frames) => frames.raw_lines(),
+        })
     }
 
     /// The kind of stream.
@@ -315,7 +327,7 @@ impl Shared {
 
     /// Writes what waits, oldest first. A sentence that waited too long is dropped, and after a write
     /// that failed so is everything behind it.
-    fn write_waiting(&self, writer: &mut dyn Write) {
+    fn write_waiting(&self, writer: &mut dyn Write, encode: impl Fn(&Outgoing) -> Option<Vec<u8>>) {
         let turn = Instant::now();
         // What is left when the turn is over is written after the next read, if it is still in time.
         while !self.stopped() && turn.elapsed() < WRITE_TIMEOUT {
@@ -327,10 +339,9 @@ impl Shared {
                 self.update(|stats| stats.expired += 1);
                 continue;
             }
-            let bytes = match &*outgoing {
-                Outgoing::Sentence(sentence) => format!("{}\r\n", sentence.as_str()).into_bytes(),
-                Outgoing::Message(message) => actisense_send_frame(message),
-                Outgoing::Frames(frames) => frames.raw_lines(),
+            let Some(bytes) = encode(&outgoing) else {
+                self.update(|stats| stats.send_failed += 1);
+                continue;
             };
             if write_within(writer, &bytes, WRITE_TIMEOUT) {
                 self.update(|stats| stats.sent += 1);
@@ -472,18 +483,19 @@ pub fn spawn<E: Endpoint>(
     connection: ConnectionId,
     endpoint: E,
     config: Config,
-    origin: Instant,
+    origin: impl Into<Time>,
     events: SyncSender<Event>,
 ) -> io::Result<Handle> {
+    let origin = origin.into();
     let shared = Arc::new(Shared::default());
     let worker = Worker {
         connection,
         endpoint,
         config,
+        random: seed(connection, origin.elapsed().subsec_nanos()),
         origin,
         events,
         shared: Arc::clone(&shared),
-        random: seed(connection, origin.elapsed().subsec_nanos()),
         framer_total: FramerStats::default(),
         waiting: false,
     };
@@ -558,7 +570,7 @@ struct Worker<E: Endpoint> {
     connection: ConnectionId,
     endpoint: E,
     config: Config,
-    origin: Instant,
+    origin: Time,
     events: SyncSender<Event>,
     shared: Arc<Shared>,
     random: u32,
@@ -763,7 +775,9 @@ impl<E: Endpoint> Worker<E> {
                 break End::Lost(Reason::Silent);
             }
             if let Some(writer) = writer.as_mut() {
-                self.shared.write_waiting(writer);
+                let endpoint = &self.endpoint;
+                self.shared
+                    .write_waiting(writer, |outgoing| endpoint.encode(outgoing));
             }
             let (chunk, at) = match reader.read(&mut buffer) {
                 Ok(0) => match kind {

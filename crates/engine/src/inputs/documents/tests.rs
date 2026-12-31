@@ -413,6 +413,78 @@ fn a_course_output_is_refused_where_it_cannot_be_written_or_is_not_a_sentence() 
     }
 }
 
+/// SPEC-0251, criterion 1.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_can_interface_takes_a_course_output_and_a_relay_and_no_alerts() {
+    let can = "kind = \"socketcan\"\ninterface = \"can0\"";
+    let text = format!("{can}\ncourse_output = [\"xte\", \"navigation\"]\nrelay = [\"depth\"]");
+    let connection = good("bus", &text);
+    assert_eq!(connection.course_output.len(), 2);
+    assert_eq!(connection.relay.len(), 1);
+    for (more, field) in [
+        ("course_output = [\"apb\"]", "course_output"),
+        ("alert_output = [\"alr\"]", "alert_output"),
+        ("alert_output = [\"alert\"]", "alert_output"),
+    ] {
+        let problems = read("bus", &document(&format!("{can}\n{more}"))).expect_err(more);
+        assert!(
+            problems.iter().any(|p| p.starts_with(field)),
+            "{more}: {problems:?}"
+        );
+    }
+    let log = "kind = \"log\"\nfile = \"f\"\nformat = \"candump\"";
+    for more in [
+        "course_output = [\"xte\"]",
+        "relay = [\"depth\"]",
+        "alert_output = [\"alr\"]",
+    ] {
+        assert!(
+            read("a", &document(&format!("{log}\n{more}"))).is_err(),
+            "{more}"
+        );
+    }
+}
+
+/// SPEC-0252, criterion 1.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_engine_bus_is_read_only_and_engine_data_goes_to_nmea2000_alone() {
+    let can = "kind = \"socketcan\"\ninterface = \"can1\"";
+    let engine = format!("{can}\nengine_bus = true");
+    assert!(good("e", &engine).engine_bus);
+    assert!(!good("b", can).engine_bus);
+    assert_eq!(
+        good("b", &format!("{can}\nrelay = [\"engine\"]")).relay,
+        [RelayKind::Engine]
+    );
+    for (text, field) in [
+        (format!("{engine}\nrelay = [\"depth\"]"), "relay"),
+        (
+            format!("{engine}\ncourse_output = [\"xte\"]"),
+            "course_output",
+        ),
+        (
+            format!("{engine}\nalert_output = [\"alr\"]"),
+            "alert_output",
+        ),
+        (
+            "kind = \"tcp\"\nhost = \"h\"\nport = 1\nengine_bus = true".to_owned(),
+            "engine_bus",
+        ),
+        (
+            "kind = \"tcp\"\nhost = \"h\"\nport = 1\nrelay = [\"engine\"]".to_owned(),
+            "relay",
+        ),
+    ] {
+        let problems = read("a", &document(&text)).expect_err(&text);
+        assert!(
+            problems.iter().any(|p| p.starts_with(field)),
+            "{text}: {problems:?}"
+        );
+    }
+}
+
 // --- SPEC-0157: UDP and server output --------------------------------------------------------------
 
 #[test]

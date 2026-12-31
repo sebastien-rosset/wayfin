@@ -12,12 +12,14 @@ use engine_api::Subject;
 use super::*;
 
 mod alert_sentences;
+mod can_output;
 mod course_date;
 mod course_magnetic;
 mod date;
 mod datum;
 mod dsc_bus;
 mod dsc_datum;
+mod engine_relay;
 mod j1939;
 mod magnetic;
 mod priority;

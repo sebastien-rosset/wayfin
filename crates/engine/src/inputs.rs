@@ -64,7 +64,8 @@ use transport::tcp::Tcp;
 use transport::tcp::server::{DEFAULT_LIMIT, ServerConfig, ServerEndpoint, TcpServer};
 use transport::udp::Udp;
 use transport::{
-    BaudMode, Config, ConnectionId, Endpoint, Event, Handle, Reason, State, send_to_all, spawn,
+    BaudMode, Config, ConnectionId, Endpoint, Event, Handle, Reason, RunClock, State, Time,
+    send_to_all, spawn,
 };
 
 use alert_output::AlertOutput;
@@ -162,6 +163,12 @@ pub struct Source {
     pub transducers: Vec<Assignment>,
     /// A log that is being played: its times are never the date now (SPEC-0153).
     pub log: bool,
+    /// A CAN interface: frames are written to it, and the engine is a device on its bus
+    /// (SPEC-0251).
+    pub can: bool,
+    /// On an engine's own bus: its engine values may be relayed, and nothing is written to it
+    /// (SPEC-0252).
+    pub engine_bus: bool,
     /// The server it is a place of (SPEC-0157).
     pub server: Option<String>,
     /// The port a UDP connection listens on, and the one it sends to.
@@ -570,8 +577,12 @@ impl Pipeline {
         let mut messages = false;
         if let Some((connection, chosen)) = &to {
             let slot = self.slots.get(usize::from(*connection));
-            let slot = slot.and_then(Option::as_ref).ok_or(NotAnOutput)?;
+            let slot = slot.and_then(Option::as_ref);
+            let slot = slot
+                .filter(|slot| !slot.source.engine_bus)
+                .ok_or(NotAnOutput)?;
             messages = match slot.source.format {
+                _ if slot.source.can => true,
                 None => false,
                 Some(GatewayFormat::ActisenseBinary | GatewayFormat::YachtDevicesRaw) => true,
                 Some(_) => return Err(NotAnOutput),
@@ -608,14 +619,21 @@ impl Pipeline {
         let mut targets = Vec::new();
         for (connection, kinds) in to {
             let slot = self.slots.get(usize::from(*connection));
-            let slot = slot.and_then(Option::as_ref).ok_or(NotAnOutput)?;
+            let slot = slot.and_then(Option::as_ref);
+            let slot = slot
+                .filter(|slot| !slot.source.engine_bus)
+                .ok_or(NotAnOutput)?;
             let protocol = match slot.source.format {
+                _ if slot.source.can => Protocol::Nmea2000,
                 None => Protocol::Nmea0183,
                 Some(GatewayFormat::ActisenseBinary | GatewayFormat::YachtDevicesRaw) => {
                     Protocol::Nmea2000
                 }
                 Some(_) => return Err(NotAnOutput),
             };
+            if protocol == Protocol::Nmea0183 && kinds.contains(&RelayKind::Engine) {
+                return Err(NotAnOutput);
+            }
             targets.push(Target {
                 connection: *connection,
                 kinds: kinds.clone(),
@@ -732,7 +750,10 @@ impl Pipeline {
         {
             let outgoing = match outgoing {
                 Outgoing::Message(message) if self.takes_frames(usize::from(connection)) => {
-                    let frames = self.joins.carry(self.ticked, connection, message);
+                    let index = usize::from(connection);
+                    let slot = self.slots.get(index).and_then(Option::as_ref);
+                    let can = slot.is_some_and(|slot| slot.source.can);
+                    let frames = self.joins.carry(self.ticked, connection, message, can);
                     frames.map(Outgoing::from)
                 }
                 other => Some(other),
@@ -749,7 +770,9 @@ impl Pipeline {
     /// device.
     fn takes_frames(&self, index: usize) -> bool {
         let slot = self.slots.get(index).and_then(Option::as_ref);
-        slot.is_some_and(|slot| slot.source.format == Some(GatewayFormat::YachtDevicesRaw))
+        slot.is_some_and(|slot| {
+            slot.source.can || slot.source.format == Some(GatewayFormat::YachtDevicesRaw)
+        })
     }
 
     /// Says who the engine is on a bus.
@@ -874,10 +897,15 @@ impl Pipeline {
             Reader::Sentences(sentences) => sentences.set_own(&own),
             Reader::Gateway(gateway) => gateway.set_own(&own),
         }
-        if slot.source.format == Some(GatewayFormat::YachtDevicesRaw)
-            && let Ok(id) = ConnectionId::try_from(index)
-        {
-            self.joins.line(id, bytes, at);
+        if let Ok(id) = ConnectionId::try_from(index) {
+            if slot.source.can {
+                if self.joins.frame(id, bytes, at) {
+                    status.used += 1;
+                    return;
+                }
+            } else if slot.source.format == Some(GatewayFormat::YachtDevicesRaw) {
+                self.joins.line(id, bytes, at);
+            }
         }
         match turn.reader.receive(read, bytes) {
             Ok(Received::Waiting) => status.used += 1,
@@ -899,7 +927,8 @@ impl Pipeline {
                     .partition(|statement| matches!(statement.content, Content::Record(_)));
                 let Some(at) = stamp else { return };
                 if !values.is_empty() {
-                    self.relay.hear(index, at, &mut values);
+                    self.relay
+                        .hear(index, at, slot.source.engine_bus, &mut values);
                     self.hear_date(index, at, &values);
                     self.store
                         .apply_group(at, engine_api::StatementOrigin::Input, values);
@@ -1496,7 +1525,8 @@ fn satellite_offset(date: &EngineDate, now: Monotonic) -> i64 {
 /// The clock that stamps the lines that `transport` makes. `satellite` is what satellite time is ahead
 /// of the time since `origin`, in milliseconds, while that is the date; it then goes by the monotonic
 /// clock, whatever the computer's clock does.
-fn line_clock(origin: Instant, satellite: &Arc<AtomicI64>) -> transport::socketcan::Clock {
+fn line_clock(origin: impl Into<Time>, satellite: &Arc<AtomicI64>) -> transport::socketcan::Clock {
+    let origin = origin.into();
     let satellite = Arc::clone(satellite);
     Arc::new(move || match satellite.load(Ordering::Relaxed) {
         NO_OFFSET => wall_clock(),
@@ -1544,6 +1574,7 @@ fn same_link(a: &Connection, b: &Connection) -> bool {
         a.late,
         &a.transducers,
         a.send_to,
+        a.engine_bus,
     ) == (
         &b.kind,
         b.format,
@@ -1551,6 +1582,7 @@ fn same_link(a: &Connection, b: &Connection) -> bool {
         b.late,
         &b.transducers,
         b.send_to,
+        b.engine_bus,
     )
 }
 
@@ -1568,7 +1600,7 @@ pub struct Inputs {
     paths: Vec<String>,
     sender: SyncSender<Event>,
     events: Receiver<Event>,
-    origin: Instant,
+    origin: Time,
     /// What the engine's clock showed at `origin`: it goes on from where it was before a restart,
     /// so that restored times keep their meaning (SPEC-0214).
     base: Duration,
@@ -1602,7 +1634,7 @@ impl Inputs {
             paths: Vec::new(),
             sender,
             events,
-            origin: Instant::now(),
+            origin: Time::Since(Instant::now()),
             base: Duration::ZERO,
             satellite: Arc::new(AtomicI64::new(NO_OFFSET)),
             finished: false,
@@ -1729,6 +1761,8 @@ impl Inputs {
                 tier: documents::tier(connection.priority, connection.late),
                 transducers: connection.transducers.clone(),
                 log: matches!(connection.kind, Kind::Log(_)),
+                can: matches!(connection.kind, Kind::SocketCan(_)),
+                engine_bus: connection.engine_bus,
                 server: matches!(connection.kind, Kind::Listen(..)).then(|| connection.id.clone()),
                 udp: match &connection.kind {
                     Kind::Udp(address) => address
@@ -1788,7 +1822,10 @@ impl Inputs {
                 self.thread(id, Serial::new(path.as_str()), config)
             }
             Kind::Log(path) => {
-                let replay = LogFile::new(path, Speed::Ratio(1.0), LOG_GAP);
+                let mut replay = LogFile::new(path, Speed::Ratio(1.0), LOG_GAP);
+                if let Time::Run(clock) = &self.origin {
+                    replay = replay.on(Arc::clone(clock));
+                }
                 if connection.format == Some(GatewayFormat::ActisenseBinary) {
                     let framing = Config::log().with_framing(Framing::ActisenseLog);
                     self.thread(id, replay.binary(), framing)
@@ -1798,7 +1835,10 @@ impl Inputs {
             }
             Kind::SocketCan(interface) => self.thread(
                 id,
-                SocketCan::new(interface.as_str(), line_clock(self.origin, &self.satellite)),
+                SocketCan::new(
+                    interface.as_str(),
+                    line_clock(self.origin.clone(), &self.satellite),
+                ),
                 framed(Config::can()),
             ),
             Kind::Listen(..) => {
@@ -1814,8 +1854,14 @@ impl Inputs {
         endpoint: E,
         config: Config,
     ) -> Result<Handle, String> {
-        spawn(id, endpoint, config, self.origin, self.sender.clone())
-            .map_err(|error| error.to_string())
+        spawn(
+            id,
+            endpoint,
+            config,
+            self.origin.clone(),
+            self.sender.clone(),
+        )
+        .map_err(|error| error.to_string())
     }
 
     /// The times of the alerts in force (SPEC-0100).
@@ -2141,8 +2187,13 @@ impl Inputs {
     }
 
     /// The instant that the clock of the store and the events starts at.
-    pub fn origin(&self) -> Instant {
-        self.origin
+    pub fn origin(&self) -> Time {
+        self.origin.clone()
+    }
+
+    /// Counts time on the clock of a replay, before anything is read from the engine's clock.
+    pub fn run_on(&mut self, clock: Arc<RunClock>) {
+        self.origin = Time::Run(clock);
     }
 
     /// The time on the clock of the store and the events.
@@ -2178,7 +2229,8 @@ impl Inputs {
                         Kind::Tcp(_) | Kind::Serial(..) => true,
                         Kind::Udp(_) => connection.send_to.is_some(),
                         Kind::Listen(..) => true,
-                        Kind::Log(_) | Kind::SocketCan(_) => false,
+                        Kind::SocketCan(_) => true,
+                        Kind::Log(_) => false,
                     }
             });
             if !writable {

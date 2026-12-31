@@ -75,6 +75,9 @@ impl Snapshot for Boat {
 struct Held(Mutex<Boat>);
 
 impl Engine for Held {
+    fn is_replay(&self) -> bool {
+        false
+    }
     fn read(&self) -> View {
         let boat = self.0.lock().expect("the boat").clone();
         let course = boat.course.clone();

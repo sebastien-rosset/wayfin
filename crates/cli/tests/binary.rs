@@ -1155,3 +1155,37 @@ fn tracks_are_listed_and_exported() {
     assert!(with_command(&["delete", &id]).0.success());
     assert_eq!(with_command(&["tracks"]).1, "");
 }
+
+// SPEC-0238, criterion 9: the command replays a log, whatever the boat's connections are.
+#[test]
+fn the_replay_command_prints_what_the_log_says() {
+    let log = temp_log(
+        "replayed",
+        &timed(
+            1,
+            "GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W",
+        ),
+    );
+    let mut arguments = with("replay-command", &[]);
+    arguments.extend(["replay".to_owned(), log.display().to_string()]);
+    let (status, out, err) = run(&arguments, Duration::from_secs(30));
+    assert!(status.success(), "{err}");
+    assert!(out.contains("navigation.position"), "{out}");
+}
+
+// SPEC-0238, criteria 6 and 9.
+#[test]
+fn the_replay_command_takes_a_speed_and_nothing_else() {
+    let log = temp_log("speed", &timed(1, RMC));
+    let replay = |name: &str, options: &[&str]| {
+        let mut arguments = with(name, &[]);
+        arguments.extend(["replay".to_owned(), log.display().to_string()]);
+        arguments.extend(options.iter().map(|&option| option.to_owned()));
+        run(&arguments, Duration::from_secs(30))
+    };
+    let (status, _, errors) = replay("replay-faster", &["--speed", "10"]);
+    assert!(status.success(), "{errors}");
+    let (status, _, errors) = replay("replay-unknown", &["--pace", "10"]);
+    assert!(!status.success());
+    assert!(errors.contains("--speed"), "{errors}");
+}
