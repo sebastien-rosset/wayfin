@@ -41,11 +41,11 @@ fn every_setting_is_declared_with_limits_that_hold_its_standard_value() {
     for p in PARAMETERS {
         assert!(!p.description.is_empty(), "{}", p.name);
         assert!(
-            p.min > 0.0 && p.min <= p.standard && p.standard <= p.max,
+            p.limits.min > 0.0 && p.limits.holds(p.usual()),
             "{}",
             p.name
         );
-        assert_eq!(value(&STANDARD, p.name), p.standard);
+        assert_eq!(value(&STANDARD, p.name), p.usual());
         // A lane is taken as followed or crossed within less of an angle by the careful.
         let safer = if p.name == "lane_angle" {
             Safer::Smaller
@@ -81,7 +81,7 @@ fn what_a_document_states_is_used_and_the_rest_is_standard() {
 #[test]
 fn values_at_the_limits_are_taken() {
     for p in PARAMETERS {
-        for limit in [p.min, p.max] {
+        for limit in [p.limits.min, p.limits.max] {
             let found = cruise(&format!("{} = {limit}", p.name)).unwrap();
             assert_eq!(value(&found.settings, p.name), limit, "{}", p.name);
         }
@@ -93,7 +93,7 @@ fn values_at_the_limits_are_taken() {
 #[test]
 fn a_value_outside_its_limits_is_refused_by_name() {
     for p in PARAMETERS {
-        for wrong in [p.min - 0.001, p.max + 0.001, 0.0, -1.0] {
+        for wrong in [p.limits.min - 0.001, p.limits.max + 0.001, 0.0, -1.0] {
             let problems = cruise(&format!("{} = {wrong}", p.name)).unwrap_err();
             assert!(problems[0].starts_with(p.name), "{problems:?}");
         }
@@ -215,7 +215,7 @@ proptest! {
         day in proptest::collection::vec(0.0_f64..=1.0, PARAMETERS.len()),
         night in proptest::collection::vec(proptest::option::of(0.0_f64..=1.0), PARAMETERS.len()),
     ) {
-        let within = |p: &Parameter, part: f64| p.min + part * (p.max - p.min);
+        let within = |p: &Parameter, part: f64| p.limits.min + part * (p.limits.max - p.limits.min);
         let mut text = String::new();
         for (p, part) in PARAMETERS.iter().zip(&day) {
             text.push_str(&format!("{} = {:?}\n", p.name, within(p, *part)));
