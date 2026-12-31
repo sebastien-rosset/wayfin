@@ -1,0 +1,241 @@
+//! The download jobs of a data directory (SPEC-0263). What a job asks is kept as the engine writes
+//! it.
+
+use std::path::Path;
+
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
+
+use crate::store::{self, Store, Unusable};
+
+/// The store's file in the data directory.
+pub const FILE: &str = "jobs.sqlite";
+
+const STORE: Store = Store {
+    file: FILE,
+    backup: "jobs.backup.sqlite",
+    version: 1,
+    shrinks: false,
+    checked: true,
+    schema: "
+        CREATE TABLE meta (changes INTEGER NOT NULL);
+        INSERT INTO meta VALUES (0);
+        CREATE TABLE job (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            request TEXT NOT NULL,
+            priority INTEGER NOT NULL,
+            state INTEGER NOT NULL,
+            not_before INTEGER,
+            every INTEGER,
+            attempts INTEGER NOT NULL,
+            done INTEGER NOT NULL,
+            total INTEGER NOT NULL,
+            problem TEXT,
+            turn INTEGER NOT NULL);
+    ",
+};
+
+/// The states, as a row holds them.
+pub const WAITING: i64 = 0;
+/// Being run.
+pub const RUNNING: i64 = 1;
+/// Not run until resumed.
+pub const PAUSED: i64 = 2;
+/// Done.
+pub const DONE: i64 = 3;
+/// Cannot be run.
+pub const FAILED: i64 = 4;
+
+/// One job.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stored {
+    /// Its id.
+    pub id: i64,
+    /// What it asks.
+    pub request: String,
+    /// The higher starts first.
+    pub priority: i64,
+    /// One of the states.
+    pub state: i64,
+    /// It does not start before this time.
+    pub not_before: Option<i64>,
+    /// How often it repeats.
+    pub every: Option<i64>,
+    /// Runs in a row that did not get everything.
+    pub attempts: i64,
+    /// Answers received.
+    pub done: i64,
+    /// Answers asked for.
+    pub total: i64,
+    /// Why the last run did not get everything.
+    pub problem: Option<String>,
+    /// Counts the times it was started, so that a run that lost its job can tell.
+    pub turn: i64,
+}
+
+const COLUMNS: &str =
+    "id, request, priority, state, not_before, every, attempts, done, total, problem, turn";
+
+fn stored(row: &Row<'_>) -> rusqlite::Result<Stored> {
+    Ok(Stored {
+        id: row.get(0)?,
+        request: row.get(1)?,
+        priority: row.get(2)?,
+        state: row.get(3)?,
+        not_before: row.get(4)?,
+        every: row.get(5)?,
+        attempts: row.get(6)?,
+        done: row.get(7)?,
+        total: row.get(8)?,
+        problem: row.get(9)?,
+        turn: row.get(10)?,
+    })
+}
+
+fn one(connection: &Connection, id: i64) -> Result<Option<Stored>, Unusable> {
+    let sql = format!("SELECT {COLUMNS} FROM job WHERE id = ?1");
+    Ok(connection.query_row(&sql, [id], stored).optional()?)
+}
+
+fn write(change: &Transaction<'_>, job: &Stored) -> rusqlite::Result<usize> {
+    change.execute(
+        "UPDATE job SET state = ?2, not_before = ?3, attempts = ?4, done = ?5, total = ?6,
+             problem = ?7, turn = ?8 WHERE id = ?1",
+        params![
+            job.id,
+            job.state,
+            job.not_before,
+            job.attempts,
+            job.done,
+            job.total,
+            job.problem,
+            job.turn
+        ],
+    )
+}
+
+/// The open store.
+#[derive(Debug)]
+pub struct Jobs {
+    connection: Connection,
+}
+
+impl Jobs {
+    /// Opens the jobs of `data`, making an empty file when there is none.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be read; it is left as it is.
+    pub fn open(data: &Path) -> Result<Self, Unusable> {
+        store::open(data, &STORE).map(|connection| Self { connection })
+    }
+
+    /// Every job, the oldest first.
+    ///
+    /// # Errors
+    ///
+    /// When they cannot be read.
+    pub fn all(&self) -> Result<Vec<Stored>, Unusable> {
+        let sql = format!("SELECT {COLUMNS} FROM job ORDER BY id");
+        let mut statement = self.connection.prepare(&sql)?;
+        let found = statement
+            .query_map([], stored)?
+            .collect::<Result<_, _>>()?;
+        Ok(found)
+    }
+
+    /// Adds a waiting job and says its id.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be written.
+    pub fn add(
+        &mut self,
+        request: &str,
+        priority: i64,
+        not_before: Option<i64>,
+        every: Option<i64>,
+    ) -> Result<i64, Unusable> {
+        store::change(&mut self.connection, |change| {
+            change.execute(
+                "INSERT INTO job (request, priority, state, not_before, every, attempts, done,
+                     total, turn) VALUES (?1, ?2, ?3, ?4, ?5, 0, 0, 0, 0)",
+                params![request, priority, WAITING, not_before, every],
+            )?;
+            Ok(change.last_insert_rowid())
+        })
+    }
+
+    /// Removes a job; whether there was one.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be written.
+    pub fn remove(&mut self, id: i64) -> Result<bool, Unusable> {
+        store::change(&mut self.connection, |change| {
+            Ok(change.execute("DELETE FROM job WHERE id = ?1", [id])? > 0)
+        })
+    }
+
+    /// Changes one job as `what` says, in one change; the job as it then is, or `None` when there
+    /// is none. Its request, priority and interval are not changed.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be written.
+    pub fn update(
+        &mut self,
+        id: i64,
+        what: impl FnOnce(&mut Stored),
+    ) -> Result<Option<Stored>, Unusable> {
+        store::change(&mut self.connection, |change| {
+            let Some(mut job) = one(change, id)? else {
+                return Ok(None);
+            };
+            what(&mut job);
+            write(change, &job)?;
+            Ok(Some(job))
+        })
+    }
+
+    /// Takes the waiting job that is due at `now` and comes first, as running.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be written.
+    pub fn claim(&mut self, now: i64) -> Result<Option<Stored>, Unusable> {
+        store::change(&mut self.connection, |change| {
+            let sql = format!(
+                "SELECT {COLUMNS} FROM job
+                     WHERE state = ?1 AND (not_before IS NULL OR not_before <= ?2)
+                     ORDER BY priority DESC, id LIMIT 1"
+            );
+            let due = change
+                .query_row(&sql, [WAITING, now], stored)
+                .optional()?;
+            let Some(mut job) = due else {
+                return Ok(None);
+            };
+            job.state = RUNNING;
+            job.turn += 1;
+            job.done = 0;
+            job.total = 0;
+            write(change, &job)?;
+            Ok(Some(job))
+        })
+    }
+
+    /// Makes every running job wait: for a runner that has just taken the directory.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be written.
+    pub fn recover(&mut self) -> Result<(), Unusable> {
+        store::change(&mut self.connection, |change| {
+            change.execute(
+                "UPDATE job SET state = ?1 WHERE state = ?2",
+                [WAITING, RUNNING],
+            )?;
+            Ok(())
+        })
+    }
+}
