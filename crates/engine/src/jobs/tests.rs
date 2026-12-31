@@ -863,3 +863,35 @@ fn a_set_the_server_does_not_have_fails() {
     assert!(got.contains("/WA_ENCs.zip"));
     assert_eq!(only(&queue).state, JobState::Failed);
 }
+
+// SPEC-0269, criteria 3 and 6: a set fetched and not compiled is kept, and told a mebibyte at a
+// time.
+#[test]
+fn a_set_that_could_not_be_compiled_is_not_fetched_again() {
+    let data = Directory::new();
+    let (address, asked) = crate::download::serve("200 OK", vec![0; 3 << 20]);
+    let files = super::Files {
+        data: data.0.clone(),
+        here: None,
+        from: Some(address),
+    };
+    let mut told = Vec::new();
+    let mut progress = |done, total| {
+        if total > 0 {
+            told.push((done, total));
+        }
+        true
+    };
+    let set = ChartSet::State(*b"WA");
+    let first = files.chart_set(set, &mut progress);
+    assert!(matches!(first, Outcome::Short(_)), "no compiler is there");
+    assert_eq!(told, [(0, 3), (1, 3), (2, 3), (3, 3)]);
+    assert!(data.0.join("charts-incoming/WA_ENCs.zip").exists());
+    let _ = asked.recv_timeout(Duration::from_secs(10)).expect("asked");
+    // The server answers once: asking again would fail otherwise than for want of a compiler.
+    let second = files.chart_set(set, &mut |_, _| true);
+    let (Outcome::Short(first), Outcome::Short(second)) = (first, second) else {
+        panic!("tried again later");
+    };
+    assert_eq!(first, second);
+}

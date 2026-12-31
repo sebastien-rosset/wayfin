@@ -15,9 +15,13 @@ fn answering(
             let mut request = [0; 4096];
             let read = stream.read(&mut request).unwrap_or(0);
             let _ = asked.send(String::from_utf8_lossy(&request[..read]).to_lowercase());
-            let head = format!(
-                "HTTP/1.1 {status}\r\n{headers}Content-Length: {said}\r\nConnection: close\r\n\r\n"
-            );
+            // `usize::MAX` says no length: the answer ends with the connection.
+            let length = if said == usize::MAX {
+                String::new()
+            } else {
+                format!("Content-Length: {said}\r\n")
+            };
+            let head = format!("HTTP/1.1 {status}\r\n{headers}{length}Connection: close\r\n\r\n");
             let _ = stream.write_all(head.as_bytes());
             let _ = stream.write_all(body);
         }
@@ -110,4 +114,48 @@ fn a_file_known_already_is_not_fetched() {
             .contains("if-none-match: \"one\"")
     );
     assert!(!into.exists());
+}
+
+// SPEC-0269, criterion 3
+#[test]
+fn a_file_continued_keeps_its_tag_and_a_tag_alone_asks_for_no_part() {
+    let dir = Dir::new("tag");
+    let into = dir.0.join("set.zip");
+    let (address, _asked) = answering(vec![
+        ("200 OK", "ETag: \"one\"\r\n", b"hello", 11),
+        (
+            "206 Partial Content",
+            "Content-Range: bytes 5-10/11\r\n",
+            b" world",
+            6,
+        ),
+    ]);
+    assert!(get(&address, &into, None).is_err());
+    assert_eq!(
+        get(&address, &into, None).expect("got"),
+        Got::File(Some("\"one\"".to_owned()))
+    );
+
+    let into = dir.0.join("other.zip");
+    std::fs::write(beside(&into, ".tag"), "\"old\"").expect("a tag");
+    let (address, asked) = answering(vec![("304 Not Modified", "", b"", 0)]);
+    get(&address, &into, Some("\"one\"")).expect("got");
+    let asked = asked.recv().expect("asked");
+    assert!(
+        asked.contains("if-none-match") && !asked.contains("range:"),
+        "{asked}"
+    );
+}
+
+// SPEC-0269, criterion 3
+#[test]
+fn a_file_may_be_as_large_as_allowed_and_no_larger() {
+    let dir = Dir::new("large");
+    let into = dir.0.join("set.zip");
+    let agent = super::super::agent(false);
+    let most = |address: &str, most| get_file(&agent, address, &into, None, most, &mut |_, _| true);
+    let (address, _asked) = answering(vec![("200 OK", "", b"hello", 5)]);
+    assert!(most(&address, 5).is_ok());
+    let (address, _asked) = answering(vec![("200 OK", "", b"hello world", usize::MAX)]);
+    assert!(matches!(most(&address, 5), Err(Failed::TooLarge)));
 }
