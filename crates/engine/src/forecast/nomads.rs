@@ -55,16 +55,10 @@ const RUN_MS: i64 = 6 * 3_600_000;
 const AROME_RUN_MS: i64 = 3 * 3_600_000;
 const AROME_HOURS: u32 = 51;
 /// Between one HRRR run and the next, the furthest any goes and the furthest those of 00, 06, 12
-/// and 18 UTC go, and the area around its grid.
+/// and 18 UTC go.
 const HRRR_RUN_MS: i64 = 3_600_000;
 const HRRR_HOURS: u32 = 48;
 const HRRR_SHORT: u32 = 18;
-const HRRR_AREA: Area = Area {
-    south: 21.1,
-    north: 52.6,
-    west: -134.1,
-    east: -60.9,
-};
 const AROME_AREA: Area = Area {
     south: 37.5,
     north: 55.4,
@@ -151,7 +145,7 @@ fn check(request: &Download) -> Result<(), ForecastError> {
         "AIFS, AROME and HRRR have no waves"
     } else if model == ForecastModel::Arome && !reaches(area, AROME_AREA) {
         "the area is outside AROME's: 37.5 to 55.4 north, 12 west to 16 east"
-    } else if model == ForecastModel::Hrrr && !reaches(area, HRRR_AREA) {
+    } else if model == ForecastModel::Hrrr && !reaches(area, hrrr::AREA) {
         "the area is outside HRRR's: 21.1 to 52.6 north, 134.1 to 60.9 west"
     } else if let Some(why) = times(model, hours, step) {
         why

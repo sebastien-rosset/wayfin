@@ -3,7 +3,7 @@
 
 use engine_api::{
     Area, Download, Downloaded, ForecastChange, ForecastError, ForecastModel, ForecastRead,
-    Measure, Product, utc_millis,
+    Measure, Position, Product, utc_millis,
 };
 
 use crate::forecast::testing::{Answer, Directory, paths, serve};
@@ -113,6 +113,51 @@ fn hrrr_is_downloaded_from_the_filter_and_cut_to_the_area() {
         dataset.measures,
         [Measure::Wind, Measure::Gust, Measure::Pressure]
     );
+    // The margin asked for leaves values at the corners of the area.
+    let at = utc_millis("2026-12-31T06:00:00Z").expect("a time");
+    for (latitude, longitude) in [(47.5, -124.0), (48.5, -123.0)] {
+        let place = Position::from_degrees(latitude, longitude).expect("a place");
+        let samples = directory
+            .open(&source)
+            .sample(&[(place, at)])
+            .expect("sample");
+        for value in &samples[0][0].values {
+            assert!(value.amount.is_some(), "{latitude} {longitude}: {value:?}");
+        }
+    }
+}
+
+// SPEC-0224, criterion 3: nothing outside HRRR's grid is asked for.
+#[test]
+fn an_area_past_hrrr_is_asked_up_to_its_edges() {
+    let directory = Directory::new();
+    let (source, asked) = source(|_| Answer::Body(404, Vec::new()));
+    let cases = [
+        // Across the antimeridian.
+        (
+            (20.0, 170.0, 60.0, -100.0),
+            "leftlon=-134.1&rightlon=-99.9&toplat=52.6&bottomlat=21.1",
+        ),
+        (
+            (40.0, -70.0, 45.0, -40.0),
+            "leftlon=-70.1&rightlon=-60.9&toplat=45.1&bottomlat=39.9",
+        ),
+    ];
+    for ((south, west, north, east), expected) in cases {
+        let mut request = request();
+        request.area = Area {
+            south,
+            north,
+            west,
+            east,
+        };
+        directory
+            .open(&source)
+            .download(&request, &mut |_, _| true)
+            .expect("a report");
+        let last = paths(&asked).pop().expect("asked");
+        assert!(last.ends_with(expected), "{last}");
+    }
 }
 
 // SPEC-0224, criterion 5
@@ -193,4 +238,22 @@ fn what_hrrr_cannot_do_asks_nothing() {
         );
     }
     assert!(paths(&asked).is_empty());
+}
+
+// SPEC-0224, criterion 5
+#[test]
+fn an_hrrr_download_stops_and_repeats_as_others_do() {
+    let directory = Directory::new();
+    let (source, asked) = source(published);
+    let done = directory
+        .open(&source)
+        .download(&request(), &mut |done, _| done < 2)
+        .expect("a download");
+    assert!(done.stopped);
+    run(&directory, &source);
+    let first = directory.open(&source).datasets().expect("datasets");
+    run(&directory, &source);
+    assert_eq!(directory.open(&source).datasets().expect("datasets"), first);
+    // Up to 18 hours the run of the hour before is asked, whatever its hour.
+    assert!(paths(&asked)[0].contains("hrrr.t02z"));
 }
