@@ -254,3 +254,15 @@ The kinds of measured value that the server passes on to its clients. Each must 
 - Not stated: no measured value is passed on
 - A change applies: after a restart
 - Related: signalk.address
+
+## watches
+
+### `watch.receive`
+
+Whether the crew's watches may report to this computer over Bluetooth.
+
+On, the computer offers a Bluetooth service that watches write their records to; they are kept in watch-sessions/ of the data directory and change nothing else.
+
+- Type: true or false
+- Default: false
+- A change applies: after a restart

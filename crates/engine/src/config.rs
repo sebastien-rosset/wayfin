@@ -20,6 +20,7 @@ pub(crate) fn definitions() -> Vec<Definition> {
     navcore::settings::DEFINITIONS
         .iter()
         .chain(crate::signal_k::DEFINITIONS)
+        .chain(crate::watches::DEFINITIONS)
         .copied()
         .collect()
 }

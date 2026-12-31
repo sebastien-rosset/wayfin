@@ -47,6 +47,7 @@ use crate::magnetic;
 use crate::recording::{self, Recorder};
 use crate::track_log::Pace;
 use crate::values::{self, Offset, Spans, ValuesLog};
+use crate::watches::Watches;
 use database::alerts::{Entry, Saved as SavedAlerts};
 
 /// How often the documents are read.
@@ -159,6 +160,18 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         lock(&problems).said.push(Event::Problem(problem));
     })
     .map_err(|error| format!("the engine could not start: {error}"))?;
+    let watches = if crate::watches::asked(&saved) {
+        let heard = Arc::clone(&shared);
+        Watches::start(data, move |event| lock(&heard).said.push(event))
+            .map_err(|why| {
+                lock(&shared)
+                    .said
+                    .push(Event::Problem(format!("watch reports: {why}")));
+            })
+            .ok()
+    } else {
+        None
+    };
     let stop = Arc::new(AtomicBool::new(false));
     let mut running = Running {
         inputs,
@@ -190,6 +203,7 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         .map_err(|error| format!("the engine could not start: {error}"))?;
     Ok(Handle {
         signal_k,
+        watches,
         copies: Some(copies),
         cell,
         alerts,
@@ -235,6 +249,7 @@ pub struct Handle {
     pub(crate) magnetic: magnetic::Store,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
+    watches: Option<Watches>,
     copies: Option<Copies>,
 }
 
@@ -672,6 +687,7 @@ impl Drop for Handle {
         }
         // After the connections are closed: a copy that is being made is waited for.
         self.copies.take();
+        self.watches.take();
     }
 }
 

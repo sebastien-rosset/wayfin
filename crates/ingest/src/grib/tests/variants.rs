@@ -1,6 +1,8 @@
 //! Variants of the encodings, dates, grids and framing (SPEC-0219).
 
-use super::super::decode::{ccsds_holds, jpeg2000_holds, png_holds};
+use super::super::decode::{
+    ccsds_holds, groups_hold, jpeg2000_holds, png_holds, simple_holds, spatial_holds,
+};
 use super::super::{Refusal, Skip, Statistic, read};
 use super::support::*;
 
@@ -549,4 +551,44 @@ fn a_message_of_no_sections_is_refused() {
     let mut short = empty[..19].to_vec();
     short[15] = 19;
     assert_eq!(read(&short).err(), Some(Refusal::BadLength));
+}
+
+/// SPEC-0219, criteria 8 and 9: what complex packing and spatial differencing trust.
+#[test]
+fn the_parameters_of_complex_packing_are_bounded() {
+    let five = |bits: u8, groups: u32, order: u8, size: u8| {
+        let mut five = vec![0; 49];
+        five[19] = bits;
+        five[31..35].copy_from_slice(&groups.to_be_bytes());
+        five[47] = order;
+        five[48] = size;
+        five
+    };
+    assert!(groups_hold(&five(31, 9, 0, 0), 9));
+    assert!(!groups_hold(&five(32, 9, 0, 0), 9));
+    assert!(!groups_hold(&five(31, 10, 0, 0), 9));
+    assert!(!groups_hold(&[0; 20], 9));
+
+    assert!(spatial_holds(&five(31, 9, 1, 4), &[0; 8], 9));
+    assert!(!spatial_holds(&five(31, 9, 1, 4), &[0; 7], 9));
+    assert!(spatial_holds(&five(31, 9, 2, 3), &[0; 9], 9));
+    assert!(!spatial_holds(&five(31, 9, 2, 3), &[0; 8], 9));
+    for bad in [
+        five(32, 9, 1, 1),
+        five(31, 10, 1, 1),
+        five(31, 9, 0, 1),
+        five(31, 9, 3, 1),
+        five(31, 9, 1, 5),
+    ] {
+        assert!(!spatial_holds(&bad, &[0; 64], 9));
+    }
+    assert!(!spatial_holds(&[0; 40], &[0; 64], 9));
+}
+
+/// SPEC-0219, criteria 8 and 9: simple packing has data for every value.
+#[test]
+fn simple_packing_needs_its_data() {
+    assert!(simple_holds(12, &[0; 3], 2));
+    assert!(!simple_holds(12, &[0; 2], 2));
+    assert!(!simple_holds(33, &[0; 64], 2));
 }
