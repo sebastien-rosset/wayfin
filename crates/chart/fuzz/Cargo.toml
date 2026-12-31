@@ -51,3 +51,10 @@ path = "fuzz_targets/report.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "portray"
+path = "fuzz_targets/portray.rs"
+test = false
+doc = false
+bench = false

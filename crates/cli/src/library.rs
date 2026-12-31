@@ -29,6 +29,8 @@ pub enum Command {
     Delete(Id),
     /// What a setting or a field means (SPEC-0250).
     Describe(crate::describe::Request),
+    /// A picture of a chart cell (SPEC-0270).
+    Chart(Box<crate::chart::Request>),
 }
 
 /// The command of a name and the arguments after it.
@@ -45,6 +47,9 @@ pub fn command(name: &OsStr, rest: Vec<OsString>) -> Result<Command, String> {
             .ok_or_else(wrong),
         Some("variation") => crate::variation::request(&rest)
             .map(|(position, date)| Command::Variation(position, date))
+            .ok_or_else(wrong),
+        Some("chart") => crate::chart::request(&rest)
+            .map(|request| Command::Chart(Box::new(request)))
             .ok_or_else(wrong),
         Some("describe") => crate::describe::request(&rest)
             .map(Command::Describe)
@@ -161,7 +166,8 @@ pub fn run(data: &Path, command: &Command) -> Result<(), String> {
         | Command::Forecast(_)
         | Command::Tide(_)
         | Command::Magnetic(_)
-        | Command::Describe(_) => {
+        | Command::Describe(_)
+        | Command::Chart(_) => {
             return Err("not a command of the library".to_owned());
         }
         Command::Delete(id) => {

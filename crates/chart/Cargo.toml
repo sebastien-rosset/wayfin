@@ -16,6 +16,9 @@ engine-api.workspace = true
 geodesy.workspace = true
 navcore.workspace = true
 spade.workspace = true
+flate2.workspace = true
+mlua.workspace = true
+quick-xml.workspace = true
 
 [dev-dependencies]
 criterion.workspace = true

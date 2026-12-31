@@ -1,6 +1,7 @@
 //! The headless engine as a command-line tool: the connections saved in the data directory, and their
 //! live values printed (SPEC-0051, SPEC-0077). A client of the engine like any other (SPEC-0086).
 
+mod chart;
 mod describe;
 mod forecast;
 mod library;
@@ -50,6 +51,9 @@ commands: waypoints | routes | tracks | import FILE | delete ID
           replay FILE [--speed N]  (a recorded log beside the boat; nothing is saved, and only
           watches are sent to, marked as replayed, when the boat sends to them)
           describe [KIND [NAME]] | describe find WORD
+          chart draw CELL CATALOGUE OUT.png [--area SOUTH WEST NORTH EAST] [--width N]
+          [--palette day|dusk|night] [--safety-contour M] [--four-shades]
+          [--shallow-contour M] [--deep-contour M]
 with no command, the engine runs and prints the live values
 with --interactive, it also reads commands about alerts, the anchor watch and the course from the input";
 
@@ -79,6 +83,7 @@ fn main() -> ExitCode {
                 Command::Export(asked) => values::write(&data, asked),
                 Command::Variation(position, date) => variation::run(&data, *position, *date),
                 Command::Time(request) => time::run(&data, request),
+                Command::Chart(request) => chart::run(&data, request),
                 Command::Magnetic(request) => variation::run_model(&data, request),
                 Command::Forecast(request) => forecast::run(&data, request),
                 Command::Tide(request) => tide::run(&data, request),

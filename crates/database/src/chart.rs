@@ -1202,6 +1202,49 @@ impl Charts {
         Ok((found, cells))
     }
 
+    /// Every feature of one cell with all its pieces, in the order of places, or none when the
+    /// cell is not installed.
+    ///
+    /// # Errors
+    ///
+    /// A stored value is damaged, or the database failed.
+    pub fn whole_cell(&self, cell: &str) -> Result<Option<Vec<Found>>, ChartError> {
+        // One view of the store for all that is read.
+        let view = self.connection.unchecked_transaction()?;
+        let id: Option<i64> = view
+            .query_row("SELECT id FROM cell WHERE name = ?1", [cell], |row| {
+                row.get(0)
+            })
+            .optional()?;
+        let Some(id) = id else {
+            return Ok(None);
+        };
+        let mut features = Vec::new();
+        let mut statement =
+            view.prepare("SELECT place, class, record FROM feature WHERE cell=?1 ORDER BY place")?;
+        let mut rows = statement.query([id])?;
+        while let Some(row) = rows.next()? {
+            let place = usize::try_from(row.get::<_, i64>(0)?).map_err(|_| damaged("place"))?;
+            let class = row.get_ref(1)?.as_str().ok();
+            features.push(found(cell, place, class, row.get_ref(2)?.as_blob().ok())?);
+        }
+        let mut statement = view
+            .prepare("SELECT place, shape, quality FROM piece WHERE cell=?1 ORDER BY place, id")?;
+        let mut rows = statement.query([id])?;
+        while let Some(row) = rows.next()? {
+            let place = usize::try_from(row.get::<_, i64>(0)?).map_err(|_| damaged("place"))?;
+            let at = features
+                .binary_search_by_key(&place, |one| one.place)
+                .map_err(|_| damaged("piece"))?;
+            let shape: Vec<u8> = row.get(1)?;
+            let quality: Vec<u8> = row.get(2)?;
+            if let Some(one) = features.get_mut(at) {
+                one.pieces.push(piece_of(&shape, &quality)?);
+            }
+        }
+        Ok(Some(features))
+    }
+
     /// One feature with all its pieces.
     ///
     /// # Errors

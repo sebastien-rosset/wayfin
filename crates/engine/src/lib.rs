@@ -122,7 +122,11 @@ pub fn fuzz_forecast_index(bytes: &[u8]) {
 pub fn charts(
     data: &Path,
 ) -> Result<
-    impl engine_api::ChartRead + engine_api::ProfileRead + std::fmt::Debug + use<>,
+    impl engine_api::ChartRead
+    + engine_api::ChartPictures
+    + engine_api::ProfileRead
+    + std::fmt::Debug
+    + use<>,
     engine_api::ChartQueryError,
 > {
     charts::Charts::open(data)

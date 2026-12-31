@@ -1,0 +1,89 @@
+//! `chart draw`: a picture of an installed cell (SPEC-0270).
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+
+use engine_api::{Area, ChartPictureRequest, ChartPictures, Distance, Palette};
+
+use crate::say;
+
+/// A picture to draw, and the file to write it to.
+pub struct Request {
+    picture: ChartPictureRequest,
+    to: PathBuf,
+}
+
+/// The arguments after `chart`.
+pub fn request(rest: &[OsString]) -> Option<Request> {
+    let [draw, cell, catalogue, to, options @ ..] = rest else {
+        return None;
+    };
+    if draw != "draw" {
+        return None;
+    }
+    let mut picture = ChartPictureRequest::new(cell.to_str()?, catalogue);
+    let mut options = options.iter().map(|option| option.to_str());
+    let number = |text: Option<Option<&str>>| {
+        text??
+            .parse::<f64>()
+            .ok()
+            .filter(|number| number.is_finite())
+    };
+    let metres = |text| number(text).map(Distance::from_metres);
+    while let Some(option) = options.next() {
+        match option? {
+            "--area" => {
+                picture.area = Some(Area {
+                    south: number(options.next())?,
+                    west: number(options.next())?,
+                    north: number(options.next())?,
+                    east: number(options.next())?,
+                });
+            }
+            "--width" => picture.width = options.next()??.parse().ok()?,
+            "--palette" => {
+                picture.palette = match options.next()?? {
+                    "day" => Palette::Day,
+                    "dusk" => Palette::Dusk,
+                    "night" => Palette::Night,
+                    _ => return None,
+                }
+            }
+            "--safety-contour" => picture.safety_contour = Some(metres(options.next())?),
+            "--shallow-contour" => picture.shallow_contour = Some(metres(options.next())?),
+            "--deep-contour" => picture.deep_contour = Some(metres(options.next())?),
+            "--four-shades" => picture.four_shades = Some(true),
+            _ => return None,
+        }
+    }
+    Some(Request {
+        picture,
+        to: to.into(),
+    })
+}
+
+/// Draws the picture, writes it and says what it leaves out.
+pub fn run(data: &Path, request: &Request) -> Result<(), String> {
+    let charts = engine::charts(data).map_err(|error| error.to_string())?;
+    let picture = charts
+        .draw_chart(&request.picture)
+        .map_err(|error| error.to_string())?;
+    std::fs::write(&request.to, &picture.png)
+        .map_err(|error| format!("{}: {error}", request.to.display()))?;
+    say(&format!(
+        "{}: {} by {}, {} features drawn, {} that the rules could not portray",
+        request.to.display(),
+        picture.width,
+        picture.height,
+        picture.features_drawn,
+        picture.rules_failed,
+    ));
+    for (name, count) in &picture.left_out {
+        say(&format!("not drawn: {count} {name}"));
+    }
+    say("NOT FOR NAVIGATION: no symbols, soundings or text are drawn");
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

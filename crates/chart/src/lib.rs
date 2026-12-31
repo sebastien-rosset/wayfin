@@ -11,6 +11,7 @@ pub mod index;
 pub mod model;
 pub mod pieces;
 pub mod plane;
+pub mod portray;
 pub mod query;
 pub mod record;
 pub mod report;

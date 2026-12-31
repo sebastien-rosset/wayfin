@@ -36,8 +36,6 @@ how many features the rules could not portray (the rules' default symbology is u
 
 ## Acceptance criteria
 
-Not implemented: #1172
-
 1. **Given** the rules' drawing instructions, **then** priority, display plane, viewing group, colour
    fill and simple line style are read, and every drawing instruction that is not drawn is counted
    by its name.

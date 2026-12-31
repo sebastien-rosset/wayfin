@@ -1,0 +1,74 @@
+//! Tests of the arguments of `chart draw` (SPEC-0270, criterion 9).
+
+#![allow(clippy::unwrap_used, clippy::float_cmp)]
+
+use std::ffi::OsString;
+
+use engine_api::{Distance, Palette};
+
+use super::{Request, request, run};
+
+fn of(words: &str) -> Option<Request> {
+    let words: Vec<OsString> = words.split_whitespace().map(OsString::from).collect();
+    request(&words)
+}
+
+/// SPEC-0270, criterion 9.
+#[test]
+fn every_option_is_read() {
+    let read = of(
+        "draw US5 rules out.png --area 1 2 3 4 --width 300 --palette dusk --safety-contour 5 \
+         --shallow-contour 2 --deep-contour 30 --four-shades",
+    )
+    .unwrap();
+    let picture = read.picture;
+    assert_eq!(picture.cell, "US5");
+    assert_eq!(picture.catalogue.as_os_str(), "rules");
+    assert_eq!(read.to.as_os_str(), "out.png");
+    let area = picture.area.unwrap();
+    assert_eq!(
+        (area.south, area.west, area.north, area.east),
+        (1.0, 2.0, 3.0, 4.0)
+    );
+    assert_eq!((picture.width, picture.palette), (300, Palette::Dusk));
+    let metres = |metres| Some(Distance::from_metres(metres));
+    assert_eq!(picture.safety_contour, metres(5.0));
+    assert_eq!(picture.shallow_contour, metres(2.0));
+    assert_eq!(picture.deep_contour, metres(30.0));
+    assert_eq!(picture.four_shades, Some(true));
+    for (word, palette) in [("day", Palette::Day), ("night", Palette::Night)] {
+        let read = of(&format!("draw a b c --palette {word}")).unwrap();
+        assert_eq!(read.picture.palette, palette);
+    }
+}
+
+/// SPEC-0270, criterion 9.
+#[test]
+fn what_cannot_be_read_is_refused() {
+    for words in [
+        "",
+        "draw a b",
+        "paint a b c",
+        "draw a b c --width wide",
+        "draw a b c --palette noon",
+        "draw a b c --area 1 2 3",
+        "draw a b c --safety-contour NaN",
+        "draw a b c --safety-contour",
+        "draw a b c --unknown",
+    ] {
+        assert!(of(words).is_none(), "{words}");
+    }
+}
+
+/// SPEC-0270, criterion 9.
+#[test]
+fn a_cell_that_is_not_installed_is_said_and_nothing_is_written() {
+    let data = std::env::temp_dir().join(format!("chart-draw-{}", std::process::id()));
+    std::fs::create_dir_all(&data).unwrap();
+    let out = data.join("out.png");
+    let read = of(&format!("draw NONE rules {}", out.display())).unwrap();
+    let why = run(&data, &read).unwrap_err();
+    assert!(why.contains("NONE"), "{why}");
+    assert!(!out.exists());
+    std::fs::remove_dir_all(data).unwrap();
+}
