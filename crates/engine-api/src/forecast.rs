@@ -255,7 +255,7 @@ pub struct EmailRequest {
 pub enum ForecastError {
     /// The file is not imported; nothing of it is kept.
     Refused(String),
-    /// The download is out of range; nothing is asked.
+    /// The download or email request is out of range; nothing is asked.
     BadRequest(String),
     /// There is no dataset with this id.
     NotFound(DatasetId),

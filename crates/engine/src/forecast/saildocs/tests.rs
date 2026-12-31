@@ -93,6 +93,12 @@ fn what_saildocs_is_not_asked_for_is_refused() {
             "{download:?}: {result:?}"
         );
     }
+    // All but a part of a degree of the world, which widening would turn into a strip.
+    for (west, east) in [(10.8, 10.2), (-129.5, -129.8)] {
+        let mut download = wanted();
+        (download.area.west, download.area.east) = (west, east);
+        assert!(request(&download, 1.0).is_err(), "{west} {east}");
+    }
     assert!(request(&wanted(), 0.3).is_err());
     let mut ifs = wanted();
     ifs.model = ForecastModel::Ifs;

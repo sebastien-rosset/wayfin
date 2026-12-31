@@ -73,4 +73,20 @@ fn a_request_by_email_is_asked_72_hours_at_a_degree_when_not_said() {
         Some((ForecastModel::Ifs, 48, 12, 0.5))
     );
     assert_eq!(asked("download 47 -130 50 -125 --spacing 1"), None);
+    let what = |words: &str| {
+        let words: Vec<OsString> = words.split(' ').map(OsString::from).collect();
+        let Some(Request::Email(wanted, _)) = request(&words) else {
+            panic!("an email");
+        };
+        let area = wanted.area;
+        (
+            [area.south, area.west, area.north, area.east],
+            wanted.wind,
+            wanted.waves,
+        )
+    };
+    let area = [47.0, -130.0, 50.0, -125.0];
+    assert_eq!(what("request 47 -130 50 -125"), (area, true, true));
+    assert_eq!(what("request 47 -130 50 -125 --wind"), (area, true, false));
+    assert_eq!(what("request 47 -130 50 -125 --waves"), (area, false, true));
 }

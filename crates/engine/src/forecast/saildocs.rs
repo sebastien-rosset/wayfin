@@ -49,12 +49,13 @@ pub(super) fn request(wanted: &Download, spacing: f64) -> Result<EmailRequest, F
     }
     let (south, north) = (area.south.floor(), area.north.ceil());
     let (west, east) = (area.west.floor(), area.east.ceil());
-    let mut width = (east - west).rem_euclid(360.0);
-    // From -180 to 180, or with the east west of the west by nothing.
-    if width <= 0.0 && area.east > area.west {
-        width = 360.0;
+    // From the edges as given: widened past a whole turn, an area would come out as a strip.
+    let mut given = (area.east - area.west).rem_euclid(360.0);
+    if given <= 0.0 && area.east > area.west {
+        given = 360.0;
     }
-    if !(width > 0.0 && width < 360.0 && area.east != area.west) {
+    let width = given + (area.west - west) + (east - area.east);
+    if !(given > 0.0 && width < 360.0) {
         return refused("the area has no width, or goes around the world");
     }
 
