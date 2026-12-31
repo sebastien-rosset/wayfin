@@ -10,7 +10,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use ingest::n2k::gateway::actisense_send_frame;
-use ingest::output::{Frames, Outgoing};
+use ingest::output::Outgoing;
 use ingest::stream::baud::{BaudConfig, BaudDetector, Verdict};
 use ingest::stream::frame::{FramerStats, Framing, LineFramer};
 use ingest::stream::link::{Action, Link, LinkPolicy};
@@ -79,10 +79,14 @@ pub trait Endpoint: Send + 'static {
         Ok(None)
     }
 
-    /// The bytes that [`Endpoint::writer`] takes for these frames: the lines of a Yacht Devices
-    /// gateway unless the endpoint puts frames on a bus itself.
-    fn frame_bytes(&self, frames: &Frames) -> Vec<u8> {
-        frames.raw_lines()
+    /// The bytes that [`Endpoint::writer`] takes for `outgoing`; `None` for what this endpoint
+    /// does not write.
+    fn encode(&self, outgoing: &Outgoing) -> Option<Vec<u8>> {
+        Some(match outgoing {
+            Outgoing::Sentence(sentence) => format!("{}\r\n", sentence.as_str()).into_bytes(),
+            Outgoing::Message(message) => actisense_send_frame(message),
+            Outgoing::Frames(frames) => frames.raw_lines(),
+        })
     }
 
     /// The kind of stream.
@@ -321,7 +325,7 @@ impl Shared {
 
     /// Writes what waits, oldest first. A sentence that waited too long is dropped, and after a write
     /// that failed so is everything behind it.
-    fn write_waiting(&self, writer: &mut dyn Write, framed: impl Fn(&Frames) -> Vec<u8>) {
+    fn write_waiting(&self, writer: &mut dyn Write, encode: impl Fn(&Outgoing) -> Option<Vec<u8>>) {
         let turn = Instant::now();
         // What is left when the turn is over is written after the next read, if it is still in time.
         while !self.stopped() && turn.elapsed() < WRITE_TIMEOUT {
@@ -333,10 +337,9 @@ impl Shared {
                 self.update(|stats| stats.expired += 1);
                 continue;
             }
-            let bytes = match &*outgoing {
-                Outgoing::Sentence(sentence) => format!("{}\r\n", sentence.as_str()).into_bytes(),
-                Outgoing::Message(message) => actisense_send_frame(message),
-                Outgoing::Frames(frames) => framed(frames),
+            let Some(bytes) = encode(&outgoing) else {
+                self.update(|stats| stats.send_failed += 1);
+                continue;
             };
             if write_within(writer, &bytes, WRITE_TIMEOUT) {
                 self.update(|stats| stats.sent += 1);
@@ -771,7 +774,7 @@ impl<E: Endpoint> Worker<E> {
             if let Some(writer) = writer.as_mut() {
                 let endpoint = &self.endpoint;
                 self.shared
-                    .write_waiting(writer, |frames| endpoint.frame_bytes(frames));
+                    .write_waiting(writer, |outgoing| endpoint.encode(outgoing));
             }
             let (chunk, at) = match reader.read(&mut buffer) {
                 Ok(0) => match kind {

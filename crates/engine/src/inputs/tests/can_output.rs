@@ -4,10 +4,10 @@
 use std::time::Duration;
 
 use engine_api::{Condition, Monotonic};
-use ingest::n2k::Frame;
 use ingest::n2k::candump::write_line;
 use ingest::n2k::claim::Identity;
 use ingest::n2k::stream::GatewayFormat;
+use ingest::n2k::{CanId, Frame};
 use ingest::output::{Outgoing, RelayKind};
 use transport::{Event, Reason, State};
 
@@ -157,8 +157,46 @@ fn a_frame_that_comes_back_counts_as_sent() {
     echo(&mut p, 2200, &values);
     tick(&mut p, 4200);
     assert!(!cautioned(&p));
-    let snapshot = format!("{:?}", p.cell().load());
-    assert!(!snapshot.contains("\"bus"), "{snapshot}");
+    assert!(!heard_from_bus(&mut p, 4200));
+    // Another device's depth is input.
+    let id = CanId::new(values[0].id().raw() & !0xFF | 37).unwrap();
+    let mut data = values[0].data().to_vec();
+    data[1] ^= 0x10;
+    read_back(&mut p, 4300, &Frame::new(id, &data).unwrap());
+    assert!(heard_from_bus(&mut p, 4300));
+}
+
+/// Whether any value of the store came from the CAN interface.
+fn heard_from_bus(p: &mut Pipeline, millis: u64) -> bool {
+    p.tick(Monotonic::from_millis(millis));
+    format!("{:?}", p.cell().load()).contains("nmea2000:bus:")
+}
+
+/// SPEC-0251, criterion 4.
+#[test]
+fn a_frame_that_comes_back_after_the_output_is_switched_off_is_still_no_input() {
+    let mut p = relaying();
+    join(&mut p);
+    depth(&mut p, 2100);
+    let values = tick(&mut p, 2100);
+    p.set_relay(&[], false).unwrap();
+    tick(&mut p, 2150);
+    echo(&mut p, 2200, &values);
+    assert!(!heard_from_bus(&mut p, 2200));
+}
+
+/// SPEC-0251, criterion 10.
+#[test]
+fn nothing_is_added_behind_a_frame_that_has_not_come_back() {
+    let mut p = relaying();
+    join(&mut p);
+    depth(&mut p, 2100);
+    let first = tick(&mut p, 2100);
+    depth(&mut p, 3100);
+    assert!(tick(&mut p, 3100).is_empty());
+    echo(&mut p, 3200, &first);
+    depth(&mut p, 3300);
+    assert_eq!(groups(&tick(&mut p, 3300)), [128_267]);
 }
 
 /// SPEC-0251, criterion 4.

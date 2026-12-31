@@ -161,8 +161,12 @@ impl Sink for Queue {
         let mut full = self.full.lock().unwrap();
         if *full > 0 {
             *full -= 1;
-            // "No buffer space available".
-            return Err(io::Error::from_raw_os_error(105));
+            // "No buffer space available", and a write that timed out.
+            return Err(if *full % 2 == 0 {
+                io::Error::from_raw_os_error(105)
+            } else {
+                io::ErrorKind::WouldBlock.into()
+            });
         }
         self.sent.lock().unwrap().push(*frame);
         Ok(())
@@ -183,8 +187,8 @@ impl Endpoint for Writable {
         Ok(Some(Box::new(Writer(self.0.clone()))))
     }
 
-    fn frame_bytes(&self, frames: &Frames) -> Vec<u8> {
-        records(frames)
+    fn encode(&self, outgoing: &Outgoing) -> Option<Vec<u8>> {
+        encode(outgoing)
     }
 
     fn kind(&self) -> crate::connection::Kind {
@@ -232,6 +236,27 @@ fn a_queue_that_stays_full_makes_the_write_fail() {
     handle.send(Outgoing::from(long_message())).unwrap();
     let stats = stats_when(&handle, |s| s.sent + s.send_failed > 0);
     assert_eq!((stats.sent, stats.send_failed), (0, 1));
+    handle.stop();
+}
+
+/// SPEC-0251, criterion 9.
+#[test]
+fn only_frames_are_written_to_a_can_interface() {
+    let queue = Queue::default();
+    let (tx, rx) = channel(64);
+    let handle = spawn(
+        8,
+        Writable(queue.clone()),
+        Config::can(),
+        Instant::now(),
+        tx,
+    )
+    .unwrap();
+    collect_until(&rx, |e| states(e).contains(&State::Connected));
+    handle.send(allowed(1)).unwrap();
+    let stats = stats_when(&handle, |s| s.send_failed == 1);
+    assert_eq!(stats.sent, 0);
+    assert!(queue.sent.lock().unwrap().is_empty());
     handle.stop();
 }
 
