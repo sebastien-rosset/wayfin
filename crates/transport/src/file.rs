@@ -140,6 +140,10 @@ pub struct LogReader<R: Read = Text<File>> {
     timeline: Timeline,
     /// Places the lines of a log of lines.
     pacer: Pacer,
+    /// Lines the pacer has placed that are not yet read.
+    placed: VecDeque<(Duration, Vec<u8>)>,
+    /// The pacer has been told that no more lines come.
+    finished: bool,
     /// The last line given to the pacer is the start of a longer one, the rest of it unread.
     long: bool,
     speed: Speed,
@@ -164,6 +168,8 @@ impl<R: Read> LogReader<R> {
             input: BufReader::with_capacity(BUFFER_LEN, input),
             timeline: Timeline::new(default_gap),
             pacer: Pacer::new(default_gap),
+            placed: VecDeque::new(),
+            finished: false,
             long: false,
             speed,
             started: Instant::now(),
@@ -249,9 +255,9 @@ impl<R: Read> LogReader<R> {
     /// The next line, placed; `None` at the end. Reads ahead where the pacer waits for a later time.
     fn next_line(&mut self) -> io::Result<Option<Held>> {
         loop {
-            if let Some((at, bytes)) = self.pacer.pop() {
+            if let Some((at, bytes)) = self.placed.pop_front() {
                 // Only the line pushed last can be long, and it is placed at once.
-                let last = self.long && self.pacer.is_empty();
+                let last = self.long && self.placed.is_empty();
                 self.long &= !last;
                 return Ok(Some(Held {
                     due: due(self.speed, at),
@@ -259,6 +265,9 @@ impl<R: Read> LogReader<R> {
                     line: true,
                     ended: !last,
                 }));
+            }
+            if self.finished {
+                return Ok(None);
             }
             match self.next_head()? {
                 Some((bytes, true)) => self.pacer.push(bytes),
@@ -268,11 +277,10 @@ impl<R: Read> LogReader<R> {
                 }
                 None => {
                     self.pacer.finish();
-                    if self.pacer.is_empty() {
-                        return Ok(None);
-                    }
+                    self.finished = true;
                 }
             }
+            self.placed.append(&mut self.pacer.take());
         }
     }
 

@@ -976,20 +976,18 @@ fn once_a_line_has_a_time_of_its_own_sentence_times_are_never_looked_at() {
         pacer.push(line.into());
     }
     pacer.finish();
-    let at: Vec<_> = std::iter::from_fn(|| pacer.pop())
-        .map(|(at, _)| at)
-        .collect();
+    let at: Vec<_> = pacer.take().into_iter().map(|(at, _)| at).collect();
     assert_eq!(at, [ms(0), ms(100), ms(200), ms(300)]);
 }
 
 #[test]
-fn a_pacer_is_empty_until_a_line_is_placed() {
+fn a_placed_line_is_taken_once() {
     let mut pacer = Pacer::new(DEFAULT_GAP);
-    assert!(pacer.is_empty());
-    pacer.push(said("SDDPT,5.3,0.4,").trim_end().into());
-    assert!(!pacer.is_empty());
-    pacer.pop();
-    assert!(pacer.is_empty());
+    assert!(pacer.take().is_empty());
+    let line = said("SDDPT,5.3,0.4,").trim_end().as_bytes().to_vec();
+    pacer.push(line.clone());
+    assert_eq!(pacer.take(), [(ms(0), line)]);
+    assert!(pacer.take().is_empty());
 }
 
 #[test]
