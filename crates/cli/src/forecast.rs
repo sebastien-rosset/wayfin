@@ -26,7 +26,8 @@ pub enum Request {
     At(Position, Option<i64>),
 }
 
-/// `forecast download SOUTH WEST NORTH EAST [--wind] [--waves] [--hours N] [--step H]`,
+/// `forecast download SOUTH WEST NORTH EAST [--wind] [--waves] [--hours N] [--step H]
+/// [--model gfs|ifs|aifs]`,
 /// `forecast import FILE`, `forecast delete ID` or `forecast at LAT LON [TIME]`.
 pub fn request(arguments: &[OsString]) -> Option<Request> {
     let word = |at: usize| arguments.get(at).and_then(|a| a.to_str());
@@ -57,21 +58,32 @@ fn download(arguments: &[OsString]) -> Option<Download> {
     let mut words = arguments.iter().map(|argument| argument.to_str());
     let mut degrees = || -> Option<f64> { words.next()??.parse().ok() };
     let (south, west, north, east) = (degrees()?, degrees()?, degrees()?, degrees()?);
-    let (mut wind, mut waves, mut hours, mut step) = (false, false, 120, 3);
+    let (mut wind, mut waves, mut hours, mut step) = (false, false, 120, None);
+    let mut model = ForecastModel::Gfs;
     while let Some(word) = words.next() {
         match word? {
             "--wind" => wind = true,
             "--waves" => waves = true,
             "--hours" => hours = words.next()??.parse().ok()?,
-            "--step" => step = words.next()??.parse().ok()?,
+            "--step" => step = Some(words.next()??.parse().ok()?),
+            "--model" => {
+                model = match words.next()?? {
+                    "gfs" => ForecastModel::Gfs,
+                    "ifs" => ForecastModel::Ifs,
+                    "aifs" => ForecastModel::Aifs,
+                    _ => return None,
+                };
+            }
             _ => return None,
         }
     }
     if !(wind || waves) {
         (wind, waves) = (true, true);
     }
+    // ECMWF's fields are global: fewer of them unless asked.
+    let step = step.unwrap_or(if model == ForecastModel::Gfs { 3 } else { 6 });
     Some(Download {
-        model: ForecastModel::Gfs,
+        model,
         area: Area {
             south,
             north,
@@ -109,7 +121,11 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
                     dataset.area.east,
                     dataset.bytes,
                     measures.join(", ")
-                )
+                )?;
+                dataset
+                    .model
+                    .attribution()
+                    .map_or(Ok(()), |text| writeln!(out, "  {text}"))
             }),
         Request::Import(path) => {
             let done = forecasts.import(&read(path)?).map_err(failed)?;
@@ -130,6 +146,24 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
                 .products
                 .iter()
                 .try_for_each(|product| write_download(&mut out, product));
+            let written = written.and_then(|()| {
+                if request.model == ForecastModel::Gfs {
+                    Ok(())
+                } else {
+                    // Centre 98 is ECMWF, whose licence asks for both.
+                    let by = ModelRun {
+                        centre: 98,
+                        process: 0,
+                        run: 0,
+                        member: None,
+                    };
+                    writeln!(
+                        out,
+                        "{}; cut to the area from the global fields",
+                        by.attribution().unwrap_or_default()
+                    )
+                }
+            });
             if done.products.iter().any(|product| product.failed.is_some()) {
                 return Err("not all of the forecast was downloaded".to_owned());
             }

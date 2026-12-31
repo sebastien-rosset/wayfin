@@ -32,7 +32,8 @@ impl ModelRun {
     /// What must be said of whose data this is, where the licence asks for it.
     #[must_use]
     pub fn attribution(self) -> Option<&'static str> {
-        None
+        // Centre 98 is ECMWF, whose open data is CC BY 4.0.
+        (self.centre == 98).then_some("Contains ECMWF open data (www.ecmwf.int), CC BY 4.0")
     }
 }
 

@@ -39,6 +39,7 @@ commands: waypoints | routes | tracks | import FILE | delete ID
           forecasts | forecast import FILE | forecast delete ID
           forecast at LAT LON [TIME]
           forecast download SOUTH WEST NORTH EAST [--wind] [--waves] [--hours N] [--step H]
+          [--model gfs|ifs|aifs]
 with no command, the engine runs and prints the live values
 with --interactive, it also reads commands about alerts, the anchor watch and the course from the input";
 
