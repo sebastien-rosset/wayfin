@@ -10,7 +10,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use ingest::n2k::gateway::actisense_send_frame;
-use ingest::output::Outgoing;
+use ingest::output::{Frames, Outgoing};
 use ingest::stream::baud::{BaudConfig, BaudDetector, Verdict};
 use ingest::stream::frame::{FramerStats, Framing, LineFramer};
 use ingest::stream::link::{Action, Link, LinkPolicy};
@@ -77,6 +77,12 @@ pub trait Endpoint: Send + 'static {
     fn writer(&self, reader: &Self::Reader) -> io::Result<Option<Box<dyn Write + Send>>> {
         let _ = reader;
         Ok(None)
+    }
+
+    /// The bytes that [`Endpoint::writer`] takes for these frames: the lines of a Yacht Devices
+    /// gateway unless the endpoint puts frames on a bus itself.
+    fn frame_bytes(&self, frames: &Frames) -> Vec<u8> {
+        frames.raw_lines()
     }
 
     /// The kind of stream.
