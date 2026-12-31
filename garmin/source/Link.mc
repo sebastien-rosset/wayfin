@@ -3,13 +3,15 @@ import Toybox.Lang;
 import Toybox.System;
 import Toybox.WatchUi;
 
-// The watch's side of SPEC-0232: finds the boat's computer, writes the records without a
-// response, and drops each once the computer has confirmed it.
+// The watch's side of SPEC-0232 and SPEC-0234: finds the boat's computer, writes the records
+// without a response, drops each once the computer has confirmed it, and takes the boat's values.
 class Link extends BluetoothLowEnergy.BleDelegate {
     // Ten minutes of records, two a second.
     private const KEPT = 1200;
     // How long without a confirmation before what is unconfirmed is sent again.
     private const PATIENCE = 2000;
+    // The same for a boat that has confirmed nothing on this connection: it may not take records.
+    private const DOUBTING = 60000;
     // How long a connection may take to be ready, and a write to be taken.
     private const CONNECTING = 10000;
     private const WRITING = 3000;
@@ -17,6 +19,10 @@ class Link extends BluetoothLowEnergy.BleDelegate {
     private var mService as BluetoothLowEnergy.Uuid;
     private var mRecord as BluetoothLowEnergy.Uuid;
     private var mConfirm as BluetoothLowEnergy.Uuid;
+    private var mValues as BluetoothLowEnergy.Uuid;
+    private var mData as BoatData;
+    private var mTrends as Trends;
+    private var mPages as Pages;
     private var mDevice as BluetoothLowEnergy.Device?;
     private var mQueue as Queue = new Queue(KEPT);
     private var mState as String = "starting";
@@ -24,12 +30,18 @@ class Link extends BluetoothLowEnergy.BleDelegate {
     private var mReady as Boolean = false;
     private var mBusy as Boolean = false;
     private var mProgress as Number = 0;
+    // Whether the boat has confirmed any record on this connection.
+    private var mTaken as Boolean = false;
     // When the connection was begun, and when the last record was written.
     private var mBegun as Number = 0;
     private var mWritten as Number = 0;
 
-    function initialize() {
+    function initialize(data as BoatData, trends as Trends, pages as Pages) {
         BleDelegate.initialize();
+        mData = data;
+        mTrends = trends;
+        mPages = pages;
+        mValues = BluetoothLowEnergy.stringToUuid("8d3169ba-5717-4326-b9ce-7bfdbb8cbb73");
         mService = BluetoothLowEnergy.stringToUuid("0bbcbb14-90f9-4097-b989-4d7742c36cbf");
         mRecord = BluetoothLowEnergy.stringToUuid("2fd5e58f-c6f7-4a67-add1-79d215a51150");
         mConfirm = BluetoothLowEnergy.stringToUuid("d63fc13a-dabc-46e4-aa10-b972562ec43a");
@@ -41,7 +53,8 @@ class Link extends BluetoothLowEnergy.BleDelegate {
             :uuid => mService,
             :characteristics => [
                 {:uuid => mRecord},
-                {:uuid => mConfirm, :descriptors => [BluetoothLowEnergy.cccdUuid()]}
+                {:uuid => mConfirm, :descriptors => [BluetoothLowEnergy.cccdUuid()]},
+                {:uuid => mValues, :descriptors => [BluetoothLowEnergy.cccdUuid()]}
             ]
         });
     }
@@ -61,6 +74,7 @@ class Link extends BluetoothLowEnergy.BleDelegate {
 
     // Called every second.
     function tick() as Void {
+        mTrends.sample(mData, mPages.trendValues(), System.getTimer());
         var device = mDevice;
         // A connection that does not become ready is given up, and the boat looked for again.
         if (device != null && !mReady && System.getTimer() - mBegun >= CONNECTING) {
@@ -69,7 +83,7 @@ class Link extends BluetoothLowEnergy.BleDelegate {
         if (mBusy && System.getTimer() - mWritten >= WRITING) {
             mBusy = false;
         }
-        if (mQueue.sent() > 0 && System.getTimer() - mProgress >= PATIENCE) {
+        if (mQueue.sent() > 0 && System.getTimer() - mProgress >= (mTaken ? PATIENCE : DOUBTING)) {
             mQueue.rewind();
             mProgress = System.getTimer();
         }
@@ -117,6 +131,7 @@ class Link extends BluetoothLowEnergy.BleDelegate {
         mReady = false;
         mBusy = false;
         mDevice = null;
+        mData.clear();
         try {
             BluetoothLowEnergy.unpairDevice(device);
         } catch (e instanceof Lang.Exception) {
@@ -142,6 +157,7 @@ class Link extends BluetoothLowEnergy.BleDelegate {
             mDevice = device;
             mState = "connected";
             mBegun = System.getTimer();
+            mTaken = false;
             mQueue.rewind();
             subscribe();
         } else {
@@ -150,42 +166,57 @@ class Link extends BluetoothLowEnergy.BleDelegate {
         WatchUi.requestUpdate();
     }
 
-    // One request may be outstanding, so the records start once the computer has taken this.
+    // One request may be outstanding, so the boat's values are asked for after the confirmations,
+    // and the records start once both are taken.
     private function subscribe() as Void {
+        if (!ask(mConfirm)) {
+            mState = "not the boat";
+        }
+    }
+
+    // Asks to be notified on a characteristic; false when the computer has none.
+    private function ask(uuid as BluetoothLowEnergy.Uuid) as Boolean {
         var device = mDevice;
         var service = device == null ? null : device.getService(mService);
-        var characteristic = service == null ? null : service.getCharacteristic(mConfirm);
+        var characteristic = service == null ? null : service.getCharacteristic(uuid);
         var descriptor = characteristic == null
             ? null : characteristic.getDescriptor(BluetoothLowEnergy.cccdUuid());
         if (descriptor == null) {
-            mState = "not the boat";
-            return;
+            return false;
         }
         try {
             descriptor.requestWrite([0x01, 0x00]b);
         } catch (e instanceof Lang.Exception) {
-            mState = "no confirmations";
+            return false;
         }
+        return true;
     }
 
     function onDescriptorWrite(descriptor as BluetoothLowEnergy.Descriptor, status as BluetoothLowEnergy.Status) as Void {
-        if (status == BluetoothLowEnergy.STATUS_SUCCESS) {
+        var values = mValues.equals(descriptor.getCharacteristic().getUuid());
+        if (!values && status != BluetoothLowEnergy.STATUS_SUCCESS) {
+            mState = "no confirmations";
+        } else if (values || !ask(mValues)) {
+            // A boat that sends no values still takes records.
             mReady = true;
             mProgress = System.getTimer();
             send();
-        } else {
-            mState = "no confirmations";
         }
         WatchUi.requestUpdate();
     }
 
-    // A confirmation: the watch's number, then the sequence number, little-endian. Another
-    // watch's numbers are ignored.
+    // The boat's values, or a confirmation: the watch's number, then the sequence number,
+    // little-endian. Another watch's numbers are ignored.
     function onCharacteristicChanged(characteristic as BluetoothLowEnergy.Characteristic, value as ByteArray) as Void {
+        if (mValues.equals(characteristic.getUuid())) {
+            mData.take(value, System.getTimer());
+            return;
+        }
         var id = System.getDeviceSettings().uniqueIdentifier;
         if (value.size() >= 3 && value[0] == (id == null ? 0 : id.hashCode() & 0xff)) {
             if (mQueue.confirm(value[1] + value[2] * 256) > 0) {
                 mProgress = System.getTimer();
+                mTaken = true;
             }
         }
     }
