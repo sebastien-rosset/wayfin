@@ -10,3 +10,4 @@ pub mod output;
 pub mod receive;
 pub mod record;
 pub mod stream;
+pub mod watch;
