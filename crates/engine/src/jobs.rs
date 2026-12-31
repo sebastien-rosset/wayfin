@@ -9,10 +9,9 @@ use std::time::Duration;
 
 use database::jobs::{self as store, Jobs, Stored};
 use engine_api::{
-    Area, Category, Download, DownloadPolicy, ForecastChange, ForecastError, ForecastModel, Held,
-    Job, JobChange, JobError, JobId, JobRead, JobRequest, JobState, MagneticUpdate, ModelKind,
-    ModelUpdateError, ModelUpdated, NewJob, Passage, Position, SHORTEST_REPEAT_MS, UpdateError,
-    Updated,
+    Area, Category, Download, DownloadPolicy, Downloaded, ForecastError, ForecastModel, Held, Job,
+    JobChange, JobError, JobId, JobRead, JobRequest, JobState, ModelKind, ModelUpdateError,
+    ModelUpdated, NewJob, Passage, Position, SHORTEST_REPEAT_MS, UpdateError, Updated,
 };
 use serde_json::{Value, json};
 
@@ -34,7 +33,7 @@ const LOOK: Duration = Duration::from_secs(1);
 
 /// How a run of a job ended.
 #[derive(Debug, Clone)]
-enum Outcome {
+pub(crate) enum Outcome {
     /// Everything came.
     Complete,
     /// It was told to stop.
@@ -97,7 +96,10 @@ impl Queue {
             return Ok(None);
         };
         // Nobody else runs them, so a job marked as running was left by a process that ended.
-        self.store.recover().map_err(failed)?;
+        let data = self.data.clone();
+        self.store
+            .recover(|id| held_by_hand(&data, id))
+            .map_err(failed)?;
         let data = self.data.clone();
         let (ended, has_ended) = mpsc::channel();
         std::thread::scope(|threads| {
@@ -186,6 +188,68 @@ fn run_one(
         })
         .map_err(failed)?;
     Ok(())
+}
+
+/// The file a hand download holds locked while it runs.
+fn hand_lock(data: &Path, id: i64) -> PathBuf {
+    data.join(format!("job-{id}.lock"))
+}
+
+fn held_by_hand(data: &Path, id: i64) -> bool {
+    std::fs::File::open(hand_lock(data, id))
+        .is_ok_and(|file| matches!(file.try_lock(), Err(TryLockError::WouldBlock)))
+}
+
+/// Runs a download asked for by hand, kept as a job while it runs (SPEC-0268): `run` is given what
+/// records its progress and says whether it is still wanted, and `ended` what its result means.
+/// A store that fails does not stop the download.
+pub(crate) fn tracked<T>(
+    data: &Path,
+    request: &JobRequest,
+    run: impl FnOnce(&mut dyn FnMut(usize, usize) -> bool) -> T,
+    ended: impl FnOnce(&T) -> Outcome,
+) -> T {
+    let mut lock = None;
+    let kept = Queue::open(data).ok().and_then(|mut queue| {
+        let hold = |id| {
+            lock = std::fs::File::create(hand_lock(data, id))
+                .ok()
+                .filter(|file| file.try_lock().is_ok());
+        };
+        let id = queue.store.add_running(&written(request), hold).ok()?;
+        Some((queue, id))
+    });
+    let Some((mut queue, id)) = kept else {
+        return run(&mut |_, _| true);
+    };
+    let result = run(&mut |done, total| {
+        let found = queue.store.update(id, |job| {
+            if job.state == store::RUNNING {
+                job.done = i64::try_from(done).unwrap_or(i64::MAX);
+                job.total = i64::try_from(total).unwrap_or(i64::MAX);
+            }
+        });
+        // A store that is busy just now does not end the download.
+        !matches!(&found, Ok(job) if job.as_ref().is_none_or(|job| job.state != store::RUNNING))
+    });
+    let outcome = ended(&result);
+    // One that was paused, cancelled or taken meanwhile is left as it is. What cannot be written
+    // here is found by the next runner, and downloaded again.
+    if matches!(outcome, Outcome::Short(_)) {
+        let _ = queue.store.update(id, |job| {
+            if job.state == store::RUNNING {
+                end(job, outcome, computer_clock());
+            }
+        });
+    } else {
+        let running = queue.store.update(id, |_| {});
+        if matches!(&running, Ok(Some(job)) if job.state == store::RUNNING) {
+            let _ = queue.store.remove(id);
+        }
+    }
+    drop(lock);
+    let _ = std::fs::remove_file(hand_lock(data, id));
+    result
 }
 
 /// What a request is of.
@@ -399,14 +463,15 @@ impl Files {
                     Some(from) => models.fetching_from(from.clone(), false),
                     None => models,
                 };
-                model_ended(&models.update_magnetic_model(*kind))
+                let today = crate::magnetic::date_of(computer_clock());
+                model_ended(&models.update_and(*kind, today, |_| {}))
             }
         }
     }
 }
 
 /// A file that is no newer than the one held is what was wanted; anything else may pass.
-fn zones_ended(done: &Result<Updated, UpdateError>) -> Outcome {
+pub(crate) fn zones_ended(done: &Result<Updated, UpdateError>) -> Outcome {
     match done {
         Ok(_) | Err(UpdateError::Older) => Outcome::Complete,
         Err(error) => Outcome::Short(error.to_string()),
@@ -414,7 +479,7 @@ fn zones_ended(done: &Result<Updated, UpdateError>) -> Outcome {
 }
 
 /// As [`zones_ended`].
-fn model_ended(done: &Result<ModelUpdated, ModelUpdateError>) -> Outcome {
+pub(crate) fn model_ended(done: &Result<ModelUpdated, ModelUpdateError>) -> Outcome {
     match done {
         Ok(_) | Err(ModelUpdateError::Older) => Outcome::Complete,
         Err(error) => Outcome::Short(error.to_string()),
@@ -427,7 +492,12 @@ fn forecast(
     progress: &mut dyn FnMut(usize, usize) -> bool,
 ) -> Outcome {
     let done = crate::forecast::Forecasts::open(data)
-        .and_then(|mut forecasts| forecasts.download(wanted, progress));
+        .and_then(|mut forecasts| forecasts.fetch(wanted, progress));
+    forecast_ended(&done)
+}
+
+/// What a forecast download came to.
+pub(crate) fn forecast_ended(done: &Result<Downloaded, ForecastError>) -> Outcome {
     match done {
         Ok(done) if done.stopped => Outcome::Stopped,
         Ok(done) => done
@@ -437,7 +507,7 @@ fn forecast(
             .map_or(Outcome::Complete, |(hour, why)| {
                 Outcome::Short(format!("hour {hour}: {why}"))
             }),
-        Err(ForecastError::BadRequest(why)) => Outcome::Refused(why),
+        Err(ForecastError::BadRequest(why)) => Outcome::Refused(why.clone()),
         Err(error) => Outcome::Short(error.to_string()),
     }
 }

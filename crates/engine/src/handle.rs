@@ -576,7 +576,7 @@ impl LocalTimes for Handle {
 impl ZoneUpdate for Handle {
     fn update_zone_file(&self) -> Result<Updated, UpdateError> {
         // On the caller's thread: the input goes on while the file is fetched.
-        self.zones.update()
+        self.zones.update_by_hand()
     }
 }
 
@@ -611,7 +611,7 @@ impl MagneticUpdate for Handle {
             .millis
             .unwrap_or_else(crate::inputs::computer_clock);
         self.magnetic
-            .update_and(kind, magnetic::date_of(millis), |_| {
+            .update_by_hand(kind, magnetic::date_of(millis), |_| {
                 // Nothing to do when the engine has stopped: the file is saved.
                 let _ = self.question(Ask::Models);
             })

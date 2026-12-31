@@ -11,7 +11,7 @@ use engine_api::{
     Situation,
 };
 
-use super::{Outcome, Queue};
+use super::{Outcome, Queue, written};
 
 const MINUTE: i64 = 60_000;
 
@@ -655,7 +655,11 @@ fn by_hand(data: &Directory, ends: Outcome, meanwhile: impl FnOnce(&mut Queue, J
 // SPEC-0268, criteria 1 and 2
 #[test]
 fn a_hand_download_is_listed_while_it_runs() {
-    for ends in [Outcome::Complete, Outcome::Stopped, Outcome::Refused("no".to_owned())] {
+    for ends in [
+        Outcome::Complete,
+        Outcome::Stopped,
+        Outcome::Refused("no".to_owned()),
+    ] {
         let data = Directory::new();
         by_hand(&data, ends, |queue, _| {
             assert_eq!(only(queue).state, JobState::Running);

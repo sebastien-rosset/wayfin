@@ -183,6 +183,21 @@ impl Jobs {
         })
     }
 
+    /// Adds a job that its caller is running already, and that runs whatever the policy says.
+    /// `hold` is given its id before any other process can see it.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be written.
+    pub fn add_running(&mut self, request: &str, hold: impl FnOnce(i64)) -> Result<i64, Unusable> {
+        store::change(&mut self.connection, |change| {
+            let id = insert(change, request, 0, None, None, true)?;
+            change.execute("UPDATE job SET state = ?1 WHERE id = ?2", [RUNNING, id])?;
+            hold(id);
+            Ok(id)
+        })
+    }
+
     /// [`Jobs::add`] in the place of a job, in one change; `None`, and nothing changed, when
     /// there is no such job.
     ///
@@ -296,17 +311,21 @@ impl Jobs {
         })
     }
 
-    /// Makes every running job wait: for a runner that has just taken the directory.
+    /// Makes every running job that nobody `holds` wait: for a runner that has just taken the
+    /// directory.
     ///
     /// # Errors
     ///
     /// When it cannot be written.
-    pub fn recover(&mut self) -> Result<(), Unusable> {
+    pub fn recover(&mut self, holds: impl Fn(i64) -> bool) -> Result<(), Unusable> {
         store::change(&mut self.connection, |change| {
-            change.execute(
-                "UPDATE job SET state = ?1 WHERE state = ?2",
-                [WAITING, RUNNING],
-            )?;
+            let mut statement = change.prepare("SELECT id FROM job WHERE state = ?1")?;
+            let running = statement
+                .query_map([RUNNING], |row| row.get::<_, i64>(0))?
+                .collect::<Result<Vec<_>, _>>()?;
+            for id in running.into_iter().filter(|&id| !holds(id)) {
+                change.execute("UPDATE job SET state = ?1 WHERE id = ?2", [WAITING, id])?;
+            }
             Ok(())
         })
     }

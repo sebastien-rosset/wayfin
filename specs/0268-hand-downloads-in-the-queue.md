@@ -32,6 +32,9 @@ queue and is run again, whatever the download policy says: the crew asked for it
 
 Two small writes a download, beside its progress.
 
+A failed update still leaves the time zone and model files as they were (SPEC-0155, SPEC-0174); what
+the data directory gains is the job.
+
 ## Out of scope
 
 - Tide and current station downloads: #1169.

@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
 
 use database::library::{FILE, Library};
+use engine_api::JobRequest;
 use engine_api::{
     DisplayZone, LocalTime, LocalTimeError, LocalTimes, Position, UpdateError, Updated, ZoneChoice,
     ZoneFileOrigin, ZoneFileStatus, ZoneRule, ZoneUpdate,
@@ -233,6 +234,19 @@ impl Zones {
         }
     }
 
+    /// [`Zones::update`] asked for by hand, kept as a job while it runs (SPEC-0268).
+    pub fn update_by_hand(&self) -> Result<Updated, UpdateError> {
+        crate::jobs::tracked(
+            &self.data,
+            &JobRequest::TimeZones,
+            |watch| {
+                watch(0, 1);
+                self.update()
+            },
+            crate::jobs::zones_ended,
+        )
+    }
+
     /// Fetches the published file, checks it whole, saves it and uses it (SPEC-0155).
     pub fn update(&self) -> Result<Updated, UpdateError> {
         let _one = self.updating.lock().unwrap_or_else(PoisonError::into_inner);
@@ -402,7 +416,7 @@ impl LocalTimes for Standalone {
 
 impl ZoneUpdate for Standalone {
     fn update_zone_file(&self) -> Result<Updated, UpdateError> {
-        self.zones.update()
+        self.zones.update_by_hand()
     }
 }
 

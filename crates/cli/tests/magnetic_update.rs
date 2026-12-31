@@ -52,7 +52,8 @@ fn an_update_that_fails_says_why_and_fails() {
         let said = String::from_utf8_lossy(&output.stderr);
         assert!(said.contains("could not be fetched"), "{said}");
     }
-    assert_eq!(std::fs::read_dir(&data).expect("directory").count(), 0);
+    // No model file. The update itself is kept as a job, to be tried again (SPEC-0268).
+    assert!(!data.join("WMM.COF").exists() && !data.join("WMMHR.COF").exists());
 }
 
 #[test]

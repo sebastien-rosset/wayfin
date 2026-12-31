@@ -1,8 +1,9 @@
 //! The forecasts of a data directory (SPEC-0220): GRIB2 files into the store.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use database::forecast::{Field, Forecasts as Store};
+use engine_api::JobRequest;
 use engine_api::{
     Area, DatasetId, DatasetSummary, Download, Downloaded, EmailRequest, ForecastChange,
     ForecastError, ForecastRead, ForecastSample, Imported, Measure, ModelRun, Position, Source,
@@ -25,6 +26,8 @@ pub(crate) mod testing;
 pub(crate) struct Forecasts {
     store: Store,
     source: nomads::Source,
+    /// The data directory, whose jobs a download is kept in.
+    data: PathBuf,
 }
 
 impl Forecasts {
@@ -32,6 +35,7 @@ impl Forecasts {
         Store::open(data).map(|store| Self {
             store,
             source: nomads::Source::default(),
+            data: data.to_owned(),
         })
     }
 }
@@ -54,6 +58,17 @@ impl ForecastRead for Forecasts {
     }
 }
 
+impl Forecasts {
+    /// The download itself, which [`ForecastChange::download`] keeps as a job.
+    pub(crate) fn fetch(
+        &mut self,
+        request: &Download,
+        progress: &mut dyn FnMut(usize, usize) -> bool,
+    ) -> Result<Downloaded, ForecastError> {
+        nomads::download(self, &self.source.clone(), request, progress)
+    }
+}
+
 impl ForecastChange for Forecasts {
     fn import(&mut self, grib: &[u8]) -> Result<Imported, ForecastError> {
         self.import_area(grib, None, None)
@@ -64,7 +79,18 @@ impl ForecastChange for Forecasts {
         request: &Download,
         progress: &mut dyn FnMut(usize, usize) -> bool,
     ) -> Result<Downloaded, ForecastError> {
-        nomads::download(self, &self.source.clone(), request, progress)
+        let data = self.data.clone();
+        crate::jobs::tracked(
+            &data,
+            &JobRequest::Forecast(*request),
+            |watch| {
+                self.fetch(request, &mut |done, total| {
+                    let wanted = watch(done, total);
+                    progress(done, total) && wanted
+                })
+            },
+            crate::jobs::forecast_ended,
+        )
     }
 
     fn delete(&mut self, id: DatasetId) -> Result<(), ForecastError> {

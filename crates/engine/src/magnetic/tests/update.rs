@@ -33,8 +33,13 @@ fn store(data: &std::path::Path, body: &str) -> (Store, Receiver<String>) {
     (Store::load(data).0.fetching_from(address, false), asked)
 }
 
+/// The files of the models. The jobs store beside them keeps an update (SPEC-0268).
 fn held(data: &std::path::Path) -> usize {
-    std::fs::read_dir(data).expect("directory").count()
+    std::fs::read_dir(data)
+        .expect("directory")
+        .map(|file| file.expect("a file").file_name())
+        .filter(|name| !name.to_string_lossy().starts_with("jobs.sqlite"))
+        .count()
 }
 
 fn date(year: f64) -> Date {
