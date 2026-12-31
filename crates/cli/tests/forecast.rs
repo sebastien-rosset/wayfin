@@ -124,3 +124,19 @@ fn a_store_that_cannot_be_read_is_said_by_every_command() {
         assert!(errors.contains("cannot be read"), "{arguments:?}: {errors}");
     }
 }
+
+/// SPEC-0221, criterion 5: a download out of range is refused before anything is asked.
+#[test]
+fn a_download_out_of_range_is_refused() {
+    let data = directory("download-range");
+    let said = failed(&data, &["forecast", "download", "49", "-125", "47", "-122"]);
+    assert!(said.contains("not downloaded"), "{said}");
+    let said = failed(
+        &data,
+        &[
+            "forecast", "download", "47", "-125", "49", "-122", "--step", "2",
+        ],
+    );
+    assert!(said.contains("1, 3, 6 or 12"), "{said}");
+    assert!(done(&data, &["forecasts"]).is_empty());
+}
