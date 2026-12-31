@@ -64,4 +64,11 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "forecast_index"
+path = "fuzz_targets/forecast_index.rs"
+test = false
+doc = false
+bench = false
+
 [workspace]

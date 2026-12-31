@@ -26,6 +26,8 @@ pub(crate) enum Failed {
     CutOff(String),
     /// Nothing was answered.
     Unreached(String),
+    /// The answer cannot be used.
+    Unusable(String),
 }
 
 impl std::fmt::Display for Failed {
@@ -34,7 +36,7 @@ impl std::fmt::Display for Failed {
             Self::Status(status) => write!(f, "the server answered with status {status}"),
             Self::TooLarge => write!(f, "the answer is too large"),
             Self::CutOff(why) => write!(f, "the answer was cut off: {why}"),
-            Self::Unreached(why) => why.fmt(f),
+            Self::Unreached(why) | Self::Unusable(why) => why.fmt(f),
         }
     }
 }
@@ -63,7 +65,33 @@ pub(crate) fn agent(https_only: bool) -> ureq::Agent {
 
 /// The answer to one request, at most `most` bytes of it.
 pub(crate) fn get(agent: &ureq::Agent, address: &str, most: u64) -> Result<Vec<u8>, Failed> {
-    let mut response = agent.get(address).call().map_err(|error| match error {
+    read(agent.get(address), most)
+}
+
+/// `length` bytes of a file, from `offset` on.
+pub(crate) fn get_range(
+    agent: &ureq::Agent,
+    address: &str,
+    offset: u64,
+    length: u64,
+) -> Result<Vec<u8>, Failed> {
+    let last = offset.saturating_add(length.saturating_sub(1));
+    let request = agent
+        .get(address)
+        .header("Range", format!("bytes={offset}-{last}"));
+    let bytes = read(request, length)?;
+    if bytes.len() as u64 == length {
+        Ok(bytes)
+    } else {
+        Err(Failed::CutOff("fewer bytes than asked for".to_owned()))
+    }
+}
+
+fn read(
+    request: ureq::RequestBuilder<ureq::typestate::WithoutBody>,
+    most: u64,
+) -> Result<Vec<u8>, Failed> {
+    let mut response = request.call().map_err(|error| match error {
         ureq::Error::StatusCode(status) => Failed::Status(status),
         error => Failed::Unreached(error.to_string()),
     })?;
