@@ -18,7 +18,7 @@ mod tests;
 /// Metres in a degree of latitude.
 const DEGREE: f64 = 111_120.0;
 
-/// The most squares of a grid: 3° each way at about 130 m.
+/// The most squares of a grid: 3° each way at about 130 m, 10° each way at about 450 m.
 const MOST: usize = 6_000_000;
 
 /// How far from an end an open square is looked for, in squares.
@@ -49,6 +49,16 @@ fn turned(degrees: f64) -> f64 {
 }
 
 impl Coarse {
+    /// The side of the smallest squares, in metres, that a grid of the area may have.
+    #[must_use]
+    pub fn finest(area: &Area) -> f64 {
+        let high = (area.north - area.south) * DEGREE;
+        let wide = (area.east - area.west).rem_euclid(360.0) * DEGREE;
+        let shrunk = f64::midpoint(area.south, area.north).to_radians().cos();
+        // A little over, for the squares that an edge cuts.
+        1.01 * (high * wide * shrunk.max(0.1) / MOST as f64).sqrt()
+    }
+
     /// A grid of squares of about `square` metres, all closed; none where the area is not one or
     /// holds too many.
     #[must_use]
