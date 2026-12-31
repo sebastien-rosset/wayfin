@@ -41,9 +41,21 @@ names that leave the folder, encrypted or ZIP64 archives, more than 100,000 file
 
 None set. The archive is read from disk one file at a time.
 
+## Tests
+
+| Criterion | Test (path::name) | Kind |
+| --- | --- | --- |
+| 1 | `chart-compiler/tests/report.rs::a_zip_of_a_set_compiles_as_the_folder_does` | integration |
+| 2 | `chart-compiler/src/s100/archive/tests.rs::every_file_of_a_set_is_read` | integration |
+| 2 | `chart-compiler/src/s100/archive/tests.rs::a_set_that_could_do_harm_is_refused` | integration |
+| 3 | `engine/src/download/file/tests.rs::a_file_cut_off_is_continued_from_where_it_stopped` | integration |
+| 3 | `engine/src/download/file/tests.rs::a_file_that_changed_meanwhile_starts_over` | integration |
+| 4 | `engine/src/download/file/tests.rs::a_file_known_already_is_not_fetched` | integration |
+| 5 | `engine/src/jobs/tests.rs::a_chart_set_job_is_kept_and_held_as_charts` | integration |
+| 5 | `cli/tests/jobs.rs::a_chart_set_job_is_added_and_listed` | integration |
+| 6 | `engine/src/jobs/tests.rs::a_set_the_server_does_not_have_fails` | integration |
+
 ## Out of scope
 
 - Reading which sets and cells are due from NOAA's product catalogue, other publishers, and removing
   cells that left a set.
-
-Not implemented: #1155

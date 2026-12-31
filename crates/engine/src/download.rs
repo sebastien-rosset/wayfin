@@ -82,6 +82,8 @@ fn gap_of(server: &str) -> Duration {
     }
 }
 
+pub(crate) mod file;
+
 /// [`read`], in the server's turn and after the wait it asked for.
 fn gated(
     address: &str,

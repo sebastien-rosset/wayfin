@@ -1,0 +1,113 @@
+use std::sync::mpsc;
+
+use super::*;
+
+/// A server that answers each request with the next answer, and gives what was asked.
+fn answering(
+    answers: Vec<(&'static str, &'static str, &'static [u8], usize)>,
+) -> (String, mpsc::Receiver<String>) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let address = format!("http://{}/set.zip", listener.local_addr().expect("address"));
+    let (asked, was_asked) = mpsc::channel();
+    std::thread::spawn(move || {
+        for (status, headers, body, said) in answers {
+            let (mut stream, _) = listener.accept().expect("a request");
+            let mut request = [0; 4096];
+            let read = stream.read(&mut request).unwrap_or(0);
+            let _ = asked.send(String::from_utf8_lossy(&request[..read]).to_lowercase());
+            let head = format!(
+                "HTTP/1.1 {status}\r\n{headers}Content-Length: {said}\r\nConnection: close\r\n\r\n"
+            );
+            let _ = stream.write_all(head.as_bytes());
+            let _ = stream.write_all(body);
+        }
+    });
+    (address, was_asked)
+}
+
+struct Dir(PathBuf);
+
+impl Dir {
+    fn new(name: &str) -> Self {
+        let path = std::env::temp_dir().join(format!("file-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).expect("directory");
+        Self(path)
+    }
+}
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn get(address: &str, into: &Path, known: Option<&str>) -> Result<Got, Failed> {
+    let agent = super::super::agent(false);
+    get_file(&agent, address, into, known, 1_000, &mut |_, _| true)
+}
+
+// SPEC-0269, criterion 3
+#[test]
+fn a_file_cut_off_is_continued_from_where_it_stopped() {
+    let dir = Dir::new("continued");
+    let into = dir.0.join("set.zip");
+    let (address, asked) = answering(vec![
+        ("200 OK", "ETag: \"one\"\r\n", b"hello", 11),
+        (
+            "206 Partial Content",
+            "ETag: \"one\"\r\nContent-Range: bytes 5-10/11\r\n",
+            b" world",
+            6,
+        ),
+    ]);
+    assert!(matches!(get(&address, &into, None), Err(Failed::CutOff(_))));
+    assert!(!into.exists());
+    assert_eq!(
+        get(&address, &into, None).expect("got"),
+        Got::File(Some("\"one\"".to_owned()))
+    );
+    assert_eq!(std::fs::read(&into).expect("file"), b"hello world");
+    let _ = asked.recv();
+    let second = asked.recv().expect("asked");
+    assert!(
+        second.contains("range: bytes=5-") && second.contains("if-range: \"one\""),
+        "{second}"
+    );
+}
+
+// SPEC-0269, criterion 3
+#[test]
+fn a_file_that_changed_meanwhile_starts_over() {
+    let dir = Dir::new("changed");
+    let into = dir.0.join("set.zip");
+    let (address, _asked) = answering(vec![
+        ("200 OK", "ETag: \"one\"\r\n", b"hello", 11),
+        ("200 OK", "ETag: \"two\"\r\n", b"other", 5),
+    ]);
+    assert!(get(&address, &into, None).is_err());
+    assert_eq!(
+        get(&address, &into, None).expect("got"),
+        Got::File(Some("\"two\"".to_owned()))
+    );
+    assert_eq!(std::fs::read(&into).expect("file"), b"other");
+}
+
+// SPEC-0269, criterion 4
+#[test]
+fn a_file_known_already_is_not_fetched() {
+    let dir = Dir::new("known");
+    let into = dir.0.join("set.zip");
+    let (address, asked) = answering(vec![("304 Not Modified", "", b"", 0)]);
+    assert_eq!(
+        get(&address, &into, Some("\"one\"")).expect("got"),
+        Got::Unchanged
+    );
+    assert!(
+        asked
+            .recv()
+            .expect("asked")
+            .contains("if-none-match: \"one\"")
+    );
+    assert!(!into.exists());
+}

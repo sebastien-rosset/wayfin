@@ -6,9 +6,9 @@ use std::sync::{Mutex, mpsc};
 use std::time::Duration;
 
 use engine_api::{
-    Area, Category, ConnectionClass, Download, DownloadPolicy, ForecastModel, Held, Job, JobChange,
-    JobError, JobId, JobRead, JobRequest, JobState, ModelKind, NewJob, Passage, Position,
-    Situation,
+    Area, Category, ChartSet, ConnectionClass, Download, DownloadPolicy, ForecastModel, Held, Job,
+    JobChange, JobError, JobId, JobRead, JobRequest, JobState, ModelKind, NewJob, Passage,
+    Position, Situation,
 };
 
 use super::{Outcome, Queue, written};
@@ -827,4 +827,39 @@ fn a_passage_job_asks_where_the_boat_is_when_it_runs() {
     assert_eq!(queue.run_from(&here, &|| true).expect("run"), Some(1));
     assert_eq!(asked.load(SeqCst), 1);
     assert!(only(&queue).problem.expect("why").contains("position"));
+}
+
+fn washington() -> JobRequest {
+    JobRequest::ChartSet("WA".parse().expect("a set"))
+}
+
+// SPEC-0269, criterion 5
+#[test]
+fn a_chart_set_job_is_kept_and_held_as_charts() {
+    let data = Directory::new();
+    let mut queue = data.open();
+    queue.add(&of(washington())).expect("added");
+    assert_eq!(only(&data.open()).request, washington());
+    policy(&mut queue, |p| p.connection = ConnectionClass::Metered);
+    assert!(only(&queue).held.is_some());
+    for bad in ["", "wa", "W1", "cgd", "cgd0", "cgd100", "../x"] {
+        assert!(bad.parse::<ChartSet>().is_err(), "{bad}");
+    }
+    for good in ["all", "WA", "cgd13"] {
+        assert_eq!(good.parse::<ChartSet>().expect("a set").to_string(), good);
+    }
+}
+
+// SPEC-0269, criterion 6
+#[test]
+fn a_set_the_server_does_not_have_fails() {
+    let data = Directory::new();
+    let mut queue = data.open();
+    let (address, asked) = crate::download::serve("404 Not Found", Vec::new());
+    queue.from = Some(address);
+    queue.add(&of(washington())).expect("added");
+    assert_eq!(queue.run_due(&|| true).expect("run"), Some(1));
+    let got = asked.recv_timeout(Duration::from_secs(10)).expect("asked");
+    assert!(got.contains("/WA_ENCs.zip"));
+    assert_eq!(only(&queue).state, JobState::Failed);
 }

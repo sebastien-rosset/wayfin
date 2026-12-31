@@ -28,6 +28,53 @@ pub enum JobRequest {
     MagneticModel(ModelKind),
     /// The forecast for the way to a destination (SPEC-0267).
     Passage(Passage),
+    /// A set of charts that NOAA publishes (SPEC-0269).
+    ChartSet(ChartSet),
+}
+
+/// One of the sets of charts that NOAA publishes as a file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChartSet {
+    /// Every cell.
+    All,
+    /// The cells of a state, by its two capital letters.
+    State([u8; 2]),
+    /// The cells of a Coast Guard district, by its number.
+    District(u8),
+}
+
+/// `all`, the two letters of a state, or `cgd` and the number of a district.
+impl fmt::Display for ChartSet {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match *self {
+            Self::All => f.write_str("all"),
+            Self::State([first, second]) => {
+                write!(f, "{}{}", char::from(first), char::from(second))
+            }
+            Self::District(number) => write!(f, "cgd{number}"),
+        }
+    }
+}
+
+/// As [`ChartSet`] is written.
+impl std::str::FromStr for ChartSet {
+    type Err = ();
+
+    fn from_str(word: &str) -> Result<Self, ()> {
+        if word == "all" {
+            return Ok(Self::All);
+        }
+        if let Some(number) = word.strip_prefix("cgd") {
+            let number = number.parse().ok().filter(|n| (1..=99).contains(n));
+            return number.map(Self::District).ok_or(());
+        }
+        match word.as_bytes() {
+            &[first, second] if first.is_ascii_uppercase() && second.is_ascii_uppercase() => {
+                Ok(Self::State([first, second]))
+            }
+            _ => Err(()),
+        }
+    }
 }
 
 /// A passage whose forecast a job keeps (SPEC-0267).

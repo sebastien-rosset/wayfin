@@ -46,7 +46,7 @@ pub enum Change {
     Pauses(String, Vec<Category>),
 }
 
-/// `job add [--every HOURS] [--priority N] [--replace ID] [--regardless] forecast|timezones|magnetic|passage SOUTH WEST NORTH EAST ...` (as `forecast
+/// `job add [--every HOURS] [--priority N] [--replace ID] [--regardless] forecast|timezones|magnetic|passage|chart-set SOUTH WEST NORTH EAST ...` (as `forecast
 /// download`), `job pause ID`, `job resume ID`, `job cancel ID` or `job run`.
 pub fn request(arguments: &[OsString]) -> Option<Request> {
     let word = |at: usize| arguments.get(at).and_then(|a| a.to_str());
@@ -202,7 +202,7 @@ fn added(mut arguments: &[OsString]) -> Option<(NewJob, Option<JobId>)> {
             }
             "--priority" => priority = rest.first()?.to_str()?.parse().ok()?,
             "--replace" => old = Some(JobId(rest.first()?.to_str()?.parse().ok()?)),
-            "forecast" | "timezones" | "magnetic" | "passage" => break,
+            "forecast" | "timezones" | "magnetic" | "passage" | "chart-set" => break,
             _ => return None,
         }
         arguments = rest.get(1..)?;
@@ -242,6 +242,7 @@ fn added(mut arguments: &[OsString]) -> Option<(NewJob, Option<JobId>)> {
                 waves,
             })
         }
+        ("chart-set", [Some(set)]) => JobRequest::ChartSet(set.parse().ok()?),
         ("forecast", _) => {
             let mut download = vec![OsString::from("download")];
             download.extend_from_slice(arguments.get(1..)?);
@@ -336,6 +337,7 @@ fn write_job(out: &mut impl Write, job: &Job) -> io::Result<()> {
             )?;
         }
         JobRequest::TimeZones => write!(out, ": time zones")?,
+        JobRequest::ChartSet(set) => write!(out, ": {set} chart set")?,
         JobRequest::Passage(of) => write!(
             out,
             ": {} passage to {} {} at {:.1} kn",

@@ -204,3 +204,19 @@ fn a_passage_takes_wind_or_waves() {
     assert!(!done(&data, &["policy"]).contains("ocean race (on)"));
     let _ = std::fs::remove_dir_all(&data);
 }
+
+// SPEC-0269, criterion 5
+#[test]
+fn a_chart_set_job_is_added_and_listed() {
+    let data = std::env::temp_dir().join(format!("cli-chart-set-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(&data).expect("directory");
+    done(&data, &["connection", "free"]);
+    done(&data, &["job", "add", "--every", "168", "chart-set", "WA"]);
+    assert_eq!(
+        done(&data, &["jobs"]),
+        "1 waiting, priority 0, every 168 h: WA chart set\n"
+    );
+    assert!(!run(&data, &["job", "add", "chart-set", "wa"]).0);
+    let _ = std::fs::remove_dir_all(&data);
+}

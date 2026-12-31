@@ -50,6 +50,7 @@ commands: waypoints | routes | tracks | import FILE | delete ID
           tide import FILE [SOUTH WEST NORTH EAST]  (an Open Waters database file)
           tide stations [SOUTH WEST NORTH EAST] | tide at ID [TIME] [--hours N] [--step MINUTES]
           jobs | job add [--every HOURS] [--priority N] [--replace ID] [--regardless] forecast ... (as forecast download)
+          job add [...] chart-set all|STATE|cgdN
           job add [...] timezones | job add [...] magnetic [--high]
           job add [...] passage gfs|ifs|aifs LATITUDE LONGITUDE KNOTS [--wind] [--waves]
           job pause ID | job resume ID | job cancel ID | job run  (run the due jobs, then end)
