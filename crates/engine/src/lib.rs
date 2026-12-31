@@ -1,7 +1,7 @@
 //! Engine: assembles the engine services behind the engine API.
 //!
 //! [`start`] gives a [`Handle`] that implements [`engine_api::Engine`]; everything a client reads goes
-//! through `engine-api`. Heads may depend on this crate only to start an in-process engine or to
+//! through `engine-api`. [`replay`] gives one that replays a log beside it (SPEC-0238). Heads may depend on this crate only to start an in-process engine or to
 //! open the library of a data directory.
 //!
 //! Acknowledging and silencing alerts are [`engine_api::Safety`], which [`Handle::safety`] gives. A
@@ -40,6 +40,7 @@ mod local_time;
 mod magnetic;
 mod recording;
 mod reference;
+mod replay;
 mod routing_profiles;
 mod signal_k;
 mod track_log;
@@ -53,6 +54,7 @@ use engine_api::{
 };
 
 pub use handle::{ClientSafety, Handle, start};
+pub use replay::replay;
 
 /// The waypoints and routes of a data directory (SPEC-0103), made when there are none. It starts no
 /// connection, and works beside an engine that runs on the same directory.

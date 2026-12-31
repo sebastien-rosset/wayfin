@@ -15,6 +15,11 @@ function meanOfTwoBytes(values as Array<Number> or Array<Float>, from as Number,
     return rounded > 32767 ? 32767 : (rounded < -32768 ? -32768 : rounded);
 }
 
+// The byte of the tenth of a second, with the helm mark in bits 4 and 5 (SPEC-0236).
+function markedTenth(tenth as Number, helm as Number) as Number {
+    return tenth | (helm << 4);
+}
+
 // `means` are the three of the acceleration in mg, then the three of the turning rate in
 // 0.1 deg/s. The bit that marks the oldest record is set when a record is sent.
 function encodeRecord(watch as Number, sequence as Number, second as Number, tenth as Number,

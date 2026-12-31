@@ -9,6 +9,9 @@ pub trait Engine {
     /// The last published state, read now on the engine's clock.
     fn read(&self) -> View;
 
+    /// Whether this engine replays a log: what it says is not the boat now (SPEC-0238).
+    fn is_replay(&self) -> bool;
+
     /// Every connection that is open, in the order it was opened; a server has one for each of its
     /// places.
     fn connections(&self) -> Vec<Connection>;

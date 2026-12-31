@@ -33,6 +33,8 @@ fn stopped() -> Handle {
         std::thread::sleep(Duration::from_millis(1));
     }
     Handle {
+        replayed: None,
+        clock: None,
         cell: Store::new(navcore::store::Config::new()).cell(),
         alerts: navcore::alerts::Alerts::default().cell(),
         alerts_refused: navcore::alerts::Alerts::default().refused_cell(),
@@ -43,7 +45,7 @@ fn stopped() -> Handle {
         radar: navcore::radar::Radar::default().cell(),
         // Nobody takes what is asked.
         asks: std::sync::mpsc::channel().0,
-        origin: Instant::now(),
+        origin: transport::Time::Since(Instant::now()),
         base: Duration::ZERO,
         shared: Arc::new(Mutex::new(shared)),
         zones: local_time::Zones::load(&std::env::temp_dir().join("no-such-directory")).0,
@@ -165,4 +167,14 @@ fn an_engine_that_stopped_shows_no_satellites_as_in_view() {
     let mut engine = stopped();
     engine.receivers = receivers.cell();
     assert!(engine.read().receivers().is_empty());
+}
+
+// SPEC-0238, criterion 9: what a replay instance holds is never sent as the boat now, also when
+// its log has been read to the end.
+#[test]
+fn what_is_sent_to_watches_is_marked_replayed_in_a_replay_and_while_a_log_is_read() {
+    assert!(marked_replayed(true, false));
+    assert!(marked_replayed(true, true));
+    assert!(marked_replayed(false, true));
+    assert!(!marked_replayed(false, false));
 }
