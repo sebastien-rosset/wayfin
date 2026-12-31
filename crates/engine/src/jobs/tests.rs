@@ -89,10 +89,13 @@ fn only(queue: &Queue) -> Job {
 
 /// Runs the due jobs at `now`, each ending as `outcome` says.
 fn run(queue: &mut Queue, now: i64, outcome: Outcome) -> Option<usize> {
+    let runs = AtomicUsize::new(0);
     queue
         .run_with(
             &move || now,
             &|_, progress| {
+                // A job that is due again at once would be run for ever.
+                assert!(runs.fetch_add(1, SeqCst) < 8, "run again and again");
                 progress(2, 2);
                 outcome.clone()
             },
@@ -289,7 +292,8 @@ fn a_download_that_falls_short_is_tried_later_and_later() {
 fn one_runner_has_a_directory_and_stops_when_told() {
     let data = Directory::new();
     let mut queue = data.open();
-    queue.add(&job(6)).expect("added");
+    let id = queue.add(&job(6)).expect("added");
+    let runs = AtomicUsize::new(0);
     let other = Mutex::new(data.open());
     let asked = AtomicUsize::new(0);
     queue
@@ -297,6 +301,12 @@ fn one_runner_has_a_directory_and_stops_when_told() {
             &|| 0,
             &|_, progress| {
                 let mut other = other.lock().expect("lock");
+                // A runner that goes on when told to stop takes the job again, and would for
+                // ever: the job is taken away, so that the test ends and fails below.
+                if runs.fetch_add(1, SeqCst) > 0 {
+                    other.cancel(id).expect("cancelled");
+                    return Outcome::Stopped;
+                }
                 assert_eq!(run(&mut other, 0, Outcome::Complete), None);
                 asked.store(1, SeqCst);
                 assert!(!progress(1, 4));
@@ -305,6 +315,7 @@ fn one_runner_has_a_directory_and_stops_when_told() {
             &|| asked.load(SeqCst) == 0,
         )
         .expect("run");
+    assert_eq!(runs.load(SeqCst), 1);
     assert_eq!(only(&queue).state, JobState::Waiting);
 }
 
@@ -537,7 +548,7 @@ fn a_reference_file_that_cannot_be_fetched_is_tried_again() {
         queue.from = Some(address);
         queue.add(&of(request)).expect("added");
         assert_eq!(queue.run_due(&|| true).expect("run"), Some(1));
-        asked.recv().expect("asked");
+        asked.recv_timeout(Duration::from_secs(10)).expect("asked");
         let kept = only(&queue);
         assert_eq!(kept.state, JobState::Waiting);
         assert!(kept.problem.expect("why").contains("404"), "{request:?}");
@@ -693,7 +704,7 @@ fn a_hand_download_left_behind_is_taken_up() {
     let (address, asked) = crate::download::serve("404 Not Found", Vec::new());
     queue.from = Some(address);
     assert_eq!(queue.run_due(&|| true).expect("run"), Some(1));
-    asked.recv().expect("asked");
+    asked.recv_timeout(Duration::from_secs(10)).expect("asked");
 }
 
 // SPEC-0268, criterion 5
@@ -734,4 +745,53 @@ fn a_hand_download_runs_without_a_store() {
         |_| Outcome::Complete,
     );
     assert!(ran);
+}
+
+// SPEC-0263, criterion 6: a run that ends badly does not leave the runner waiting.
+#[test]
+#[should_panic(expected = "a scoped thread panicked")]
+fn a_job_that_panics_does_not_hang_the_runner() {
+    let data = Directory::new();
+    let mut queue = data.open();
+    queue.add(&job(6)).expect("added");
+    let _ = queue.run_with(&|| 0, &|_, _| panic!("a job"), &|| true);
+}
+
+// SPEC-0267, criterion 5
+#[test]
+fn a_passage_of_wind_alone_or_waves_alone_is_added() {
+    let data = Directory::new();
+    let mut queue = data.open();
+    let good = to(21.3, -157.9);
+    for passage in [
+        Passage {
+            waves: false,
+            ..good
+        },
+        Passage {
+            wind: false,
+            ..good
+        },
+    ] {
+        queue.add(&of(JobRequest::Passage(passage))).expect("added");
+    }
+}
+
+// SPEC-0266, criterion 1 and SPEC-0263, criterion 3
+#[test]
+fn a_stopped_forecast_waits_and_the_shortest_repeat_is_a_quarter_hour() {
+    assert_eq!(engine_api::SHORTEST_REPEAT_MS, 900_000);
+    let done = engine_api::Downloaded {
+        products: Vec::new(),
+        stopped: true,
+    };
+    assert!(matches!(super::forecast_ended(&Ok(done)), Outcome::Stopped));
+    let done = engine_api::Downloaded {
+        products: Vec::new(),
+        stopped: false,
+    };
+    assert!(matches!(
+        super::forecast_ended(&Ok(done)),
+        Outcome::Complete
+    ));
 }

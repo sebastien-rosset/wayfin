@@ -52,14 +52,11 @@ fn area(from: Position, azimuth: Angle, distance: f64) -> Area {
         (longitude.0 - margin).floor(),
         (longitude.1 + margin).ceil(),
     );
-    let (west, east) = if east - west >= 360.0 {
-        (-180.0, 180.0)
-    } else {
-        (
-            (west + 180.0).rem_euclid(360.0) - 180.0,
-            180.0 - (180.0 - east).rem_euclid(360.0),
-        )
-    };
+    // The shorter way spans half the world in longitude at most, so the ends never meet.
+    let (west, east) = (
+        (west + 180.0).rem_euclid(360.0) - 180.0,
+        180.0 - (180.0 - east).rem_euclid(360.0),
+    );
     Area {
         south: (latitude.0 - margin).floor().max(-90.0),
         north: (latitude.1 + margin).ceil().min(90.0),
@@ -165,5 +162,48 @@ mod tests {
         assert_eq!(asked(ForecastModel::Gfs, 0.1, 6.0), (12, 3));
         assert_eq!(asked(ForecastModel::Ifs, 60.0, 1.0), (360, 6));
         assert_eq!(asked(ForecastModel::Gfs, 60.0, 1.0), (384, 6));
+    }
+}
+
+#[cfg(test)]
+mod edges {
+    use engine_api::ForecastModel;
+
+    use super::*;
+
+    fn at(latitude: f64, longitude: f64) -> Position {
+        Position::from_degrees(latitude, longitude).expect("a position")
+    }
+
+    fn to(destination: Position) -> Passage {
+        Passage {
+            model: ForecastModel::Gfs,
+            destination,
+            speed: 3.0,
+            wind: true,
+            waves: false,
+        }
+    }
+
+    // SPEC-0267, criterion 3
+    #[test]
+    fn within_a_mile_there_is_nothing_to_get() {
+        assert_eq!(plan(at(0.0, 0.0), &to(at(0.0, 0.01))), None);
+        assert!(plan(at(0.0, 0.0), &to(at(0.0, 0.02))).is_some());
+    }
+
+    // SPEC-0267, criterion 1
+    #[test]
+    fn the_way_west_across_180_and_the_far_south_are_held() {
+        let got = plan(at(-18.0, -178.0), &to(at(-18.0, 178.0)))
+            .expect("a download")
+            .area;
+        assert_eq!((got.west, got.east), (176.0, -176.0));
+        // Along a meridian, the middle of the way is part of it: the area is that of the ends.
+        let got = plan(at(-30.0, 10.0), &to(at(-40.0, 10.0)))
+            .expect("a download")
+            .area;
+        assert_eq!((got.south, got.north), (-42.0, -28.0));
+        assert_eq!((got.west, got.east), (8.0, 12.0));
     }
 }

@@ -187,3 +187,20 @@ fn a_passage_job_is_added_and_listed() {
     assert!(!run(&data, &["job", "add", "passage", "gfs", "21.3", "-157.9"]).0);
     let _ = std::fs::remove_dir_all(&data);
 }
+
+// SPEC-0267, criterion 6
+#[test]
+fn a_passage_takes_wind_or_waves() {
+    let data = std::env::temp_dir().join(format!("cli-passage-flags-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(&data).expect("directory");
+    let add = ["job", "add", "passage", "ifs", "21.3", "-157.9", "6"];
+    for flags in [&["--wind"][..], &["--waves"], &["--wind", "--waves"]] {
+        done(&data, &[&add[..], flags].concat());
+    }
+    assert!(!run(&data, &[&add[..], &["--rain"]].concat()).0);
+    done(&data, &["situation", "ocean race", "on"]);
+    done(&data, &["situation", "ocean race", "off"]);
+    assert!(!done(&data, &["policy"]).contains("ocean race (on)"));
+    let _ = std::fs::remove_dir_all(&data);
+}

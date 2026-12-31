@@ -490,7 +490,7 @@ mod tests {
     // SPEC-0265, criterion 6
     #[test]
     fn a_server_that_asks_for_long_is_not_asked() {
-        let (address, asked) = busy(3600);
+        let (address, asked) = busy(90);
         let agent = super::agent(false);
         let _ = super::get(&agent, &address, 10);
         let since = Instant::now();

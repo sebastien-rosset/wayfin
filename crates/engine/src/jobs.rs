@@ -115,8 +115,11 @@ impl Queue {
                         Ok(Some(job)) => {
                             let (data, ended) = (&data, ended.clone());
                             threads.spawn(move || {
-                                let done = run_one(data, job, now, run, go_on);
-                                let _ = ended.send(done);
+                                let mut ended = Ended {
+                                    to: ended,
+                                    with: Some(Err(JobError::Failed("a job panicked".to_owned()))),
+                                };
+                                ended.with = Some(run_one(data, job, now, run, go_on));
                             });
                             running += 1;
                             started += 1;
@@ -144,6 +147,22 @@ impl Queue {
             .map_err(failed)?
             .map(|_| ())
             .ok_or(JobError::NotFound(id))
+    }
+}
+
+/// Tells the runner that a job's thread has ended, also when it panicked: the runner would
+/// otherwise wait for it for ever.
+struct Ended {
+    to: mpsc::Sender<Result<(), JobError>>,
+    with: Option<Result<(), JobError>>,
+}
+
+impl Drop for Ended {
+    fn drop(&mut self) {
+        if let Some(done) = self.with.take() {
+            // A runner that is gone needs no telling.
+            let _ = self.to.send(done);
+        }
     }
 }
 
