@@ -1,11 +1,11 @@
 name: Platforms
 
-# The whole workspace, tests included, compiles for the platforms a boat computer may run. It builds
-# and runs nothing: ci.yml runs the tests on x86_64 Linux, and the geodesy tests on aarch64.
+# The whole workspace, tests included, compiles for the platforms a boat computer, phone or tablet
+# may run. Nothing is run: ci.yml runs the tests on x86_64 Linux, and the geodesy tests on aarch64.
 #
-# x86_64 Linux is built by ci.yml. Here only macOS is on, to leave the concurrent jobs free while
-# development is busy. To enable ARM Linux, delete its `if: false`; to enable Windows, uncomment its
-# lines in the matrix.
+# x86_64 Linux is built by ci.yml. Here macOS, Android and iOS are on. ARM Linux and Windows are off,
+# to leave the concurrent jobs free while development is busy. To enable ARM Linux, delete its
+# `if: false`; to enable Windows, uncomment its lines in the matrix.
 #
 # It runs after a merge to main, not on pull requests, to save jobs: a break shows on main. To check
 # a branch before merging, run the workflow by hand.
@@ -40,6 +40,36 @@ jobs:
           sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross
       - name: Build for ARM Linux
         run: mise run cross-aarch64
+
+  # Cross-compiled from x86_64, with the NDK that GitHub's Ubuntu runners have.
+  android:
+    name: android-arm64
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+      - uses: jdx/mise-action@v5
+        with:
+          version: 2026.12.14
+      - name: Build for Android
+        run: mise run cross-android
+
+  # Compiled for a device, which needs no signing; Apple's SDK is only on a Mac.
+  ios:
+    name: ios-arm64
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      MISE_DISABLE_TOOLS: python,aqua:EmbarkStudios/cargo-deny
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+      - uses: jdx/mise-action@v5
+        with:
+          version: 2026.12.14
+      - name: Build for iOS
+        run: mise run cross-ios
 
   # macOS (Apple silicon) and Windows build on their own runners: their SDKs do not cross-compile
   # from Linux.
