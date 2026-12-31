@@ -5,11 +5,13 @@ use std::collections::VecDeque;
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Chain, Cursor, Read};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use flate2::bufread::MultiGzDecoder;
 use ingest::stream::replay::{BinaryLog, Pacer, Speed, Timeline, due};
 
+use crate::clock::{RunClock, Time};
 use crate::connection::{Endpoint, Kind, READ_TIMEOUT};
 
 /// What follows each line, so that the framer sees it as a port would have given it.
@@ -72,6 +74,8 @@ pub struct LogFile {
     default_gap: Duration,
     /// The file holds binary frames and not lines (SPEC-0116).
     binary: bool,
+    /// The clock the lines are due by; real time from the opening without one.
+    clock: Option<Arc<RunClock>>,
 }
 
 impl LogFile {
@@ -82,6 +86,7 @@ impl LogFile {
             speed,
             default_gap,
             binary: false,
+            clock: None,
         }
     }
 
@@ -90,6 +95,13 @@ impl LogFile {
     #[must_use]
     pub fn binary(mut self) -> Self {
         self.binary = true;
+        self
+    }
+
+    /// The same replay with lines due by `clock`, and none read while it stands (SPEC-0238).
+    #[must_use]
+    pub fn on(mut self, clock: Arc<RunClock>) -> Self {
+        self.clock = Some(clock);
         self
     }
 
@@ -106,6 +118,10 @@ impl LogFile {
         let text = Text::of(input)?;
         let mut reader = LogReader::new(text, self.default_gap, speed);
         reader.binary = self.binary.then(BinaryLog::new);
+        if let Some(clock) = &self.clock {
+            reader.started = clock.elapsed();
+            reader.time = Time::Run(Arc::clone(clock));
+        }
         Ok(reader)
     }
 }
@@ -147,7 +163,9 @@ pub struct LogReader<R: Read = Text<File>> {
     /// The last line given to the pacer is the start of a longer one, the rest of it unread.
     long: bool,
     speed: Speed,
-    started: Instant,
+    /// What lines are due by, and what it showed when the replay started.
+    time: Time,
+    started: Duration,
     /// The line that was read and is not yet due.
     held: Option<Held>,
     /// Bytes ready to hand out, with the line end that follows them.
@@ -172,7 +190,8 @@ impl<R: Read> LogReader<R> {
             finished: false,
             long: false,
             speed,
-            started: Instant::now(),
+            time: Time::Since(Instant::now()),
+            started: Duration::ZERO,
             held: None,
             pending: VecDeque::new(),
             inside_line: false,
@@ -284,6 +303,14 @@ impl<R: Read> LogReader<R> {
         }
     }
 
+    fn elapsed(&self) -> Duration {
+        self.time.elapsed().saturating_sub(self.started)
+    }
+
+    fn stands(&self) -> bool {
+        matches!(&self.time, Time::Run(clock) if clock.paused())
+    }
+
     /// Moves what is due into `pending`; says when the next line is due if it is not yet.
     fn fill(&mut self) -> io::Result<Option<Duration>> {
         if self.inside_line {
@@ -314,8 +341,9 @@ impl<R: Read> LogReader<R> {
             };
             self.held = Some(next);
         }
-        let elapsed = self.started.elapsed();
-        if let Some(held) = self.held.take_if(|held| held.due <= elapsed) {
+        let elapsed = self.elapsed();
+        let stands = self.stands();
+        if let Some(held) = self.held.take_if(|held| !stands && held.due <= elapsed) {
             self.pending.extend(held.bytes);
             if held.line {
                 if held.ended {
@@ -330,6 +358,17 @@ impl<R: Read> LogReader<R> {
     }
 }
 
+/// How long to wait in real time for what is `left` on a clock at `speed`: never longer than
+/// [`READ_TIMEOUT`], and that long while the clock stands.
+fn wait_for(left: Duration, speed: f64, stands: bool) -> Duration {
+    if stands {
+        return READ_TIMEOUT;
+    }
+    Duration::try_from_secs_f64(left.as_secs_f64() / speed)
+        .unwrap_or(READ_TIMEOUT)
+        .min(READ_TIMEOUT)
+}
+
 impl<R: Read> Read for LogReader<R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         while self.pending.is_empty() {
@@ -337,8 +376,12 @@ impl<R: Read> Read for LogReader<R> {
                 return Ok(0);
             }
             if let Some(due) = self.fill()? {
-                let elapsed = self.started.elapsed();
-                std::thread::sleep(due.saturating_sub(elapsed).min(READ_TIMEOUT));
+                let speed = match &self.time {
+                    Time::Since(_) => 1.0,
+                    Time::Run(clock) => clock.speed(),
+                };
+                let left = due.saturating_sub(self.elapsed());
+                std::thread::sleep(wait_for(left, speed, self.stands()));
                 return Err(io::ErrorKind::TimedOut.into());
             }
         }

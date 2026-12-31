@@ -64,7 +64,8 @@ use transport::tcp::Tcp;
 use transport::tcp::server::{DEFAULT_LIMIT, ServerConfig, ServerEndpoint, TcpServer};
 use transport::udp::Udp;
 use transport::{
-    BaudMode, Config, ConnectionId, Endpoint, Event, Handle, Reason, State, send_to_all, spawn,
+    BaudMode, Config, ConnectionId, Endpoint, Event, Handle, Reason, RunClock, State, Time,
+    send_to_all, spawn,
 };
 
 use alert_output::AlertOutput;
@@ -1524,7 +1525,8 @@ fn satellite_offset(date: &EngineDate, now: Monotonic) -> i64 {
 /// The clock that stamps the lines that `transport` makes. `satellite` is what satellite time is ahead
 /// of the time since `origin`, in milliseconds, while that is the date; it then goes by the monotonic
 /// clock, whatever the computer's clock does.
-fn line_clock(origin: Instant, satellite: &Arc<AtomicI64>) -> transport::socketcan::Clock {
+fn line_clock(origin: impl Into<Time>, satellite: &Arc<AtomicI64>) -> transport::socketcan::Clock {
+    let origin = origin.into();
     let satellite = Arc::clone(satellite);
     Arc::new(move || match satellite.load(Ordering::Relaxed) {
         NO_OFFSET => wall_clock(),
@@ -1598,7 +1600,7 @@ pub struct Inputs {
     paths: Vec<String>,
     sender: SyncSender<Event>,
     events: Receiver<Event>,
-    origin: Instant,
+    origin: Time,
     /// What the engine's clock showed at `origin`: it goes on from where it was before a restart,
     /// so that restored times keep their meaning (SPEC-0214).
     base: Duration,
@@ -1632,7 +1634,7 @@ impl Inputs {
             paths: Vec::new(),
             sender,
             events,
-            origin: Instant::now(),
+            origin: Time::Since(Instant::now()),
             base: Duration::ZERO,
             satellite: Arc::new(AtomicI64::new(NO_OFFSET)),
             finished: false,
@@ -1820,7 +1822,10 @@ impl Inputs {
                 self.thread(id, Serial::new(path.as_str()), config)
             }
             Kind::Log(path) => {
-                let replay = LogFile::new(path, Speed::Ratio(1.0), LOG_GAP);
+                let mut replay = LogFile::new(path, Speed::Ratio(1.0), LOG_GAP);
+                if let Time::Run(clock) = &self.origin {
+                    replay = replay.on(Arc::clone(clock));
+                }
                 if connection.format == Some(GatewayFormat::ActisenseBinary) {
                     let framing = Config::log().with_framing(Framing::ActisenseLog);
                     self.thread(id, replay.binary(), framing)
@@ -1830,7 +1835,10 @@ impl Inputs {
             }
             Kind::SocketCan(interface) => self.thread(
                 id,
-                SocketCan::new(interface.as_str(), line_clock(self.origin, &self.satellite)),
+                SocketCan::new(
+                    interface.as_str(),
+                    line_clock(self.origin.clone(), &self.satellite),
+                ),
                 framed(Config::can()),
             ),
             Kind::Listen(..) => {
@@ -1846,8 +1854,14 @@ impl Inputs {
         endpoint: E,
         config: Config,
     ) -> Result<Handle, String> {
-        spawn(id, endpoint, config, self.origin, self.sender.clone())
-            .map_err(|error| error.to_string())
+        spawn(
+            id,
+            endpoint,
+            config,
+            self.origin.clone(),
+            self.sender.clone(),
+        )
+        .map_err(|error| error.to_string())
     }
 
     /// The times of the alerts in force (SPEC-0100).
@@ -2173,8 +2187,13 @@ impl Inputs {
     }
 
     /// The instant that the clock of the store and the events starts at.
-    pub fn origin(&self) -> Instant {
-        self.origin
+    pub fn origin(&self) -> Time {
+        self.origin.clone()
+    }
+
+    /// Counts time on the clock of a replay, before anything is read from the engine's clock.
+    pub fn run_on(&mut self, clock: Arc<RunClock>) {
+        self.origin = Time::Run(clock);
     }
 
     /// The time on the clock of the store and the events.

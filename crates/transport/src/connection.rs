@@ -9,6 +9,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use crate::clock::Time;
+
 use ingest::n2k::gateway::actisense_send_frame;
 use ingest::output::Outgoing;
 use ingest::stream::baud::{BaudConfig, BaudDetector, Verdict};
@@ -481,18 +483,19 @@ pub fn spawn<E: Endpoint>(
     connection: ConnectionId,
     endpoint: E,
     config: Config,
-    origin: Instant,
+    origin: impl Into<Time>,
     events: SyncSender<Event>,
 ) -> io::Result<Handle> {
+    let origin = origin.into();
     let shared = Arc::new(Shared::default());
     let worker = Worker {
         connection,
         endpoint,
         config,
+        random: seed(connection, origin.elapsed().subsec_nanos()),
         origin,
         events,
         shared: Arc::clone(&shared),
-        random: seed(connection, origin.elapsed().subsec_nanos()),
         framer_total: FramerStats::default(),
         waiting: false,
     };
@@ -567,7 +570,7 @@ struct Worker<E: Endpoint> {
     connection: ConnectionId,
     endpoint: E,
     config: Config,
-    origin: Instant,
+    origin: Time,
     events: SyncSender<Event>,
     shared: Arc<Shared>,
     random: u32,

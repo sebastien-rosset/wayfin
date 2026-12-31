@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use engine_api::{Engine, Event};
+use engine_api::{Engine, Event, ReplayControl};
 
 use library::Command;
 use report::{
@@ -40,7 +40,7 @@ commands: waypoints | routes | tracks | import FILE | delete ID
           forecast at LAT LON [TIME]
           forecast download SOUTH WEST NORTH EAST [--wind] [--waves] [--hours N] [--step H]
           [--model gfs|ifs|aifs|arome|hrrr]
-          replay FILE  (a recorded log beside the boat; nothing is sent or saved)
+          replay FILE [--speed N]  (a recorded log beside the boat; nothing is sent or saved)
 with no command, the engine runs and prints the live values
 with --interactive, it also reads commands about alerts, the anchor watch and the course from the input";
 
@@ -73,10 +73,15 @@ fn main() -> ExitCode {
             };
         }
         Run::Engine { interactive } => (interactive, None),
-        Run::Replay(log) => (false, Some(log)),
+        Run::Replay(log, speed) => (false, Some((log, speed))),
     };
     let started = match &log {
-        Some(log) => engine::replay(&data, log),
+        Some((log, speed)) => engine::replay(&data, log).and_then(|replay| {
+            replay
+                .set_speed(*speed)
+                .map_err(|refused| refused.to_string())?;
+            Ok(replay)
+        }),
         None => engine::start(&data),
     };
     let engine = match started {
@@ -197,8 +202,8 @@ fn words(event: &Event) -> String {
 enum Run {
     /// Run the engine, taking typed commands about alerts or not.
     Engine { interactive: bool },
-    /// Run a replay of this log beside the boat's directory.
-    Replay(PathBuf),
+    /// Run a replay of this log beside the boat's directory, at a speed.
+    Replay(PathBuf, f64),
     /// One command on the library.
     Command(Command),
 }
@@ -221,10 +226,15 @@ fn arguments(
         }
         Some(name) if name == "replay" => {
             let log = arguments.next().ok_or("replay needs a log file")?;
-            if arguments.next().is_some() {
-                return Err("replay takes one log file".to_owned());
-            }
-            Run::Replay(log.into())
+            let speed = match (arguments.next(), arguments.next(), arguments.next()) {
+                (None, ..) => 1.0,
+                (Some(name), Some(speed), None) if name == "--speed" => speed
+                    .to_str()
+                    .and_then(|speed| speed.parse().ok())
+                    .ok_or("--speed needs a number")?,
+                _ => return Err("replay takes one log file and --speed N".to_owned()),
+            };
+            Run::Replay(log.into(), speed)
         }
         Some(name) => Run::Command(library::command(&name, arguments.collect())?),
     };

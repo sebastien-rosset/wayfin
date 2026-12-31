@@ -542,3 +542,26 @@ fn a_binary_log_survives_an_interrupted_read() {
         Err(std::io::ErrorKind::BrokenPipe)
     );
 }
+
+// SPEC-0238, criteria 6 and 7.
+#[test]
+fn the_wait_for_a_line_follows_the_speed_of_the_clock() {
+    let ms = Duration::from_millis;
+    assert_eq!(wait_for(ms(40), 1.0, false), ms(40));
+    assert_eq!(wait_for(ms(40), 4.0, false), ms(10));
+    assert_eq!(wait_for(ms(40), 0.5, false), ms(80));
+    assert_eq!(wait_for(ms(5000), 1.0, false), READ_TIMEOUT);
+    assert_eq!(wait_for(ms(40), 4.0, true), READ_TIMEOUT);
+}
+
+// SPEC-0238, criterion 7.
+#[test]
+fn a_reader_stands_only_on_a_paused_clock() {
+    let mut reader = unpaced(&b""[..]);
+    assert!(!reader.stands());
+    let clock = std::sync::Arc::new(crate::clock::RunClock::new());
+    reader.time = Time::Run(clock.clone());
+    assert!(!reader.stands());
+    clock.set_paused(true);
+    assert!(reader.stands());
+}
