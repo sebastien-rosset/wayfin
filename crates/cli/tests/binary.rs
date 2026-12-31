@@ -1094,6 +1094,60 @@ fn signal_k_is_served_when_the_settings_ask_for_it() {
     assert!(answer.contains("signalk-ws"), "{answer}");
 }
 
+/// SPEC-0165, criterion 8: nothing of a log that is played into the engine is served.
+#[test]
+fn signal_k_serves_nothing_of_a_replayed_log() {
+    let text: String = (0..60)
+        .map(|second| timed(1_700_000_000 + second, RMC))
+        .collect();
+    let log = temp_log("signalk-replay", &text);
+    let directory = data("signalk-replay", &[("trip", log_document(&log))]);
+    std::fs::write(
+        directory.join("signalk.toml"),
+        "schema = 1\naddress = \"127.0.0.1:0\"\nrelay = [\"position\", \"cog-sog\"]\n",
+    )
+    .expect("the settings");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_engine"))
+        .arg("--data-dir")
+        .arg(&directory)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("start the binary");
+    let errors = BufReader::new(child.stderr.take().expect("stderr"));
+    let address = errors
+        .lines()
+        .map_while(Result::ok)
+        .find_map(|line| {
+            let rest = line.strip_prefix("Signal K on http://")?;
+            Some(rest.strip_suffix("/signalk")?.to_owned())
+        })
+        .expect("says where it serves");
+    // A position that is printed is in the store.
+    let output = BufReader::new(child.stdout.take().expect("stdout"));
+    let read = output
+        .lines()
+        .map_while(Result::ok)
+        .any(|line| line.contains("navigation.position"));
+    let mut stream = TcpStream::connect(&address).expect("connected");
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .expect("a timeout");
+    write!(
+        stream,
+        "GET /signalk/v1/api/vessels/self HTTP/1.1\r\nHost: {address}\r\n\r\n"
+    )
+    .expect("sent");
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).expect("an answer");
+    let _ = child.kill();
+    let _ = child.wait();
+    let _ = std::fs::remove_file(log);
+    assert!(read, "the log was not read");
+    assert!(!answer.contains("latitude"), "{answer}");
+    assert!(!answer.contains("speedOverGround"), "{answer}");
+}
+
 /// SPEC-0165, criterion 2: a port that cannot be opened is said, and the app goes on.
 #[test]
 fn a_signal_k_port_that_is_taken_does_not_stop_the_app() {
