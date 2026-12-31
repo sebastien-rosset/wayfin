@@ -220,3 +220,22 @@ fn a_chart_set_job_is_added_and_listed() {
     assert!(!run(&data, &["job", "add", "chart-set", "wa"]).0);
     let _ = std::fs::remove_dir_all(&data);
 }
+
+// SPEC-0271, criterion 5
+#[test]
+fn a_tide_job_is_added_and_listed() {
+    let data = std::env::temp_dir().join(format!("cli-tide-job-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(&data).expect("directory");
+    done(&data, &["connection", "free"]);
+    let add = ["job", "add", "tides", "47", "-123", "48", "-122"];
+    done(&data, &add);
+    done(&data, &[&add[..], &["--source", "openwaters"]].concat());
+    assert_eq!(
+        done(&data, &["jobs"]),
+        "1 waiting, priority 0: noaa tides 47 -123 48 -122\n\
+         2 waiting, priority 0: openwaters tides 47 -123 48 -122\n"
+    );
+    assert!(!run(&data, &["job", "add", "tides", "47", "-123"]).0);
+    let _ = std::fs::remove_dir_all(&data);
+}

@@ -13,6 +13,8 @@ use engine_api::{
 
 use super::{Outcome, Queue, written};
 
+mod tides;
+
 const MINUTE: i64 = 60_000;
 
 /// The longest a test may take with its directory; each takes under a second.
