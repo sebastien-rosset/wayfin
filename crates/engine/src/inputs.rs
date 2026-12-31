@@ -162,6 +162,9 @@ pub struct Source {
     pub transducers: Vec<Assignment>,
     /// A log that is being played: its times are never the date now (SPEC-0153).
     pub log: bool,
+    /// A CAN interface: frames are written to it, and the engine is a device on its bus
+    /// (SPEC-0251).
+    pub can: bool,
     /// The server it is a place of (SPEC-0157).
     pub server: Option<String>,
     /// The port a UDP connection listens on, and the one it sends to.
@@ -1729,6 +1732,7 @@ impl Inputs {
                 tier: documents::tier(connection.priority, connection.late),
                 transducers: connection.transducers.clone(),
                 log: matches!(connection.kind, Kind::Log(_)),
+                can: false,
                 server: matches!(connection.kind, Kind::Listen(..)).then(|| connection.id.clone()),
                 udp: match &connection.kind {
                     Kind::Udp(address) => address

@@ -12,6 +12,7 @@ use engine_api::Subject;
 use super::*;
 
 mod alert_sentences;
+mod can_output;
 mod course_date;
 mod course_magnetic;
 mod date;

@@ -1,11 +1,13 @@
-//! Tests for SPEC-0117 criteria 2 to 5.
+//! Tests for SPEC-0117 criteria 2 to 5, and SPEC-0251 criteria 7 and 8.
 
 use std::collections::VecDeque;
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use ingest::n2k::candump::{CandumpLine, parse_candump};
-use ingest::n2k::{CanId, Frame};
+use ingest::n2k::{CanId, Frame, Message};
+use ingest::output::{Frames, Outgoing};
 
 use super::*;
 use crate::connection::{Config, Endpoint, Event, Reason, State, spawn};
@@ -132,6 +134,135 @@ fn a_name_no_interface_can_have_is_refused() {
             .unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::InvalidInput, "{name}");
     }
+}
+
+/// A message of 20 bytes to every device: three frames.
+fn long_message() -> Frames {
+    let message = Message {
+        pgn: 126_996,
+        priority: 6,
+        source: 100,
+        destination: None,
+        time: None,
+        data: (0..20).collect(),
+    };
+    Frames::management(&message, 0).unwrap()
+}
+
+/// What a sink was given, and how often it says that its queue is full.
+#[derive(Clone, Default)]
+struct Queue {
+    sent: Arc<Mutex<Vec<Frame>>>,
+    full: Arc<Mutex<usize>>,
+}
+
+impl Sink for Queue {
+    fn send(&mut self, frame: &Frame) -> io::Result<()> {
+        let mut full = self.full.lock().unwrap();
+        if *full > 0 {
+            *full -= 1;
+            // "No buffer space available".
+            return Err(io::Error::from_raw_os_error(105));
+        }
+        self.sent.lock().unwrap().push(*frame);
+        Ok(())
+    }
+}
+
+/// An endpoint that reads nothing and writes to a [`Queue`].
+struct Writable(Queue);
+
+impl Endpoint for Writable {
+    type Reader = Lines<Bus>;
+
+    fn open(&mut self, _baud: Option<u32>) -> io::Result<Lines<Bus>> {
+        Ok(Lines::new("can0", Bus(Script::new()), clock()))
+    }
+
+    fn writer(&self, _reader: &Lines<Bus>) -> io::Result<Option<Box<dyn Write + Send>>> {
+        Ok(Some(Box::new(Writer(self.0.clone()))))
+    }
+
+    fn frame_bytes(&self, frames: &Frames) -> Vec<u8> {
+        records(frames)
+    }
+
+    fn kind(&self) -> crate::connection::Kind {
+        crate::connection::Kind::Stream
+    }
+}
+
+/// SPEC-0251, criterion 7.
+#[test]
+fn a_frame_turned_away_for_lack_of_room_is_written_again_in_its_place() {
+    let queue = Queue::default();
+    *queue.full.lock().unwrap() = 3;
+    let (tx, rx) = channel(64);
+    let handle = spawn(
+        5,
+        Writable(queue.clone()),
+        Config::can(),
+        Instant::now(),
+        tx,
+    )
+    .unwrap();
+    collect_until(&rx, |e| states(e).contains(&State::Connected));
+    handle.send(Outgoing::from(long_message())).unwrap();
+    let stats = stats_when(&handle, |s| s.sent + s.send_failed > 0);
+    assert_eq!((stats.sent, stats.send_failed), (1, 0));
+    assert_eq!(*queue.sent.lock().unwrap(), long_message().frames());
+    handle.stop();
+}
+
+/// SPEC-0251, criterion 7.
+#[test]
+fn a_queue_that_stays_full_makes_the_write_fail() {
+    let queue = Queue::default();
+    *queue.full.lock().unwrap() = usize::MAX;
+    let (tx, rx) = channel(64);
+    let handle = spawn(
+        6,
+        Writable(queue.clone()),
+        Config::can(),
+        Instant::now(),
+        tx,
+    )
+    .unwrap();
+    collect_until(&rx, |e| states(e).contains(&State::Connected));
+    handle.send(Outgoing::from(long_message())).unwrap();
+    let stats = stats_when(&handle, |s| s.sent + s.send_failed > 0);
+    assert_eq!((stats.sent, stats.send_failed), (0, 1));
+    handle.stop();
+}
+
+/// SPEC-0251, criterion 8.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs the virtual interface vcan0; the socketcan workflow makes one"]
+fn what_is_written_to_a_virtual_interface_is_read_by_others_and_by_its_own_reader() {
+    use socketcan::{CanSocket, EmbeddedFrame, Socket};
+
+    let other = CanSocket::open("vcan0").unwrap();
+    other.set_read_timeout(PATIENCE).unwrap();
+    let (tx, rx) = channel(64);
+    let handle = spawn(
+        7,
+        SocketCan::new("vcan0", clock()),
+        Config::can(),
+        Instant::now(),
+        tx,
+    )
+    .unwrap();
+    collect_until(&rx, |e| states(e).contains(&State::Connected));
+    handle.send(Outgoing::from(long_message())).unwrap();
+    for frame in long_message().frames() {
+        assert_eq!(other.read_frame().unwrap().data(), frame.data());
+    }
+    let count = |e: &[Event]| e.iter().filter(|e| matches!(e, Event::Line { .. })).count();
+    let events = collect_until(&rx, |e| count(e) == 3);
+    let line = String::from_utf8(lines(&events).remove(0)).unwrap();
+    assert!(line.contains("vcan0 19F01464#"), "{line}");
+    handle.stop();
 }
 
 // Criterion 5: `sudo ip link add dev vcan0 type vcan && sudo ip link set up vcan0` first.

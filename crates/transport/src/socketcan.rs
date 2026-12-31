@@ -4,12 +4,13 @@
 //! What turns frames into lines is the same everywhere; the socket is built on Linux only.
 
 use std::collections::VecDeque;
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::sync::Arc;
 use std::time::Duration;
 
 use ingest::n2k::Frame;
 use ingest::n2k::candump::{MAX_INTERFACE_LEN, write_line};
+use ingest::output::Frames;
 
 use crate::connection::{Endpoint, Kind};
 
@@ -67,6 +68,40 @@ impl<S: Source> Read for Lines<S> {
             *slot = byte;
         }
         Ok(n)
+    }
+}
+
+/// Where frames are written to: the socket, or a test.
+pub trait Sink: Send + 'static {
+    /// Puts one frame in the interface's queue.
+    ///
+    /// # Errors
+    ///
+    /// `WouldBlock`, or the kernel's "no buffer space", when the queue has no room for it now.
+    fn send(&mut self, frame: &Frame) -> io::Result<()>;
+}
+
+/// The bytes that stand for one frame between the queue and the socket: the identifier, the length
+/// and eight bytes of data.
+const RECORD: usize = 13;
+
+/// The frames that the guard allowed, as the bytes that [`Writer`] takes.
+fn records(frames: &Frames) -> Vec<u8> {
+    let _ = frames;
+    Vec::new()
+}
+
+/// Puts the frames of [`records`] on a sink.
+struct Writer<S>(S);
+
+impl<S: Sink> Write for Writer<S> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let _ = (&mut self.0, bytes, RECORD);
+        Err(io::ErrorKind::Unsupported.into())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
     }
 }
 
