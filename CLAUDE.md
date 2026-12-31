@@ -174,7 +174,7 @@ ADR-0014):
 `config` (setting definitions, registry, layers) · `engine-api` (public API; depends only on `geodesy` and `config`) · `geodesy` (WGS84, legs, XTE, projections) ·
 `timezones` (the time zone file: zone of a position, offset at an instant) ·
 `navcore` (data store, nav state, alerts) · `ingest` (NMEA, Signal K) · `chart` (store,
-portrayal, drawing instructions) · `envstore` (environment, timeline) · `route` (checks, coastal
+portrayal, drawing instructions) · `envstore` (environment, timeline) · `s100-grid` (S-104 and S-111 files into grids) · `route` (checks, coastal
 and weather routing).
 
 Others: `chart-render` (wgpu; only `head` may use it, and `engine` in its tests) · `engine` (assembly,
