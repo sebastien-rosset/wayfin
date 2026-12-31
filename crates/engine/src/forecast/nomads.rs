@@ -1,5 +1,5 @@
-//! Downloads of a model's run, on request: GFS from NOAA's GRIB filter (SPEC-0221, ADR-0038), and
-//! ECMWF's models through `ecmwf` (SPEC-0222).
+//! Downloads of a model's run, on request: GFS from NOAA's GRIB filter (SPEC-0221, ADR-0038),
+//! ECMWF's models through `ecmwf` (SPEC-0222) and AROME through `meteofrance` (SPEC-0223).
 
 use std::time::Duration;
 
@@ -8,7 +8,7 @@ use engine_api::{
 };
 use ingest::grib::{self, Quantity};
 
-use super::{Forecasts, ecmwf};
+use super::{Forecasts, ecmwf, meteofrance};
 use crate::download;
 
 #[cfg(test)]
@@ -21,6 +21,8 @@ pub(super) struct Source {
     pub address: String,
     /// The address of ECMWF's copy of its open data, without a slash at the end.
     pub ecmwf: String,
+    /// The address of Météo-France's open data, without a slash at the end.
+    pub meteofrance: String,
     pub https_only: bool,
     /// Between one request and the next.
     pub pause: Duration,
@@ -33,6 +35,7 @@ impl Default for Source {
         Self {
             address: "https://nomads.ncep.noaa.gov/cgi-bin".to_owned(),
             ecmwf: "https://storage.googleapis.com/ecmwf-open-data".to_owned(),
+            meteofrance: "https://meteofrance-pnt.s3.rbx.io.cloud.ovh.net".to_owned(),
             https_only: true,
             pause: Duration::from_secs(1),
             now: crate::inputs::computer_clock,
@@ -47,6 +50,13 @@ const MOST_HOURS: u32 = 384;
 const MOST_HOURLY: u32 = 120;
 /// Between one GFS run and the next.
 const RUN_MS: i64 = 6 * 3_600_000;
+/// Between one AROME run and the next, the furthest it goes and where it is, in degrees.
+const AROME_RUN_MS: i64 = 3 * 3_600_000;
+const AROME_HOURS: u32 = 51;
+const AROME_SOUTH: f64 = 37.5;
+const AROME_NORTH: f64 = 55.4;
+const AROME_WEST: f64 = -12.0;
+const AROME_WIDTH: f64 = 28.0;
 /// How many runs are tried, the newest first.
 const RUNS: usize = 4;
 /// The furthest ECMWF goes, and the furthest its IFS runs of 06 and 18 UTC go.
@@ -60,8 +70,7 @@ pub(super) fn download(
     progress: &mut dyn FnMut(usize, usize) -> bool,
 ) -> Result<Downloaded, ForecastError> {
     check(request)?;
-    // AIFS has no waves.
-    let waves = request.waves && request.model != ForecastModel::Aifs;
+    let waves = request.waves && has_waves(request.model);
     let products: Vec<Product> = [(request.wind, Product::Wind), (waves, Product::Waves)]
         .into_iter()
         .filter_map(|(wanted, product)| wanted.then_some(product))
@@ -77,6 +86,7 @@ pub(super) fn download(
         total: products.len() * each,
         progress,
         stopped: false,
+        packages: meteofrance::Packages::default(),
     };
     let mut report = Vec::new();
     for product in products {
@@ -123,8 +133,10 @@ fn check(request: &Download) -> Result<(), ForecastError> {
         "the area has no width"
     } else if !(wind || waves) {
         "neither wind nor waves are asked for"
-    } else if model == ForecastModel::Aifs && !wind {
-        "AIFS has no waves"
+    } else if !wind && !has_waves(model) {
+        "AIFS and AROME have no waves"
+    } else if model == ForecastModel::Arome && !reaches_arome(area) {
+        "the area is outside AROME's: 37.5 to 55.4 north, 12 west to 16 east"
     } else if let Some(why) = times(model, hours, step) {
         why
     } else {
@@ -133,17 +145,40 @@ fn check(request: &Download) -> Result<(), ForecastError> {
     Err(ForecastError::BadRequest(why.to_owned()))
 }
 
+fn has_waves(model: ForecastModel) -> bool {
+    matches!(model, ForecastModel::Gfs | ForecastModel::Ifs)
+}
+
+/// Whether an area and AROME's have a part in common.
+fn reaches_arome(area: Area) -> bool {
+    let mut width = (area.east - area.west).rem_euclid(360.0);
+    if width <= 0.0 && area.east > area.west {
+        width = 360.0;
+    }
+    area.south < AROME_NORTH
+        && area.north > AROME_SOUTH
+        && ((AROME_WEST - area.west).rem_euclid(360.0) < width
+            || (area.west - AROME_WEST).rem_euclid(360.0) < AROME_WIDTH)
+}
+
 /// Why a model does not have these hours at this step.
 fn times(model: ForecastModel, hours: u32, step: u32) -> Option<&'static str> {
     let (steps, most, fine, fine_most): (&[u32], u32, u32, u32) = match model {
         ForecastModel::Gfs => (&[1, 3, 6, 12], MOST_HOURS, 1, MOST_HOURLY),
         ForecastModel::Ifs => (&[3, 6, 12], ECMWF_HOURS, 3, IFS_SHORT),
         ForecastModel::Aifs => (&[6, 12], ECMWF_HOURS, 6, ECMWF_HOURS),
+        ForecastModel::Arome => (&[1, 3, 6], AROME_HOURS, 1, AROME_HOURS),
     };
     if !steps.contains(&step) {
-        Some("the step is 1, 3, 6 or 12 hours for GFS, 3, 6 or 12 for IFS, 6 or 12 for AIFS")
+        Some(
+            "the step is 1, 3, 6 or 12 hours for GFS, 3, 6 or 12 for IFS, 6 or 12 for AIFS, \
+             1, 3 or 6 for AROME",
+        )
     } else if hours > most || !hours.is_multiple_of(step) {
-        Some("the hours are a multiple of the step, at most 384 for GFS and 360 for ECMWF")
+        Some(
+            "the hours are a multiple of the step, at most 384 for GFS, 360 for ECMWF and 51 for \
+             AROME",
+        )
     } else if step == fine && hours > fine_most {
         Some("hour by hour goes 120 hours for GFS, and 3 hours at a time 144 for IFS")
     } else {
@@ -163,6 +198,7 @@ struct Session<'a> {
     total: usize,
     progress: &'a mut dyn FnMut(usize, usize) -> bool,
     stopped: bool,
+    packages: meteofrance::Packages,
 }
 
 impl Session<'_> {
@@ -175,12 +211,17 @@ impl Session<'_> {
         got: &mut ProductDownload,
     ) -> Result<(), ForecastError> {
         let last = request.hours;
-        let newest = (self.source.now)().div_euclid(RUN_MS) * RUN_MS;
+        let cycle = if self.model == ForecastModel::Arome {
+            AROME_RUN_MS
+        } else {
+            RUN_MS
+        };
+        let newest = (self.source.now)().div_euclid(cycle) * cycle;
         let mut found = None;
         let mut status = 0;
         let long = self.model == ForecastModel::Ifs && last > IFS_SHORT;
         let runs = (0..)
-            .map(|back| newest - back * RUN_MS)
+            .map(|back| newest - back * cycle)
             // The runs that go that far: those of 00 and 12 UTC.
             .filter(|run| !long || run.rem_euclid(2 * RUN_MS) == 0);
         for (tried, run) in runs.take(RUNS).enumerate() {
@@ -261,6 +302,10 @@ impl Session<'_> {
         run: i64,
         hour: u32,
     ) -> Result<(Vec<u8>, u64), download::Failed> {
+        if self.model == ForecastModel::Arome {
+            let address = &self.source.meteofrance;
+            return self.packages.answer(&self.agent, address, run, hour);
+        }
         if self.model != ForecastModel::Gfs {
             let address = &self.source.ecmwf;
             return ecmwf::answer(&self.agent, address, self.model, product, run, hour);
@@ -279,7 +324,7 @@ impl Session<'_> {
         Ok((bytes, received))
     }
 
-    /// The area to cut an answer to: NOMADS has cut its own.
+    /// The area to cut an answer to: NOMADS has cut its own, the others give whole fields.
     fn cut(&self) -> Option<Area> {
         (self.model != ForecastModel::Gfs).then_some(self.area)
     }
@@ -347,6 +392,7 @@ fn verify(
             Quantity::PrimaryWaveDirection,
             Quantity::PrimaryWavePeriod,
         ],
+        (ForecastModel::Arome, _) => meteofrance::wanted(hour).to_vec(),
         _ => ecmwf::wanted(model, product)
             .iter()
             .map(|(_, quantity)| *quantity)

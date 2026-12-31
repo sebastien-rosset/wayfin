@@ -110,6 +110,48 @@ pub(super) fn walk(bytes: &[u8], limits: Limits) -> Result<Contents<'_>, Refusal
     }
 }
 
+/// What the start of a message says.
+pub(super) fn heading(bytes: &[u8]) -> Result<super::Heading, Refusal> {
+    let header = bytes.first_chunk::<16>().ok_or(Refusal::Truncated)?;
+    if !header.starts_with(b"GRIB") || header[7] != 2 {
+        return Err(Refusal::NotGrib);
+    }
+    let mut length = [0; 8];
+    length.copy_from_slice(&header[8..]);
+    let length = u64::from_be_bytes(length);
+    if length < 20 {
+        return Err(Refusal::BadLength);
+    }
+    let mut body = &bytes[16..];
+    let mut reference = None;
+    loop {
+        let size = Section(body).u32(0).map_err(|_| Refusal::Truncated)?;
+        let size = usize::try_from(size).map_err(|_| Refusal::BadLength)?;
+        if size < 5 {
+            return Err(Refusal::BadLength);
+        }
+        let (section, rest) = body.split_at_checked(size).ok_or(Refusal::Truncated)?;
+        body = rest;
+        let section = Section(section);
+        match section.u8(4)? {
+            1 => reference = Some(identification(section)?),
+            4 => {
+                let (_, run) = reference.ok_or(Refusal::Malformed)?;
+                let product = product(header[6], section)?.ok();
+                let valid = product
+                    .and_then(|product| product.end.or_else(|| run.checked_add(product.forecast)));
+                return Ok(super::Heading {
+                    length,
+                    run,
+                    valid: valid.unwrap_or(run),
+                    quantity: product.map(|product| product.quantity),
+                });
+            }
+            _ => {}
+        }
+    }
+}
+
 /// What the sections before a field's data have said.
 #[derive(Default)]
 struct State<'a> {

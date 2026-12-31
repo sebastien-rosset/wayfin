@@ -32,8 +32,13 @@ impl ModelRun {
     /// What must be said of whose data this is, where the licence asks for it.
     #[must_use]
     pub fn attribution(self) -> Option<&'static str> {
-        // Centre 98 is ECMWF, whose open data is CC BY 4.0.
-        (self.centre == 98).then_some("Contains ECMWF open data (www.ecmwf.int), CC BY 4.0")
+        match self.centre {
+            // Toulouse, Météo-France.
+            84 | 85 => Some("Source: Météo-France, Licence Ouverte 2.0"),
+            // ECMWF, whose open data is CC BY 4.0.
+            98 => Some("Contains ECMWF open data (www.ecmwf.int), CC BY 4.0"),
+            _ => None,
+        }
     }
 }
 
@@ -178,7 +183,7 @@ pub struct Download {
     pub step: u32,
 }
 
-/// Whose forecast to download (SPEC-0221, SPEC-0222).
+/// Whose forecast to download (SPEC-0221 to SPEC-0223).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ForecastModel {
     /// NOAA's GFS and GFS-Wave.
@@ -188,6 +193,8 @@ pub enum ForecastModel {
     Ifs,
     /// ECMWF's machine-learned AIFS.
     Aifs,
+    /// Météo-France's AROME, of 0.025° over France and around it.
+    Arome,
 }
 
 /// A part of a download: one model.
