@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use super::Colours;
 use super::canvas::{At, Canvas};
 use super::host::Portrayed;
-use super::instructions::{self, Draw, Place};
-use crate::pieces::{Point, Shape};
+use super::instructions::{self, Draw, LineStyle, Place};
+use crate::pieces::{EdgeRef, Point, Shape, Topology};
 use crate::query::Stored;
 use engine_api::{Area, ChartPicture, ChartPictureError, MAX_PICTURE_PIXELS, MIN_PICTURE_PIXELS};
 
@@ -115,14 +115,71 @@ impl Frame {
     }
 }
 
+/// Strokes a line in a style. Says whether the palette has its colour.
+fn stroke(
+    picture: &mut Canvas,
+    frame: &Frame,
+    line: &[Point],
+    style: &LineStyle,
+    colours: &Colours,
+) -> bool {
+    let Some(&colour) = colours.0.get(&style.colour) else {
+        return false;
+    };
+    let pixels = |millimetres: f64| millimetres * PIXELS_A_MILLIMETRE;
+    picture.stroke(
+        &frame.line(line),
+        pixels(style.width),
+        style.dash.map(|(on, every)| (pixels(on), pixels(every))),
+        colour,
+    );
+    true
+}
+
+/// Strokes the edges of the uses that are to be drawn: not masked, not on the limit of the data.
+fn edges<'a>(
+    picture: &mut Canvas,
+    frame: &Frame,
+    uses: impl Iterator<Item = &'a EdgeRef>,
+    style: &LineStyle,
+    topology: &Topology,
+    colours: &Colours,
+) -> bool {
+    let mut drawn = false;
+    for used in uses.filter(|used| !used.masked && !used.data_limit) {
+        if let Some(line) = topology.edges.get(&used.edge) {
+            drawn |= stroke(picture, frame, line, style, colours);
+        }
+    }
+    drawn
+}
+
 /// Draws one instruction on one feature. Says whether there was anything to draw it on.
 fn draw_one(
     picture: &mut Canvas,
     frame: &Frame,
     feature: &Stored<'_>,
     draw: &Draw,
+    topology: &Topology,
     colours: &Colours,
 ) -> bool {
+    // The outline of an area cannot be drawn from its pieces, which have the cuts between
+    // them, so lines follow the edges where the store has them.
+    let runs = topology.features.get(&feature.place);
+    match draw {
+        Draw::Edges(_, style, named) => {
+            let uses = runs.into_iter().flatten().flatten();
+            let uses = uses.filter(|used| named.contains(&used.edge));
+            return edges(picture, frame, uses, style, topology, colours);
+        }
+        Draw::Line(_, style) => {
+            if let Some(runs) = runs {
+                let uses = runs.iter().flatten();
+                return edges(picture, frame, uses, style, topology, colours);
+            }
+        }
+        Draw::Fill(..) => {}
+    }
     let mut drawn = false;
     for piece in feature.pieces {
         match (draw, &piece.shape) {
@@ -134,19 +191,8 @@ fn draw_one(
                 }
             }
             (Draw::Line(_, style), Shape::Line(line)) => {
-                if let Some(&colour) = colours.0.get(&style.colour) {
-                    let pixels = |millimetres: f64| millimetres * PIXELS_A_MILLIMETRE;
-                    picture.stroke(
-                        &frame.line(line),
-                        pixels(style.width),
-                        style.dash.map(|(on, every)| (pixels(on), pixels(every))),
-                        colour,
-                    );
-                    drawn = true;
-                }
+                drawn |= stroke(picture, frame, line, style, colours);
             }
-            // The outline of an area has the cuts between its pieces and the edges that are not to
-            // be drawn, which the store does not tell apart.
             _ => {}
         }
     }
@@ -155,12 +201,13 @@ fn draw_one(
 
 fn place(draw: &Draw) -> Place {
     match draw {
-        Draw::Fill(place, ..) | Draw::Line(place, _) => *place,
+        Draw::Fill(place, ..) | Draw::Line(place, _) | Draw::Edges(place, ..) => *place,
     }
 }
 
 pub(super) fn draw(
     features: &[Stored<'_>],
+    topology: &Topology,
     frame: &Frame,
     portrayed: &Portrayed,
     colours: &Colours,
@@ -185,16 +232,17 @@ pub(super) fn draw(
     // By plane, then by priority; a line lies over a fill of the same priority.
     draws.sort_by_key(|(_, draw)| {
         let place = place(draw);
-        (place.plane, place.priority, matches!(draw, Draw::Line(..)))
+        (place.plane, place.priority, !matches!(draw, Draw::Fill(..)))
     });
     let mut drawn = vec![false; features.len()];
     for (at, draw) in &draws {
         let Some(feature) = features.get(*at) else {
             continue;
         };
-        if draw_one(&mut picture, frame, feature, draw, colours) {
+        if draw_one(&mut picture, frame, feature, draw, topology, colours) {
             drawn[*at] = true;
         } else if matches!(draw, Draw::Line(..))
+            && !topology.features.contains_key(&feature.place)
             && feature
                 .pieces
                 .iter()

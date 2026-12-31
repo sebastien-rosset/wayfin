@@ -103,12 +103,12 @@ impl Source for Charts {
 
 impl ChartPictures for Charts {
     fn draw_chart(&self, request: &ChartPictureRequest) -> Result<ChartPicture, ChartPictureError> {
-        let found = self
+        let whole = self
             .store
             .whole_cell(&request.cell)
             .map_err(|error| ChartPictureError::Store(told(error)))?
             .ok_or_else(|| ChartPictureError::UnknownCell(request.cell.clone()))?;
-        chart::portray::draw(&stored(&found), request)
+        chart::portray::draw(&stored(&whole.features), &whole.topology, request)
     }
 }
 

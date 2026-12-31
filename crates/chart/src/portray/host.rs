@@ -13,7 +13,7 @@ use mlua::chunk::ChunkMode;
 use super::catalogue::{Catalogue, read_text};
 use super::types::{COMPLEX, FEATURES, SIMPLE};
 use crate::model::{Value, Values};
-use crate::pieces::Shape;
+use crate::pieces::{Runs, Shape, Topology};
 use crate::query::Stored;
 
 /// The most memory the rules may hold, 256 MiB.
@@ -43,6 +43,8 @@ struct Feature {
     shape: &'static str,
     attributes: HashMap<String, Vec<String>>,
     points: Vec<(f64, f64, Option<f64>)>,
+    /// The edges a line or area runs along.
+    runs: Option<Runs>,
 }
 
 fn typed(to: &mut HashMap<String, Vec<String>>, name: &str, value: &Value<f64>) {
@@ -86,7 +88,7 @@ fn attributes(
     all
 }
 
-fn feature(stored: &Stored<'_>) -> Feature {
+fn feature(stored: &Stored<'_>, topology: &Topology) -> Feature {
     let mut shape = "None";
     let mut points = Vec::new();
     for piece in stored.pieces {
@@ -112,7 +114,22 @@ fn feature(stored: &Stored<'_>) -> Feature {
         shape,
         attributes: attributes(&stored.record.values, &stored.record.attributes),
         points,
+        runs: topology.features.get(&stored.place).cloned(),
     }
+}
+
+/// The features that run along each edge, by their indexes.
+fn along(features: &[Feature]) -> HashMap<u32, Vec<usize>> {
+    let mut all = HashMap::<u32, Vec<usize>>::new();
+    for (at, feature) in features.iter().enumerate() {
+        for used in feature.runs.iter().flatten().flatten() {
+            let users = all.entry(used.edge).or_default();
+            if users.last() != Some(&at) {
+                users.push(at);
+            }
+        }
+    }
+    all
 }
 
 /// The part of a path for the `index`th of a name, from 1.
@@ -286,20 +303,32 @@ fn feature_functions(lua: &Lua, features: &Rc<Vec<Feature>>) -> mlua::Result<()>
             if shape == "None" {
                 return Ok(mlua::Value::Nil);
             }
+            // A line with edges is made of them.
+            let (kind, name) = match (shape, &all[at].runs) {
+                ("Curve", Some(_)) => ("CompositeCurve", "Line"),
+                _ => (shape, shape),
+            };
             let create: Function = lua.globals().get("CreateSpatialAssociation")?;
-            let association: Table = create.call((shape, format!("{shape}/{id}"), "Forward"))?;
+            let association: Table = create.call((kind, format!("{name}/{id}"), "Forward"))?;
             Ok(mlua::Value::Table(lua.create_sequence_from([association])?))
         })?,
     )?;
-    // Shared geometry is not kept, so an edge is beside its own feature only.
+    // The features beside an edge; anything else is its own feature's only.
+    let shared = along(features);
     globals.set(
         "HostSpatialGetAssociatedFeatureIDs",
-        lua.create_function(|_, spatial: String| {
+        lua.create_function(move |_, spatial: String| {
+            let edge = spatial
+                .strip_prefix("Curve/e")
+                .and_then(|edge| edge.parse::<u32>().ok());
+            if let Some(users) = edge.and_then(|edge| shared.get(&edge)) {
+                return Ok(users.iter().map(ToString::to_string).collect::<Vec<_>>());
+            }
             Ok(spatial
                 .split_once('/')
                 .map(|(_, id)| id.to_owned())
                 .into_iter()
-                .collect::<Vec<_>>())
+                .collect())
         })?,
     )?;
     let all = features.clone();
@@ -324,10 +353,12 @@ fn feature_functions(lua: &Lua, features: &Rc<Vec<Feature>>) -> mlua::Result<()>
 /// area only that it is one.
 fn spatial_of(lua: &Lua, features: &[Feature], spatial: &str) -> mlua::Result<mlua::Value> {
     let globals = lua.globals();
-    let Some((shape, at)) = spatial
-        .split_once('/')
-        .and_then(|(shape, id)| Some((shape, id.parse::<usize>().ok()?)))
-    else {
+    let Some((shape, rest)) = spatial.split_once('/') else {
+        return Ok(mlua::Value::Nil);
+    };
+    // `Ring/feature/number` is one ring of an area.
+    let (id, ring) = rest.split_once('/').unwrap_or((rest, "0"));
+    let (Ok(at), Ok(ring)) = (id.parse::<usize>(), ring.parse::<usize>()) else {
         return Ok(mlua::Value::Nil);
     };
     let Some(feature) = features.get(at) else {
@@ -356,9 +387,45 @@ fn spatial_of(lua: &Lua, features: &[Feature], spatial: &str) -> mlua::Result<ml
         }
         "Surface" => {
             let association: Function = globals.get("CreateSpatialAssociation")?;
-            let ring: Table = association.call(("Curve", format!("Curve/{at}"), "Forward"))?;
             let create: Function = globals.get("CreateSurface")?;
-            create.call(ring)
+            let Some(runs) = &feature.runs else {
+                let ring: Table = association.call(("Curve", format!("Curve/{at}"), "Forward"))?;
+                return create.call(ring);
+            };
+            let rings = (0..runs.len())
+                .map(|ring| {
+                    association.call::<Table>((
+                        "CompositeCurve",
+                        format!("Ring/{at}/{ring}"),
+                        "Forward",
+                    ))
+                })
+                .collect::<mlua::Result<Vec<_>>>()?;
+            let mut rings = rings.into_iter();
+            let Some(outer) = rings.next() else {
+                return Ok(mlua::Value::Nil);
+            };
+            create.call((outer, lua.create_sequence_from(rings)?))
+        }
+        "Ring" | "Line" => {
+            let Some(runs) = &feature.runs else {
+                return Ok(mlua::Value::Nil);
+            };
+            let uses = if shape == "Ring" {
+                runs.get(ring).cloned().unwrap_or_default()
+            } else {
+                runs.concat()
+            };
+            let association: Function = globals.get("CreateSpatialAssociation")?;
+            let curves = uses
+                .iter()
+                .map(|used| {
+                    let way = if used.reversed { "Reverse" } else { "Forward" };
+                    association.call::<Table>(("Curve", format!("Curve/e{}", used.edge), way))
+                })
+                .collect::<mlua::Result<Vec<_>>>()?;
+            let create: Function = globals.get("CreateCompositeCurve")?;
+            create.call(lua.create_sequence_from(curves)?)
         }
         _ => Ok(mlua::Value::Nil),
     }
@@ -434,13 +501,14 @@ return PortrayalMain()
 /// Runs the rules of the catalogue over the features.
 pub(super) fn portray(
     features: &[Stored<'_>],
+    topology: &Topology,
     catalogue: &Catalogue,
     request: &ChartPictureRequest,
 ) -> Result<Portrayed, ChartPictureError> {
     let count = u64::try_from(features.len()).unwrap_or(u64::MAX);
     let budget = INSTRUCTIONS.saturating_add(INSTRUCTIONS_A_FEATURE.saturating_mul(count));
     run(
-        features.iter().map(feature).collect(),
+        features.iter().map(|one| feature(one, topology)).collect(),
         catalogue,
         request,
         budget,

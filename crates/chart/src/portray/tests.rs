@@ -14,9 +14,11 @@ use super::catalogue::colours_of;
 use super::instructions::{self, Draw, Plane};
 use super::{Colours, draw};
 use crate::model::{Attribute, Class, Code, FeatureId, Value, Values};
-use crate::pieces::{Piece, Point, Shape};
+use crate::pieces::{Piece, Point, Shape, Topology};
 use crate::query::Stored;
 use crate::record::Record;
+
+mod edges;
 
 fn catalogue() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -116,7 +118,7 @@ fn drawn(
             pieces: &one.pieces,
         })
         .collect();
-    draw(&stored, request)
+    draw(&stored, &Topology::default(), request)
 }
 
 /// A request for four degrees by one, 400 pixels wide, with a safety contour of 5 m.
@@ -133,8 +135,8 @@ fn request() -> ChartPictureRequest {
     request
 }
 
-/// The red, green and blue of a pixel of a PNG as the canvas writes it: unfiltered rows.
-fn pixel(picture: &ChartPicture, x: u32, y: u32) -> [u8; 3] {
+/// The rows of a PNG as the canvas writes it: unfiltered, each after a filter byte.
+fn rows(picture: &ChartPicture) -> Vec<u8> {
     let mut data = Vec::new();
     let mut rest = &picture.png[8..];
     while rest.len() >= 12 {
@@ -146,8 +148,13 @@ fn pixel(picture: &ChartPicture, x: u32, y: u32) -> [u8; 3] {
         }
         rest = &rest[12 + length..];
     }
+    data
+}
+
+/// The red, green and blue of a pixel.
+fn pixel(picture: &ChartPicture, x: u32, y: u32) -> [u8; 3] {
     let at = y as usize * (picture.width as usize * 3 + 1) + 1 + x as usize * 3;
-    data[at..at + 3].try_into().unwrap()
+    rows(picture)[at..at + 3].try_into().unwrap()
 }
 
 /// The colour in the middle of the square that starts at `west`, a quarter down.

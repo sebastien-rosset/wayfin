@@ -41,6 +41,8 @@ pub enum Draw {
     Fill(Place, String, f64),
     /// The line, or the outline, stroked.
     Line(Place, LineStyle),
+    /// Edges that the rules name, stroked.
+    Edges(Place, LineStyle, Vec<u32>),
 }
 
 /// What the instructions of one feature say.
@@ -63,7 +65,9 @@ pub fn read(text: &str) -> Read {
     let mut place = Place::default();
     let mut style: Option<LineStyle> = None;
     let mut dash: Option<f64> = None;
-    // Whether lines are drawn on other geometry than the feature's own.
+    // The geometry that lines are drawn on, when it is not the feature's own: edges that the
+    // rules name, or something that cannot be drawn.
+    let mut named = Vec::new();
     let mut elsewhere = false;
     for instruction in text.split(';').filter(|one| !one.is_empty()) {
         let (name, rest) = instruction.split_once(':').unwrap_or((instruction, ""));
@@ -101,16 +105,28 @@ pub fn read(text: &str) -> Read {
             }
             "LineInstruction" | "LineInstructionUnsuppressed" => match &style {
                 Some(style) if rest == SIMPLE && !elsewhere => {
-                    read.draws.push(Draw::Line(place, style.clone()));
+                    read.draws.push(if named.is_empty() {
+                        Draw::Line(place, style.clone())
+                    } else {
+                        Draw::Edges(place, style.clone(), named.clone())
+                    });
                     true
                 }
                 _ => false,
             },
-            "SpatialReference" | "AugmentedRay" | "AugmentedPath" | "ArcByRadius" => {
+            "SpatialReference" => {
+                match edge(parts.next()) {
+                    Some(edge) => named.push(edge),
+                    None => elsewhere = true,
+                }
+                true
+            }
+            "AugmentedRay" | "AugmentedPath" | "ArcByRadius" => {
                 elsewhere = true;
                 true
             }
             "ClearGeometry" => {
+                named.clear();
                 elsewhere = false;
                 true
             }
@@ -124,6 +140,11 @@ pub fn read(text: &str) -> Read {
         }
     }
     read
+}
+
+/// The number of the edge of a spatial reference to `Curve/eN`.
+fn edge(id: Option<&str>) -> Option<u32> {
+    id?.strip_prefix("Curve/e")?.parse().ok()
 }
 
 fn set(to: &mut i32, text: Option<&str>) -> bool {
