@@ -58,7 +58,7 @@ function stepOf(number as Number) as Float? {
 }
 
 class BoatData {
-    // By number: the value and when it was heard.
+    // By number: the value, when it was heard, and whether it is from a replayed log.
     private var mValues as Dictionary<Number, Array> = {} as Dictionary<Number, Array>;
     private var mName as String = "";
     private var mNameAt as Number = 0;
@@ -71,7 +71,7 @@ class BoatData {
         if (bytes.size() < 2) {
             return;
         }
-        if (bytes[0] == 1) {
+        if (bytes[0] == 1 || bytes[0] == 3) {
             for (var i = 1; i + 4 <= bytes.size(); i += 4) {
                 var step = stepOf(bytes[i]);
                 if (step == null) {
@@ -81,7 +81,7 @@ class BoatData {
                 if ((count & 0x800000) != 0) {
                     count -= 0x1000000;
                 }
-                mValues[bytes[i]] = [count * step, now];
+                mValues[bytes[i]] = [count * step, now, bytes[0] == 3];
             }
         } else if (bytes[0] == 2) {
             try {
@@ -104,6 +104,18 @@ class BoatData {
             return null;
         }
         return heard[0] as Float;
+    }
+
+    // Whether any value that still counts is from a replayed log.
+    function replayed(now as Number) as Boolean {
+        var heard = mValues.values();
+        for (var i = 0; i < heard.size(); i++) {
+            var value = heard[i] as Array;
+            if (value[2] as Boolean && now - (value[1] as Number) < STALE) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // The name of the next point; empty when it has not been heard lately.
