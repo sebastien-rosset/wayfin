@@ -64,6 +64,10 @@ const STORE: Store = Store {
             step REAL NOT NULL,
             codes BLOB NOT NULL,
             PRIMARY KEY (field, tile_row, tile_column));
+        CREATE TABLE answer (
+            asked TEXT NOT NULL,
+            dataset INTEGER NOT NULL REFERENCES dataset ON DELETE CASCADE,
+            PRIMARY KEY (asked, dataset));
     ",
 };
 
@@ -628,6 +632,34 @@ impl Forecasts {
         &mut self,
         fields: impl Iterator<Item = Result<Field, ForecastError>>,
     ) -> Result<Imported, ForecastError> {
+        self.add_answer(None, fields)
+    }
+
+    /// Whether what a download `asked` for is kept (SPEC-0265).
+    ///
+    /// # Errors
+    ///
+    /// When the store fails.
+    pub fn has_answer(&self, asked: &str) -> Result<bool, ForecastError> {
+        self.connection
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM answer WHERE asked = ?1)",
+                [asked],
+                |row| row.get(0),
+            )
+            .map_err(|error| Failure::from(error).0)
+    }
+
+    /// [`Forecasts::add`], remembering in the same change that the fields answer what was `asked`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Forecasts::add`].
+    pub fn add_answer(
+        &mut self,
+        asked: Option<&str>,
+        fields: impl Iterator<Item = Result<Field, ForecastError>>,
+    ) -> Result<Imported, ForecastError> {
         store::change(&mut self.connection, |transaction| {
             let mut done = Imported::default();
             for field in fields {
@@ -641,6 +673,12 @@ impl Forecasts {
                     Kept::Added => done.added += 1,
                     Kept::Replaced => done.replaced += 1,
                     Kept::Unchanged => done.unchanged += 1,
+                }
+                if let Some(asked) = asked {
+                    transaction.execute(
+                        "INSERT OR IGNORE INTO answer VALUES (?1, ?2)",
+                        params![asked, dataset],
+                    )?;
                 }
             }
             Ok(done)

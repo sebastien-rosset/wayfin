@@ -38,8 +38,16 @@ the time has passed. The date form of `Retry-After` is not read.
 
 A download of new data makes the same requests as before.
 
+## Tests
+
+| Criterion | Test (path::name) | Kind |
+| --- | --- | --- |
+| 1 | `engine/src/forecast/nomads/tests.rs::a_repeat_asks_only_for_what_a_failed_download_lacks` | integration |
+| 2 and 3 | `engine/src/forecast/nomads/tests.rs::a_kept_hour_is_not_asked_for_until_its_forecast_is_deleted` | integration |
+| 4 | `engine/src/forecast/nomads/tests.rs::another_area_is_asked_for` | integration |
+| 5 | `engine/src/download.rs::a_server_that_asks_for_a_wait_is_given_it` | integration |
+| 6 | `engine/src/download.rs::a_server_that_asks_for_long_is_not_asked` | integration |
+
 ## Out of scope
 
 - Continuing a large file part way: chart downloads, #1155.
-
-Not implemented: #1135

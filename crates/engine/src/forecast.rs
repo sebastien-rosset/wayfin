@@ -56,7 +56,7 @@ impl ForecastRead for Forecasts {
 
 impl ForecastChange for Forecasts {
     fn import(&mut self, grib: &[u8]) -> Result<Imported, ForecastError> {
-        self.import_area(grib, None)
+        self.import_area(grib, None, None)
     }
 
     fn download(
@@ -73,11 +73,13 @@ impl ForecastChange for Forecasts {
 }
 
 impl Forecasts {
-    /// Imports a file, or of each of its fields only the part around an area.
+    /// Imports a file, or of each of its fields only the part around an area, remembering what
+    /// download it answers.
     pub(crate) fn import_area(
         &mut self,
         grib: &[u8],
         area: Option<Area>,
+        asked: Option<&str>,
     ) -> Result<Imported, ForecastError> {
         let file = grib::read(grib).map_err(refused)?;
         let skipped: usize = file.skipped().iter().map(|(_, count)| count).sum();
@@ -103,7 +105,7 @@ impl Forecasts {
                 None => Ok(field),
             }
         });
-        let done = self.store.add(fields)?;
+        let done = self.store.add_answer(asked, fields)?;
         Ok(Imported {
             skipped: skipped + empty,
             ..done

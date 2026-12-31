@@ -23,16 +23,28 @@ const AGAIN: [Duration; 2] = [Duration::from_secs(2), Duration::from_secs(8)];
 /// The turns of the servers, shared by every download of the process.
 static GATE: LazyLock<Gate> = LazyLock::new(Gate::default);
 
-/// One turn for each server: when its last request started.
+/// The longest a request waits for a server that asked to be left alone (SPEC-0265).
+const LONGEST_WAIT: Duration = Duration::from_secs(60);
+
+/// What is known of a server.
+#[derive(Default)]
+struct Turn {
+    /// When its last request started.
+    last: Option<Instant>,
+    /// Until when it asked to be left alone.
+    until: Option<Instant>,
+}
+
+/// One turn for each server.
 #[derive(Default)]
 struct Gate {
-    servers: Mutex<HashMap<String, Arc<Mutex<Option<Instant>>>>>,
+    servers: Mutex<HashMap<String, Arc<Mutex<Turn>>>>,
 }
 
 impl Gate {
     /// Asks when no other request to the server is in flight, at least `gap` after the last one
     /// started.
-    fn pass<T>(&self, server: &str, gap: Duration, ask: impl FnOnce() -> T) -> T {
+    fn pass<T>(&self, server: &str, gap: Duration, ask: impl FnOnce(&mut Turn) -> T) -> T {
         let turn = Arc::clone(
             self.servers
                 .lock()
@@ -40,12 +52,12 @@ impl Gate {
                 .entry(server.to_owned())
                 .or_default(),
         );
-        let mut last = turn.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(left) = last.and_then(|start| gap.checked_sub(start.elapsed())) {
+        let mut turn = turn.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(left) = turn.last.and_then(|start| gap.checked_sub(start.elapsed())) {
             wait(left);
         }
-        *last = Some(Instant::now());
-        ask()
+        turn.last = Some(Instant::now());
+        ask(&mut turn)
     }
 }
 
@@ -70,14 +82,26 @@ fn gap_of(server: &str) -> Duration {
     }
 }
 
-/// [`read`], in the server's turn.
+/// [`read`], in the server's turn and after the wait it asked for.
 fn gated(
     address: &str,
     request: ureq::RequestBuilder<ureq::typestate::WithoutBody>,
     most: u64,
 ) -> Result<Vec<u8>, Failed> {
     let server = server_of(address);
-    GATE.pass(&server, gap_of(&server), || read(request, most))
+    GATE.pass(&server, gap_of(&server), |turn| {
+        let left = turn
+            .until
+            .map(|until| until.saturating_duration_since(Instant::now()));
+        match left {
+            Some(left) if left > LONGEST_WAIT => return Err(Failed::Status(503)),
+            Some(left) => wait(left),
+            None => {}
+        }
+        let (answer, asked) = read(request, most);
+        turn.until = asked.and_then(|asked| Instant::now().checked_add(asked));
+        answer
+    })
 }
 
 #[allow(clippy::disallowed_methods)]
@@ -141,6 +165,8 @@ pub(crate) fn agent(https_only: bool) -> ureq::Agent {
         .build();
     ureq::Agent::config_builder()
         .https_only(https_only)
+        // The headers of a refusal say how long to leave the server alone.
+        .http_status_as_error(false)
         .timeout_connect(Some(CONNECT_FOR))
         .timeout_global(Some(FETCH_FOR))
         .tls_config(tls)
@@ -186,12 +212,25 @@ pub(crate) fn get_start(
     gated(address, request, most)
 }
 
+/// The answer, and how long the server asks to be left alone.
 fn read(
     request: ureq::RequestBuilder<ureq::typestate::WithoutBody>,
     most: u64,
-) -> Result<Vec<u8>, Failed> {
-    let mut response = request.call().map_err(unanswered)?;
-    response
+) -> (Result<Vec<u8>, Failed>, Option<Duration>) {
+    let mut response = match request.call() {
+        Ok(response) => response,
+        Err(error) => return (Err(unanswered(error)), None),
+    };
+    let status = response.status().as_u16();
+    if status >= 400 {
+        let asked = matches!(status, 429 | 503)
+            .then(|| response.headers().get("retry-after"))
+            .flatten()
+            .and_then(|value| value.to_str().ok()?.trim().parse().ok())
+            .map(Duration::from_secs);
+        return (Err(Failed::Status(status)), asked);
+    }
+    let body = response
         .body_mut()
         .with_config()
         .limit(most)
@@ -200,13 +239,13 @@ fn read(
             ureq::Error::BodyExceedsLimit(_) => Failed::TooLarge,
             error @ ureq::Error::Timeout(ureq::Timeout::Global) => Failed::Slow(error.to_string()),
             error => Failed::CutOff(error.to_string()),
-        })
+        });
+    (body, None)
 }
 
 /// Why a request had no answer to read.
 fn unanswered(error: ureq::Error) -> Failed {
     match error {
-        ureq::Error::StatusCode(status) => Failed::Status(status),
         error @ ureq::Error::Timeout(ureq::Timeout::Global) => Failed::Slow(error.to_string()),
         error => Failed::Unreached(error.to_string()),
     }
@@ -366,14 +405,14 @@ mod tests {
         let (begun, has_begun) = mpsc::channel();
         std::thread::scope(|threads| {
             threads.spawn(|| {
-                gate.pass("http://a", Duration::ZERO, || {
+                gate.pass("http://a", Duration::ZERO, |_| {
                     begun.send(()).expect("sent");
                     super::wait(Duration::from_millis(100));
                     *ended.lock().expect("lock") = true;
                 });
             });
             has_begun.recv().expect("the first is in");
-            gate.pass("http://a", Duration::ZERO, || {
+            gate.pass("http://a", Duration::ZERO, |_| {
                 assert!(*ended.lock().expect("lock"));
             });
         });
@@ -384,7 +423,7 @@ mod tests {
     fn starts_are_kept_apart_whoever_asks() {
         let gate = Gate::default();
         let gap = Duration::from_millis(80);
-        let start = || gate.pass("http://a", gap, Instant::now);
+        let start = || gate.pass("http://a", gap, |_| Instant::now());
         let (first, second) = std::thread::scope(|threads| {
             let other = threads.spawn(start);
             (start(), other.join().expect("joined"))
@@ -427,9 +466,8 @@ mod tests {
                 } else {
                     "200 OK".to_owned()
                 };
-                let answer = format!(
-                    "HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-                );
+                let answer =
+                    format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
                 let _ = stream.write_all(answer.as_bytes());
             }
         });
@@ -466,8 +504,8 @@ mod tests {
     #[test]
     fn another_server_is_not_waited_for() {
         let gate = Gate::default();
-        gate.pass("http://a", Duration::ZERO, || {
-            gate.pass("http://b", Duration::ZERO, || {});
+        gate.pass("http://a", Duration::ZERO, |_| {
+            gate.pass("http://b", Duration::ZERO, |_| {});
         });
     }
 
