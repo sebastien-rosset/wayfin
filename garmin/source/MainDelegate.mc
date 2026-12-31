@@ -2,19 +2,34 @@ import Toybox.Lang;
 import Toybox.System;
 import Toybox.WatchUi;
 
-// Only the START button does anything. Stopping takes two presses, because a bent wrist at a
+// START records, UP and DOWN turn the pages, and holding UP opens the menu. Stopping takes two presses, because a bent wrist at a
 // wheel or a winch can push a button by itself.
 class MainDelegate extends WatchUi.BehaviorDelegate {
     private var mRecorder as Recorder;
     private var mStop as TwoPresses = new TwoPresses(3000);
 
-    function initialize(recorder as Recorder) {
+    private var mPages as Pages;
+    private var mUnits as Units;
+
+    function initialize(recorder as Recorder, pages as Pages, units as Units) {
         BehaviorDelegate.initialize();
         mRecorder = recorder;
+        mPages = pages;
+        mUnits = units;
     }
 
     function onKey(event as WatchUi.KeyEvent) as Boolean {
-        if (event.getKey() != WatchUi.KEY_ENTER) {
+        var key = event.getKey();
+        if (key == WatchUi.KEY_UP || key == WatchUi.KEY_DOWN) {
+            if (key == WatchUi.KEY_UP) {
+                mPages.previous();
+            } else {
+                mPages.next();
+            }
+            WatchUi.requestUpdate();
+            return true;
+        }
+        if (key != WatchUi.KEY_ENTER) {
             return false;
         }
         if (!mRecorder.hasRecording()) {
@@ -23,6 +38,17 @@ class MainDelegate extends WatchUi.BehaviorDelegate {
             mRecorder.save();
         }
         WatchUi.requestUpdate();
+        return true;
+    }
+
+    function onMenu() as Boolean {
+        WatchUi.pushView(pageMenu(mPages, mUnits), new PageMenuDelegate(mPages, mUnits),
+            WatchUi.SLIDE_IMMEDIATE);
+        return true;
+    }
+
+    // A wet sleeve is not a swipe either.
+    function onSwipe(event as WatchUi.SwipeEvent) as Boolean {
         return true;
     }
 
