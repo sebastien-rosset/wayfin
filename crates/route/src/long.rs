@@ -59,7 +59,7 @@ pub fn solve_long(
 }
 
 /// The coarse grid of the area, read a tile at a time.
-fn coarse(
+pub(crate) fn coarse(
     problem: &Problem,
     whole: &Area,
     square: f64,
