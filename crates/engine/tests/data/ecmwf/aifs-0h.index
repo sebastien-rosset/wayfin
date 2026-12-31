@@ -1,0 +1,5 @@
+{"domain": "g", "date": "20261230", "time": "1200", "expver": "0001", "class": "ai", "type": "fc", "stream": "oper", "step": "0", "levelist": "50", "levtype": "pl", "param": "z", "model": "aifs-single", "_offset": 0, "_length": 8}
+{"domain": "g", "date": "20261230", "time": "1200", "expver": "0001", "class": "ai", "type": "fc", "stream": "oper", "step": "0", "levelist": "925", "levtype": "pl", "param": "q", "model": "aifs-single", "_offset": 8, "_length": 8}
+{"domain": "g", "date": "20261230", "time": "1200", "expver": "0001", "class": "ai", "type": "fc", "stream": "oper", "step": "0", "levtype": "sfc", "param": "10v", "model": "aifs-single", "_offset": 16, "_length": 1029}
+{"domain": "g", "date": "20261230", "time": "1200", "expver": "0001", "class": "ai", "type": "fc", "stream": "oper", "step": "0", "levtype": "sfc", "param": "msl", "model": "aifs-single", "_offset": 1045, "_length": 1029}
+{"domain": "g", "date": "20261230", "time": "1200", "expver": "0001", "class": "ai", "type": "fc", "stream": "oper", "step": "0", "levtype": "sfc", "param": "10u", "model": "aifs-single", "_offset": 2074, "_length": 1029}

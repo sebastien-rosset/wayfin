@@ -18,6 +18,8 @@ mod tests;
 pub(super) struct Source {
     /// The address of the filter's programs, without a slash at the end.
     pub address: String,
+    /// The address of ECMWF's copy of its open data, without a slash at the end.
+    pub ecmwf: String,
     pub https_only: bool,
     /// Between one request and the next.
     pub pause: Duration,
@@ -29,6 +31,7 @@ impl Default for Source {
     fn default() -> Self {
         Self {
             address: "https://nomads.ncep.noaa.gov/cgi-bin".to_owned(),
+            ecmwf: "https://storage.googleapis.com/ecmwf-open-data".to_owned(),
             https_only: true,
             pause: Duration::from_secs(1),
             now: crate::inputs::computer_clock,
@@ -98,6 +101,7 @@ pub(super) fn download(
 
 fn check(request: &Download) -> Result<(), ForecastError> {
     let Download {
+        model: _,
         area,
         wind,
         waves,

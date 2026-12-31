@@ -6,9 +6,9 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 use engine_api::{
-    Amount, Area, DatasetId, Download, ForecastChange, ForecastError, ForecastQuality,
-    ForecastRead, ForecastSample, Measure, ModelRun, Position, Product, ProductDownload, Sampled,
-    utc_millis, utc_text,
+    Amount, Area, DatasetId, Download, ForecastChange, ForecastError, ForecastModel,
+    ForecastQuality, ForecastRead, ForecastSample, Measure, ModelRun, Position, Product,
+    ProductDownload, Sampled, utc_millis, utc_text,
 };
 
 use crate::say;
@@ -71,6 +71,7 @@ fn download(arguments: &[OsString]) -> Option<Download> {
         (wind, waves) = (true, true);
     }
     Some(Download {
+        model: ForecastModel::Gfs,
         area: Area {
             south,
             north,
