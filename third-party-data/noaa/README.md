@@ -3,6 +3,9 @@
 Used by SPEC-0003 cases R1 to R5 (San Francisco Bay, the Golden Gate, Drakes Bay, the
 San Juan Islands, the Swinomish Channel, Deception Pass, Anacortes to Everett).
 
+`enc-ca-coast` holds the coastal cells from the Golden Gate to Santa Barbara, for passages wider
+than 3° (SPEC-0233). It leaves out the cells that `enc-ca` already holds.
+
 The data is committed as a **dated snapshot**, so the project builds and tests offline. A GitHub
 workflow makes the snapshot, because NOAA's servers are not reachable from every environment
 (`.github/workflows/third-party-data.yml`, run it by hand with "Run workflow"; it pushes a branch to

@@ -1,0 +1,607 @@
+{
+  "id": "noaa-enc-ca-coast",
+  "fetched_utc": "2026-12-31T13:56:56Z",
+  "catalogue": "https://www.charts.noaa.gov/ENCs/CA_ENCProdCat_19115.xml",
+  "cells": [
+    {
+      "name": "US2PACUZ",
+      "url": "https://www.charts.noaa.gov/ENCs/US2PACUZ.zip",
+      "issued": "2026-11-18",
+      "edition": "1.2",
+      "bbox": [
+        -120.0,
+        33.6,
+        -115.2,
+        38.4
+      ],
+      "bytes": 102170,
+      "sha256": "056dda78888c4682a0be89e93544d147dbae77e0a5998382bbd65cf1d44f6f82",
+      "last_modified": "Thu, 31 Dec 2026 05:50:27 GMT"
+    },
+    {
+      "name": "US3CA1DF",
+      "url": "https://www.charts.noaa.gov/ENCs/US3CA1DF.zip",
+      "issued": "2026-08-11",
+      "edition": "1.0",
+      "bbox": [
+        -122.4,
+        33.6,
+        -121.2,
+        34.8
+      ],
+      "bytes": 108586,
+      "sha256": "28628e8614f7806b7a82b1d70b80ffc3184f82a12edf344cc5bfcbdc890308d2",
+      "last_modified": "Thu, 31 Dec 2026 05:50:08 GMT"
+    },
+    {
+      "name": "US3CA1DG",
+      "url": "https://www.charts.noaa.gov/ENCs/US3CA1DG.zip",
+      "issued": "2026-09-21",
+      "edition": "1.2",
+      "bbox": [
+        -121.2,
+        33.6,
+        -120.0,
+        34.8
+      ],
+      "bytes": 380527,
+      "sha256": "d21e0f833e3f14e2275bb89312e0f0fcf5cb1251790026f29db18980b230daa9",
+      "last_modified": "Thu, 31 Dec 2026 05:50:08 GMT"
+    },
+    {
+      "name": "US3CA1DH",
+      "url": "https://www.charts.noaa.gov/ENCs/US3CA1DH.zip",
+      "issued": "2026-10-29",
+      "edition": "1.1",
+      "bbox": [
+        -120.0,
+        33.6,
+        -118.8,
+        34.8
+      ],
+      "bytes": 299773,
+      "sha256": "e829b7276888af7984a7c0561b39e0412330299df6f5935d9e8c54901c50321b",
+      "last_modified": "Thu, 31 Dec 2026 05:50:07 GMT"
+    },
+    {
+      "name": "US3CA1EF",
+      "url": "https://www.charts.noaa.gov/ENCs/US3CA1EF.zip",
+      "issued": "2026-12-22",
+      "edition": "1.3",
+      "bbox": [
+        -122.4,
+        34.8,
+        -121.2,
+        36.0
+      ],
+      "bytes": 259345,
+      "sha256": "fb216624648e5545c625184dcdc69f9ad0a805ac5506d9c9a2787614fac78013",
+      "last_modified": "Thu, 31 Dec 2026 05:50:07 GMT"
+    },
+    {
+      "name": "US3CA1EG",
+      "url": "https://www.charts.noaa.gov/ENCs/US3CA1EG.zip",
+      "issued": "2026-10-06",
+      "edition": "1.2",
+      "bbox": [
+        -121.2,
+        34.8,
+        -120.0,
+        36.0
+      ],
+      "bytes": 149054,
+      "sha256": "fce0062027a6c4ab2c012630f3b204ce49f07549364016ecfe4e9a8ddb5b844f",
+      "last_modified": "Thu, 31 Dec 2026 05:50:07 GMT"
+    },
+    {
+      "name": "US3CA1FE",
+      "url": "https://www.charts.noaa.gov/ENCs/US3CA1FE.zip",
+      "issued": "2026-08-11",
+      "edition": "1.0",
+      "bbox": [
+        -123.6,
+        36.0,
+        -122.4,
+        37.2
+      ],
+      "bytes": 296561,
+      "sha256": "d67b75b8ea5200d98dd4b44ac62a35c4fa6e80877b04f9c485af0e9c84ac063c",
+      "last_modified": "Thu, 31 Dec 2026 05:50:06 GMT"
+    },
+    {
+      "name": "US3CA1FF",
+      "url": "https://www.charts.noaa.gov/ENCs/US3CA1FF.zip",
+      "issued": "2026-12-22",
+      "edition": "1.2",
+      "bbox": [
+        -122.4,
+        36.0,
+        -121.2,
+        37.2
+      ],
+      "bytes": 465447,
+      "sha256": "829355069792aee2138ea5e7327042c9f525454c1f60c873adca9da7be1fab36",
+      "last_modified": "Thu, 31 Dec 2026 05:50:06 GMT"
+    },
+    {
+      "name": "US4CA1GL",
+      "url": "https://www.charts.noaa.gov/ENCs/US4CA1GL.zip",
+      "issued": "2026-04-01",
+      "edition": "1.0",
+      "bbox": [
+        -120.9,
+        33.9,
+        -120.6,
+        34.2
+      ],
+      "bytes": 30252,
+      "sha256": "804baf4d1a5305d7d8cd3bedddd5346c4ad1b1e17b179cbbb312220642f43b39",
+      "last_modified": "Thu, 31 Dec 2026 05:47:15 GMT"
+    },
+    {
+      "name": "US4CA1GM",
+      "url": "https://www.charts.noaa.gov/ENCs/US4CA1GM.zip",
+      "issued": "2026-09-09",
+      "edition": "1.1",
+      "bbox": [
+        -120.6,
+        33.9,
+        -120.3,
+        34.2
+      ],
+      "bytes": 267563,
+      "sha256": "eeb65d068dffd0cb73a27e015a82c1d18e38848c222265dc16e4e1458b1c470f",
+      "last_modified": "Thu, 31 Dec 2026 05:47:15 GMT"
+    },
+    {
+      "name": "US4CA1GN",
+      "url": "https://www.charts.noaa.gov/ENCs/US4CA1GN.zip",
+      "issued": "2026-04-01",
+      "edition": "1.0",
+      "bbox": [
+        -120.3,
+        33.9,
+        -120.0,
+        34.2
+      ],
+      "bytes": 278190,
+      "sha256": "0ec3bf322133081e28c01ad19045c72eec9e57acd2f61373c1203e189618827d",
+      "last_modified": "Thu, 31 Dec 2026 05:47:14 GMT"
+    },
+    {
+      "name": "US4CA1GO",
+      "url": "https://www.charts.noaa.gov/ENCs/US4CA1GO.zip",
+      "issued": "2026-05-14",
+      "edition": "1.0",
+      "bbox": [
+        -120.0,
+        33.9,
+        -119.7,
+        34.2
+      ],
+      "bytes": 287187,
+      "sha256": "42ab9c2e336bb114925a9260a9cae7962052dbf03043aab8bd7f32f33b3a9a38",
+      "last_modified": "Thu, 31 Dec 2026 05:47:14 GMT"
+    },
+    {
+      "name": "US4CA1GP",
+      "url": "https://www.charts.noaa.gov/ENCs/US4CA1GP.zip",
+      "issued": "2026-05-14",
+      "edition": "1.0",
+      "bbox": [
+        -119.7,
+        33.9,
+        -119.4,
+        34.2
+      ],
+      "bytes": 227094,
+      "sha256": "3705d95ae026263e8a508bfc0627ef5dc46c78148bf32af7f664fab2caba11ce",
+      "last_modified": "Thu, 31 Dec 2026 05:47:14 GMT"
+    },
+    {
+      "name": "US4CA1HL",
+      "url": "https://www.charts.noaa.gov/ENCs/US4CA1HL.zip",
+      "issued": "2026-04-01",
+      "edition": "1.0",
+      "bbox": [
+        -120.9,
+        34.2,
+        -120.6,
+        34.5
+      ],
+      "bytes": 32151,
+      "sha256": "f900a4bd43b3497c7aad4d60f452f026fa09e0a14a7aa85a8be5452dbc39baaa",
+      "last_modified": "Thu, 31 Dec 2026 05:47:13 GMT"
+    },
+    {
+      "name": "US4CA1HM",
+      "url": "https://www.charts.noaa.gov/ENCs/US4CA1HM.zip",
+      "issued": "2026-04-22",
+      "edition": "1.1",
+      "bbox": [
+        -120.6,
+        34.2,
+        -120.3,
+        34.5
+      ],
+      "bytes": 51567,
+      "sha256": "7d6ac7b960fd8bc91d4662826967cddd1dea690af049ed427c5cc1f01fe72833",
+      "last_modified": "Thu, 31 Dec 2026 05:47:13 GMT"
+    },
+    {
+      "name": "US4CA1HN",
+      "url": "https://www.charts.noaa.gov/ENCs/US4CA1HN.zip",
+      "issued": "2026-04-01",
+      "edition": "1.0",
+      "bbox": [
+        -120.3,
+        34.2,
+        -120.0,
+        34.5
+      ],
+      "bytes": 66420,
+      "sha256": "231c6aa9ce0d64a9728eb395155c40a2ad954fceb5348a69aa9ff1db1ecd72c8",
+      "last_modified": "Thu, 31 Dec 2026 05:47:13 GMT"
+    },
+    {
+      "name": "US4CA1HO",
+      "url": "https://www.charts.noaa.gov/ENCs/US4CA1HO.zip",
+      "issued": "2026-05-14",
+      "edition": "1.0",
+      "bbox": [
+        -120.0,
+        34.2,
+        -119.7,
+        34.5
+      ],
+      "bytes": 61738,
+      "sha256": "29863c6dc1b12a4668a18e891a3148ffeb86d12fe7d2098ea58611cf42e8bfa1",
+      "last_modified": "Thu, 31 Dec 2026 05:47:13 GMT"
+    },
+    {
+      "name": "US4CA1HP",
+      "url": "https://www.charts.noaa.gov/ENCs/US4CA1HP.zip",
+      "issued": "2026-11-12",
+      "edition": "1.2",
+      "bbox": [
+        -119.7,
+        34.2,
+        -119.4,
+        34.5
+      ],
+      "bytes": 171424,
+      "sha256": "662e6a676e07bd6c39464cb3cbc9947a5a418dcb19e7a0df21a4c4302912169a",
+      "last_modified": "Thu, 31 Dec 2026 05:47:12 GMT"
+    },
+    {
+      "name": "US4CA1IL",
+      "url": "https://www.charts.noaa.gov/ENCs/US4CA1IL.zip",
+      "issued": "2026-04-01",
+      "edition": "1.0",
+      "bbox": [
+        -120.9,
+        34.5,
+        -120.6,
+        34.8
+      ],
+      "bytes": 53503,
+      "sha256": "0b97d062d6a453d7c0f3b1f0168379ae9568a84f39e25d21a30b657e83eb46c4",
+      "last_modified": "Thu, 31 Dec 2026 05:47:12 GMT"
+    },
+    {
+      "name": "US4CA1IM",
+      "url": "https://www.charts.noaa.gov/ENCs/US4CA1IM.zip",
+      "issued": "2026-04-01",
+      "edition": "1.0",
+      "bbox": [
+        -120.6,
+        34.5,
+        -120.3,
+        34.8
+      ],
+      "bytes": 20407,
+      "sha256": "2e2a5cd25d204976746cd13dee5126e0f10642c506e69bc89cee1546df94ec67",
+      "last_modified": "Thu, 31 Dec 2026 05:47:12 GMT"
+    },
+    {
+      "name": "US4CA1JK",
+      "url": "https://www.charts.noaa.gov/ENCs/US4CA1JK.zip",
+      "issued": "2026-10-06",
+      "edition": "1.1",
+      "bbox": [
+        -121.2,
+        34.8,
+        -120.9,
+        35.1
+      ],
+      "bytes": 20173,
+      "sha256": "f0116ed4d5f1af29828b3c8a4d50eb6246c2a754baeaf69311fc4c06e30abaac",
+      "last_modified": "Thu, 31 Dec 2026 05:47:12 GMT"
+    },
+    {
+      "name": "US4CA1JL",
+      "url": "https://www.charts.noaa.gov/ENCs/US4CA1JL.zip",
+      "issued": "2026-10-06",
+      "edition": "1.2",
+      "bbox": [
+        -120.9,
+        34.8,
+        -120.6,
+        35.1
+      ],
+      "bytes": 43021,
+      "sha256": "ee3116e9df8d2205eaa3f9d830b2f3423e8a8241a10c7c3c5ee6a9de4877c834",
+      "last_modified": "Thu, 31 Dec 2026 05:47:12 GMT"
+    },
+    {
+      "name": "US4CA1KK",
+      "url": "https://www.charts.noaa.gov/ENCs/US4CA1KK.zip",
+      "issued": "2026-10-06",
+      "edition": "1.2",
+      "bbox": [
+        -121.2,
+        35.1,
+        -120.9,
+        35.4
+      ],
+      "bytes": 55029,
+      "sha256": "61e319e640b9003565d2bfff69b2647f4b8951346b80191d0b9332173305ef32",
+      "last_modified": "Thu, 31 Dec 2026 05:47:12 GMT"
+    },
+    {
+      "name": "US4CA1KL",
+      "url": "https://www.charts.noaa.gov/ENCs/US4CA1KL.zip",
+      "issued": "2026-10-06",
+      "edition": "1.4",
+      "bbox": [
+        -120.9,
+        35.1,
+        -120.6,
+        35.4
+      ],
+      "bytes": 380224,
+      "sha256": "9fdbc29bfa19e19309967e67d034733d6a255c43fd6526c02bea713704d51597",
+      "last_modified": "Thu, 31 Dec 2026 05:47:11 GMT"
+    },
+    {
+      "name": "US4CA1LJ",
+      "url": "https://www.charts.noaa.gov/ENCs/US4CA1LJ.zip",
+      "issued": "2026-10-06",
+      "edition": "1.1",
+      "bbox": [
+        -121.5,
+        35.4,
+        -121.2,
+        35.7
+      ],
+      "bytes": 35055,
+      "sha256": "d0032ae1dd072aaa31a6072e74f5b542fc4e19d91bce19e097aae3eba2ca8fb9",
+      "last_modified": "Thu, 31 Dec 2026 05:47:11 GMT"
+    },
+    {
+      "name": "US4CA1LK",
+      "url": "https://www.charts.noaa.gov/ENCs/US4CA1LK.zip",
+      "issued": "2026-05-20",
+      "edition": "1.0",
+      "bbox": [
+        -121.2,
+        35.4,
+        -120.9,
+        35.7
+      ],
+      "bytes": 99596,
+      "sha256": "bce1380726f9fda4668353726c7e5c84d33280b30ec03b9357bb7096e0642bdf",
+      "last_modified": "Thu, 31 Dec 2026 05:47:11 GMT"
+    },
+    {
+      "name": "US4CA1LL",
+      "url": "https://www.charts.noaa.gov/ENCs/US4CA1LL.zip",
+      "issued": "2026-05-20",
+      "edition": "1.0",
+      "bbox": [
+        -120.9,
+        35.4,
+        -120.6,
+        35.7
+      ],
+      "bytes": 28875,
+      "sha256": "bcbdcfe485bffa45c10e091d5a3088d54241afcc5c2332fd819a1869fa1c81b4",
+      "last_modified": "Thu, 31 Dec 2026 05:47:11 GMT"
+    },
+    {
+      "name": "US4CA1MI",
+      "url": "https://www.charts.noaa.gov/ENCs/US4CA1MI.zip",
+      "issued": "2026-05-20",
+      "edition": "1.0",
+      "bbox": [
+        -121.8,
+        35.7,
+        -121.5,
+        36.0
+      ],
+      "bytes": 28769,
+      "sha256": "09af1f36c4020222ec4958fac2870d80163eefc5dbea1328cca78f9754e2c514",
+      "last_modified": "Thu, 31 Dec 2026 05:47:11 GMT"
+    },
+    {
+      "name": "US4CA1NG",
+      "url": "https://www.charts.noaa.gov/ENCs/US4CA1NG.zip",
+      "issued": "2026-05-20",
+      "edition": "1.0",
+      "bbox": [
+        -122.1,
+        36.0,
+        -121.8,
+        36.3
+      ],
+      "bytes": 160257,
+      "sha256": "c386413045c1164e88bea519e24ac8d2024c87ece32b943e9c6b77f69ebe5b04",
+      "last_modified": "Thu, 31 Dec 2026 05:47:10 GMT"
+    },
+    {
+      "name": "US4CA1NI",
+      "url": "https://www.charts.noaa.gov/ENCs/US4CA1NI.zip",
+      "issued": "2026-05-20",
+      "edition": "1.0",
+      "bbox": [
+        -121.8,
+        36.0,
+        -121.5,
+        36.3
+      ],
+      "bytes": 79885,
+      "sha256": "e4744d89d2837bd1b043e103f06a033e9c0e40baa96fc756c93e894c606f3165",
+      "last_modified": "Thu, 31 Dec 2026 05:47:10 GMT"
+    },
+    {
+      "name": "US4CA1OH",
+      "url": "https://www.charts.noaa.gov/ENCs/US4CA1OH.zip",
+      "issued": "2026-05-20",
+      "edition": "1.0",
+      "bbox": [
+        -122.1,
+        36.3,
+        -121.8,
+        36.6
+      ],
+      "bytes": 352327,
+      "sha256": "f48248656b11e8f19d9d608301396f0d3a651454efda5b5f389a1c581c435a5d",
+      "last_modified": "Thu, 31 Dec 2026 05:47:10 GMT"
+    },
+    {
+      "name": "US4CA1QF",
+      "url": "https://www.charts.noaa.gov/ENCs/US4CA1QF.zip",
+      "issued": "2026-05-20",
+      "edition": "1.0",
+      "bbox": [
+        -122.7,
+        36.9,
+        -122.4,
+        37.2
+      ],
+      "bytes": 43919,
+      "sha256": "1b09d86699e9ddcd50a2072c2020e10f4659d8f897fdff5e3e276f45bebad2b3",
+      "last_modified": "Thu, 31 Dec 2026 05:47:09 GMT"
+    },
+    {
+      "name": "US5CA2HS",
+      "url": "https://www.charts.noaa.gov/ENCs/US5CA2HS.zip",
+      "issued": "2026-11-12",
+      "edition": "1.2",
+      "bbox": [
+        -119.7,
+        34.35,
+        -119.625,
+        34.425
+      ],
+      "bytes": 84266,
+      "sha256": "39ddf7e09791b82d559c3546c0f659716f03b3c72e06df9dbef4b9ebbd74e844",
+      "last_modified": "Thu, 31 Dec 2026 05:41:15 GMT"
+    },
+    {
+      "name": "US5CA2RD",
+      "url": "https://www.charts.noaa.gov/ENCs/US5CA2RD.zip",
+      "issued": "2026-09-25",
+      "edition": "1.1",
+      "bbox": [
+        -120.825,
+        35.1,
+        -120.75,
+        35.175
+      ],
+      "bytes": 82545,
+      "sha256": "42f5d5ac8b045592c030524d33f22e668ac3f77ffc894f6154900bc0cf2a212e",
+      "last_modified": "Thu, 31 Dec 2026 05:41:15 GMT"
+    },
+    {
+      "name": "US5CA2RE",
+      "url": "https://www.charts.noaa.gov/ENCs/US5CA2RE.zip",
+      "issued": "2026-10-06",
+      "edition": "1.3",
+      "bbox": [
+        -120.75,
+        35.1,
+        -120.675,
+        35.175
+      ],
+      "bytes": 95694,
+      "sha256": "8304818deabfc38a4c91c036bcc169f7e352574f0aea9cf55046d7c24bc72730",
+      "last_modified": "Thu, 31 Dec 2026 05:41:15 GMT"
+    },
+    {
+      "name": "US5CA2RF",
+      "url": "https://www.charts.noaa.gov/ENCs/US5CA2RF.zip",
+      "issued": "2026-10-06",
+      "edition": "1.2",
+      "bbox": [
+        -120.675,
+        35.1,
+        -120.6,
+        35.175
+      ],
+      "bytes": 17072,
+      "sha256": "1da32161015d7dd3443c9576824e3a102bba62b9e132bef67ece5b8b5d6660bb",
+      "last_modified": "Thu, 31 Dec 2026 05:41:15 GMT"
+    },
+    {
+      "name": "US5CA2SD",
+      "url": "https://www.charts.noaa.gov/ENCs/US5CA2SD.zip",
+      "issued": "2026-01-29",
+      "edition": "1.0",
+      "bbox": [
+        -120.825,
+        35.175,
+        -120.75,
+        35.25
+      ],
+      "bytes": 62609,
+      "sha256": "253ab15d54869b2e26c9b28dcf27d3d94966926b5c26ba9888c9001d6c177a11",
+      "last_modified": "Thu, 31 Dec 2026 05:41:15 GMT"
+    },
+    {
+      "name": "US5CA2SE",
+      "url": "https://www.charts.noaa.gov/ENCs/US5CA2SE.zip",
+      "issued": "2026-01-29",
+      "edition": "1.0",
+      "bbox": [
+        -120.75,
+        35.175,
+        -120.675,
+        35.25
+      ],
+      "bytes": 27664,
+      "sha256": "68ecb0b73dc06cc59c012b5fb80d6f41591034f18aa4c6ee2b9d332392f9b321",
+      "last_modified": "Thu, 31 Dec 2026 05:41:15 GMT"
+    },
+    {
+      "name": "US5CA2TC",
+      "url": "https://www.charts.noaa.gov/ENCs/US5CA2TC.zip",
+      "issued": "2026-01-29",
+      "edition": "1.0",
+      "bbox": [
+        -120.9,
+        35.25,
+        -120.825,
+        35.325
+      ],
+      "bytes": 58938,
+      "sha256": "a41d124fd380bb29ab8652df696aac40b861d713932f4b4d1d81843e5e91209e",
+      "last_modified": "Thu, 31 Dec 2026 05:41:14 GMT"
+    },
+    {
+      "name": "US5CA2UC",
+      "url": "https://www.charts.noaa.gov/ENCs/US5CA2UC.zip",
+      "issued": "2026-08-26",
+      "edition": "1.3",
+      "bbox": [
+        -120.9,
+        35.325,
+        -120.825,
+        35.4
+      ],
+      "bytes": 140980,
+      "sha256": "928ff466087e37fb40f0d4b765ea7d73bf7a0965926ed4823c626883e61089ad",
+      "last_modified": "Thu, 31 Dec 2026 05:41:14 GMT"
+    }
+  ]
+}

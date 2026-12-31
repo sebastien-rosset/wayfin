@@ -219,6 +219,20 @@ class SnapshotTests(unittest.TestCase):
         self.assertEqual(len(record["cells"][0]["sha256"]), 64)
         self.assertRegex(record["fetched_utc"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
 
+    def test_a_cell_that_another_folder_holds_is_not_taken_again(self):
+        held = self.root / "third-party-data/noaa/held/US2WIDE1"
+        held.mkdir(parents=True)
+        entry = self.enc_entry(without_cells_of="third-party-data/noaa/held")
+        tpd.fetch_entry(entry, root=self.root)
+        dest = self.root / entry["dest"]
+        self.assertFalse((dest / "US2WIDE1").exists())
+        record = json.loads((dest / "FETCHED.json").read_text())
+        self.assertEqual([c["name"] for c in record["cells"]], ["US5IN01M"])
+
+    def test_a_folder_that_is_not_there_to_leave_out_is_an_error(self):
+        with self.assertRaises(SystemExit):
+            tpd.fetch_entry(self.enc_entry(without_cells_of="third-party-data/noaa/gone"), root=self.root)
+
     def test_selection_over_the_size_limit_is_refused(self):
         with self.assertRaises(SystemExit):
             tpd.fetch_entry(self.enc_entry(max_bytes=10), root=self.root)

@@ -34,7 +34,7 @@ fn every_noaa_base_cell_is_read() {
     let (mut cells, mut features, mut soundings) = (0, 0, 0);
     let mut refused = Vec::new();
     let mut warnings = Vec::new();
-    for area in ["enc-ca", "enc-wa"] {
+    for area in ["enc-ca", "enc-ca-coast", "enc-wa"] {
         for cell in folders(&noaa.join(area)) {
             let root = cell.join("ENC_ROOT");
             let catalogue =
@@ -77,7 +77,7 @@ fn every_noaa_cell_takes_its_updates() {
     let noaa = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../third-party-data/noaa");
     let (mut cells, mut applied, mut features, mut soundings) = (0, 0, 0, 0);
     let mut warnings = Vec::new();
-    for area in ["enc-ca", "enc-wa"] {
+    for area in ["enc-ca", "enc-ca-coast", "enc-wa"] {
         for cell in folders(&noaa.join(area)) {
             let root = cell.join("ENC_ROOT");
             let catalogue =
@@ -137,7 +137,7 @@ fn every_noaa_cell_takes_its_updates() {
 /// Every `ENC_ROOT` of the snapshot.
 fn exchange_sets() -> Vec<PathBuf> {
     let noaa = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../third-party-data/noaa");
-    ["enc-ca", "enc-wa"]
+    ["enc-ca", "enc-ca-coast", "enc-wa"]
         .iter()
         .flat_map(|area| folders(&noaa.join(area)))
         .map(|cell| cell.join("ENC_ROOT"))
