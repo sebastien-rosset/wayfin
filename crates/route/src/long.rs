@@ -7,7 +7,7 @@ use geodesy::{Distance, Position, rhumb_line};
 
 use crate::check::Source;
 use crate::race::{close_away, timed};
-use crate::router::{Halt, Halted, JOIN_METRES, Kept, Problem, Solved, area, length, solve};
+use crate::router::{Halt, Halted, JOIN_METRES, Kept, Problem, Solved, area_within, length, solve};
 use crate::sets;
 
 #[cfg(test)]
@@ -25,6 +25,9 @@ const SIZES: Sizes = Sizes {
     square: 200.0,
 };
 
+/// The widest passage that is sailed in pieces, in degrees each way.
+const WIDEST: f64 = 10.0;
+
 /// The side of a tile that the coarse grid reads at a time, in degrees.
 const TILE: f64 = 0.25;
 
@@ -35,7 +38,8 @@ const AGAIN: f64 = 0.05;
 /// The most times that a piece finds no way before the passage is given up.
 const TRIES: usize = 16;
 
-/// [`solve`], and where the area holds more than the index takes, the passage in pieces.
+/// [`solve`], and where the area holds more than one index takes, or is wider, the passage in
+/// pieces.
 ///
 /// # Errors
 ///
@@ -47,7 +51,9 @@ pub fn solve_long(
     halted: &Halted<'_>,
 ) -> Result<Solved, ChartQueryError> {
     match solve(problem, source, kept, halted)? {
-        Solved::NoRoute(NoRoute::TooMuch) => in_pieces(problem, SIZES, source, halted),
+        Solved::NoRoute(NoRoute::TooMuch | NoRoute::TooFar) => {
+            in_pieces(problem, SIZES, source, halted)
+        }
         solved => Ok(solved),
     }
 }
@@ -60,7 +66,7 @@ fn coarse(
     source: &dyn Source,
     halted: &Halted<'_>,
 ) -> Result<Result<Coarse, NoRoute>, ChartQueryError> {
-    let Some(mut grid) = Coarse::new(whole, square) else {
+    let Some(mut grid) = Coarse::new(whole, square.max(Coarse::finest(whole))) else {
         return Ok(Err(NoRoute::TooMuch));
     };
     let need = problem.day.draft + problem.minimum.under_keel.min(problem.day.under_keel);
@@ -198,7 +204,7 @@ pub(crate) fn in_pieces(
     source: &dyn Source,
     halted: &Halted<'_>,
 ) -> Result<Solved, ChartQueryError> {
-    let Some(whole) = area(problem.start, problem.goal, 2.0) else {
+    let Some(whole) = area_within(problem.start, problem.goal, 2.0, WIDEST) else {
         return Ok(Solved::NoRoute(NoRoute::TooFar));
     };
     let mut grid = match coarse(problem, &whole, sizes.square, source, halted)? {

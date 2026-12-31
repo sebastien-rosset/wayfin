@@ -42,7 +42,7 @@ No route says why:
 
 | Why | When |
 | --- | --- |
-| too far | the start and goal do not fit in an area of 3° |
+| too far | the start and goal do not fit in an area of 10°; past 3° the passage is solved in pieces (SPEC-0233) |
 | too much | the area holds more than the routing index takes (SPEC-0195) |
 | start not clear, goal not clear | a leg cannot keep the margins at that end; the blocking findings there are given |
 | no way | no clear way was found in the area |
