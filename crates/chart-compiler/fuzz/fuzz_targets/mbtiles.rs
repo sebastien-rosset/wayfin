@@ -2,7 +2,7 @@
 
 use libfuzzer_sys::fuzz_target;
 
-// SPEC-0238, criterion 4: the reading of an MBTiles file, through the compiler.
+// SPEC-0239, criterion 4: the reading of an MBTiles file, through the compiler.
 fuzz_target!(|bytes: &[u8]| {
     let dir = std::env::temp_dir().join(format!("fuzz-mbtiles-{}", std::process::id()));
     let _ = std::fs::create_dir_all(&dir);

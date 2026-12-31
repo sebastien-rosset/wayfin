@@ -55,7 +55,7 @@ fn add(dir: &Path, bytes: &[u8]) -> (bool, Line) {
     (output.status.success(), read(text.trim_end()).unwrap())
 }
 
-/// SPEC-0238, criterion 1: an MBTiles file is told by its first bytes.
+/// SPEC-0239, criterion 1: an MBTiles file is told by its first bytes.
 #[test]
 fn an_mbtiles_file_is_added() {
     let dir = Dir::new();
