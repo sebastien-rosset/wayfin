@@ -273,7 +273,8 @@ pub(crate) fn decoded(bytes: &[u8]) -> Result<Vec<u8>, RasterFailure> {
 fn range(from: f64, to: f64, zoom: u8) -> (u32, u32) {
     let across = f64::from(1_u32 << zoom);
     let tile = |at: f64| (at * across).floor().clamp(0.0, across - 1.0) as u32;
-    (tile(from), tile(to - 1e-12))
+    // Less than a hair across is in one tile.
+    (tile(from), tile(to - 1e-12).max(tile(from)))
 }
 
 /// The tiles of the chart, and what it is.
