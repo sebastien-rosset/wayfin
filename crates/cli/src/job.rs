@@ -7,7 +7,7 @@ use std::path::Path;
 
 use engine_api::{
     Category, ConnectionClass, DownloadPolicy, Held, Job, JobChange, JobError, JobId, JobRead,
-    JobRequest, JobState, ModelKind, NewJob, Passage, Position, Situation,
+    JobRequest, JobState, ModelKind, NewJob, Passage, Position, Situation, TideSource,
 };
 
 const HOUR_MS: i64 = 60 * 60 * 1_000;
@@ -202,7 +202,7 @@ fn added(mut arguments: &[OsString]) -> Option<(NewJob, Option<JobId>)> {
             }
             "--priority" => priority = rest.first()?.to_str()?.parse().ok()?,
             "--replace" => old = Some(JobId(rest.first()?.to_str()?.parse().ok()?)),
-            "forecast" | "timezones" | "magnetic" | "passage" | "chart-set" => break,
+            "forecast" | "timezones" | "magnetic" | "passage" | "chart-set" | "tides" => break,
             _ => return None,
         }
         arguments = rest.get(1..)?;
@@ -243,6 +243,15 @@ fn added(mut arguments: &[OsString]) -> Option<(NewJob, Option<JobId>)> {
             })
         }
         ("chart-set", [Some(set)]) => JobRequest::ChartSet(set.parse().ok()?),
+        ("tides", _) => {
+            let mut download = vec![OsString::from("download")];
+            download.extend_from_slice(arguments.get(1..)?);
+            let crate::tide::Request::Download(area, source) = crate::tide::request(&download)?
+            else {
+                return None;
+            };
+            JobRequest::Tides { area, source }
+        }
         ("forecast", _) => {
             let mut download = vec![OsString::from("download")];
             download.extend_from_slice(arguments.get(1..)?);
@@ -338,6 +347,18 @@ fn write_job(out: &mut impl Write, job: &Job) -> io::Result<()> {
         }
         JobRequest::TimeZones => write!(out, ": time zones")?,
         JobRequest::ChartSet(set) => write!(out, ": {set} chart set")?,
+        JobRequest::Tides { area, source } => write!(
+            out,
+            ": {} tides {} {} {} {}",
+            match source {
+                TideSource::Noaa => "noaa",
+                TideSource::OpenWaters => "openwaters",
+            },
+            area.south,
+            area.west,
+            area.north,
+            area.east
+        )?,
         JobRequest::Passage(of) => write!(
             out,
             ": {} passage to {} {} at {:.1} kn",
