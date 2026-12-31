@@ -16,8 +16,10 @@ use crate::model::{Value, Values};
 use crate::pieces::Shape;
 use crate::query::Stored;
 
-/// The most memory the rules may hold.
-const MOST_MEMORY: usize = 256 << 20;
+/// The most memory the rules may hold, 256 MiB.
+/// Written as one number: a mutation of a sum of it would take the limit away, and the test of
+/// rules that fill memory would then fill the machine's.
+const MOST_MEMORY: usize = 268_435_456;
 /// The instructions a run may take, and how many more for each feature.
 const INSTRUCTIONS: u64 = 50_000_000;
 const INSTRUCTIONS_A_FEATURE: u64 = 500_000;

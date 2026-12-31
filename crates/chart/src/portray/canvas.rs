@@ -216,14 +216,20 @@ fn dashes(
         };
         match dash {
             Some((on, every)) if on > 0.0 && every >= 1.0 && length > 0.0 => {
-                let mut start = ((run + first * length) / every).floor() * every - run;
-                while start < last * length {
+                let from_the_start = ((run + first * length) / every).floor() * every - run;
+                // As many as fit in the part that can be seen, so that the steps have an end.
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                let most = (((last - first) * length / every) as usize).saturating_add(2);
+                for start in
+                    std::iter::successors(Some(from_the_start), |start| Some(start + every))
+                        .take(most)
+                        .take_while(|&start| start < last * length)
+                {
                     let begin = (start / length).max(first);
                     let end = ((start + on) / length).min(last);
                     if begin < end {
                         drawn.push((at(begin), at(end)));
                     }
-                    start += every;
                 }
             }
             _ => drawn.push((at(first), at(last))),
