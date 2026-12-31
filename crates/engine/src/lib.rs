@@ -100,6 +100,12 @@ pub fn fuzz_tide_documents(bytes: &[u8]) {
     tides::noaa::fuzz(bytes);
 }
 
+/// Reads an Open Waters database file, for the fuzz target (SPEC-0257).
+#[doc(hidden)]
+pub fn fuzz_tide_database(bytes: &[u8]) {
+    let _ = tides::openwaters::stations(bytes, |_| true);
+}
+
 /// Reads an ECMWF index, for the fuzz target (SPEC-0222).
 #[doc(hidden)]
 pub fn fuzz_forecast_index(bytes: &[u8]) {

@@ -8,7 +8,7 @@ use crate::{Area, Position};
 /// What a station is of.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum TideKind {
-    /// The height of the water above mean lower low water, m.
+    /// The height of the water above the station's datum, m.
     Height,
     /// The speed of the stream along its flood axis, m/s: positive floods, negative ebbs.
     Stream {
@@ -30,6 +30,20 @@ pub struct TideStation {
     pub position: Position,
     /// What it is of.
     pub kind: TideKind,
+    /// The datum its heights are above, such as `MLLW` or `LAT`; `None` for a stream.
+    pub datum: Option<String>,
+    /// The credit its source's licence requires wherever its data is shown.
+    pub attribution: Option<String>,
+}
+
+/// Where stations are downloaded from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TideSource {
+    /// NOAA CO-OPS: US waters, tides and currents (SPEC-0256).
+    #[default]
+    Noaa,
+    /// Open Waters' database: tides elsewhere (SPEC-0257).
+    OpenWaters,
 }
 
 /// What a station predicts at the times asked for.
@@ -113,6 +127,14 @@ pub trait TideChange {
     fn download(
         &mut self,
         area: Area,
+        source: TideSource,
         progress: &mut dyn FnMut(usize, usize) -> bool,
     ) -> Result<TidesDownloaded, TideError>;
+
+    /// Keeps the stations of an area from an Open Waters database file, all of them or none.
+    ///
+    /// # Errors
+    ///
+    /// When the area is not one, the file is refused or the store fails.
+    fn import(&mut self, database: &[u8], area: Area) -> Result<TidesDownloaded, TideError>;
 }

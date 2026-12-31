@@ -73,19 +73,13 @@ def database(stations, version=1):
             ("H", name(text)),
             ("d", 0.0),
             None if coefficients is None else Vector([(c,) for c in coefficients], "b"),
-            Vector([(name(m), f) for m, f in members], "Hf"),
+            Vector([(name(m), f) for m, f in members], "H2xf"),
             Vector([(name(a),) for a in aliases], "H"),
         )
 
     # Lines as the database defines them: Doodson numbers and quarter turns.
-    definitions = [
-        definition("MA2", [2, 0, -1, 0, 0, 0, 0]),
-        definition("MB2", [2, 0, 1, 0, 0, 0, 0]),
-        definition("LAMBDA2", [2, 1, -2, 1, 0, 0, -2], [("M2", 1.0)], ["LAM2"]),
-        definition("3N2", [2, -1, 0, 0, 0, 0, 1], [("N2", 1.0)]),
-        definition("S6", None, [("S2", 3.0)]),
-        definition("M1", [1, 0, 0, 1, 0, 0, -1]),
-    ]
+    lines = json.loads((pathlib.Path(__file__).parent / "definitions.json").read_text())
+    definitions = [definition(*line) for line in lines]
     tables = []
     for s in stations:
         tables.append(
@@ -101,9 +95,9 @@ def database(stations, version=1):
                 None,
                 Vector(
                     [(name(c["name"]), c["amplitude"], c["phase"]) for c in s["constituents"]],
-                    "Hff",
+                    "H2xff",
                 ),
-                Vector([(datums.index(n), v) for n, v in s["datums"].items()], "Hf"),
+                Vector([(datums.index(n), v) for n, v in s["datums"].items()], "H2xf"),
                 None,
                 s["chart_datum"],
                 None, None, None, None,

@@ -3,9 +3,10 @@
 use std::path::Path;
 use std::time::Duration;
 
-use database::tides::{Kept, Tides as Store};
+use database::tides::{Kept, Term, Tides as Store};
 use engine_api::{
-    Area, TideChange, TideError, TideKind, TidePrediction, TideRead, TideStation, TidesDownloaded,
+    Area, TideChange, TideError, TideKind, TidePrediction, TideRead, TideSource, TideStation,
+    TidesDownloaded,
 };
 use envstore::harmonic::Harmonics;
 
@@ -14,6 +15,8 @@ use crate::forecast::line::{Line, pause};
 use noaa::{Constants, Listed};
 
 pub(crate) mod noaa;
+pub(crate) mod openwaters;
+mod package;
 #[cfg(test)]
 mod tests;
 
@@ -32,11 +35,17 @@ const MOST_LIST: u64 = 32 << 20;
 /// The largest answer about one station.
 const MOST_ONE: u64 = 1 << 20;
 
+/// The largest list of releases, and the largest package, read.
+const MOST_RELEASES: u64 = 8 << 20;
+const MOST_PACKAGE: u64 = 64 << 20;
+
 /// Where stations are fetched from.
 #[derive(Debug, Clone)]
 pub(crate) struct Source {
     /// The address of NOAA's metadata service, without a slash at the end.
     pub address: String,
+    /// The address of the npm registry, without a slash at the end.
+    pub registry: String,
     pub https_only: bool,
     /// Between one request and the next.
     pub pause: Duration,
@@ -48,6 +57,7 @@ impl Default for Source {
     fn default() -> Self {
         Self {
             address: "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi".to_owned(),
+            registry: "https://registry.npmjs.org".to_owned(),
             https_only: true,
             pause: Duration::from_millis(100),
             retry: Duration::from_secs(1),
@@ -125,13 +135,23 @@ impl TideRead for Tides {
 }
 
 /// The prediction of these constants, or what is wrong with them.
-fn harmonics(mean: f64, constituents: &[(String, f64, f64)]) -> Result<Harmonics, String> {
+fn harmonics(mean: f64, constituents: &[Term]) -> Result<Harmonics, String> {
     if constituents.is_empty() {
         return Err("no constants".to_owned());
     }
     let mut harmonics = Harmonics::new(mean).ok_or("a mean that is not one of a tide")?;
-    for (name, amplitude, phase) in constituents {
-        if !harmonics.add(name, *amplitude, *phase) {
+    for Term {
+        name,
+        amplitude,
+        phase,
+        line,
+    } in constituents
+    {
+        let added = match line {
+            Some(line) => harmonics.add_line(name, line, *amplitude, *phase),
+            None => harmonics.add(name, *amplitude, *phase),
+        };
+        if !added {
             return Err(format!("the constituent {name} cannot be used"));
         }
     }
@@ -142,10 +162,14 @@ impl TideChange for Tides {
     fn download(
         &mut self,
         area: Area,
+        from: TideSource,
         progress: &mut dyn FnMut(usize, usize) -> bool,
     ) -> Result<TidesDownloaded, TideError> {
         let area = checked(area)?;
         let source = self.source.clone();
+        if from == TideSource::OpenWaters {
+            return self.fetch_database(&source, area, progress);
+        }
         // Until the lists have come it is not known how many stations there are: 0 of 0.
         let listed = {
             let mut line = Line::new(
@@ -185,7 +209,7 @@ impl TideChange for Tides {
             line.answer_begins();
             match fetched(&mut line, &source, &station) {
                 Ok(kept) => {
-                    self.store.put(&kept)?;
+                    self.store.put(std::slice::from_ref(&kept))?;
                     done.stations += 1;
                     lost = 0;
                 }
@@ -202,6 +226,66 @@ impl TideChange for Tides {
             }
         }
         done.stopped = line.stopped;
+        Ok(done)
+    }
+
+    fn import(&mut self, database: &[u8], area: Area) -> Result<TidesDownloaded, TideError> {
+        let area = checked(area)?;
+        let found = openwaters::stations(database, |place| inside(area, place))
+            .map_err(TideError::BadRequest)?;
+        let mut done = TidesDownloaded::default();
+        let mut kept = Vec::new();
+        for station in found {
+            match station.and_then(|station| {
+                harmonics(station.mean, &station.constituents)
+                    .map(|_| station.clone())
+                    .map_err(|why| (station.station.id.clone(), why))
+            }) {
+                Ok(station) => kept.push(station),
+                Err(failed) => done.failed.push(failed),
+            }
+        }
+        self.store.put(&kept)?;
+        done.stations = kept.len();
+        Ok(done)
+    }
+}
+
+impl Tides {
+    /// The database's current release from the registry, and of it the stations of an area.
+    fn fetch_database(
+        &mut self,
+        source: &Source,
+        area: Area,
+        progress: &mut dyn FnMut(usize, usize) -> bool,
+    ) -> Result<TidesDownloaded, TideError> {
+        let agent = download::agent(source.https_only);
+        let mut line = Line::new(agent, source.retry, 2, progress);
+        let stopped = TidesDownloaded {
+            stopped: true,
+            ..TidesDownloaded::default()
+        };
+        let ask = |line: &mut Line<'_>, address: &str, most| {
+            line.answer_begins();
+            line.get(address, most)
+                .map_err(|why: Failed| TideError::Unfetched(why.to_string()))
+        };
+        line.told(0);
+        if line.stopped {
+            return Ok(stopped);
+        }
+        let releases = format!("{}/@slackwater/database", source.registry);
+        let releases = ask(&mut line, &releases, MOST_RELEASES)?;
+        let address =
+            package::address(&releases, &source.registry).map_err(TideError::Unfetched)?;
+        line.told(1);
+        if line.stopped {
+            return Ok(stopped);
+        }
+        let bytes = ask(&mut line, &address, MOST_PACKAGE)?;
+        let database = package::database(&bytes).map_err(TideError::Unfetched)?;
+        let done = self.import(&database, area)?;
+        line.told(1);
         Ok(done)
     }
 }
@@ -270,16 +354,28 @@ fn fetched(line: &mut Line<'_>, source: &Source, station: &Listed) -> Result<Kep
         let mean = noaa::mean_level(&ask(format!("{id}/datums.json?units=metric"))?)?;
         (mean, TideKind::Height, constants)
     };
+    let constituents: Vec<Term> = constants
+        .constituents
+        .into_iter()
+        .map(|(name, amplitude, phase)| Term {
+            name,
+            amplitude,
+            phase,
+            line: None,
+        })
+        .collect();
     // What cannot be predicted is not kept.
-    harmonics(mean, &constants.constituents)?;
+    harmonics(mean, &constituents)?;
     Ok(Kept {
         station: TideStation {
             id: station.id.clone(),
             name: station.name.clone(),
             position: station.position,
             kind,
+            datum: matches!(kind, TideKind::Height).then(|| "MLLW".to_owned()),
+            attribution: None,
         },
         mean,
-        constituents: constants.constituents,
+        constituents,
     })
 }

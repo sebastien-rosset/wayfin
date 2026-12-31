@@ -2,11 +2,11 @@
 
 use std::ffi::OsString;
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use engine_api::{
-    Area, TideChange, TideError, TideKind, TideRead, TideStation, TidesDownloaded, utc_millis,
-    utc_text,
+    Area, TideChange, TideError, TideKind, TideRead, TideSource, TideStation, TidesDownloaded,
+    utc_millis, utc_text,
 };
 
 use crate::library::shown;
@@ -19,7 +19,8 @@ const HOUR: i64 = 3_600_000;
 
 /// What is asked.
 pub enum Request {
-    Download(Area),
+    Download(Area, TideSource),
+    Import(PathBuf, Area),
     Stations(Area),
     /// A station, from a time or now, for some hours, every so many minutes.
     At(String, Option<i64>, i64, i64),
@@ -32,7 +33,8 @@ const EVERYWHERE: Area = Area {
     east: 180.0,
 };
 
-/// `tide download SOUTH WEST NORTH EAST`, `tide stations [SOUTH WEST NORTH EAST]` or
+/// `tide download SOUTH WEST NORTH EAST [--source noaa|openwaters]`,
+/// `tide import FILE [SOUTH WEST NORTH EAST]`, `tide stations [SOUTH WEST NORTH EAST]` or
 /// `tide at ID [TIME] [--hours N] [--step MINUTES]`.
 pub fn request(arguments: &[OsString]) -> Option<Request> {
     let words: Vec<&str> = arguments
@@ -40,7 +42,28 @@ pub fn request(arguments: &[OsString]) -> Option<Request> {
         .map(|a| a.to_str())
         .collect::<Option<_>>()?;
     match words.split_first()? {
-        (&"download", rest) => area(rest).map(Request::Download),
+        (&"download", rest) => {
+            let (rest, source) = match rest {
+                [rest @ .., "--source", source] => (
+                    rest,
+                    match *source {
+                        "noaa" => TideSource::Noaa,
+                        "openwaters" => TideSource::OpenWaters,
+                        _ => return None,
+                    },
+                ),
+                _ => (rest, TideSource::Noaa),
+            };
+            area(rest).map(|area| Request::Download(area, source))
+        }
+        (&"import", [file, rest @ ..]) => {
+            let area = if rest.is_empty() {
+                Some(EVERYWHERE)
+            } else {
+                area(rest)
+            };
+            area.map(|area| Request::Import((*file).into(), area))
+        }
         (&"stations", []) => Some(Request::Stations(EVERYWHERE)),
         (&"stations", rest) => area(rest).map(Request::Stations),
         (&"at", rest) => at(rest),
@@ -90,16 +113,22 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
     let failed = |error: TideError| error.to_string();
     let mut out = io::stdout().lock();
     let written = match request {
-        Request::Download(area) => {
+        Request::Download(area, source) => {
             let mut said = None;
             let done = tides
-                .download(*area, &mut |done, total| {
+                .download(*area, *source, &mut |done, total| {
                     if let Some(line) = progress_line(&mut said, done, total) {
                         say(&line);
                     }
                     true
                 })
                 .map_err(failed)?;
+            write_done(&mut out, &done)?
+        }
+        Request::Import(path, area) => {
+            let database =
+                std::fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
+            let done = tides.import(&database, *area).map_err(failed)?;
             write_done(&mut out, &done)?
         }
         Request::Stations(area) => tides
@@ -127,7 +156,7 @@ fn progress_line(said: &mut Option<usize>, done: usize, total: usize) -> Option<
     (total > 0 && said.replace(done) != Some(done)).then(|| format!("{done} of {total}"))
 }
 
-/// What a download kept; an error when not every station was.
+/// What a download or an import kept; an error when not every station was.
 fn write_done(out: &mut impl Write, done: &TidesDownloaded) -> Result<io::Result<()>, String> {
     let written = writeln!(out, "{} stations kept", done.stations).and_then(|()| {
         done.failed
@@ -162,7 +191,10 @@ fn write_values(
 
 fn write_station(out: &mut impl Write, station: &TideStation) -> io::Result<()> {
     let kind = match station.kind {
-        TideKind::Height => "height above MLLW".to_owned(),
+        TideKind::Height => format!(
+            "height above {}",
+            shown(station.datum.as_deref().unwrap_or("?"))
+        ),
         TideKind::Stream { flood, depth } => {
             let depth = depth.map_or_else(String::new, |depth| format!(" at {depth:.0} m deep"));
             format!("stream, flood {:.0} deg{depth}", flood.to_degrees())
@@ -171,10 +203,14 @@ fn write_station(out: &mut impl Write, station: &TideStation) -> io::Result<()> 
     writeln!(
         out,
         "{} {:.4} {:.4} {kind}: {}",
-        station.id,
+        shown(&station.id),
         station.position.latitude_degrees(),
         station.position.longitude_degrees(),
         // The name is the server's text.
         shown(&station.name)
-    )
+    )?;
+    station
+        .attribution
+        .as_deref()
+        .map_or(Ok(()), |text| writeln!(out, "  {}", shown(text)))
 }

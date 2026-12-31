@@ -210,7 +210,7 @@ fn defined(line: &Line) -> Option<(Argument, Vec<(Base, f64)>)> {
     let mut summed = [0.0; 6];
     for (name, times) in &line.members {
         let known = CONSTITUENTS.iter().find(|known| known.name == name)?;
-        if !(times.abs() <= 16.0) {
+        if times.is_nan() || times.abs() > 16.0 {
             return None;
         }
         nodal.extend(
