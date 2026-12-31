@@ -200,7 +200,7 @@ fn view(pipeline: &Pipeline, millis: u64) -> View {
 fn values(messages: &[Vec<u8>]) -> Vec<(u8, i32)> {
     messages
         .iter()
-        .filter(|message| message[0] == 1)
+        .filter(|message| message[0] == 1 || message[0] == 3)
         .flat_map(|message| message[1..].chunks(4))
         .map(|entry| {
             let count = i32::from_le_bytes([0, entry[1], entry[2], entry[3]]) >> 8;
@@ -242,11 +242,15 @@ fn what_a_plugin_an_ai_feature_or_a_replay_said_is_not_sent() {
     }
 }
 
-// SPEC-0234, criterion 3: nothing of a replayed log is sent, the course and its name included.
+// SPEC-0234, criterion 3: a replayed log is sent, and every message of values says it is one.
 #[test]
-fn nothing_is_sent_while_a_log_is_replayed() {
+fn a_replayed_log_is_sent_as_replayed() {
     let pipeline = boat(&WIND_AND_DEPTH);
-    assert!(feed(&view(&pipeline, 100), None, true).is_empty());
+    let live = feed(&view(&pipeline, 100), None, false);
+    let replayed = feed(&view(&pipeline, 100), None, true);
+    assert_eq!(values(&replayed), values(&live));
+    assert!(!replayed.is_empty());
+    assert!(replayed.iter().all(|message| message[0] == 3));
 }
 
 // SPEC-0234, criterion 5: the course and the next point's name, only while there is a course.

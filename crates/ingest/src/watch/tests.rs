@@ -213,13 +213,27 @@ fn a_value_is_the_nearest_count_of_its_step() {
 fn values_are_packed_four_to_a_message() {
     let values = [(1, 1), (2, -2), (3, 0x01_02_03), (4, 4), (16, 5)];
     assert_eq!(
-        values_messages(&values),
+        values_messages(&values, false),
         vec![
             vec![1, 1, 1, 0, 0, 2, 0xfe, 0xff, 0xff, 3, 3, 2, 1, 4, 4, 0, 0],
             vec![1, 16, 5, 0, 0],
         ]
     );
-    assert!(values_messages(&[]).is_empty());
+    assert!(values_messages(&[], false).is_empty());
+}
+
+// SPEC-0234, criterion 3: values of a replayed log go in messages of their own kind, so that no
+// lost message can make them pass for the boat's.
+#[test]
+fn replayed_values_say_so_in_every_message() {
+    let values = [(1, 1), (2, 2), (3, 3), (4, 4), (16, 5)];
+    let replayed = values_messages(&values, true);
+    let live = values_messages(&values, false);
+    assert_eq!(replayed.len(), 2);
+    for (replayed, live) in replayed.iter().zip(&live) {
+        assert_eq!(replayed[0], 3);
+        assert_eq!(replayed[1..], live[1..]);
+    }
 }
 
 // SPEC-0234, criterion 6: a name is cut between characters.
