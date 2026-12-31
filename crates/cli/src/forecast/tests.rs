@@ -51,3 +51,42 @@ fn icon_eu_is_asked_48_hours_in_steps_of_3_when_not_said() {
         (ForecastModel::IconEu, 48, 3)
     );
 }
+
+// SPEC-0253, criterion 5
+#[test]
+fn a_request_by_email_is_asked_72_hours_at_a_degree_when_not_said() {
+    let asked = |words: &str| {
+        let words: Vec<OsString> = words.split(' ').map(OsString::from).collect();
+        match request(&words) {
+            Some(Request::Email(wanted, spacing)) => {
+                Some((wanted.model, wanted.hours, wanted.step, spacing))
+            }
+            _ => None,
+        }
+    };
+    assert_eq!(
+        asked("request 47 -130 50 -125"),
+        Some((ForecastModel::Gfs, 72, 6, 1.0))
+    );
+    assert_eq!(
+        asked("request 47 -130 50 -125 --model ifs --spacing 0.5 --hours 48 --step 12"),
+        Some((ForecastModel::Ifs, 48, 12, 0.5))
+    );
+    assert_eq!(asked("download 47 -130 50 -125 --spacing 1"), None);
+    let what = |words: &str| {
+        let words: Vec<OsString> = words.split(' ').map(OsString::from).collect();
+        let Some(Request::Email(wanted, _)) = request(&words) else {
+            panic!("an email");
+        };
+        let area = wanted.area;
+        (
+            [area.south, area.west, area.north, area.east],
+            wanted.wind,
+            wanted.waves,
+        )
+    };
+    let area = [47.0, -130.0, 50.0, -125.0];
+    assert_eq!(what("request 47 -130 50 -125"), (area, true, true));
+    assert_eq!(what("request 47 -130 50 -125 --wind"), (area, true, false));
+    assert_eq!(what("request 47 -130 50 -125 --waves"), (area, false, true));
+}

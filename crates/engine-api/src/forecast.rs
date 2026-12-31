@@ -239,12 +239,23 @@ pub struct Downloaded {
     pub stopped: bool,
 }
 
+/// A request for a forecast to send by email (SPEC-0253). The engine sends none.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmailRequest {
+    /// Whom to send it to.
+    pub to: String,
+    /// Its text; the subject is free.
+    pub body: String,
+    /// About how large the reply is.
+    pub estimated_bytes: u64,
+}
+
 /// Why an operation on forecasts failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ForecastError {
     /// The file is not imported; nothing of it is kept.
     Refused(String),
-    /// The download is out of range; nothing is asked.
+    /// The download or email request is out of range; nothing is asked.
     BadRequest(String),
     /// There is no dataset with this id.
     NotFound(DatasetId),
@@ -283,6 +294,15 @@ pub trait ForecastRead {
     ///
     /// When the store fails.
     fn sample(&self, at: &[(Position, i64)]) -> Result<Vec<Vec<ForecastSample>>, ForecastError>;
+
+    /// The email that asks for a forecast on a grid of `spacing` degrees, for a link that carries
+    /// only mail. The reply is a file to import.
+    ///
+    /// # Errors
+    ///
+    /// When it is not something that can be asked for.
+    fn email_request(&self, wanted: &Download, spacing: f64)
+    -> Result<EmailRequest, ForecastError>;
 }
 
 /// The operations that change the forecasts (ADR-0003, the change group).

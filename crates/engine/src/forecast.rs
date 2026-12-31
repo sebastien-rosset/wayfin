@@ -4,8 +4,8 @@ use std::path::Path;
 
 use database::forecast::{Field, Forecasts as Store};
 use engine_api::{
-    Area, DatasetId, DatasetSummary, Download, Downloaded, ForecastChange, ForecastError,
-    ForecastRead, ForecastSample, Imported, Measure, ModelRun, Position,
+    Area, DatasetId, DatasetSummary, Download, Downloaded, EmailRequest, ForecastChange,
+    ForecastError, ForecastRead, ForecastSample, Imported, Measure, ModelRun, Position,
 };
 use envstore::grid::Grid;
 use envstore::sample::Component;
@@ -16,6 +16,7 @@ pub(crate) mod ecmwf;
 mod hrrr;
 mod meteofrance;
 mod nomads;
+mod saildocs;
 #[cfg(test)]
 mod testing;
 
@@ -41,6 +42,14 @@ impl ForecastRead for Forecasts {
 
     fn sample(&self, at: &[(Position, i64)]) -> Result<Vec<Vec<ForecastSample>>, ForecastError> {
         self.store.sample(at, crate::inputs::computer_clock())
+    }
+
+    fn email_request(
+        &self,
+        wanted: &Download,
+        spacing: f64,
+    ) -> Result<EmailRequest, ForecastError> {
+        saildocs::request(wanted, spacing)
     }
 }
 
