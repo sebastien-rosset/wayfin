@@ -31,6 +31,7 @@ A message is at most 20 bytes, and its first byte says what it is. Numbers are l
 | --- | --- |
 | 1, values | one to four entries of 4 bytes: the value's number (1) and the value as a signed 24-bit count of its step (3) |
 | 2, next point | the name of the point the boat is going to: UTF-8, at most 19 bytes, cut between characters |
+| 3, replayed values | as kind 1, for values of a log that is being replayed |
 
 | Number | Value | Step |
 | --- | --- | --- |
@@ -66,7 +67,8 @@ arrival estimate (SPEC-0173).
 2. **Given** `send = true` and fresh values, **then** each is sent once a second under its number, in
    its step, rounded to the nearest.
 3. **Given** a value that is stale, suspect, void, missing, or from a plugin, an AI feature or a
-   replay, **then** it is not sent; **given** a log being replayed, **then** nothing is.
+   replay, **then** it is not sent; **given** a log being replayed, **then** every message of values is
+   of kind 3.
 4. **Given** a value outside what 24 bits hold, **then** it is not sent.
 5. **Given** an active course, **then** its values and the next point's name are sent; **given** none,
    **then** neither is, and number 22 says which.
@@ -113,3 +115,7 @@ Merging accepts them as written.
 4. **Anyone in range can read**, the position of the next point's name included, and someone who
    imitates the service could feed a watch false numbers. Pairing would protect both and needs its own
    design. Recommendation: accept for a display; do not add commands without it.
+5. **A replayed log is sent, marked as replayed** (the maintainer, 2026-12-30), so that a cruise or a
+   race can be looked over on a watch and the link tried ashore. The mark is the kind of each message:
+   a separate "replaying" value could be lost on its way and leave old values looking live. While any
+   connection replays a log, all values are marked, live inputs beside it included.

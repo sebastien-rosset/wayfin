@@ -139,6 +139,8 @@ impl Received {
 const KIND_VALUES: u8 = 1;
 /// The first byte of the message with the next point's name.
 const KIND_NAME: u8 = 2;
+/// The first byte of a message of values from a replayed log.
+const KIND_REPLAYED: u8 = 3;
 /// The bytes of one entry of a message of values: a number and a count.
 const ENTRY: usize = 4;
 
@@ -152,13 +154,15 @@ pub fn in_steps(value: f64, step: f64) -> Option<i32> {
         .then_some(count as i32)
 }
 
-/// The messages that carry these values: each a number and a count from [`in_steps`].
+/// The messages that carry these values: each a number and a count from [`in_steps`]. Values of a
+/// `replayed` log say so in every message.
 #[must_use]
-pub fn values_messages(values: &[(u8, i32)]) -> Vec<Vec<u8>> {
+pub fn values_messages(values: &[(u8, i32)], replayed: bool) -> Vec<Vec<u8>> {
+    let kind = if replayed { KIND_REPLAYED } else { KIND_VALUES };
     values
         .chunks((LENGTH - 1) / ENTRY)
         .map(|chunk| {
-            let mut message = vec![KIND_VALUES];
+            let mut message = vec![kind];
             for &(number, count) in chunk {
                 let [a, b, c, _] = count.to_le_bytes();
                 message.extend([number, a, b, c]);

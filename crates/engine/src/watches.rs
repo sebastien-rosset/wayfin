@@ -102,12 +102,9 @@ fn sendable(reading: &Reading) -> bool {
 }
 
 /// The messages of one second: the values that can be told now, then the next point's name.
-/// `end` is the distance and time to the end of the course. While a log is `replaying`, nothing is
-/// said: it is not the boat now, the course over it included.
+/// `end` is the distance and time to the end of the course. While a log is `replaying`, the values
+/// are sent as replayed ones: they are not the boat now, the course over it included.
 pub fn feed(view: &View, end: Option<(f64, f64)>, replaying: bool) -> Vec<Vec<u8>> {
-    if replaying {
-        return Vec::new();
-    }
     let mut values = Vec::new();
     let mut tell = |number: u8, value: Option<f64>, step: f64| {
         if let Some(count) = value.and_then(|value| in_steps(value, step)) {
@@ -140,7 +137,7 @@ pub fn feed(view: &View, end: Option<(f64, f64)>, replaying: bool) -> Vec<Vec<u8
         tell(END_DISTANCE, end.map(|(distance, _)| distance), 1.0);
         tell(END_TIME, end.map(|(_, seconds)| seconds), 1.0);
     }
-    let mut messages = watch::values_messages(&values);
+    let mut messages = watch::values_messages(&values, replaying);
     messages.extend(course.and_then(|course| watch::name_message(&course.destination.name)));
     messages
 }
