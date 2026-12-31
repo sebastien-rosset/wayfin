@@ -95,8 +95,8 @@ impl Service {
 
     /// Runs that were due and never started.
     #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "read by the tests; no client operation yet")
+        not(all(test, unix)),
+        expect(dead_code, reason = "read by the Unix tests; no client operation yet")
     )]
     pub fn skipped(&self) -> u64 {
         self.runner.skipped

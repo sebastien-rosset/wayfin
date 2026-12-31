@@ -4,8 +4,6 @@ on:
   pull_request:
     paths:
       - ".github/workflows/nightly.yml"
-      - "mise.nightly.toml"
-      - "tools/mutation-score.py"
   schedule:
     - cron: "17 7 * * *"
   workflow_dispatch:
@@ -14,8 +12,18 @@ permissions:
   contents: read
 
 jobs:
-  mutation-testing:
+  # The mutants of `ingest` and `transport` are far more than one night can test (ADR-0025), so they
+  # are cut into 40 parts and each night tests four of them, one a runner: all of them in ten nights.
+  # Not on pull requests, where mutants-pr.yml tests the changed lines.
+  mutants-shard:
+    name: mutants-shard (${{ matrix.shard }} of 4)
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 350              # below GitHub's 6 hours, so an overrun is a clear failure
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@v7
       - uses: actions-rust-lang/setup-rust-toolchain@v2
@@ -23,15 +31,38 @@ jobs:
         with:
           version: 2026.12.14
           mise_env: nightly           # mise.nightly.toml adds cargo-mutants
-      - name: Mutation testing
+      - name: Mutation testing (one of tonight's parts)
         env:
           MISE_ENV: nightly
-        run: mise run mutants
+          INDEX: ${{ matrix.shard }}
+        run: |
+          night=$(( $(date -u +%s) / 86400 % 10 ))
+          SHARD="$(( night * 4 + INDEX ))/40" mise run mutants:run
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: mutants
+          name: mutants-shard-${{ matrix.shard }}
           path: mutants.out
+          if-no-files-found: ignore
+
+  mutation-testing:
+    needs: mutants-shard
+    if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Every shard ran
+        if: needs.mutants-shard.result != 'success'
+        run: |
+          echo "A shard did not finish (${{ needs.mutants-shard.result }}): the score cannot be judged." >&2
+          exit 1
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: mutants-shard-*
+          path: shards
+      - name: Judge the shards together
+        run: python3 tools/mutation-score.py shards/*
 
   recordings:
     runs-on: ubuntu-latest

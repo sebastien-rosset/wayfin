@@ -5,7 +5,13 @@ minimum_test_timeout = 150
 
 # Generated data, not code to test: `gen_pgn_tables.py --check` compares it with the vendored database
 # (tools/tests/test_gen_pgn_tables.py). Its mutants only drop the minus sign of a table entry.
-exclude_globs = ["crates/ingest/src/n2k/pgn/fields.rs"]
+#
+# The calls to the Bluetooth adapter, which no test can make without one. What is decided with them
+# is in `bluetooth/serve.rs` and is tested against a radio of the tests' own.
+exclude_globs = [
+    "crates/ingest/src/n2k/pgn/fields.rs",
+    "crates/transport/src/bluetooth/radio.rs",
+]
 
 # A mutant that no test can tell apart, with the reason:
 # - `Handle::drop` compares the time with the deadline to the nanosecond: `<` and `<=` differ only

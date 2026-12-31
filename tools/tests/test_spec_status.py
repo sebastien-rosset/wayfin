@@ -33,6 +33,13 @@ class Repo(unittest.TestCase):
 
 
 class TagTests(Repo):
+    def test_the_watch_apps_unit_tests_name_criteria(self):
+        self.write("specs/0001-a.md", criteria(1, 2))
+        self.write("garmin/source/tests/Tests.mc", "// SPEC-0001, criterion 1.\n")
+        self.write("garmin/source/App.mc", "// SPEC-0001, criterion 2.\n")
+        found = status.report(self.root).specs["0001"]
+        self.assertEqual([found[n].state for n in "12"], ["tested", "untracked"])
+
     def test_a_comment_in_a_test_covers_the_criteria_it_names(self):
         self.write("specs/0001-a.md", criteria(1, 2, 3, 4, 5, 6, 7))
         self.write("crates/a/tests/t.rs", "// SPEC-0001, criteria 1, 3 to 5 and\n// 7.\n")
