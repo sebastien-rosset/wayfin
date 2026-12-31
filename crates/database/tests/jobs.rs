@@ -1,5 +1,7 @@
 //! SPEC-0263 and SPEC-0268: the stored jobs, as the engine's queue uses them.
 
+#![allow(clippy::expect_used)]
+
 use std::path::PathBuf;
 
 use database::jobs::{Jobs, RUNNING, WAITING};

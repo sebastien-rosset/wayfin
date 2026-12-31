@@ -23,7 +23,7 @@ pub use envstore::field::Field;
 const STORE: Store = Store {
     file: FILE,
     backup: "forecasts.backup.sqlite",
-    version: 2,
+    version: 3,
     shrinks: true,
     // It holds gigabytes, and is opened for each question.
     checked: false,
