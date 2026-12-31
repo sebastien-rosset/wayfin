@@ -345,3 +345,9 @@ fn damaged_and_cut_files_never_panic() {
         }
     }
 }
+
+/// Criterion 9. Fuzzing found this file.
+#[test]
+fn a_layout_whose_size_overflows_is_refused() {
+    assert!(Dataset::open(bytes("crash-layout-overflow.h5")).is_err());
+}
