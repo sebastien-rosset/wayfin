@@ -1,4 +1,5 @@
 use super::*;
+use crate::watches::Asked;
 
 // SPEC-0238, criterion 1: a log of any name can be replayed.
 #[test]
@@ -53,4 +54,38 @@ fn the_working_directory_is_removed_when_the_replay_is_dropped() {
     assert!(path.is_dir());
     drop(scratch);
     assert!(!path.exists());
+}
+
+/// What a replay's settings ask of the watch link, for a boat with this `watch.toml`.
+fn asked_in_a_replay_of(name: &str, watch: &str) -> Asked {
+    let boat = std::env::temp_dir().join(format!("replay-watch-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&boat);
+    std::fs::create_dir_all(&boat).unwrap();
+    std::fs::write(boat.join("watch.toml"), watch).unwrap();
+    let scratch = Scratch::new().unwrap();
+    copy(&boat, &scratch.0).unwrap();
+    let registry = crate::config::registry().unwrap();
+    let asked = crate::watches::asked(&crate::config::load(&registry, &scratch.0).unwrap());
+    let _ = std::fs::remove_dir_all(&boat);
+    asked
+}
+
+// SPEC-0238, criteria 4 and 9.
+#[test]
+fn a_replay_sends_to_watches_when_the_boat_does_and_never_listens_to_them() {
+    assert_eq!(
+        asked_in_a_replay_of("both", "schema = 1\nreceive = true\nsend = true\n"),
+        Asked {
+            receive: false,
+            send: true
+        }
+    );
+    assert_eq!(
+        asked_in_a_replay_of("receiving", "schema = 1\nreceive = true\n"),
+        Asked::default()
+    );
+    assert_eq!(
+        asked_in_a_replay_of("neither", "schema = 1\n"),
+        Asked::default()
+    );
 }
