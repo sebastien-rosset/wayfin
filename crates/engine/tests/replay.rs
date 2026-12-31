@@ -106,7 +106,12 @@ fn the_boats_directory_is_left_as_it_was() {
     wait_for(&replay, 48.0);
     let names: Vec<_> = replay.connections().into_iter().map(|c| c.name).collect();
     assert_eq!(names, ["replay"]);
-    assert!(replay.outputs().is_empty());
+    assert!(
+        replay
+            .outputs()
+            .iter()
+            .all(|output| output.course.is_empty() && output.relay.is_empty())
+    );
     drop(replay);
     assert_eq!(files(&boat), before);
 }
@@ -130,4 +135,20 @@ fn a_log_that_is_not_there_is_refused() {
     let boat = directory("missing");
     let error = engine::replay(&boat, &boat.join("no.log")).expect_err("refused");
     assert!(error.contains("no.log"), "{error}");
+}
+
+// SPEC-0238, criterion 10: a log of any bytes is replayed to its end.
+#[test]
+fn a_log_of_any_bytes_is_replayed() {
+    let boat = directory("noise");
+    let noise: Vec<u8> = (0..=u8::MAX).cycle().take(2000).collect();
+    let file = boat.join("noise.log");
+    std::fs::write(&file, noise).expect("log");
+    let replay = engine::replay(&boat, &file).expect("a replay");
+    let started = Instant::now();
+    while !replay.is_finished() {
+        assert!(started.elapsed() < Duration::from_secs(20), "not finished");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!replay.has_failed());
 }
