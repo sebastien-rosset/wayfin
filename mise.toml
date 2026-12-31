@@ -194,9 +194,12 @@ export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC_aarch64_linux_android"
 cargo build --workspace --all-targets --target aarch64-linux-android
 '''
 
-# Needs a Mac with Xcode, for Apple's iOS SDK.
+# Needs a Mac with Xcode, for Apple's iOS SDK. Left alone, Rust links for iOS 10 while C code is
+# compiled for the SDK's version, and the link fails. iOS 13 is the first with `___chkstk_darwin`,
+# which C code of the benchmarks calls.
 [tasks.cross-ios]
 description = "Build everything, tests included, for iOS (aarch64, on a Mac)"
+env = { IPHONEOS_DEPLOYMENT_TARGET = "13.0" }
 run = [
   "rustup target add aarch64-apple-ios",
   "cargo build --workspace --all-targets --target aarch64-apple-ios",
