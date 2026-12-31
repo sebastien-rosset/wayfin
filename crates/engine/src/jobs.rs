@@ -11,7 +11,8 @@ use database::jobs::{self as store, Jobs, Stored};
 use engine_api::{
     Area, Category, Download, DownloadPolicy, ForecastChange, ForecastError, ForecastModel, Held,
     Job, JobChange, JobError, JobId, JobRead, JobRequest, JobState, MagneticUpdate, ModelKind,
-    ModelUpdateError, ModelUpdated, NewJob, SHORTEST_REPEAT_MS, UpdateError, Updated,
+    ModelUpdateError, ModelUpdated, NewJob, Passage, Position, SHORTEST_REPEAT_MS, UpdateError,
+    Updated,
 };
 use serde_json::{Value, json};
 
@@ -52,6 +53,8 @@ type Run<'a> = dyn Fn(&JobRequest, &mut dyn FnMut(usize, usize) -> bool) -> Outc
 pub(crate) struct Queue {
     data: PathBuf,
     store: Jobs,
+    /// Where the boat is now, when it is known and fresh.
+    here: Option<Position>,
     /// Where the tests have the reference files fetched from.
     #[cfg(test)]
     from: Option<String>,
@@ -62,6 +65,7 @@ impl Queue {
         Ok(Self {
             data: data.to_owned(),
             store: Jobs::open(data).map_err(failed)?,
+            here: None,
             #[cfg(test)]
             from: None,
         })
@@ -187,7 +191,7 @@ fn run_one(
 /// What a request is of.
 fn category(request: &JobRequest) -> Category {
     match request {
-        JobRequest::Forecast(_) => Category::Weather,
+        JobRequest::Forecast(_) | JobRequest::Passage(_) => Category::Weather,
         JobRequest::TimeZones | JobRequest::MagneticModel(_) => Category::Reference,
     }
 }
@@ -253,8 +257,26 @@ impl JobRead for Queue {
     }
 }
 
+/// Whether a passage can be planned: a global source, and a speed a boat makes.
+fn checked_passage(of: &Passage) -> Result<(), JobError> {
+    use ForecastModel::{Aifs, Gfs, Ifs};
+    let why = if !matches!(of.model, Gfs | Ifs | Aifs) {
+        "a passage takes GFS, IFS or AIFS, which are global"
+    } else if !(0.25..=50.0).contains(&of.speed) {
+        "the speed is from 0.5 to 97 knots"
+    } else if !(of.wind || of.waves) {
+        "neither wind nor waves is asked for"
+    } else {
+        return Ok(());
+    };
+    Err(JobError::BadRequest(why.to_owned()))
+}
+
 /// Whether a job may be added.
 fn checked(new: &NewJob) -> Result<(), JobError> {
+    if let JobRequest::Passage(of) = &new.request {
+        checked_passage(of)?;
+    }
     if new.every.is_some_and(|every| every < SHORTEST_REPEAT_MS) {
         return Err(JobError::BadRequest(
             "it repeats more often than every 15 minutes".to_owned(),
@@ -326,6 +348,7 @@ impl JobChange for Queue {
     fn run_due(&mut self, go_on: &(dyn Fn() -> bool + Sync)) -> Result<Option<usize>, JobError> {
         let files = Files {
             data: self.data.clone(),
+            here: self.here,
             #[cfg(test)]
             from: self.from.clone(),
         };
@@ -340,6 +363,7 @@ impl JobChange for Queue {
 /// What a run of a request works on.
 struct Files {
     data: PathBuf,
+    here: Option<Position>,
     #[cfg(test)]
     from: Option<String>,
 }
@@ -353,6 +377,12 @@ impl Files {
     ) -> Outcome {
         match request {
             JobRequest::Forecast(wanted) => forecast(&self.data, wanted, progress),
+            JobRequest::Passage(of) => match self.here {
+                None => Outcome::Short("the boat's position is not known".to_owned()),
+                Some(here) => passage::plan(here, of).map_or(Outcome::Complete, |wanted| {
+                    forecast(&self.data, &wanted, progress)
+                }),
+            },
             JobRequest::TimeZones => {
                 let zones = crate::local_time::Zones::load(&self.data).0;
                 #[cfg(test)]
@@ -414,12 +444,15 @@ fn forecast(
 
 /// Runs the due jobs of a directory until `stop` is set, for a running engine. A directory with no
 /// jobs is not given a store.
-pub(crate) fn run_while(data: &Path, stop: &Arc<AtomicBool>) {
+pub(crate) fn run_while(data: &Path, stop: &Arc<AtomicBool>, here: &dyn Fn() -> Option<Position>) {
     let go_on = || !stop.load(Ordering::Acquire);
     while go_on() {
         if data.join(store::FILE).exists() {
             // A client that reads the jobs is told what is wrong with their store.
-            let _ = Queue::open(data).and_then(|mut queue| queue.run_due(&go_on));
+            let _ = Queue::open(data).and_then(|mut queue| {
+                queue.here = here();
+                queue.run_due(&go_on)
+            });
         }
         wait(LOOK);
     }
@@ -481,11 +514,19 @@ fn written(request: &JobRequest) -> String {
             let high = *kind == ModelKind::High;
             return json!({ "kind": "magnetic model", "high": high }).to_string();
         }
+        JobRequest::Passage(of) => {
+            return json!({
+                "kind": "passage",
+                "model": model_name(of.model),
+                "to": [of.destination.latitude_degrees(), of.destination.longitude_degrees()],
+                "speed": of.speed,
+                "wind": of.wind,
+                "waves": of.waves,
+            })
+            .to_string();
+        }
     };
-    let model = MODELS
-        .iter()
-        .find(|(model, _)| *model == wanted.model)
-        .map_or("", |(_, name)| name);
+    let model = model_name(wanted.model);
     let area = wanted.area;
     json!({
         "kind": "forecast",
@@ -497,6 +538,13 @@ fn written(request: &JobRequest) -> String {
         "step": wanted.step,
     })
     .to_string()
+}
+
+fn model_name(model: ForecastModel) -> &'static str {
+    MODELS
+        .iter()
+        .find(|(known, _)| *known == model)
+        .map_or("", |(_, name)| name)
 }
 
 fn read_request(text: &str) -> Option<JobRequest> {
@@ -512,6 +560,18 @@ fn read_request(text: &str) -> Option<JobRequest> {
                 ModelKind::Standard
             };
             return Some(JobRequest::MagneticModel(kind));
+        }
+        "passage" => {
+            let name = value.get("model")?.as_str()?;
+            let to = value.get("to")?.as_array()?;
+            let degrees = |at: usize| to.get(at)?.as_f64();
+            return Some(JobRequest::Passage(Passage {
+                model: MODELS.iter().find(|(_, known)| *known == name)?.0,
+                destination: Position::from_degrees(degrees(0)?, degrees(1)?).ok()?,
+                speed: value.get("speed")?.as_f64()?,
+                wind: value.get("wind")?.as_bool()?,
+                waves: value.get("waves")?.as_bool()?,
+            }));
         }
         _ => return None,
     }

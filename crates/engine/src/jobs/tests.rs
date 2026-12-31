@@ -7,7 +7,8 @@ use std::time::Duration;
 
 use engine_api::{
     Area, Category, ConnectionClass, Download, DownloadPolicy, ForecastModel, Held, Job, JobChange,
-    JobError, JobId, JobRead, JobRequest, JobState, ModelKind, NewJob, Situation,
+    JobError, JobId, JobRead, JobRequest, JobState, ModelKind, NewJob, Passage, Position,
+    Situation,
 };
 
 use super::{Outcome, Queue};
@@ -580,7 +581,9 @@ fn to(latitude: f64, longitude: f64) -> Passage {
 fn a_passage_run_needs_the_position_and_ends_on_arrival() {
     let data = Directory::new();
     let mut queue = data.open();
-    queue.add(&of(JobRequest::Passage(to(21.3, -157.9)))).expect("added");
+    queue
+        .add(&of(JobRequest::Passage(to(21.3, -157.9))))
+        .expect("added");
     assert_eq!(queue.run_due(&|| true).expect("run"), Some(1));
     let kept = only(&queue);
     assert_eq!(kept.state, JobState::Waiting);
@@ -588,7 +591,9 @@ fn a_passage_run_needs_the_position_and_ends_on_arrival() {
 
     let data = Directory::new();
     let mut queue = data.open();
-    queue.add(&of(JobRequest::Passage(to(21.3, -157.9)))).expect("added");
+    queue
+        .add(&of(JobRequest::Passage(to(21.3, -157.9))))
+        .expect("added");
     queue.here = Some(Position::from_degrees(21.301, -157.9).expect("a position"));
     assert_eq!(queue.run_due(&|| true).expect("run"), Some(1));
     assert_eq!(only(&queue).state, JobState::Done);
@@ -601,11 +606,24 @@ fn a_passage_job_is_checked_and_kept() {
     let mut queue = data.open();
     let good = to(21.3, -157.9);
     for bad in [
-        Passage { model: ForecastModel::Hrrr, ..good },
+        Passage {
+            model: ForecastModel::Hrrr,
+            ..good
+        },
         Passage { speed: 0.1, ..good },
-        Passage { speed: 60.0, ..good },
-        Passage { speed: f64::NAN, ..good },
-        Passage { wind: false, waves: false, ..good },
+        Passage {
+            speed: 60.0,
+            ..good
+        },
+        Passage {
+            speed: f64::NAN,
+            ..good
+        },
+        Passage {
+            wind: false,
+            waves: false,
+            ..good
+        },
     ] {
         let refused = queue.add(&of(JobRequest::Passage(bad)));
         assert!(matches!(refused, Err(JobError::BadRequest(_))), "{bad:?}");

@@ -51,6 +51,7 @@ commands: waypoints | routes | tracks | import FILE | delete ID
           tide stations [SOUTH WEST NORTH EAST] | tide at ID [TIME] [--hours N] [--step MINUTES]
           jobs | job add [--every HOURS] [--priority N] [--replace ID] [--regardless] forecast ... (as forecast download)
           job add [...] timezones | job add [...] magnetic [--high]
+          job add [...] passage gfs|ifs|aifs LATITUDE LONGITUDE KNOTS [--wind] [--waves]
           job pause ID | job resume ID | job cancel ID | job run  (run the due jobs, then end)
           policy | connection unmarked|free|metered|expensive | allow CLASS CATEGORIES
           situation NAME on|off | situation NAME pause CATEGORIES  (charts,weather,currents,reference)

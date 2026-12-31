@@ -223,9 +223,16 @@ pub(crate) fn start_on(data: &Path, clock: Option<Arc<RunClock>>) -> Result<Hand
     // the next request, and a job it leaves running is taken up again.
     if clock.is_none() {
         let (data, stopped) = (data.to_owned(), Arc::clone(&stop));
+        let boat = Arc::clone(&shared);
         std::thread::Builder::new()
             .name("downloads".to_owned())
-            .spawn(move || crate::jobs::run_while(&data, &stopped))
+            .spawn(move || {
+                let here = || {
+                    let known = lock(&boat).position;
+                    known.filter(|(_, fresh)| *fresh).map(|(at, _)| at)
+                };
+                crate::jobs::run_while(&data, &stopped, &here);
+            })
             .map_err(|error| format!("the engine could not start: {error}"))?;
     }
     Ok(Handle {

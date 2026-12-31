@@ -73,6 +73,20 @@ pub fn model_word(model: ForecastModel) -> &'static str {
     }
 }
 
+/// The model a command names.
+pub fn model_named(word: &str) -> Option<ForecastModel> {
+    [
+        ForecastModel::Gfs,
+        ForecastModel::Ifs,
+        ForecastModel::Aifs,
+        ForecastModel::Arome,
+        ForecastModel::Hrrr,
+        ForecastModel::IconEu,
+    ]
+    .into_iter()
+    .find(|&model| model_word(model) == word)
+}
+
 /// What to download, with the defaults of SPEC-0221, or to ask for by email, with those of
 /// SPEC-0253 and the grid spacing.
 fn wanted(arguments: &[OsString], email: bool) -> Option<(Download, f64)> {
@@ -90,15 +104,7 @@ fn wanted(arguments: &[OsString], email: bool) -> Option<(Download, f64)> {
             "--step" => step = Some(words.next()??.parse().ok()?),
             "--spacing" if email => spacing = words.next()??.parse().ok()?,
             "--model" => {
-                model = match words.next()?? {
-                    "gfs" => ForecastModel::Gfs,
-                    "ifs" => ForecastModel::Ifs,
-                    "aifs" => ForecastModel::Aifs,
-                    "arome" => ForecastModel::Arome,
-                    "hrrr" => ForecastModel::Hrrr,
-                    "icon-eu" => ForecastModel::IconEu,
-                    _ => return None,
-                };
+                model = model_named(words.next()??)?;
             }
             _ => return None,
         }

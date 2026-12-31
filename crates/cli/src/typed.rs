@@ -10,7 +10,7 @@ use engine_api::{
 };
 
 /// Speeds are typed in knots; the engine takes metres a second.
-const METRES_A_SECOND_A_KNOT: f64 = 1852.0 / 3600.0;
+pub(crate) const METRES_A_SECOND_A_KNOT: f64 = 1852.0 / 3600.0;
 
 /// The longest line that is looked at; a command is a word and a number.
 const MAX_LINE: u64 = 80;

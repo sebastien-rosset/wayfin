@@ -1,12 +1,13 @@
 //! The commands on the download jobs of a data directory (SPEC-0263).
 
+use crate::typed::METRES_A_SECOND_A_KNOT;
 use std::ffi::OsString;
 use std::io::{self, Write};
 use std::path::Path;
 
 use engine_api::{
     Category, ConnectionClass, DownloadPolicy, Held, Job, JobChange, JobError, JobId, JobRead,
-    JobRequest, JobState, ModelKind, NewJob, Situation,
+    JobRequest, JobState, ModelKind, NewJob, Passage, Position, Situation,
 };
 
 const HOUR_MS: i64 = 60 * 60 * 1_000;
@@ -45,7 +46,7 @@ pub enum Change {
     Pauses(String, Vec<Category>),
 }
 
-/// `job add [--every HOURS] [--priority N] [--replace ID] [--regardless] forecast|timezones|magnetic SOUTH WEST NORTH EAST ...` (as `forecast
+/// `job add [--every HOURS] [--priority N] [--replace ID] [--regardless] forecast|timezones|magnetic|passage SOUTH WEST NORTH EAST ...` (as `forecast
 /// download`), `job pause ID`, `job resume ID`, `job cancel ID` or `job run`.
 pub fn request(arguments: &[OsString]) -> Option<Request> {
     let word = |at: usize| arguments.get(at).and_then(|a| a.to_str());
@@ -201,7 +202,7 @@ fn added(mut arguments: &[OsString]) -> Option<(NewJob, Option<JobId>)> {
             }
             "--priority" => priority = rest.first()?.to_str()?.parse().ok()?,
             "--replace" => old = Some(JobId(rest.first()?.to_str()?.parse().ok()?)),
-            "forecast" | "timezones" | "magnetic" => break,
+            "forecast" | "timezones" | "magnetic" | "passage" => break,
             _ => return None,
         }
         arguments = rest.get(1..)?;
@@ -211,6 +212,36 @@ fn added(mut arguments: &[OsString]) -> Option<(NewJob, Option<JobId>)> {
         ("timezones", []) => JobRequest::TimeZones,
         ("magnetic", []) => JobRequest::MagneticModel(ModelKind::Standard),
         ("magnetic", [Some("--high")]) => JobRequest::MagneticModel(ModelKind::High),
+        (
+            "passage",
+            [
+                Some(model),
+                Some(latitude),
+                Some(longitude),
+                Some(knots),
+                flags @ ..,
+            ],
+        ) => {
+            let (mut wind, mut waves) = (false, false);
+            for flag in flags {
+                match (*flag)? {
+                    "--wind" => wind = true,
+                    "--waves" => waves = true,
+                    _ => return None,
+                }
+            }
+            if !(wind || waves) {
+                (wind, waves) = (true, true);
+            }
+            let degrees = (latitude.parse().ok()?, longitude.parse().ok()?);
+            JobRequest::Passage(Passage {
+                model: crate::forecast::model_named(model)?,
+                destination: Position::from_degrees(degrees.0, degrees.1).ok()?,
+                speed: knots.parse::<f64>().ok()? * METRES_A_SECOND_A_KNOT,
+                wind,
+                waves,
+            })
+        }
         ("forecast", _) => {
             let mut download = vec![OsString::from("download")];
             download.extend_from_slice(arguments.get(1..)?);
@@ -305,6 +336,14 @@ fn write_job(out: &mut impl Write, job: &Job) -> io::Result<()> {
             )?;
         }
         JobRequest::TimeZones => write!(out, ": time zones")?,
+        JobRequest::Passage(of) => write!(
+            out,
+            ": {} passage to {} {} at {:.1} kn",
+            crate::forecast::model_word(of.model),
+            of.destination.latitude_degrees(),
+            of.destination.longitude_degrees(),
+            of.speed / METRES_A_SECOND_A_KNOT
+        )?,
         JobRequest::MagneticModel(ModelKind::Standard) => write!(out, ": magnetic model")?,
         JobRequest::MagneticModel(ModelKind::High) => {
             write!(out, ": high resolution magnetic model")?;

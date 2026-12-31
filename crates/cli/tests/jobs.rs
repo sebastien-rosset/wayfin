@@ -166,3 +166,24 @@ fn reference_updates_are_added_and_listed() {
     assert!(!run(&data, &["job", "add", "timezones", "now"]).0);
     let _ = std::fs::remove_dir_all(&data);
 }
+
+// SPEC-0267, criterion 6
+#[test]
+fn a_passage_job_is_added_and_listed() {
+    let data = std::env::temp_dir().join(format!("cli-passage-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(&data).expect("directory");
+    done(&data, &["connection", "free"]);
+    done(
+        &data,
+        &[
+            "job", "add", "--every", "6", "passage", "gfs", "21.3", "-157.9", "6",
+        ],
+    );
+    assert_eq!(
+        done(&data, &["jobs"]),
+        "1 waiting, priority 0, every 6 h: gfs passage to 21.3 -157.9 at 6.0 kn\n"
+    );
+    assert!(!run(&data, &["job", "add", "passage", "gfs", "21.3", "-157.9"]).0);
+    let _ = std::fs::remove_dir_all(&data);
+}
