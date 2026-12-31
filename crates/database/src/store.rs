@@ -24,6 +24,9 @@ pub struct Store {
     pub version: i64,
     /// Whether its file gives back the room of what is deleted.
     pub shrinks: bool,
+    /// Whether all of it is read at each opening to find damage. A store that holds gigabytes is
+    /// not: damage there is found by what reads it.
+    pub checked: bool,
     /// What makes an empty one.
     pub schema: &'static str,
 }
@@ -105,9 +108,11 @@ fn open_once(data: &Path, store: &Store) -> Result<Connection, Unusable> {
             )));
         }
     }
-    let check: String = connection.query_row("PRAGMA quick_check", [], |row| row.get(0))?;
-    if check != "ok" {
-        return Err(Unusable::Unreadable(check));
+    if store.checked {
+        let check: String = connection.query_row("PRAGMA quick_check", [], |row| row.get(0))?;
+        if check != "ok" {
+            return Err(Unusable::Unreadable(check));
+        }
     }
     connection.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
     connection.execute_batch("PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;")?;

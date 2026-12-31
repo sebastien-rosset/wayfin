@@ -67,7 +67,7 @@ name = "envstore"
 version = "0.0.0"
 dependencies = [
  "engine-api",
- "navcore",
+ "geodesy",
 ]
 
 [[package]]

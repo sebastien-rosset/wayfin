@@ -236,9 +236,16 @@ fn values(leg: &Leg, method: LegMethod, fix: Fix) -> LegValues {
 #[derive(Debug, Clone, Default)]
 pub struct Navigator {
     state: Option<State>,
+    /// The saved course could not be read, so whether there is one is not known.
+    unreadable: bool,
 }
 
 impl Navigator {
+    /// Says that the saved course cannot be read.
+    pub fn cannot_read(&mut self) {
+        self.unreadable = true;
+    }
+
     /// Goes to a point, from where the boat is.
     pub fn go_to(
         &mut self,
@@ -534,6 +541,7 @@ impl Navigator {
         alerts: &mut Alerts,
         now: Monotonic,
     ) -> Option<ActiveCourse> {
+        self.take_up(alerts, now);
         if let Some(fix) = fix {
             self.arrive(fix, radius, alerts, now);
         }
@@ -560,6 +568,30 @@ impl Navigator {
             restored: state.restored,
             values: fix.map(|fix| values(&leg, stop.method, fix)),
         })
+    }
+
+    /// What is done with restored alerts (SPEC-0214): with no course they are over, and an arrival
+    /// stands as long as the course does.
+    fn take_up(&mut self, alerts: &mut Alerts, now: Monotonic) {
+        if self.state.is_none() && !self.unreadable {
+            for kind in [ARRIVAL, OFF_COURSE] {
+                if alerts.restored(&identity(kind)) {
+                    alerts.end(&identity(kind), now);
+                }
+            }
+        } else if self.state.is_some() && alerts.restored(&identity(ARRIVAL)) {
+            let wanted = identity(ARRIVAL);
+            let found = alerts.cell().load();
+            if let Some(alert) = found.iter().find(|a| a.identity == wanted) {
+                let raise = Raise {
+                    identity: wanted,
+                    priority: alert.priority,
+                    details: alert.details.clone(),
+                };
+                // What there is no room for is counted by the manager.
+                let _ = alerts.raise(raise, now);
+            }
+        }
     }
 
     /// Warns of a boat farther off its leg than the leg allows, and ends the warning.

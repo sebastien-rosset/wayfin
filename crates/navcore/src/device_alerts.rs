@@ -5,7 +5,7 @@ use engine_api::{DeviceReport, DeviceSays};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use engine_api::{Details, Identity, Monotonic, Origin, Priority, Subject};
+use engine_api::{Alert, Condition, Details, Identity, Monotonic, Origin, Priority, Subject};
 
 use crate::alerts::{Alerts, Raise};
 
@@ -94,6 +94,39 @@ fn connection(device: &str) -> &str {
 }
 
 impl DeviceAlerts {
+    /// Takes up the restored alerts (SPEC-0214): each cannot be told until its device speaks of it.
+    pub fn take_up(&mut self, alerts: &[Alert], now: Monotonic) {
+        for alert in alerts {
+            let (Origin::Device { source, id }, Subject::Instance(about)) =
+                (&alert.identity.origin, &alert.identity.subject)
+            else {
+                continue;
+            };
+            if alert.identity.kind != KIND
+                || alert.condition == Condition::Ended
+                || self.followed.len() >= MAX_FOLLOWED
+            {
+                continue;
+            }
+            let acknowledged = alert
+                .details
+                .values
+                .iter()
+                .any(|(name, value)| name == "device_acknowledged" && *value > 0.0);
+            self.followed.insert(
+                (source.to_string(), about.to_string(), *id),
+                Followed {
+                    heard: now,
+                    priority: alert.priority,
+                    text: alert.details.text.clone(),
+                    acknowledged,
+                    live: true,
+                    unknown: true,
+                },
+            );
+        }
+    }
+
     /// Takes one message. Returns what there was no room for.
     pub fn report(
         &mut self,

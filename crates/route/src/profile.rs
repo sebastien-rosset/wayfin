@@ -73,6 +73,7 @@ macro_rules! settings {
             $($field: $standard,)+
             cable_margin: None,
             channel_preference: CHANNEL_PREFERENCE_STANDARD,
+            turbulence_detour: TURBULENCE_STANDARD,
             traffic_rules: true,
             avoid_ship_channels: false,
             avoid_schemes: false,
@@ -82,7 +83,7 @@ macro_rules! settings {
         /// What a profile document is made of.
         pub const DOCUMENT: DocumentType = DocumentType {
             title: "routing profile",
-            fields: &[NAME, CABLE_MARGIN, CHANNEL_PREFERENCE, TRAFFIC_RULES, AVOID_SHIP_CHANNELS,
+            fields: &[NAME, CABLE_MARGIN, CHANNEL_PREFERENCE, TURBULENCE_DETOUR, TRAFFIC_RULES, AVOID_SHIP_CHANNELS,
                 AVOID_SCHEMES, SCHEME_DISTANCE, SOLVE_TIME_LIMIT, NIGHT_BEGINS, $(Field {
                 name: stringify!($field),
                 kind: Kind::Number { unit: $unit, min: $min, max: $max },
@@ -116,6 +117,7 @@ macro_rules! settings {
             ProfileSettings {
                 cable_margin: day.cable_margin,
                 channel_preference: day.channel_preference,
+                turbulence_detour: day.turbulence_detour,
                 traffic_rules: day.traffic_rules,
                 avoid_ship_channels: day.avoid_ship_channels,
                 avoid_schemes: day.avoid_schemes,
@@ -136,6 +138,9 @@ macro_rules! settings {
                 channel_preference: record
                     .number(CHANNEL_PREFERENCE.name)
                     .unwrap_or(CHANNEL_PREFERENCE_STANDARD),
+                turbulence_detour: record
+                    .number(TURBULENCE_DETOUR.name)
+                    .unwrap_or(TURBULENCE_STANDARD),
                 traffic_rules: record.yes(TRAFFIC_RULES.name).unwrap_or(true),
                 avoid_ship_channels: record.yes(AVOID_SHIP_CHANNELS.name).unwrap_or(false),
                 avoid_schemes: record.yes(AVOID_SCHEMES.name).unwrap_or(false),
@@ -207,6 +212,23 @@ const CHANNEL_PREFERENCE: Field = Field {
     default: Some(Literal::Number(CHANNEL_PREFERENCE_STANDARD)),
     description: "How much longer a way may be to stay in a dredged channel, as a part of its \
                   length: 0 for no preference.",
+};
+
+const TURBULENCE_STANDARD: f64 = 1.0;
+
+/// A preference and no margin, so not among the settings of the macro; the night keeps the day's.
+const TURBULENCE_DETOUR: Field = Field {
+    name: "turbulence_detour",
+    kind: Kind::Number {
+        unit: "",
+        min: 0.0,
+        max: 5.0,
+    },
+    required: false,
+    default: Some(Literal::Number(TURBULENCE_STANDARD)),
+    description: "How much longer a way may be to keep clear of charted overfalls, tide rips, \
+                  eddies and breakers, as a part of the length it would run through them: 0 to \
+                  say nothing of them.",
 };
 
 /// The words of `night_begins`, and what each is.
@@ -306,6 +328,8 @@ settings! {
     structures: "m", 1.0..=FURTHEST, 20.0, Larger, "The clearance from structures in the water.";
     zone_margin: "m", 50.0..=500.0, 500.0, Larger,
         "The margin of position of zones of confidence C, D and U.";
+    course_mark: "m", 1.0..=1852.0, 100.0, Larger,
+        "The least distance from a position of a race course that is rounded or passed between.";
     lane_angle: "rad", LEAST_ANGLE..=MOST_ANGLE, USUAL_ANGLE, Smaller,
         "How far off a traffic lane's direction, or off square to it, a course is not noted.";
 }
@@ -335,9 +359,11 @@ fn less_safe(day: &ProfileSettings, night: &ProfileSettings) -> Vec<String> {
     // Standard passes no cable on a clearance that is not a safe one.
     let cables = day.cable_margin.map(|_| CABLE_MARGIN.name.to_owned());
     let traffic = (!day.traffic_rules).then(|| TRAFFIC_RULES.name.to_owned());
+    let turbulence = (day.turbulence_detour <= 0.0).then(|| TURBULENCE_DETOUR.name.to_owned());
     by_day
         .chain(cables)
         .chain(traffic)
+        .chain(turbulence)
         .chain(by_night)
         .collect()
 }
@@ -448,6 +474,8 @@ pub fn limits(boat: &BoatDimensions, settings: &ProfileSettings) -> CheckLimits 
         lane_angle,
         cable_margin,
         channel_preference: _,
+        course_mark: _,
+        turbulence_detour,
         traffic_rules,
         avoid_ship_channels,
         avoid_schemes,
@@ -470,5 +498,6 @@ pub fn limits(boat: &BoatDimensions, settings: &ProfileSettings) -> CheckLimits 
         traffic_rules,
         avoid_ship_channels,
         scheme_distance: avoid_schemes.then_some(scheme_distance),
+        turbulence_detour,
     }
 }

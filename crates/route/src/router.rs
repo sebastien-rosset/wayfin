@@ -6,6 +6,7 @@ pub(crate) mod levels;
 mod search;
 #[cfg(test)]
 mod tests;
+pub(crate) mod walls;
 mod water;
 
 use chart::model::Class;
@@ -18,6 +19,7 @@ use geodesy::{Distance, Position, rhumb_line, sun};
 use crate::check::{Source, check_legs_within};
 use crate::{sets, timing};
 pub use kept::Kept;
+use walls::Walls;
 use water::Water;
 
 /// The widest area that is looked at, in degrees, as the routing index takes.
@@ -31,7 +33,7 @@ const ROUNDS: usize = 20;
 
 /// The longest piece that joins an end charted as land or on a structure to the water: the error
 /// of a position fix and of the chart, and no way across a breakwater.
-const JOIN_METRES: f64 = 50.0;
+pub(crate) const JOIN_METRES: f64 = 50.0;
 
 /// The circles and the directions on each that such water is looked for on: from 2 m, 16 circles
 /// reach past [`JOIN_METRES`].
@@ -130,7 +132,7 @@ impl Problem {
     }
 
     /// The margins that the legs are judged by.
-    const fn margins(&self) -> sets::Margined {
+    pub(crate) const fn margins(&self) -> sets::Margined {
         sets::Margined {
             day: self.day,
             night: self.night,
@@ -446,6 +448,17 @@ pub fn solve(
     kept: &Kept,
     halted: &Halted<'_>,
 ) -> Result<Solved, ChartQueryError> {
+    solve_walled(problem, &Walls::default(), source, kept, halted)
+}
+
+/// [`solve`] with no leg across what `walls` closes.
+pub(crate) fn solve_walled(
+    problem: &Problem,
+    walls: &Walls,
+    source: &dyn Source,
+    kept: &Kept,
+    halted: &Halted<'_>,
+) -> Result<Solved, ChartQueryError> {
     let Problem { start, goal, .. } = *problem;
     let direct = length(start, goal);
     if area(start, goal, 1.0).is_none() {
@@ -514,6 +527,7 @@ pub fn solve(
             traffic: on_water.night.traffic_rules,
             avoid_channels: on_water.night.avoid_ship_channels,
             scheme_distance: on_water.night.scheme_distance,
+            turbulence: on_water.night.turbulence_detour > 0.0,
         };
         let read = Water::read(&area, source, kept, heeded, halted)?;
         if let Err(why) = go_on(halted)? {
@@ -525,6 +539,7 @@ pub fn solve(
             Err(_) if searched => break,
             Err(why) => return Ok(Solved::NoRoute(why)),
         };
+        water.walls = walls.clone();
         water.ends = [on_water.start, on_water.goal]
             .map(chart::pieces::Point::new)
             .to_vec();

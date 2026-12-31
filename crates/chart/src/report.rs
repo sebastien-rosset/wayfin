@@ -4,7 +4,9 @@
 #[cfg(test)]
 mod tests;
 
-use engine_api::{ChartImported, ChartOutcome, ChartPermit, PermitImported, PermitState};
+use engine_api::{
+    ChartCertificate, ChartImported, ChartOutcome, ChartPermit, PermitImported, PermitState,
+};
 
 use crate::model::{Behind, Staleness};
 
@@ -29,6 +31,10 @@ pub enum Line {
     Credentials(String),
     /// The file is not a permit file.
     NotAPermitFile(String),
+    /// The installed certificate.
+    Certificate(ChartCertificate),
+    /// The file is not a certificate.
+    NotACertificate(String),
 }
 
 const STATES: [(PermitState, &str); 3] = [
@@ -84,6 +90,15 @@ pub fn write(line: &Line) -> String {
         Line::UserPermit(permit) => return format!("user-permit\t{}", escaped(permit)),
         Line::Credentials(why) => return format!("credentials\t{}", escaped(why)),
         Line::NotAPermitFile(why) => return format!("permit-file\t{}", escaped(why)),
+        Line::NotACertificate(why) => return format!("certificate-file\t{}", escaped(why)),
+        Line::Certificate(certificate) => {
+            let (year, month, day) = certificate.expires;
+            return format!(
+                "certificate\t{}\t{year}\t{month}\t{day}\t{}",
+                escaped(&certificate.subject),
+                u8::from(certificate.expired)
+            );
+        }
         Line::Record(record) => {
             let refused = record.refused.as_deref().unwrap_or_default();
             return format!("record\t{}\t{}", escaped(&record.cell), escaped(refused));
@@ -137,6 +152,16 @@ pub fn read(text: &str) -> Option<Line> {
         "user-permit" => Line::UserPermit(unescaped(fields.next()?)?),
         "credentials" => Line::Credentials(unescaped(fields.next()?)?),
         "permit-file" => Line::NotAPermitFile(unescaped(fields.next()?)?),
+        "certificate-file" => Line::NotACertificate(unescaped(fields.next()?)?),
+        "certificate" => Line::Certificate(ChartCertificate {
+            subject: unescaped(fields.next()?)?,
+            expires: (
+                fields.next()?.parse().ok()?,
+                fields.next()?.parse().ok()?,
+                fields.next()?.parse().ok()?,
+            ),
+            expired: flag(fields.next()?)?,
+        }),
         "record" => {
             let cell = unescaped(fields.next()?)?;
             let why = unescaped(fields.next()?)?;
@@ -164,14 +189,18 @@ pub fn read(text: &str) -> Option<Line> {
     fields.next().is_none().then_some(line)
 }
 
+fn flag(field: &str) -> Option<bool> {
+    match field {
+        "0" => Some(false),
+        "1" => Some(true),
+        _ => None,
+    }
+}
+
 fn cell<'a>(mut fields: impl Iterator<Item = &'a str>) -> Option<ChartImported> {
     let name = unescaped(fields.next()?)?;
     let outcome = fields.next()?;
-    let marked = match fields.next()? {
-        "0" => false,
-        "1" => true,
-        _ => return None,
-    };
+    let marked = flag(fields.next()?)?;
     let why = unescaped(fields.next()?)?;
     let outcome = match outcome {
         "added" => ChartOutcome::Added,

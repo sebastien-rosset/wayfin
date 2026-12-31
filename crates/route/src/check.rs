@@ -15,6 +15,7 @@ use chart::cover::{Rings, holds_all};
 use chart::model::{Class, Code, Header, Value, Values};
 use chart::pieces::{Point, Shape};
 use chart::plane::{Plane, Xy, along, between, crossing, point_to_edge};
+use chart::query::turbulence_category;
 use chart::query::{MARKS, STRUCTURES, Stored, deciding_usage, marks, search_box, usage_of};
 use engine_api::{
     Area, ChartCell, ChartQueryError, ChartValue, CheckLimits, CheckPoint, Finding, FindingKind,
@@ -25,6 +26,7 @@ use geodesy::{Distance, Position, geodesic, rhumb_line};
 use crate::buoyage::sides;
 use crate::fairway::{fairways, port_side};
 use crate::keep_off::{keep_off, within};
+use crate::turbulence;
 
 /// A state of the features of a [`Source`]; only whether two are equal means anything.
 pub type Revision = (i64, i64);
@@ -331,8 +333,30 @@ impl<'b> Around<'_, 'b> {
         usage_of(self.cells, cell).is_none_or(|usage| usage >= self.level)
     }
 
+    /// The worst zone that the cell states beside the leg.
     fn zone(&self, cell: &str) -> u8 {
         self.zones.get(cell).copied().unwrap_or(UNASSESSED)
+    }
+
+    /// The worst zone that the thing's cell states beside the leg, or as near the leg as the thing
+    /// is, which is `distance` away at the part `at`: unassessed where it states none in either.
+    fn zone_of(&self, feature: &Stored<'_>, at: f64, distance: f64) -> u8 {
+        let mut zone = self.zones.get(feature.cell).copied();
+        if distance <= WIDEST + self.limits.beam / 2.0 + LARGEST_CLEARANCE {
+            let here = between(self.a, self.b, at);
+            for quality in &self.quality {
+                if quality.cell == feature.cell
+                    && quality.pieces.iter().any(|piece| {
+                        nearest(&self.plane, &piece.shape, here, here).0 <= distance + 1.0
+                    })
+                {
+                    let stated =
+                        given(&quality.record.values.zone_of_confidence).unwrap_or(UNASSESSED);
+                    zone = Some(zone.map_or(stated, |worst| worst.max(stated)));
+                }
+            }
+        }
+        zone.unwrap_or(UNASSESSED)
     }
 
     /// The nearest that the feature comes, over its pieces.
@@ -369,21 +393,7 @@ impl<'b> Around<'_, 'b> {
         if let Some(stated) = stated {
             return stated.min(WIDEST);
         }
-        let mut zone = self.zone(feature.cell);
-        if distance <= WIDEST + self.limits.beam / 2.0 + LARGEST_CLEARANCE {
-            let here = between(self.a, self.b, at);
-            for quality in &self.quality {
-                if quality.cell == feature.cell
-                    && quality.pieces.iter().any(|piece| {
-                        nearest(&self.plane, &piece.shape, here, here).0 <= distance + 1.0
-                    })
-                {
-                    zone = zone.max(
-                        given(&quality.record.values.zone_of_confidence).unwrap_or(UNASSESSED),
-                    );
-                }
-            }
-        }
+        let zone = self.zone_of(feature, at, distance);
         // ADR-0020: the zones worse than B have the margin that the limits say.
         match zone {
             1..=3 => margins(zone).0.min(self.limits.zone_margin),
@@ -400,10 +410,23 @@ impl<'b> Around<'_, 'b> {
     }
 
     /// Whether the depth is too little, and whether only the margin of depth makes it so.
-    fn too_shallow(&self, cell: &str, depth: f64) -> Option<bool> {
+    fn too_shallow(
+        &self,
+        feature: &Stored<'_>,
+        depth: f64,
+        (distance, at): (f64, f64),
+    ) -> Option<bool> {
         let needed = self.limits.draft + self.limits.under_keel;
-        let (_, fixed, part) = zone_margins(self.zone(cell), self.limits);
-        (depth < needed + fixed + part * needed).then_some(depth >= needed)
+        if depth < needed {
+            return Some(false);
+        }
+        let required = |zone| {
+            let (_, fixed, part) = zone_margins(zone, self.limits);
+            needed + fixed + part * needed
+        };
+        // The zone is looked up only where it decides.
+        (depth < required(UNASSESSED) && depth < required(self.zone_of(feature, at, distance)))
+            .then_some(true)
     }
 }
 
@@ -431,14 +454,15 @@ fn hazard(around: &Around<'_, '_>, feature: &Stored<'_>, lit: &[Position]) -> Op
         _ => None,
     };
     let (kind, clearance, by_depth, (distance, at)) = if let Some(depth) = depth {
+        let nearest = around.distance(feature);
         let (kind, by_depth) = match depth {
             None => (FindingKind::UnknownDepth, false),
             Some(depth) => (
                 FindingKind::Shallow { depth },
-                around.too_shallow(feature.cell, depth)?,
+                around.too_shallow(feature, depth, nearest)?,
             ),
         };
-        (kind, limits.dangers, by_depth, around.distance(feature))
+        (kind, limits.dangers, by_depth, nearest)
     } else {
         match feature.class {
             Class::Soundings => {
@@ -451,11 +475,12 @@ fn hazard(around: &Around<'_, '_>, feature: &Stored<'_>, lit: &[Position]) -> Op
                         continue;
                     };
                     for &(point, depth) in soundings {
-                        let Some(by_depth) = around.too_shallow(feature.cell, depth) else {
-                            continue;
-                        };
                         let (distance, at) =
                             nearest(&around.plane, &Shape::Point(point), around.a, around.b);
+                        let Some(by_depth) = around.too_shallow(feature, depth, (distance, at))
+                        else {
+                            continue;
+                        };
                         let beyond = !around.within(feature, at, distance, clear_by);
                         let worse = found.is_none_or(|(d, _, far, by, out)| {
                             (beyond, by_depth, depth, distance) < (out, by, d, far)
@@ -905,6 +930,24 @@ fn look(
         // A tenth farther, as a leg that keeps clear runs at the distance itself.
         if let Some(at) = within(&kept, &around.plane, b, NOTED_BEYOND).at {
             found.add(finding(FindingKind::NearScheme, at, 0.0, None, false));
+        }
+    }
+
+    if limits.turbulence_detour > 0.0 {
+        for feature in features {
+            if feature.class != Class::WaterTurbulence {
+                continue;
+            }
+            let (distance, at) = around.distance(feature);
+            if distance > turbulence::REACH {
+                continue;
+            }
+            if let Some(cell) = cells.iter().find(|c| c.name == feature.cell) {
+                found.cell(cell);
+            }
+            let category = turbulence_category(feature.record.told());
+            let kind = FindingKind::Turbulence { category };
+            found.add(finding(kind, at, distance, Some(feature), false));
         }
     }
 

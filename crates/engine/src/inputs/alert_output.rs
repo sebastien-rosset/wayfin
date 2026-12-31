@@ -93,7 +93,7 @@ impl Default for AlertOutput {
     }
 }
 
-fn identity() -> Identity {
+pub(super) fn identity() -> Identity {
     Identity {
         kind: OUTPUT_STOPPED.into(),
         subject: Subject::OwnVessel,
@@ -271,6 +271,13 @@ impl AlertOutput {
             self.trouble = Some(now);
         }
         let wrong = self.trouble.is_some_and(|at| now.since(at) < TROUBLE_HOLDS);
+        if alerts.restored(&identity()) {
+            // Judged once there has been time for the trouble to show again (SPEC-0214).
+            if !wrong && now.since(alerts.restored_at()) < TROUBLE_HOLDS {
+                return;
+            }
+            self.cautioned = !wrong;
+        }
         if wrong == self.cautioned {
             return;
         }

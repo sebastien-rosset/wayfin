@@ -20,6 +20,19 @@ case "$1" in
         esac
         exit
         ;;
+    certificate)
+        printf 'certificate\tCN=IHO\t2040\t1\t2\t0\ndone\n'
+        exit
+        ;;
+    install-certificate)
+        case "$(basename "$2")" in
+            good) printf 'certificate\tCN=IHO\t2040\t1\t2\t0\ndone\n' ;;
+            notes) printf 'certificate-file\tnot one\n' ;;
+            no-store) printf 'store\tdamaged\n' ;;
+            *) printf 'done\n' ;;
+        esac
+        exit
+        ;;
 esac
 case "$(basename "$3")" in
     good)

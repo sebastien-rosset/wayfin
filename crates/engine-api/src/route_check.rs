@@ -75,6 +75,9 @@ pub struct CheckLimits {
     pub avoid_ship_channels: bool,
     /// The distance to keep from a traffic scheme that is not used; `None` not to keep from any.
     pub scheme_distance: Option<f64>,
+    /// How much longer a way may be to keep clear of charted water turbulence (SPEC-0230): 0 to 5.
+    /// Turbulence never bars; with 0 neither a route nor a check looks at it.
+    pub turbulence_detour: f64,
 }
 
 /// What a finding is about. Depths and heights are in metres.
@@ -141,6 +144,12 @@ pub enum FindingKind {
     /// A leg comes within the profile's distance of a traffic scheme that it is to keep clear
     /// of (Rule 10, SPEC-0205).
     NearScheme,
+    /// Charted water turbulence is within 500 m (SPEC-0230).
+    Turbulence {
+        /// The `CATWAT` code: 1 breakers, 2 eddies, 3 overfalls, 4 tide rips, 5 bombora; none
+        /// where the chart states none.
+        category: Option<u8>,
+    },
     /// Water that no chart covers.
     NoCoverage,
     /// Hazards near the leg, with no chart detailed enough to show all of them.
