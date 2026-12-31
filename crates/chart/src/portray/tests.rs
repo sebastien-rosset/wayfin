@@ -21,6 +21,7 @@ use crate::record::Record;
 mod edges;
 mod line_styles;
 mod scale;
+mod several;
 mod symbols;
 
 fn catalogue() -> PathBuf {
