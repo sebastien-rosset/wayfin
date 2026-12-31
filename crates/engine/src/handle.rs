@@ -810,6 +810,12 @@ fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
     shared.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Whether what is sent to watches is marked as replayed: all of a replay instance, whether or not
+/// its log is still being read, and anything beside a log connection.
+fn marked_replayed(replay_instance: bool, reading_a_log: bool) -> bool {
+    replay_instance || reading_a_log
+}
+
 /// What the engine's thread has.
 struct Running {
     /// The clock of a replay.
@@ -951,7 +957,8 @@ impl Running {
             .with_course(self.inputs.course().1);
         if let Some((to, last)) = &mut self.feed {
             // A link that is behind misses a second.
-            let _ = to.try_send(watches::feed(&view, end, self.inputs.is_replaying()));
+            let replayed = marked_replayed(self.clock.is_some(), self.inputs.is_replaying());
+            let _ = to.try_send(watches::feed(&view, end, replayed));
             *last = Instant::now();
         }
     }

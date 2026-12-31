@@ -1,6 +1,7 @@
 //! A replay instance (SPEC-0238): an engine of its own on a working directory that holds only what
 //! the boat's directory says about how to understand and show the data, and one connection, to the
-//! log. It so has no output, and writes nothing to the boat's directory.
+//! log. It so has no output, and writes nothing to the boat's directory. The one thing it sends is
+//! its values to the crew's watches, marked as replayed, when the boat sends them.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -9,7 +10,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use transport::RunClock;
 
+use crate::config;
 use crate::handle::{self, Handle};
+use crate::watches;
 
 /// The settings that say how to understand and show the data. The others ask for something to be
 /// done.
@@ -59,6 +62,7 @@ pub fn replay(boat: &Path, log: &Path) -> Result<Handle, String> {
     let failed = |error: io::Error| format!("the replay could not start: {error}");
     let scratch = Scratch::new().map_err(failed)?;
     copy(boat, &scratch.0).map_err(failed)?;
+    send_to_watches(boat, &scratch.0)?;
     let file = log
         .to_str()
         .ok_or_else(|| format!("{}: its name is not text", log.display()))?;
@@ -81,6 +85,17 @@ fn copy(boat: &Path, scratch: &Path) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Has the replay send its values to watches when the boat does (SPEC-0234). What the watches
+/// report is kept by the live engine, so a replay never asks to receive.
+fn send_to_watches(boat: &Path, scratch: &Path) -> Result<(), String> {
+    let registry = config::registry().map_err(|_| "the settings of the app are badly defined")?;
+    if !watches::asked(&config::load(&registry, boat)?).send {
+        return Ok(());
+    }
+    std::fs::write(scratch.join("watch.toml"), "schema = 1\nsend = true\n")
+        .map_err(|error| format!("the replay could not start: {error}"))
 }
 
 /// A TOML basic string.
