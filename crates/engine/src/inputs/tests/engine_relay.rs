@@ -213,3 +213,50 @@ fn a_write_that_fails_is_said() {
     tick(&mut p, 300);
     assert!(cautioned(&p));
 }
+
+/// SPEC-0252, criterion 4: the slower message heard again stops nothing either, whatever it
+/// rounded the values to.
+#[test]
+fn the_engines_slower_message_heard_again_stops_nothing() {
+    let mut p = pipeline();
+    // Coolant 90 degrees C and oil temperature; oil, coolant and fuel pressure; hours run; load;
+    // fuel rate; alternator voltage.
+    for frame in [
+        "18FEEE00#82FF213EFFFFFFFF",
+        "18FEEF00#33FFFF64FFFF21FF",
+        "18FEE500#21030000FFFFFFFF",
+        "0CF00300#FFFF28FFFFFFFFFF",
+        "18FEF200#C900FFFFFFFFFFFF",
+        "18FEF700#FFFF1901FFFFFFFF",
+    ] {
+        can(&mut p, 0, 100, frame);
+    }
+    let said = tick(&mut p, 100);
+    assert_eq!(groups(&said), [127_489]);
+    // Heard again from the network, in the frames of a fast packet of PGN 127489.
+    let data = &said[0].data;
+    let (first, rest) = data.split_at(6);
+    let mut frames = vec![[&[0, data.len() as u8][..], first].concat()];
+    for (n, part) in rest.chunks(7).enumerate() {
+        frames.push([&[n as u8 + 1][..], part].concat());
+    }
+    for bytes in frames {
+        let hex: String = bytes.iter().map(|b| format!("{b:02X}")).collect();
+        can(&mut p, 2, 200, &format!("09F20123#{hex}"));
+    }
+    tick(&mut p, 200);
+    can(&mut p, 0, 700, "18FEEE00#83FFFFFFFFFFFFFF");
+    assert_eq!(groups(&tick(&mut p, 700)), [127_489]);
+}
+
+/// SPEC-0252, criterion 5: once the network's own engine gateway has gone quiet, the values of the
+/// engine's bus are passed on.
+#[test]
+fn an_engine_gateway_that_went_quiet_no_longer_counts() {
+    let mut p = pipeline();
+    can(&mut p, 2, 100, "09F20023#00E803FFFFFFFFFF");
+    p.tick(Monotonic::from_millis(100));
+    tick(&mut p, 10_000);
+    can(&mut p, 0, 20_000, SPEED);
+    assert_eq!(groups(&tick(&mut p, 20_000)), [127_488]);
+}
