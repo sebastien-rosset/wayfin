@@ -4,6 +4,7 @@
 [![CodeQL](../../actions/workflows/codeql.yml/badge.svg?branch=main)](../../actions/workflows/codeql.yml)
 [![Platforms](../../actions/workflows/platforms.yml/badge.svg?branch=main)](../../actions/workflows/platforms.yml)
 [![Fuzz](../../actions/workflows/fuzz.yml/badge.svg?branch=main)](../../actions/workflows/fuzz.yml)
+[![Dependabot](../../actions/workflows/dependabot/dependabot-updates/badge.svg)](../../actions/workflows/dependabot/dependabot-updates)
 [![Licence: MPL-2.0](https://img.shields.io/badge/licence-MPL--2.0-blue)](LICENSE)
 
 > **Working name.** The project name appears only in this title, the GitHub repository name and
