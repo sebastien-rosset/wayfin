@@ -1,11 +1,13 @@
-//! Fetching a file when a person asks, and saving it whole (ADR-0038).
+//! Fetching a file when a person asks, and saving it whole (ADR-0038). Every request of every
+//! download passes one gate (SPEC-0262).
 
+use std::collections::HashMap;
 #[cfg(test)]
 use std::io::Read as _;
 use std::io::Write as _;
 use std::path::Path;
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use ureq::tls::{Certificate, RootCerts, TlsConfig};
 
@@ -14,6 +16,74 @@ const FETCH_FOR: Duration = Duration::from_secs(300);
 
 /// The longest a connection may take to open.
 const CONNECT_FOR: Duration = Duration::from_secs(20);
+
+/// How long before the second and the third try of a small file (SPEC-0262).
+const AGAIN: [Duration; 2] = [Duration::from_secs(2), Duration::from_secs(8)];
+
+/// The turns of the servers, shared by every download of the process.
+static GATE: LazyLock<Gate> = LazyLock::new(Gate::default);
+
+/// One turn for each server: when its last request started.
+#[derive(Default)]
+struct Gate {
+    servers: Mutex<HashMap<String, Arc<Mutex<Option<Instant>>>>>,
+}
+
+impl Gate {
+    /// Asks when no other request to the server is in flight, at least `gap` after the last one
+    /// started.
+    fn pass<T>(&self, server: &str, gap: Duration, ask: impl FnOnce() -> T) -> T {
+        let turn = Arc::clone(
+            self.servers
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .entry(server.to_owned())
+                .or_default(),
+        );
+        let mut last = turn.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(left) = last.and_then(|start| gap.checked_sub(start.elapsed())) {
+            wait(left);
+        }
+        *last = Some(Instant::now());
+        ask()
+    }
+}
+
+/// The server of an address: its scheme, host and port.
+fn server_of(address: &str) -> String {
+    let server = match address.split_once("://") {
+        Some((scheme, rest)) => {
+            let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+            format!("{scheme}://{host}")
+        }
+        None => address.to_owned(),
+    };
+    server.to_ascii_lowercase()
+}
+
+/// The time a server asks for between two requests.
+fn gap_of(server: &str) -> Duration {
+    match server.split_once("://").map(|(_, host)| host) {
+        Some("nomads.ncep.noaa.gov") => Duration::from_secs(1),
+        Some("api.tidesandcurrents.noaa.gov") => Duration::from_millis(100),
+        _ => Duration::ZERO,
+    }
+}
+
+/// [`read`], in the server's turn.
+fn gated(
+    address: &str,
+    request: ureq::RequestBuilder<ureq::typestate::WithoutBody>,
+    most: u64,
+) -> Result<Vec<u8>, Failed> {
+    let server = server_of(address);
+    GATE.pass(&server, gap_of(&server), || read(request, most))
+}
+
+#[allow(clippy::disallowed_methods)]
+fn wait(length: Duration) {
+    std::thread::sleep(length);
+}
 
 /// What was asked for did not come.
 #[derive(Debug)]
@@ -80,7 +150,7 @@ pub(crate) fn agent(https_only: bool) -> ureq::Agent {
 
 /// The answer to one request, at most `most` bytes of it.
 pub(crate) fn get(agent: &ureq::Agent, address: &str, most: u64) -> Result<Vec<u8>, Failed> {
-    read(agent.get(address), most)
+    gated(address, agent.get(address), most)
 }
 
 /// `length` bytes of a file, from `offset` on.
@@ -94,7 +164,7 @@ pub(crate) fn get_range(
     let request = agent
         .get(address)
         .header("Range", format!("bytes={offset}-{last}"));
-    let bytes = read(request, length)?;
+    let bytes = gated(address, request, length)?;
     if bytes.len() as u64 == length {
         Ok(bytes)
     } else {
@@ -113,7 +183,7 @@ pub(crate) fn get_start(
     let request = agent
         .get(address)
         .header("Range", format!("bytes={offset}-{last}"));
-    read(request, most)
+    gated(address, request, most)
 }
 
 fn read(
@@ -156,26 +226,53 @@ pub(crate) fn get_while(
         .config()
         .timeout_global(Some(within))
         .build();
-    let mut response = request.call().map_err(unanswered)?;
-    let mut body = response.body_mut().with_config().limit(most).reader();
-    let mut bytes = Vec::new();
-    let mut part = vec![0; 64 << 10];
-    loop {
-        let read = std::io::Read::read(&mut body, &mut part)
-            .map_err(|error| Failed::CutOff(error.to_string()))?;
-        if read == 0 {
-            return Ok(bytes);
+    let server = server_of(address);
+    GATE.pass(&server, gap_of(&server), || {
+        let mut response = request.call().map_err(unanswered)?;
+        let mut body = response.body_mut().with_config().limit(most).reader();
+        let mut bytes = Vec::new();
+        let mut part = vec![0; 64 << 10];
+        loop {
+            let read = std::io::Read::read(&mut body, &mut part)
+                .map_err(|error| Failed::CutOff(error.to_string()))?;
+            if read == 0 {
+                return Ok(bytes);
+            }
+            bytes.extend_from_slice(&part[..read]);
+            if !go_on() {
+                return Err(Failed::Stopped);
+            }
         }
-        bytes.extend_from_slice(&part[..read]);
-        if !go_on() {
-            return Err(Failed::Stopped);
-        }
-    }
+    })
 }
 
-/// The bytes at an address, at most `most` of them.
+/// The bytes at an address, at most `most` of them, tried again where a failure can pass.
 pub(crate) fn fetch(address: &str, https_only: bool, most: u64) -> Result<Vec<u8>, String> {
-    get(&agent(https_only), address, most).map_err(|error| error.to_string())
+    let agent = agent(https_only);
+    // The unit tests of the callers do not wait between tries.
+    let pause = |time| {
+        if !cfg!(test) {
+            wait(time);
+        }
+    };
+    tried(|| get(&agent, address, most), pause).map_err(|error| error.to_string())
+}
+
+/// What `ask` answers, asked up to twice more where a failure can pass.
+fn tried(
+    mut ask: impl FnMut() -> Result<Vec<u8>, Failed>,
+    mut pause: impl FnMut(Duration),
+) -> Result<Vec<u8>, Failed> {
+    let mut waits = AGAIN.into_iter();
+    loop {
+        match ask() {
+            Err(why) if why.may_pass() => match waits.next() {
+                Some(time) => pause(time),
+                None => return Err(why),
+            },
+            answer => return answer,
+        }
+    }
 }
 
 /// Writes a file beside its place and renames it over it, so that a file cut short never takes
@@ -247,7 +344,8 @@ mod tests {
                     most.fetch_max(open.fetch_add(1, SeqCst) + 1, SeqCst);
                     super::wait(Duration::from_millis(100));
                     open.fetch_sub(1, SeqCst);
-                    let answer = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                    let answer =
+                        "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
                     let _ = stream.write_all(answer.as_bytes());
                 });
             }
@@ -306,7 +404,10 @@ mod tests {
             gap("https://API.tidesandcurrents.noaa.gov/mdapi"),
             Duration::from_millis(100)
         );
-        assert_eq!(gap("https://example.org/nomads.ncep.noaa.gov"), Duration::ZERO);
+        assert_eq!(
+            gap("https://example.org/nomads.ncep.noaa.gov"),
+            Duration::ZERO
+        );
         assert_eq!(server_of("http://127.0.0.1:81/x"), "http://127.0.0.1:81");
     }
 

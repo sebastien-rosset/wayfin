@@ -37,10 +37,17 @@ The gate is per process. Processes sharing a data directory are kept apart by th
 
 A download alone asks as it did before: its own pauses already keep the gaps.
 
+## Tests
+
+| Criterion | Test (path::name) | Kind |
+| --- | --- | --- |
+| 1 | `engine/src/download.rs::two_downloads_ask_a_server_one_after_the_other`, `engine/src/download.rs::a_server_has_one_request_at_a_time` | integration, unit |
+| 2 | `engine/src/download.rs::starts_are_kept_apart_whoever_asks`, `engine/src/download.rs::the_servers_that_ask_for_time_are_given_it` | unit |
+| 3 | `engine/src/download.rs::another_server_is_not_waited_for` | unit |
+| 4 | `engine/src/download.rs::a_small_file_is_tried_again_after_a_failure_that_can_pass` | unit |
+
 ## Out of scope
 
 - A stop is not heard while a request waits for its server, at most the 5 minutes a request is given:
   #1151.
 - `Retry-After`: #1135.
-
-Not implemented: #1149
