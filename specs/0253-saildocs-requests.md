@@ -57,4 +57,5 @@ said.
 
 - A test on a real reply file, which shows what Saildocs sends (GRIB edition and packing): part of
   #983, added when such a file is at hand. GRIB1 is #984.
-- Other models Saildocs has, subscriptions and sending the mail. A screen: #987.
+- Other models Saildocs has and subscriptions: #1129. Sending the mail is left to the link's mail
+  program. A screen: #987.

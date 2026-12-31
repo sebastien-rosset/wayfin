@@ -160,7 +160,13 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
             )
         }
         Request::Email(wanted, spacing) => {
-            let email = forecasts.email_request(wanted, *spacing).map_err(failed)?;
+            let email = forecasts
+                .email_request(wanted, *spacing)
+                .map_err(|error| match error {
+                    // Nothing was to be downloaded.
+                    ForecastError::BadRequest(why) => format!("no request written: {why}"),
+                    other => other.to_string(),
+                })?;
             writeln!(
                 out,
                 "to: {}\n{}\nreply of about {} bytes",
