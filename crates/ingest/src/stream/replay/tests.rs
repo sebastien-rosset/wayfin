@@ -893,3 +893,146 @@ fn the_times_of_a_binary_log_are_counted() {
     let stats = timeline.stats();
     assert_eq!((stats.timed, stats.time_regressions), (5, 2));
 }
+
+// --- SPEC-0238, criterion 11: pacing by the times that sentences say --------------------------------
+
+fn said(body: &str) -> String {
+    format!("{}\r\n", sentence(body).trim_end())
+}
+
+fn offsets(log: &str) -> Vec<Duration> {
+    let (records, _) = read_log(log.as_bytes(), DEFAULT_GAP);
+    records.iter().map(|record| record.at).collect()
+}
+
+#[test]
+fn the_lines_between_two_sentence_times_are_spread_evenly() {
+    let log = [
+        said("SDDPT,5.3,0.4,"),
+        said("GPRMC,094737,A,5251.0093,N,00518.8170,E,5.6,230.5,200818,1.4,E,A"),
+        said("SDDPT,5.4,0.4,"),
+        // The same second, so nothing to spread by yet.
+        said("GPZDA,094737.00,20,08,2018,00,00"),
+        said("GPRMC,094740,A,5251.0093,N,00518.8170,E,5.6,230.5,200818,1.4,E,A"),
+        said("SDDPT,5.6,0.4,"),
+        // A clock set back, or a long hole, is not waited for.
+        said("GPRMC,101500,A,5251.0093,N,00518.8170,E,5.6,230.5,200818,1.4,E,A"),
+    ]
+    .concat();
+    assert_eq!(
+        offsets(&log),
+        [
+            ms(0),
+            ms(100),
+            ms(1100),
+            ms(2100),
+            ms(3100),
+            ms(3200),
+            ms(3300)
+        ]
+    );
+}
+
+#[test]
+fn a_bad_or_lost_sentence_time_keeps_the_default_gap() {
+    let bad = "$GPRMC,094737,A*00\r\n".to_owned() + &said("GPRMC,996099,A") + &said("GPRMC,,V");
+    assert_eq!(offsets(&bad), [ms(0), ms(100), ms(200)]);
+
+    let mut lost = said("GPRMC,094737,A");
+    for _ in 0..1001 {
+        lost.push_str(&said("SDDPT,5.3,0.4,"));
+    }
+    assert_eq!(offsets(&lost).last(), Some(&ms(100_100)));
+}
+
+#[test]
+fn a_log_with_times_on_its_lines_does_not_look_at_sentence_times() {
+    let log = format!(
+        "{}{}{}{}",
+        tag("c:10"),
+        said("GPRMC,094737,A"),
+        said("GPRMC,094750,A"),
+        said("GPRMC,094759,A"),
+    );
+    assert_eq!(offsets(&log), [ms(0), ms(100), ms(200)]);
+}
+
+#[test]
+fn lines_still_held_at_the_end_of_a_log_are_placed() {
+    let log = said("GPRMC,094737,A") + &said("SDDPT,5.3,0.4,") + &said("SDDPT,5.4,0.4,");
+    assert_eq!(offsets(&log), [ms(0), ms(100), ms(200)]);
+}
+
+#[test]
+fn once_a_line_has_a_time_of_its_own_sentence_times_are_never_looked_at() {
+    let sentences = said("GPRMC,094737,A") + &said("SDDPT,5.3,0.4,") + &said("GPRMC,094750,A");
+    let log = tag("c:10") + &said("SDDPT,5.3,0.4,") + &said("SDDPT,5.3,0.4,") + &sentences;
+    assert_eq!(offsets(&log), [ms(0), ms(100), ms(200), ms(300), ms(400)]);
+
+    // Also when the timed line is one that nothing may move.
+    let mut pacer = Pacer::new(DEFAULT_GAP);
+    pacer.push_now((tag("c:10") + &said("SDDPT,5.3,0.4,")).trim_end().into());
+    for line in sentences.lines() {
+        pacer.push(line.into());
+    }
+    pacer.finish();
+    let at: Vec<_> = pacer.take().into_iter().map(|(at, _)| at).collect();
+    assert_eq!(at, [ms(0), ms(100), ms(200), ms(300)]);
+}
+
+#[test]
+fn a_placed_line_is_taken_once() {
+    let mut pacer = Pacer::new(DEFAULT_GAP);
+    assert!(pacer.take().is_empty());
+    let line = said("SDDPT,5.3,0.4,").trim_end().as_bytes().to_vec();
+    pacer.push(line.clone());
+    assert_eq!(pacer.take(), [(ms(0), line)]);
+    assert!(pacer.take().is_empty());
+}
+
+#[test]
+fn as_many_lines_as_may_be_held_are_still_spread() {
+    let log = said("GPRMC,094737,A")
+        + &said("SDDPT,5.3,0.4,").repeat(MOST_HELD)
+        + &said("GPRMC,094747,A");
+    assert_eq!(offsets(&log).last(), Some(&ms(10_000)));
+}
+
+#[test]
+fn only_rmc_and_zda_sentences_say_the_time_of_a_line() {
+    let log = said("GPGGA,094737") + &said("GPGGA,094747");
+    assert_eq!(offsets(&log), [ms(0), ms(100)]);
+}
+
+#[test]
+fn the_last_time_of_a_day_is_a_time_and_nothing_past_it_is() {
+    let two = |first: &str, second: &str| {
+        offsets(&(said(&format!("GPRMC,{first},A")) + &said(&format!("GPRMC,{second},A"))))
+    };
+    assert_eq!(two("235958", "235959"), [ms(0), ms(1000)]);
+    // An hour, a minute or a second that no clock shows paces nothing.
+    assert_eq!(two("235959", "240000"), [ms(0), ms(100)]);
+    assert_eq!(two("095959", "096000"), [ms(0), ms(100)]);
+    assert_eq!(two("095959", "095960"), [ms(0), ms(100)]);
+}
+
+#[test]
+fn a_sentence_says_a_time_of_day_to_the_millisecond() {
+    let said_by = |body: &str| sentence_time(sentence(body).trim_end().as_bytes());
+    assert_eq!(said_by("GPRMC,123456.789,A"), Some(ms(45_296_789)));
+    assert_eq!(said_by("GPZDA,235959,31,12,2026"), Some(ms(86_399_000)));
+    assert_eq!(said_by("GPRMC,000000.5,A"), Some(ms(500)));
+    for none in [
+        "GPRMC,240000,A",
+        "GPRMC,006000,A",
+        "GPRMC,000060,A",
+        "GPRMC,1234567,A",
+        "GPRMC,12345,A",
+        "GPRMC,123456.7x,A",
+        "GPRMC,,V",
+        "GPGGA,123456",
+        "PRMC,123456",
+    ] {
+        assert_eq!(said_by(none), None, "{none}");
+    }
+}

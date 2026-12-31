@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use flate2::bufread::MultiGzDecoder;
-use ingest::stream::replay::{BinaryLog, Speed, Timeline, due};
+use ingest::stream::replay::{BinaryLog, Pacer, Speed, Timeline, due};
 
 use crate::connection::{Endpoint, Kind, READ_TIMEOUT};
 
@@ -104,7 +104,7 @@ impl LogFile {
             .check()
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, format!("{error:?}")))?;
         let text = Text::of(input)?;
-        let mut reader = LogReader::new(text, Timeline::new(self.default_gap), speed);
+        let mut reader = LogReader::new(text, self.default_gap, speed);
         reader.binary = self.binary.then(BinaryLog::new);
         Ok(reader)
     }
@@ -136,7 +136,16 @@ struct Held {
 #[derive(Debug)]
 pub struct LogReader<R: Read = Text<File>> {
     input: BufReader<R>,
+    /// Places the frames of a binary log.
     timeline: Timeline,
+    /// Places the lines of a log of lines.
+    pacer: Pacer,
+    /// Lines the pacer has placed that are not yet read.
+    placed: VecDeque<(Duration, Vec<u8>)>,
+    /// The pacer has been told that no more lines come.
+    finished: bool,
+    /// The last line given to the pacer is the start of a longer one, the rest of it unread.
+    long: bool,
     speed: Speed,
     started: Instant,
     /// The line that was read and is not yet due.
@@ -152,11 +161,16 @@ pub struct LogReader<R: Read = Text<File>> {
 }
 
 impl<R: Read> LogReader<R> {
-    /// A reader of the log in `input`, whose lines are placed by `timeline` and due as `speed` says.
-    fn new(input: R, timeline: Timeline, speed: Speed) -> Self {
+    /// A reader of the log in `input`, whose lines with no time are `default_gap` apart and due as
+    /// `speed` says.
+    fn new(input: R, default_gap: Duration, speed: Speed) -> Self {
         Self {
             input: BufReader::with_capacity(BUFFER_LEN, input),
-            timeline,
+            timeline: Timeline::new(default_gap),
+            pacer: Pacer::new(default_gap),
+            placed: VecDeque::new(),
+            finished: false,
+            long: false,
             speed,
             started: Instant::now(),
             held: None,
@@ -238,6 +252,38 @@ impl<R: Read> LogReader<R> {
         }))
     }
 
+    /// The next line, placed; `None` at the end. Reads ahead where the pacer waits for a later time.
+    fn next_line(&mut self) -> io::Result<Option<Held>> {
+        loop {
+            if let Some((at, bytes)) = self.placed.pop_front() {
+                // Only the line pushed last can be long, and it is placed at once.
+                let last = self.long && self.placed.is_empty();
+                self.long &= !last;
+                return Ok(Some(Held {
+                    due: due(self.speed, at),
+                    bytes,
+                    line: true,
+                    ended: !last,
+                }));
+            }
+            if self.finished {
+                return Ok(None);
+            }
+            match self.next_head()? {
+                Some((bytes, true)) => self.pacer.push(bytes),
+                Some((bytes, false)) => {
+                    self.long = true;
+                    self.pacer.push_now(bytes);
+                }
+                None => {
+                    self.pacer.finish();
+                    self.finished = true;
+                }
+            }
+            self.placed.append(&mut self.pacer.take());
+        }
+    }
+
     /// Moves what is due into `pending`; says when the next line is due if it is not yet.
     fn fill(&mut self) -> io::Result<Option<Duration>> {
         if self.inside_line {
@@ -260,12 +306,7 @@ impl<R: Read> LogReader<R> {
                     self.binary = Some(log);
                     next?
                 }
-                None => self.next_head()?.map(|(bytes, ended)| Held {
-                    due: due(self.speed, self.timeline.place(&bytes)),
-                    bytes,
-                    line: true,
-                    ended,
-                }),
+                None => self.next_line()?,
             };
             let Some(next) = next else {
                 self.done = true;
