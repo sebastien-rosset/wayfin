@@ -4,6 +4,11 @@
 #[cfg(test)]
 mod tests;
 
+use crate::settings::{
+    CABLE_MARGIN, CHANNEL_PREFERENCE, COURSE_MARK, DANGERS, LAND, LANE_ANGLE, LIT_MARKS, OVERHEAD,
+    SCHEME_DISTANCE, SOLVE_TIME_LIMIT, STRUCTURES, TURBULENCE_DETOUR, UNDER_KEEL, UNLIT_MARKS,
+    ZONE_MARGIN,
+};
 use config::Kind;
 use config::Literal;
 use config::document::{Document, DocumentType, Field, Record, TableField};
@@ -17,89 +22,47 @@ pub const STANDARD_ID: &str = "standard";
 
 mod sets;
 
-/// The furthest a passage clearance reaches: 2 NM.
-const FURTHEST: f64 = 3_704.0;
+pub use crate::settings::{Parameter, Safer};
 
-/// Which way a setting is safer (ADR-0017). The limit on the unsafe side is its floor.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Safer {
-    /// More of it is safer, as of a clearance.
-    Larger,
-    /// Less of it is safer, as of the most wind.
-    Smaller,
-}
-
-/// One setting of a profile.
-#[derive(Debug, Clone, Copy)]
-pub struct Parameter {
-    /// Its name in a document.
-    pub name: &'static str,
-    /// Its SI unit.
-    pub unit: &'static str,
-    /// The least.
-    pub min: f64,
-    /// The greatest.
-    pub max: f64,
-    /// Its value in Standard, and where a document does not state it.
-    pub standard: f64,
-    /// Which way is safer.
-    pub safer: Safer,
-    /// Its value at night in Standard, where that differs from the day's.
-    pub night: Option<f64>,
-    /// What it means.
-    pub description: &'static str,
-}
-
-/// Declares every setting once: a line here and a field of [`ProfileSettings`] are all that a new
-/// setting needs for documents to be read with it, checked and listed. The compiler names whichever
-/// of the two is missing.
-macro_rules! settings {
-    ($($field:ident: $unit:literal, $min:tt ..= $max:tt, $standard:tt, $safer:ident,
-       $description:literal $(, night $night:literal)?;)+) => {
-        /// Every setting.
-        pub const PARAMETERS: &[Parameter] = &[$(Parameter {
-            name: stringify!($field),
-            unit: $unit,
-            min: $min,
-            max: $max,
-            standard: $standard,
-            safer: Safer::$safer,
-            night: first([$($night)?]),
-            description: $description,
-        }),+];
+/// Declares the margins that may differ at night: a line here, a [`Parameter`] in
+/// [`crate::settings`] and a field of [`ProfileSettings`] are all that a new one needs for documents
+/// to be read with it, checked and listed. The compiler names whichever is missing.
+macro_rules! margins {
+    ($($field:ident: $number:ident;)+) => {
+        /// Every margin that may differ at night.
+        pub const PARAMETERS: &[Parameter] = &[$($number),+];
 
         /// The settings of Standard.
         pub const STANDARD: ProfileSettings = ProfileSettings {
-            $($field: $standard,)+
-            cable_margin: None,
-            channel_preference: CHANNEL_PREFERENCE_STANDARD,
-            turbulence_detour: TURBULENCE_STANDARD,
-            traffic_rules: true,
-            avoid_ship_channels: false,
-            avoid_schemes: false,
-            scheme_distance: SCHEME_DISTANCE_STANDARD,
+            $($field: $number.usual(),)+
+            cable_margin: CABLE_MARGIN.standard,
+            channel_preference: CHANNEL_PREFERENCE.usual(),
+            turbulence_detour: TURBULENCE_DETOUR.usual(),
+            traffic_rules: TRAFFIC_RULES_STANDARD,
+            avoid_ship_channels: AVOID_SHIP_CHANNELS_STANDARD,
+            avoid_schemes: AVOID_SCHEMES_STANDARD,
+            scheme_distance: SCHEME_DISTANCE.usual(),
         };
 
         /// What a profile document is made of.
         pub const DOCUMENT: DocumentType = DocumentType {
             title: "routing profile",
-            fields: &[NAME, CABLE_MARGIN, CHANNEL_PREFERENCE, TURBULENCE_DETOUR, TRAFFIC_RULES, AVOID_SHIP_CHANNELS,
-                AVOID_SCHEMES, SCHEME_DISTANCE, SOLVE_TIME_LIMIT, NIGHT_BEGINS, $(Field {
-                name: stringify!($field),
-                kind: Kind::Number { unit: $unit, min: $min, max: $max },
-                required: false,
-                default: Some(Literal::Number($standard)),
-                description: $description,
-            }),+],
+            fields: &[
+                NAME,
+                CABLE_MARGIN.field(),
+                CHANNEL_PREFERENCE.field(),
+                TURBULENCE_DETOUR.field(),
+                TRAFFIC_RULES,
+                AVOID_SHIP_CHANNELS,
+                AVOID_SCHEMES,
+                SCHEME_DISTANCE.field(),
+                SOLVE_TIME_LIMIT.field(),
+                NIGHT_BEGINS,
+                $($number.field()),+
+            ],
             tables: &[sets::MINIMUM, sets::CLOSE_QUARTERS, TableField {
                 name: NIGHT,
-                fields: &[$(Field {
-                    name: stringify!($field),
-                    kind: Kind::Number { unit: $unit, min: $min, max: $max },
-                    required: false,
-                    default: None,
-                    description: $description,
-                }),+],
+                fields: &[$($number.night_field()),+],
                 max: 1,
                 single: true,
                 description: "The settings that differ at night.",
@@ -123,9 +86,9 @@ macro_rules! settings {
                 avoid_schemes: day.avoid_schemes,
                 scheme_distance: day.scheme_distance,
                 $($field: {
-                    let stated = table.and_then(|t| t.number(stringify!($field)));
-                    let night = stated.or(first([$($night)?]));
-                    night.map_or(day.$field, |night| safest(Safer::$safer, day.$field, night))
+                    let stated = table.and_then(|t| t.number($number.name));
+                    let night = stated.or($number.night);
+                    night.map_or(day.$field, |night| safest($number.safer, day.$field, night))
                 }),+
             }
         }
@@ -133,20 +96,26 @@ macro_rules! settings {
         /// The settings of a document that was read; Standard's where it states none.
         fn stated(record: &Record) -> ProfileSettings {
             ProfileSettings {
-                $($field: record.number(stringify!($field)).unwrap_or($standard),)+
+                $($field: record.number($number.name).unwrap_or($number.usual()),)+
                 cable_margin: record.number(CABLE_MARGIN.name),
                 channel_preference: record
                     .number(CHANNEL_PREFERENCE.name)
-                    .unwrap_or(CHANNEL_PREFERENCE_STANDARD),
+                    .unwrap_or(CHANNEL_PREFERENCE.usual()),
                 turbulence_detour: record
                     .number(TURBULENCE_DETOUR.name)
-                    .unwrap_or(TURBULENCE_STANDARD),
-                traffic_rules: record.yes(TRAFFIC_RULES.name).unwrap_or(true),
-                avoid_ship_channels: record.yes(AVOID_SHIP_CHANNELS.name).unwrap_or(false),
-                avoid_schemes: record.yes(AVOID_SCHEMES.name).unwrap_or(false),
+                    .unwrap_or(TURBULENCE_DETOUR.usual()),
+                traffic_rules: record
+                    .yes(TRAFFIC_RULES.name)
+                    .unwrap_or(TRAFFIC_RULES_STANDARD),
+                avoid_ship_channels: record
+                    .yes(AVOID_SHIP_CHANNELS.name)
+                    .unwrap_or(AVOID_SHIP_CHANNELS_STANDARD),
+                avoid_schemes: record
+                    .yes(AVOID_SCHEMES.name)
+                    .unwrap_or(AVOID_SCHEMES_STANDARD),
                 scheme_distance: record
                     .number(SCHEME_DISTANCE.name)
-                    .unwrap_or(SCHEME_DISTANCE_STANDARD),
+                    .unwrap_or(SCHEME_DISTANCE.usual()),
             }
         }
     };
@@ -154,14 +123,6 @@ macro_rules! settings {
 
 /// The table of the settings that differ at night.
 const NIGHT: &str = "night";
-
-/// The value of a list of none or one.
-const fn first<const N: usize>(values: [f64; N]) -> Option<f64> {
-    match values.first_chunk::<1>() {
-        Some([value]) => Some(*value),
-        None => None,
-    }
-}
 
 /// The safer of two values.
 fn safest(safer: Safer, one: f64, other: f64) -> f64 {
@@ -178,57 +139,6 @@ const NAME: Field = Field {
     required: true,
     default: None,
     description: "What the crew calls the profile.",
-};
-
-/// The margin under a cable that charts no safe clearance (ADR-0020). Not among the settings of
-/// the macro: Standard has none, and the night keeps the day's.
-const CABLE_MARGIN: Field = Field {
-    name: "cable_margin",
-    kind: Kind::Number {
-        unit: "m",
-        min: 0.1,
-        max: 50.0,
-    },
-    required: false,
-    default: None,
-    description: "Pass under a cable that charts no safe clearance, keeping this far below its \
-                  charted one. Not stated: such a cable is in the way.",
-};
-
-/// How much longer a way may be to stay in a dredged channel (SPEC-0204), as a part of its
-/// length, in Standard.
-const CHANNEL_PREFERENCE_STANDARD: f64 = 1.0;
-
-/// A preference and no margin, so not among the settings of the macro: it has no floor, and the
-/// night keeps the day's.
-const CHANNEL_PREFERENCE: Field = Field {
-    name: "channel_preference",
-    kind: Kind::Number {
-        unit: "",
-        min: 0.0,
-        max: 1.0,
-    },
-    required: false,
-    default: Some(Literal::Number(CHANNEL_PREFERENCE_STANDARD)),
-    description: "How much longer a way may be to stay in a dredged channel, as a part of its \
-                  length: 0 for no preference.",
-};
-
-const TURBULENCE_STANDARD: f64 = 1.0;
-
-/// A preference and no margin, so not among the settings of the macro; the night keeps the day's.
-const TURBULENCE_DETOUR: Field = Field {
-    name: "turbulence_detour",
-    kind: Kind::Number {
-        unit: "",
-        min: 0.0,
-        max: 5.0,
-    },
-    required: false,
-    default: Some(Literal::Number(TURBULENCE_STANDARD)),
-    description: "How much longer a way may be to keep clear of charted overfalls, tide rips, \
-                  eddies and breakers, as a part of the length it would run through them: 0 to \
-                  say nothing of them.",
 };
 
 /// The words of `night_begins`, and what each is.
@@ -249,16 +159,20 @@ const NIGHT_BEGINS: Field = Field {
     description: "When the night begins and ends: at sunset, or at the end of a twilight.",
 };
 
+const TRAFFIC_RULES_STANDARD: bool = true;
+
 /// Whether the traffic rules are heeded (ADR-0042). Not among the settings of the macro: it is no
 /// number, and the night keeps the day's.
 const TRAFFIC_RULES: Field = Field {
     name: "traffic_rules",
     kind: Kind::Bool,
     required: false,
-    default: Some(Literal::Bool(true)),
+    default: Some(Literal::Bool(TRAFFIC_RULES_STANDARD)),
     description: "Heed traffic lanes, separation zones and lines. Off, routes and checks say \
                   nothing of them.",
 };
+
+const AVOID_SHIP_CHANNELS_STANDARD: bool = false;
 
 /// A choice of where to go and no margin, so not among the settings of the macro; the night keeps
 /// the day's, as for the next two.
@@ -266,72 +180,31 @@ const AVOID_SHIP_CHANNELS: Field = Field {
     name: "avoid_ship_channels",
     kind: Kind::Bool,
     required: false,
-    default: Some(Literal::Bool(false)),
+    default: Some(Literal::Bool(AVOID_SHIP_CHANNELS_STANDARD)),
     description: "Keep out of fairways where there is water enough outside them.",
 };
+
+const AVOID_SCHEMES_STANDARD: bool = false;
 
 const AVOID_SCHEMES: Field = Field {
     name: "avoid_schemes",
     kind: Kind::Bool,
     required: false,
-    default: Some(Literal::Bool(false)),
+    default: Some(Literal::Bool(AVOID_SCHEMES_STANDARD)),
     description: "Keep clear of traffic schemes where there is a way round.",
 };
 
-/// The distance from a scheme that is avoided, in Standard, in metres.
-const SCHEME_DISTANCE_STANDARD: f64 = 200.0;
-
-const SCHEME_DISTANCE: Field = Field {
-    name: "scheme_distance",
-    kind: Kind::Number {
-        unit: "m",
-        min: 1.0,
-        max: FURTHEST,
-    },
-    required: false,
-    default: Some(Literal::Number(SCHEME_DISTANCE_STANDARD)),
-    description: "How far to keep from a traffic scheme that is avoided.",
-};
-
-/// The longest a solve may take (ADR-0020). Not among the settings of the macro: it says nothing of
-/// the boat's safety, and is the same day and night.
-const SOLVE_TIME_LIMIT: Field = Field {
-    name: "solve_time_limit",
-    kind: Kind::Number {
-        unit: "s",
-        min: 1.0,
-        max: USUAL_SECONDS,
-    },
-    required: false,
-    default: Some(Literal::Number(USUAL_SECONDS)),
-    description: "The longest a route may be searched for.",
-};
-
-/// Standard's time limit, and the longest a profile may state (SPEC-0206): a backstop, long so
-/// that it does not get in the way.
-const USUAL_SECONDS: f64 = 600.0;
-
-/// The least, the greatest and the usual lane angle: 5°, 45° and 30°.
-const LEAST_ANGLE: f64 = 5_f64.to_radians();
-const MOST_ANGLE: f64 = std::f64::consts::FRAC_PI_4;
-const USUAL_ANGLE: f64 = std::f64::consts::FRAC_PI_6;
-
-settings! {
-    under_keel: "m", 0.1..=50.0, 0.5, Larger, "The clearance under the keel.";
-    overhead: "m", 0.1..=50.0, 1.0, Larger, "The clearance above the mast.";
-    land: "m", 1.0..=FURTHEST, 50.0, Larger, "The clearance from land and coastline.";
-    dangers: "m", 1.0..=FURTHEST, 50.0, Larger,
-        "The clearance from shoals, dangers and unsurveyed water.";
-    lit_marks: "m", 1.0..=FURTHEST, 20.0, Larger, "The clearance from marks with a light.";
-    unlit_marks: "m", 1.0..=FURTHEST, 30.0, Larger, "The clearance from marks without a light.",
-        night 50.0;
-    structures: "m", 1.0..=FURTHEST, 20.0, Larger, "The clearance from structures in the water.";
-    zone_margin: "m", 50.0..=500.0, 500.0, Larger,
-        "The margin of position of zones of confidence C, D and U.";
-    course_mark: "m", 1.0..=1852.0, 100.0, Larger,
-        "The least distance from a position of a race course that is rounded or passed between.";
-    lane_angle: "rad", LEAST_ANGLE..=MOST_ANGLE, USUAL_ANGLE, Smaller,
-        "How far off a traffic lane's direction, or off square to it, a course is not noted.";
+margins! {
+    under_keel: UNDER_KEEL;
+    overhead: OVERHEAD;
+    land: LAND;
+    dangers: DANGERS;
+    lit_marks: LIT_MARKS;
+    unlit_marks: UNLIT_MARKS;
+    structures: STRUCTURES;
+    zone_margin: ZONE_MARGIN;
+    course_mark: COURSE_MARK;
+    lane_angle: LANE_ANGLE;
 }
 
 /// Whether `value` is less safe than `than`.
@@ -339,6 +212,7 @@ fn less(safer: Safer, value: f64, than: f64) -> bool {
     match safer {
         Safer::Larger => value < than,
         Safer::Smaller => value > than,
+        Safer::Neither => false,
     }
 }
 
@@ -348,12 +222,12 @@ fn less_safe(day: &ProfileSettings, night: &ProfileSettings) -> Vec<String> {
     let standard_night = at_night(&STANDARD, None);
     let each = || PARAMETERS.iter().zip(values(day)).zip(values(night));
     let by_day = each()
-        .filter(|((p, day), _)| less(p.safer, *day, p.standard))
+        .filter(|((p, day), _)| less(p.safer, *day, p.usual()))
         .map(|((p, _), _)| p.name.to_owned());
     let by_night = each()
         .zip(values(&standard_night))
         .filter(|(((p, day), night), usual)| {
-            less(p.safer, *night, *usual) && !(night == day && less(p.safer, *day, p.standard))
+            less(p.safer, *night, *usual) && !(night == day && less(p.safer, *day, p.usual()))
         })
         .map(|(((p, _), _), _)| format!("{NIGHT}.{}", p.name));
     // Standard passes no cable on a clearance that is not a safe one.
@@ -414,7 +288,7 @@ pub fn standard() -> RoutingProfile {
         None,
         sets::STANDARD_MINIMUM,
         sets::STANDARD_CLOSE_QUARTERS,
-        USUAL_SECONDS,
+        SOLVE_TIME_LIMIT.usual(),
     )
 }
 
@@ -445,7 +319,7 @@ pub fn read(id: &str, text: &str) -> Result<RoutingProfile, Vec<String>> {
         sets::close_quarters(document.table(sets::CLOSE_QUARTERS.name).first()),
         fields
             .number(SOLVE_TIME_LIMIT.name)
-            .unwrap_or(USUAL_SECONDS),
+            .unwrap_or(SOLVE_TIME_LIMIT.usual()),
     );
     let twilight = TWILIGHTS
         .iter()
