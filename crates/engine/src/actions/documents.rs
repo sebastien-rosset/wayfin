@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use config::document::DocumentType;
+use config::reference::Doc;
 use config::{Kind as Holds, Literal};
 use engine_api::{Change, Priority};
 use navcore::actions::{Action, Rule, SubjectKind, default_on, default_rules};
@@ -92,49 +93,42 @@ const fn list(pattern: &'static str, check: fn(&str) -> bool) -> Holds {
 pub const DOCUMENT: DocumentType = DocumentType {
     title: "action",
     fields: &[
-        field("name", text("^.{1,64}$", label), "What the crew calls it."),
+        field("name", text("^.{1,64}$", label), "What the crew calls it.", Doc::new("rule", "Shown for the rule; it changes nothing the rule does.").absent("the name of the file")),
         or(
             Literal::Bool(true),
-            field("enabled", Holds::Bool, "Whether it runs."),
+            field("enabled", Holds::Bool, "Whether it runs.", Doc::new("rule", "A rule that is off takes no alert. It also replaces the built-in rule with the same file name.")),
         ),
         field(
             "priorities",
             list("^(emergency|alarm|warning|caution)$", priority),
-            "The priorities it takes; all when absent.",
-        ),
+            "The priorities it takes; all when absent.", Doc::new("alerts taken", "Limits the rule to alerts of these priorities.").absent("alerts of every priority").related(&["kinds", "subjects"])),
         field(
             "kinds",
             list("^[a-z0-9._-]+$", kind),
-            "The kinds it takes, or their start up to a dot; all when absent.",
-        ),
+            "The kinds it takes, or their start up to a dot; all when absent.", Doc::new("alerts taken", "Limits the rule to these kinds of alert; a name that ends in a dot takes every kind that starts with it.").absent("every kind of alert").related(&["priorities", "subjects"])),
         field(
             "subjects",
             list("^(own-vessel|source|target|instance|output)$", subject),
-            "What the alerts it takes are about; all when absent.",
-        ),
+            "What the alerts it takes are about; all when absent.", Doc::new("alerts taken", "Limits the rule to alerts about these things.").absent("alerts about anything").related(&["priorities", "kinds"])),
         field(
             "on",
             list(
-                "^(raised|updated|silenced|silence ended|escalated|acknowledged|unknown|ended|returned|removed)$",
+                "^(raised|updated|silenced|silence ended|escalated|acknowledged|unknown|ended|returned|worsened|removed)$",
                 change,
             ),
-            "The transitions it runs on; raised, returned, escalated and silence ended when absent.",
-        ),
+            "The transitions it runs on; raised, returned, escalated, worsened and silence ended when absent.", Doc::new("alerts taken", "Which changes of an alert run the rule.").absent("raised, returned, escalated, worsened and silence ended").related(&["repeat"])),
         required(
             "action",
             Holds::Choice(&["sound", "command"]),
-            "What it does.",
-        ),
+            "What it does.", Doc::new("what it does", "Sound plays the tone of the alert's priority; command runs a program.").related(&["command"])),
         field(
             "command",
             list("^[^\\u0000]*$", word),
-            "command: the program and its arguments.",
-        ),
+            "command: the program and its arguments.", Doc::new("what it does", "The program to run and its arguments. It is needed for the command action and refused for sound.").absent("nothing is run, which is right for sound").related(&["action"])),
         field(
             "repeat",
             Holds::Integer { min: 2, max: 3600 },
-            "Seconds between runs while the alert asks for attention; once when absent.",
-        ),
+            "Seconds between runs while the alert asks for attention; once when absent.", Doc::new("what it does", "Runs the action again at this interval while the alert asks for attention. Shorter repeats more often.").absent("it runs once").related(&["on"])),
     ],
     tables: &[],
 };

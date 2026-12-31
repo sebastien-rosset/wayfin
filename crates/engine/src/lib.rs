@@ -39,6 +39,7 @@ mod limits;
 mod local_time;
 mod magnetic;
 mod recording;
+mod reference;
 mod replay;
 mod routing_profiles;
 mod signal_k;
@@ -120,6 +121,11 @@ pub fn values(data: &Path) -> impl engine_api::KeptValues + std::fmt::Debug + us
 /// nothing, and works beside an engine that writes it.
 pub fn alert_history(data: &Path) -> impl engine_api::AlertHistory + std::fmt::Debug + use<> {
     alert_log::History::new(data)
+}
+
+/// The reference of every setting and document field (SPEC-0250). It needs no data directory.
+pub fn reference() -> impl engine_api::ReferenceRead + std::fmt::Debug {
+    reference::Reference
 }
 
 /// The magnetic variation at any place and date (SPEC-0148), from the model of a data directory. It

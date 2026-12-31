@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use crate::local_time::{self, Display};
 
+use config::Definition;
 use config::{DefinitionError, Layer, Registry, Settings, Value};
 use navcore::alerts::Times;
 use navcore::collision::Limits;
@@ -14,15 +15,19 @@ use navcore::settings::{
     DISPLAY_TIME_OFFSET, DISPLAY_TIME_ZONE,
 };
 
+/// Every definition of the app, as declared.
+pub(crate) fn definitions() -> Vec<Definition> {
+    navcore::settings::DEFINITIONS
+        .iter()
+        .chain(crate::signal_k::DEFINITIONS)
+        .chain(crate::watches::DEFINITIONS)
+        .copied()
+        .collect()
+}
+
 /// Every definition of the app.
 pub fn registry() -> Result<Registry, DefinitionError> {
-    Registry::new(
-        navcore::settings::DEFINITIONS
-            .iter()
-            .chain(crate::signal_k::DEFINITIONS)
-            .chain(crate::watches::DEFINITIONS)
-            .copied(),
-    )
+    Registry::new(definitions())
 }
 
 #[cfg(test)]

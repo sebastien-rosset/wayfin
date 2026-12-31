@@ -69,6 +69,7 @@ dependencies = [
 name = "engine-api"
 version = "0.0.0"
 dependencies = [
+ "config",
  "geodesy",
 ]
 

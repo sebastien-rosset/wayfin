@@ -1,6 +1,7 @@
 //! The headless engine as a command-line tool: the connections saved in the data directory, and their
 //! live values printed (SPEC-0051, SPEC-0077). A client of the engine like any other (SPEC-0086).
 
+mod describe;
 mod forecast;
 mod library;
 mod report;
@@ -42,6 +43,7 @@ commands: waypoints | routes | tracks | import FILE | delete ID
           [--model gfs|ifs|aifs|arome|hrrr]
           replay FILE [--speed N]  (a recorded log beside the boat; nothing is saved, and only
           watches are sent to, marked as replayed, when the boat sends to them)
+          describe [KIND [NAME]] | describe find WORD
 with no command, the engine runs and prints the live values
 with --interactive, it also reads commands about alerts, the anchor watch and the course from the input";
 
@@ -53,6 +55,13 @@ fn main() -> ExitCode {
         Ok(arguments) => arguments,
         Err(error) => return fail(&error),
     };
+    // Needs no data directory, so it works where there is none.
+    if let Run::Command(Command::Describe(asked)) = &run {
+        return match describe::run(asked) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => fail(&error),
+        };
+    }
     let data = match given.map_or_else(users_directory, Ok) {
         Ok(data) => data,
         Err(error) => return fail(&error),

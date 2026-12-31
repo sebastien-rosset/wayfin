@@ -12,6 +12,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use config::reference::Doc;
 use config::{Applies, Definition, Kind, Literal, Settings, Value};
 use engine_api::{Event, Freshness, Key, Quality, Reading, StatementOrigin, Value as Said, View};
 use ingest::watch::{self, Received, Record, in_steps};
@@ -31,6 +32,12 @@ pub const DEFINITIONS: &[Definition] = &[
         default: Some(Literal::Bool(false)),
         applies: Applies::AfterRestart,
         description: "Whether the crew's watches may report to this computer over Bluetooth.",
+        doc: Doc::new(
+            "watches",
+            "On, the computer offers a Bluetooth service that watches write their records to; they \
+             are kept in watch-sessions/ of the data directory and change nothing else.",
+        )
+        .related(&["watch.send"]),
     },
     Definition {
         key: SEND,
@@ -38,6 +45,12 @@ pub const DEFINITIONS: &[Definition] = &[
         default: Some(Literal::Bool(false)),
         applies: Applies::AfterRestart,
         description: "Whether the boat's values are sent over Bluetooth to any watch near it.",
+        doc: Doc::new(
+            "watches",
+            "On, the wind, speed, heading, depth and active course values are sent over Bluetooth \
+             about once a second. Any watch near the boat can read them.",
+        )
+        .related(&["watch.receive"]),
     },
 ];
 

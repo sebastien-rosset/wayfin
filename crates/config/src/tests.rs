@@ -11,6 +11,7 @@ fn definition(key: &'static str, kind: Kind, default: Option<Literal>) -> Defini
         default,
         applies: Applies::AtOnce,
         description: "A \"test\".",
+        doc: reference::Doc::new("tests", "A test."),
     }
 }
 

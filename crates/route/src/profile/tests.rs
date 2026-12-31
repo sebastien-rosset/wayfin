@@ -20,6 +20,7 @@ fn value(settings: &ProfileSettings, name: &str) -> f64 {
 }
 
 // Criterion 1.
+// SPEC-0250, criterion 8: one declaration, read by the document, the profile and the check.
 #[test]
 fn every_setting_is_declared_with_limits_that_hold_its_standard_value() {
     let names: Vec<&str> = PARAMETERS.iter().map(|p| p.name).collect();

@@ -1,5 +1,6 @@
 //! The settings that the store and the targets use (SPEC-0076).
 
+use config::reference::{Doc, Safer};
 use config::{Applies, Definition, Kind, Literal};
 
 use engine_api::DistressBeacon;
@@ -85,6 +86,7 @@ pub const DEFINITIONS: &[Definition] = &[
         default: Some(Literal::Number(926.0)),
         applies: Applies::AtOnce,
         description: "A vessel that will pass closer than this is an alarm.",
+        doc: Doc::new("alarms", "Raises the collision alarm when another vessel's closest point of approach is under this distance within alarm.tcpa. Larger warns of wider passes, and more often.").safer(Safer::Larger).related(&["alarm.tcpa", "alarm.guard_radius"]),
     },
     Definition {
         key: ALARM_ESCALATION,
@@ -96,6 +98,7 @@ pub const DEFINITIONS: &[Definition] = &[
         default: Some(Literal::Number(300.0)),
         applies: Applies::AtOnce,
         description: "A warning that nobody acknowledges for this long is an alarm.",
+        doc: Doc::new("alarms", "A warning of the engine itself that stays unacknowledged this long becomes an alarm; warnings from devices, and those about actions, keep their priority. Longer leaves more time before it sounds as one.").safer(Safer::Smaller).related(&["alarm.silence"]),
     },
     Definition {
         key: ALARM_GUARD_RADIUS,
@@ -107,6 +110,7 @@ pub const DEFINITIONS: &[Definition] = &[
         default: None,
         applies: Applies::AtOnce,
         description: "A target closer than this is a warning. With no value there is no guard zone.",
+        doc: Doc::new("alarms", "Raises a warning for any target inside this distance, whatever its course. Larger guards a wider circle.").absent("there is no guard zone").safer(Safer::Larger).related(&["alarm.cpa"]),
     },
     Definition {
         key: ALARM_LOST_RANGE,
@@ -118,6 +122,7 @@ pub const DEFINITIONS: &[Definition] = &[
         default: Some(Literal::Number(3704.0)),
         applies: Applies::AtOnce,
         description: "A vessel under way closer than this is missed when it is no longer heard.",
+        doc: Doc::new("alarms", "A vessel under way that was closer than this and stops being heard is reported as lost. Larger reports vessels further off.").safer(Safer::Larger).related(&["alarm.cpa"]),
     },
     Definition {
         key: ALARM_SILENCE,
@@ -129,6 +134,7 @@ pub const DEFINITIONS: &[Definition] = &[
         default: Some(Literal::Number(30.0)),
         applies: Applies::AtOnce,
         description: "How long a silenced alert stays quiet.",
+        doc: Doc::new("alarms", "Silencing an alert keeps it quiet this long, after which it sounds again if it still holds. Longer keeps it quiet longer.").safer(Safer::Smaller).related(&["alarm.escalation"]),
     },
     Definition {
         key: ALARM_TCPA,
@@ -140,6 +146,7 @@ pub const DEFINITIONS: &[Definition] = &[
         default: Some(Literal::Number(900.0)),
         applies: Applies::AtOnce,
         description: "How far ahead a close pass is an alarm.",
+        doc: Doc::new("alarms", "Only a closest point of approach reached within this time raises the collision alarm. Larger warns earlier, and of vessels further off.").safer(Safer::Larger).related(&["alarm.cpa"]),
     },
     Definition {
         key: DESIGN_AIR_HEIGHT,
@@ -151,6 +158,7 @@ pub const DEFINITIONS: &[Definition] = &[
         default: None,
         applies: Applies::AtOnce,
         description: "The boat's height above the water.",
+        doc: Doc::new("boat", "The height of the mast and what is on it above the water. A route check or search that names no boat uses it for bridges and cables, and needs design.draft and design.beam too.").absent("a route check or search that names no boat cannot run").related(&["design.draft", "design.beam"]),
     },
     Definition {
         key: DESIGN_BEAM,
@@ -162,6 +170,7 @@ pub const DEFINITIONS: &[Definition] = &[
         default: None,
         applies: Applies::AtOnce,
         description: "The boat's width.",
+        doc: Doc::new("boat", "The width of the boat. A route check or search that names no boat keeps half of it, plus the clearance, from dangers.").absent("a route check or search that names no boat cannot run").related(&["design.draft", "design.length"]),
     },
     Definition {
         key: DESIGN_DRAFT,
@@ -173,6 +182,7 @@ pub const DEFINITIONS: &[Definition] = &[
         default: None,
         applies: Applies::AtOnce,
         description: "The boat's draft.",
+        doc: Doc::new("boat", "How deep the boat reaches below the water. A route check or search that names no boat adds the under-keel clearance to it.").absent("a route check or search that names no boat cannot run").related(&["design.beam"]),
     },
     Definition {
         key: DESIGN_LENGTH,
@@ -184,6 +194,7 @@ pub const DEFINITIONS: &[Definition] = &[
         default: None,
         applies: Applies::AtOnce,
         description: "The boat's length overall.",
+        doc: Doc::new("boat", "The length of the boat overall. Nothing computes with it yet.").absent("the length is unknown"),
     },
     Definition {
         key: DISPLAY_TIME_OFFSET,
@@ -194,6 +205,7 @@ pub const DEFINITIONS: &[Definition] = &[
         default: Some(Literal::Integer(0)),
         applies: Applies::AtOnce,
         description: "Minutes ahead of UTC of the fixed time zone.",
+        doc: Doc::new("display", "How many minutes ahead of UTC the clock of screens is when display.time_zone is fixed; negative is behind. It has no effect with another choice.").related(&["display.time_zone"]),
     },
     Definition {
         key: DISPLAY_TIME_ZONE,
@@ -201,6 +213,7 @@ pub const DEFINITIONS: &[Definition] = &[
         default: Some(Literal::Text("computer")),
         applies: Applies::AtOnce,
         description: "Which time zone screens show times in.",
+        doc: Doc::new("display", "Which zone times are shown in: that of the computer, UTC, that where the course arrives, that where the boat is, or a fixed offset. It changes no stored time.").related(&["display.time_offset"]),
     },
     Definition {
         key: ARRIVAL_RADIUS,
@@ -214,6 +227,7 @@ pub const DEFINITIONS: &[Definition] = &[
         )),
         applies: Applies::AfterRestart,
         description: "How near a point of the course counts as arrived, where its leg says nothing.",
+        doc: Doc::new("navigation", "The course moves on to the next point within this distance of one, unless its leg sets another, and also when the boat passes the end of the leg. Larger moves on earlier."),
     },
     Definition {
         key: GNSS_FROM_BOW,
@@ -225,6 +239,7 @@ pub const DEFINITIONS: &[Definition] = &[
         default: None,
         applies: Applies::AtOnce,
         description: "How far the GNSS antenna is behind the bow. An anchor watch puts the anchor that far ahead.",
+        doc: Doc::new("boat", "Where the position is measured, as the distance from the bow. When an anchor watch is set, the anchor is put this far ahead of the position.").absent("the anchor is put at the measured position"),
     },
     Definition {
         key: TRACK_INTERVAL,
@@ -232,6 +247,7 @@ pub const DEFINITIONS: &[Definition] = &[
         default: Some(Literal::Integer(DEFAULT_TRACK_INTERVAL)),
         applies: Applies::AfterRestart,
         description: "Seconds between the points of the current track.",
+        doc: Doc::new("recording", "The time between recorded points of the current track. Longer makes a smaller and coarser track."),
     },
     Definition {
         key: VALUES_LIMIT,
@@ -242,13 +258,15 @@ pub const DEFINITIONS: &[Definition] = &[
         default: Some(Literal::Integer(DEFAULT_VALUES_LIMIT)),
         applies: Applies::AfterRestart,
         description: "The most bytes the kept values take; the oldest go first.",
+        doc: Doc::new("recording", "The disk space that kept values may use; when it is full the oldest are dropped. Larger keeps a longer history."),
     },
     Definition {
         key: VARIATION_SOURCE,
         kind: Kind::Choice(&["model", "instruments"]),
         default: Some(Literal::Text("model")),
         applies: Applies::AfterRestart,
-        description: "Whether the magnetic variation of the built-in model or of an instrument is used when there are both.",
+        description: "Which magnetic variation is used when the model and an instrument both give one.",
+        doc: Doc::new("navigation", "Decides which magnetic variation is used when the built-in model and an instrument both give one."),
     },
     Definition {
         key: OWN_MMSI,
@@ -259,6 +277,7 @@ pub const DEFINITIONS: &[Definition] = &[
         default: None,
         applies: Applies::AtOnce,
         description: "The MMSI of the own vessel. Without it, what the transponder says is used.",
+        doc: Doc::new("boat", "Identifies the own vessel among AIS targets, so it is not treated as another one.").absent("what the AIS transponder reports is used"),
     },
 ];
 

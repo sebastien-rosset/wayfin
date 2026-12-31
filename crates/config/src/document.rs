@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::reference::Doc;
 use crate::{FILE_VERSION, Kind, Literal, Value, quoted};
 
 /// One field of a document or of a table in it.
@@ -16,8 +17,10 @@ pub struct Field {
     pub required: bool,
     /// What it is when it is not there.
     pub default: Option<Literal>,
-    /// What it means.
+    /// What it means, in one line.
     pub description: &'static str,
+    /// The rest of its reference.
+    pub doc: Doc,
 }
 
 /// A list of tables of a document (`[[name]]`).
@@ -277,6 +280,7 @@ fn property(field: &Field) -> String {
         parts.push(format!("\"default\": {}", default.json()));
     }
     parts.push(format!("\"description\": {}", quoted(field.description)));
+    parts.extend(field.doc.schema());
     format!("{}: {{{}}}", quoted(field.name), parts.join(", "))
 }
 

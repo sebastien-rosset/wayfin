@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use config::Kind as Holds;
 use config::document::DocumentType;
+use config::reference::{Doc, Safer};
 use geodesy::Position;
 use navcore::anchor::{MAX_RADIUS, MIN_RADIUS, Watch};
 
@@ -26,19 +27,16 @@ pub const DOCUMENT: DocumentType = DocumentType {
         required(
             "latitude",
             number("deg", -90.0, 90.0),
-            "Of the anchor, north positive.",
-        ),
+            "Of the anchor, north positive.", Doc::new("anchor watch", "Where the anchor is, in degrees north of the equator. With longitude and radius it sets the circle the boat must stay in.").related(&["longitude", "radius"])),
         required(
             "longitude",
             number("deg", -180.0, 180.0),
-            "Of the anchor, east positive.",
-        ),
+            "Of the anchor, east positive.", Doc::new("anchor watch", "Where the anchor is, in degrees east of Greenwich.").related(&["latitude", "radius"])),
         required(
             "radius",
             number("m", MIN_RADIUS, MAX_RADIUS),
-            "How far from the anchor the boat may be.",
-        ),
-        field("by", text("^.{1,64}$", label), "Who set it."),
+            "How far from the anchor the boat may be.", Doc::new("anchor watch", "The anchor alarm sounds when the boat is further from the anchor than this. Larger allows more swing and is later to warn of dragging.").safer(Safer::Smaller).related(&["latitude", "longitude"])),
+        field("by", text("^.{1,64}$", label), "Who set it.", Doc::new("anchor watch", "The name of the person or program that set the watch. It is only shown.").absent("shown as unknown")),
     ],
     tables: &[],
 };
