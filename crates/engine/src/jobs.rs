@@ -527,7 +527,7 @@ impl Files<'_> {
     }
 }
 
-impl Files {
+impl Files<'_> {
     /// Fetches the tide stations of an area (SPEC-0271).
     fn tides(
         &self,
