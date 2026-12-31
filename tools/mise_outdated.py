@@ -46,7 +46,11 @@ def main() -> int:
     write = sys.argv[1:] == ["--write"]
     for name, tool in sorted(outdated().items()):
         path = pathlib.Path(tool["source"]["path"])
-        if not tool.get("bump") or not re.fullmatch(r"mise(\.\w+)?\.toml", path.name):
+        if not re.fullmatch(r"mise(\.\w+)?\.toml", path.name):
+            continue
+        # What was looked at, so a run that finds nothing can be checked.
+        print(f"checked {name} {tool['requested']}: latest {tool.get('latest')}", file=sys.stderr)
+        if not tool.get("bump"):
             continue
         print(f"{name}: {tool['requested']} -> {tool['bump']} ({path.name})")
         if write:
