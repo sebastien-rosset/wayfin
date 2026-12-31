@@ -46,7 +46,7 @@ All bearings are true. The closing speed is left out when the speed or course ov
    course that was active while a log played is not sent until the skipper touches it, and the caution
    stays until then.
 8. **Given** a sentence that could not be handed to the connection or written, **then** the caution is
-   raised, and it ends only after 11 s without a failure.
+   raised, and it ends only after 11 s without a failure. Criterion 13 is the exception.
 9. **Given** a connection that is not a TCP client, a serial port, or (SPEC-0157) a UDP connection with a
    destination or a TCP server, carrying NMEA 0183, **then** it cannot be chosen.
 12. **Given** the chosen connection is removed, or opened anew, **then** nothing is sent, also not to a
@@ -54,6 +54,9 @@ All bearings are true. The closing speed is left out when the speed or course ov
 10. **Given** a chosen connection, **then** a course received on it is not taken (SPEC-0069).
 11. **Given** a waypoint name with characters a sentence cannot hold, or longer than 6, **then** the sentence
     is still sent, with the name cleaned and cut.
+13. **Given** a chosen connection that is being opened for the first time (it has neither connected nor
+    failed; a TCP server is open once it listens), **then** a sentence that is due within 1 s of the start of the open is left out and raises no
+    caution. One due later, or after the open failed, is as in criterion 8.
 
 ## Decisions
 
@@ -94,6 +97,7 @@ None of `goals/budgets.toml` applies.
 | --- | --- |
 | 1 to 12 | `engine::inputs::course_output::tests` |
 | 7 to 9 | also `engine::inputs::connections_tests` |
+| 13 | `engine::inputs::connections_tests::tests` |
 
 ## Out of scope
 
