@@ -5,4 +5,5 @@
 
 pub mod chunk;
 pub mod grid;
+pub mod harmonic;
 pub mod sample;
