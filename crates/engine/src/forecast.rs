@@ -11,6 +11,7 @@ use envstore::grid::Grid;
 use envstore::sample::Component;
 use ingest::grib::{self, Quantity, Statistic};
 
+mod dwd;
 pub(crate) mod ecmwf;
 mod hrrr;
 mod meteofrance;

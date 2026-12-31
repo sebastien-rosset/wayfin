@@ -1,5 +1,7 @@
 //! SPEC-0219. The files are in `tests/grib2/` (see its `README.md`).
 
+/// SPEC-0225: unstructured grids.
+mod cells;
 /// Criteria 8 and 9: files that are refused, and bytes that must not panic.
 mod hostile;
 /// SPEC-0224: Lambert conformal grids.
