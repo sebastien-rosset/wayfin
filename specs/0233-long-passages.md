@@ -60,7 +60,7 @@ route, so that I do not have to cut the passage into legs myself.
 
 `resident_mb_max` of `goals/budgets.toml`. The passage of criterion 9 peaks at 448 MB on a
 4-core x86-64 cloud machine, measured by hand; one index of a like passage takes 2.5 GB (#864).
-It takes 604 s there, past Standard's solve time limit: #1047.
+It takes under 200 s there, within Standard's solve time limit (#1047).
 
 ## Tests
 
@@ -72,7 +72,6 @@ It takes 604 s there, past Standard's solve time limit: #1047.
 ## Out of scope
 
 - Olympia, whose South Sound cells the NOAA snapshot does not hold: #1046.
-- The solve time of a long passage: #1047.
 - Race course legs wider than 3°, and tuning and measuring wide passages: #1125.
 - Moves under wind and waves, and passages wider than 10°: #803.
 - Sharing chart data with display, and measuring with 2,000 cells: #1034.
