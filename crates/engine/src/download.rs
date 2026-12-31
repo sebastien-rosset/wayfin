@@ -28,6 +28,18 @@ pub(crate) enum Failed {
     Unreached(String),
     /// The answer cannot be used.
     Unusable(String),
+    /// The caller stopped before it was asked.
+    Stopped,
+}
+
+impl Failed {
+    /// Whether asking again may give another answer (SPEC-0254).
+    pub(crate) fn may_pass(&self) -> bool {
+        matches!(
+            self,
+            Self::Status(429 | 500 | 502 | 503 | 504) | Self::CutOff(_) | Self::Unreached(_)
+        )
+    }
 }
 
 impl std::fmt::Display for Failed {
@@ -37,6 +49,7 @@ impl std::fmt::Display for Failed {
             Self::TooLarge => write!(f, "the answer is too large"),
             Self::CutOff(why) => write!(f, "the answer was cut off: {why}"),
             Self::Unreached(why) | Self::Unusable(why) => why.fmt(f),
+            Self::Stopped => write!(f, "stopped"),
         }
     }
 }

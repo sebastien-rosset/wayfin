@@ -501,7 +501,8 @@ fn a_failure_that_cannot_pass_is_asked_once() {
 #[test]
 fn a_stop_is_heard_between_requests() {
     // Between the index and the first field of an hour, then before an index is asked again.
-    let servers: [fn(&str, Option<(usize, usize)>) -> Answer; 2] = [published, |path, range| {
+    type Server = fn(&str, Option<(usize, usize)>) -> Answer;
+    let servers: [Server; 2] = [published, |path, range| {
         match path.contains("/20261230/12z/") {
             true => Answer::Body(503, Vec::new()),
             false => published(path, range),

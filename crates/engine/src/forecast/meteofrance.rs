@@ -5,7 +5,8 @@ use std::collections::HashMap;
 use engine_api::utc_text;
 use ingest::grib::{self, Quantity};
 
-use crate::download::{self, Failed};
+use super::line::Line;
+use crate::download::Failed;
 
 #[cfg(test)]
 mod tests;
@@ -58,7 +59,7 @@ impl Packages {
     /// The GRIB2 messages wanted of one forecast hour, and the bytes received.
     pub(super) fn answer(
         &mut self,
-        agent: &ureq::Agent,
+        line: &mut Line<'_>,
         address: &str,
         run: i64,
         hour: u32,
@@ -89,13 +90,13 @@ impl Packages {
                 .collect();
             match found {
                 Some(found) => break found,
-                None => received += package.step(agent, &file)?,
+                None => received += package.step(line, &file)?,
             }
         };
         let mut grib = Vec::new();
         for (offset, length) in found {
             // The package is there: a field that is not is a failure, not another run.
-            let field = download::get_range(agent, &file, offset, length).map_err(there)?;
+            let field = line.get_range(&file, offset, length).map_err(there)?;
             received += length;
             grib.extend(field);
         }
@@ -105,13 +106,14 @@ impl Packages {
 
 impl Package {
     /// Reads the start of the next message; the bytes received.
-    fn step(&mut self, agent: &ureq::Agent, file: &str) -> Result<u64, Failed> {
+    fn step(&mut self, line: &mut Line<'_>, file: &str) -> Result<u64, Failed> {
         let lacks = || Failed::Unusable("the package lacks a quantity asked for".to_owned());
         if self.messages == MOST_MESSAGES {
             return Err(Failed::TooLarge);
         }
-        let start =
-            download::get_start(agent, file, self.next, START).map_err(|why| match why {
+        let start = line
+            .get_start(file, self.next, START)
+            .map_err(|why| match why {
                 // Past the end of the file.
                 Failed::Status(416) => lacks(),
                 // The first request says whether the run is there.

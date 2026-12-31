@@ -9,6 +9,7 @@ use engine_api::{
 };
 use ingest::grib::{self, Quantity};
 
+use super::line::{Line, pause};
 use super::{Forecasts, dwd, ecmwf, hrrr, meteofrance};
 use crate::download;
 
@@ -92,14 +93,15 @@ pub(super) fn download(
     let each = (request.hours / request.step) as usize + 1;
     let mut session = Session {
         source,
-        agent: download::agent(source.https_only),
+        line: Line::new(
+            download::agent(source.https_only),
+            source.pause,
+            products.len() * each,
+            progress,
+        ),
         model: request.model,
         area: request.area,
         asked: false,
-        done: 0,
-        total: products.len() * each,
-        progress,
-        stopped: false,
         packages: meteofrance::Packages::default(),
         positions: dwd::Positions::default(),
     };
@@ -112,19 +114,19 @@ pub(super) fn download(
             bytes: 0,
             failed: None,
         };
-        if !session.stopped {
+        if !session.line.stopped {
             session.product(forecasts, request, &mut got)?;
             // A model that failed is done with.
             let end = (report.len() + 1) * each;
-            if got.failed.is_some() && session.done < end {
-                session.told(end - session.done);
+            if got.failed.is_some() && session.line.done < end {
+                session.line.told(end - session.line.done);
             }
         }
         report.push(got);
     }
     Ok(Downloaded {
         products: report,
-        stopped: session.stopped,
+        stopped: session.line.stopped,
     })
 }
 
@@ -211,15 +213,11 @@ fn times(model: ForecastModel, hours: u32, step: u32) -> Option<&'static str> {
 /// One download as it goes.
 struct Session<'a> {
     source: &'a Source,
-    agent: ureq::Agent,
+    line: Line<'a>,
     model: ForecastModel,
     area: Area,
     /// Whether anything has been asked, so that the next request waits.
     asked: bool,
-    done: usize,
-    total: usize,
-    progress: &'a mut dyn FnMut(usize, usize) -> bool,
-    stopped: bool,
     packages: meteofrance::Packages,
     positions: dwd::Positions,
 }
@@ -256,8 +254,8 @@ impl Session<'_> {
             .filter(|run| long.is_none_or(|apart| run.rem_euclid(apart) == 0));
         for (tried, run) in runs.take(RUNS).enumerate() {
             if tried > 0 {
-                self.told(0);
-                if self.stopped {
+                self.line.told(0);
+                if self.line.stopped {
                     return Ok(());
                 }
             }
@@ -266,6 +264,7 @@ impl Session<'_> {
                     found = Some((run, answered));
                     break;
                 }
+                Err(download::Failed::Stopped) => return Ok(()),
                 // What NOMADS answers for a file it does not have.
                 Err(download::Failed::Status(code @ (403 | 404))) => status = code,
                 Err(why) => {
@@ -285,13 +284,16 @@ impl Session<'_> {
             got.failed = Some((last, why));
             return Ok(());
         }
-        self.told(1);
+        self.line.told(1);
         for hour in (0..last).step_by(request.step as usize) {
-            if self.stopped {
+            if self.line.stopped {
                 return Ok(());
             }
-            let answer = self
-                .answer(got.product, run, hour)
+            let answer = match self.answer(got.product, run, hour) {
+                Err(download::Failed::Stopped) => return Ok(()),
+                answer => answer,
+            };
+            let answer = answer
                 .map_err(|why| why.to_string())
                 .inspect(|(_, received)| got.bytes += received)
                 .and_then(|(bytes, _)| {
@@ -306,7 +308,7 @@ impl Session<'_> {
                 return Ok(());
             }
             got.hours.push(hour);
-            self.told(1);
+            self.line.told(1);
         }
         // All the hours before it are in, so it is kept even when the caller has just said stop.
         match keep(forecasts, &held, self.cut())? {
@@ -316,15 +318,6 @@ impl Session<'_> {
         Ok(())
     }
 
-    /// Tells the caller how far it is, and hears whether to go on.
-    fn told(&mut self, answered: usize) {
-        self.done += answered;
-        // The last answer leaves nothing to stop.
-        if !(self.progress)(self.done, self.total) && self.done < self.total {
-            self.stopped = true;
-        }
-    }
-
     /// The answer for one forecast hour, and the bytes received for it.
     fn answer(
         &mut self,
@@ -332,17 +325,18 @@ impl Session<'_> {
         run: i64,
         hour: u32,
     ) -> Result<(Vec<u8>, u64), download::Failed> {
+        self.line.answer_begins();
         if self.model == ForecastModel::Arome {
             let address = &self.source.meteofrance;
-            return self.packages.answer(&self.agent, address, run, hour);
+            return self.packages.answer(&mut self.line, address, run, hour);
         }
         if self.model == ForecastModel::IconEu {
             let address = &self.source.dwd;
-            return self.positions.answer(&self.agent, address, run, hour);
+            return self.positions.answer(&mut self.line, address, run, hour);
         }
         if !matches!(self.model, ForecastModel::Gfs | ForecastModel::Hrrr) {
             let address = &self.source.ecmwf;
-            return ecmwf::answer(&self.agent, address, self.model, product, run, hour);
+            return ecmwf::answer(&mut self.line, address, self.model, product, run, hour);
         }
         if self.asked {
             pause(self.source.pause);
@@ -353,7 +347,7 @@ impl Session<'_> {
             _ => query(product, run, hour, self.area),
         };
         let address = format!("{}/{query}", self.source.address);
-        let bytes = download::get(&self.agent, &address, MOST_BYTES)?;
+        let bytes = self.line.get(&address, MOST_BYTES)?;
         let received = bytes.len() as u64;
         Ok((bytes, received))
     }
@@ -363,12 +357,6 @@ impl Session<'_> {
     fn cut(&self) -> Option<Area> {
         (self.model != ForecastModel::Gfs).then_some(self.area)
     }
-}
-
-// The requests are spaced out, as the server asks of its clients.
-#[allow(clippy::disallowed_methods)]
-fn pause(length: Duration) {
-    std::thread::sleep(length);
 }
 
 /// The program of the filter and what it is asked.

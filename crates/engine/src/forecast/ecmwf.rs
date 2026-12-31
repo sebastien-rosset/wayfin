@@ -3,7 +3,8 @@
 use engine_api::{ForecastModel, Product, utc_text};
 use ingest::grib::Quantity;
 
-use crate::download::{self, Failed};
+use super::line::Line;
+use crate::download::Failed;
 
 /// The largest index and the largest field taken: a global field at 0.25° is under 1 MB.
 const MOST_INDEX: u64 = 1024 * 1024;
@@ -39,7 +40,7 @@ pub(super) fn wanted(
 
 /// The GRIB2 messages of the quantities wanted of one forecast hour, and the bytes received.
 pub(super) fn answer(
-    agent: &ureq::Agent,
+    line: &mut Line<'_>,
     address: &str,
     model: ForecastModel,
     product: Product,
@@ -61,17 +62,17 @@ pub(super) fn answer(
     let file = format!(
         "{address}/{day}/{cycle}z/{name}/0p25/{stream}/{day}{cycle}0000-{hour}h-{stream}-fc"
     );
-    let index = download::get(agent, &format!("{file}.index"), MOST_INDEX)?;
+    let index = line.get(&format!("{file}.index"), MOST_INDEX)?;
     let mut received = index.len() as u64;
     let mut grib = Vec::new();
     for (offset, length) in ranges(&index, wanted(model, product))? {
         // The index says the run is there: a field that is not is a failure, not another run.
-        let field = download::get_range(agent, &format!("{file}.grib2"), offset, length).map_err(
-            |why| match why {
+        let field = line
+            .get_range(&format!("{file}.grib2"), offset, length)
+            .map_err(|why| match why {
                 Failed::Status(_) => Failed::Unusable(why.to_string()),
                 why => why,
-            },
-        )?;
+            })?;
         received += length;
         grib.extend(field);
     }

@@ -60,6 +60,9 @@ area across the antimeridian or across Greenwich is one request.
 9. **Given** the same request again with the same run published, **then** the store is as before.
 10. **Given** a download in progress, **then** the forecasts already kept can still be listed and sampled.
 
+A request that fails in a way that can pass is first made again, and a stop is also heard between
+requests: SPEC-0254.
+
 ## Budgets
 
 The reference download (a 10° by 10° area, wind and waves, 120 hours in steps of 3) is 82 requests,

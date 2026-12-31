@@ -405,7 +405,9 @@ fn an_arome_download_stops_and_repeats_as_others_do() {
         })
         .expect("a download");
     assert!(done.stopped);
-    assert_eq!(told, [(1, 3), (2, 3)]);
+    // The caller is also told between the requests of an hour (SPEC-0254), the count unchanged.
+    told.dedup();
+    assert_eq!(told, [(0, 3), (1, 3), (2, 3)]);
     run(&directory, &source);
     let first = directory.open(&source).datasets().expect("datasets");
     run(&directory, &source);
