@@ -1,7 +1,7 @@
 # ADR-0013: Internal data model
 
 - **Date:** 2026-12-20; output rules extended 2026-12-22 to let the engine relay measured values;
-  records added 2026-12-23; AI clients under the user's policy 2026-12-23 (ADR-0003); relaying AIS and DSC added 2026-12-26; a watchdog timer for each output 2026-12-28
+  records added 2026-12-23; AI clients under the user's policy 2026-12-23 (ADR-0003); relaying AIS and DSC added 2026-12-26; a watchdog timer for each output 2026-12-28; messages of several engine values 2026-12-30
 
 ## Decision
 
@@ -70,6 +70,11 @@ autopilot, so they follow these rules:
    - **Age is kept.** A value is sent at most once for each report received, never repeated on a
      timer and never later than its staleness timeout.
    - **Autopilot-relevant data** (rule 2) stays under rule 2 when it is relayed.
+   - **Messages of several values.** An engine's data goes out as messages that each carry values that
+     arrive apart. Such a message is sent when one of its values is new, and carries the others while
+     they are fresh: a value may so be sent again until it goes stale, but never later. A value that the
+     device itself works out (engine load, torque, fuel rate) counts as its report, not as an estimate
+     of the engine's.
 
    Relaying covers values the engine has decoded into a path, and the two records below. Forwarding
    raw sentences or messages it does not decode is not covered and needs a change to this record.
