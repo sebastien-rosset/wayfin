@@ -235,29 +235,6 @@ function aTrendDoesNotMixReplayedAndLive(logger as Test.Logger) as Boolean {
     return marked && !trends.replayed() && trends.line(SOG, 10).size() == 1;
 }
 
-// SPEC-0236, criterion 1: a button held for a second is a hold, once, and not also a press.
-(:test)
-function aButtonHeldASecondIsAHoldAndNotAPress(logger as Test.Logger) as Boolean {
-    var button = new Hold(1000);
-    button.press(5000);
-    var early = button.held(5999);
-    var held = button.held(6000);
-    var again = button.held(6100);
-    return !early && held && !again && button.release(6200) == RELEASE_NOTHING;
-}
-
-// SPEC-0236, criteria 1 and 2: a shorter one is a press; a late timer still counts as a hold.
-(:test)
-function aShortButtonIsAPress(logger as Test.Logger) as Boolean {
-    var button = new Hold(1000);
-    var unpressed = button.release(10) == RELEASE_NOTHING;
-    button.press(100);
-    var press = button.release(1099) == RELEASE_PRESS;
-    button.press(2000);
-    var hold = button.release(3000) == RELEASE_HOLD;
-    return unpressed && press && hold && !button.held(4000);
-}
-
 // A session that only remembers what it was told.
 class FakeSession {
     var running as Boolean = false;
@@ -320,7 +297,7 @@ function aPressStartsOrStopsOrAsks(logger as Test.Logger) as Boolean {
         && pressDoes(true, false) == PRESS_ASKS;
 }
 
-// SPEC-0236, criteria 1, 4 and 5: each change goes to at the helm, then off it, with one buzz or two.
+// SPEC-0236, criteria 4 and 5: each change goes to at the helm, then off it, with one buzz or two.
 (:test)
 function theHelmMarkGoesBetweenAtAndOff(logger as Test.Logger) as Boolean {
     var helm = new Helm();
@@ -351,4 +328,16 @@ function aRecordCarriesTheHelmMark(logger as Test.Logger) as Boolean {
     var sent = queue.next();
     return record[7] == 0x25 && markedTenth(9, HELM_AT) == 0x19 && markedTenth(3, HELM_NOT_SAID) == 3
         && sent != null && sent[7] == 0xa5;
+}
+
+// SPEC-0236, criterion 1: the lower right button marks only while a recording runs.
+(:test)
+function theLowerRightButtonMarksWhileRecording(logger as Test.Logger) as Boolean {
+    var recorder = new Recorder();
+    var helm = new Helm();
+    var before = !pressLowerRight(recorder, helm) && helm.state == HELM_NOT_SAID;
+    recorder.hold(new FakeSession());
+    var marked = pressLowerRight(recorder, helm) && helm.state == HELM_AT;
+    recorder.stop();
+    return before && marked && !pressLowerRight(recorder, helm) && helm.state == HELM_AT;
 }

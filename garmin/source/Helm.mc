@@ -40,6 +40,16 @@ function helmText(state as Number) as String {
     return state == HELM_AT ? "At helm" : (state == HELM_OFF ? "Off helm" : "");
 }
 
+// The lower right button marks the helm while a recording runs, as a lap button does, and is then
+// used up; with none it leaves the app as before.
+function pressLowerRight(recorder as Recorder, helm as Helm) as Boolean {
+    if (!recorder.isRecording()) {
+        return false;
+    }
+    helm.change();
+    return true;
+}
+
 // The line at the top of a page: the helm mark, and the link when it is not connected.
 function topLine(state as Number, link as String) as String {
     var helm = helmText(state);

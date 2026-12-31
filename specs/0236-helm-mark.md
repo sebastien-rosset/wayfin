@@ -16,8 +16,9 @@ the helm is set beside the rudder.
 A watch holds one of three states: not said, at the helm, off the helm. It starts as not said each
 time the app is opened.
 
-Either of two gestures changes it: holding START (upper right) for 1 s, or touching and holding the
-screen. The first one, and each one after being off, says at the helm; the next says off the helm. The
+Either of two gestures changes it: a press of the lower right button while a recording runs, as a lap
+is marked on Garmin's activities, or touching and holding the screen at any time. The first one, and
+each one after being off, says at the helm; the next says off the helm. The
 watch vibrates once for at the helm and twice for off it, and every page shows the state once it has
 been said.
 
@@ -36,9 +37,10 @@ This replaces pressing START twice within 3 s to save.
 
 Not implemented: #914, criterion 9
 
-1. **Given** START held for 1 s, **then** the state changes, and no recording is started or saved.
-2. **Given** START pressed for less than 1 s with no recording, **then** the recording starts; with a
-   recording running, **then** it stops at once, and the watch offers Resume, Save and Discard. The
+1. **Given** a recording running, **when** the lower right button is pressed, **then** the state
+   changes and the app stays open; **given** none running, **then** the button does what it did before.
+2. **Given** START pressed with no recording, **then** the recording starts; with a recording running,
+   **then** it stops at once, and the watch offers Resume, Save and Discard. The
    state of the mark stays.
 3. **Given** a stopped recording, **then** Resume continues it, Save saves it, and Discard drops it
    only after a second question.
@@ -85,13 +87,11 @@ Merging accepts them as written.
 1. **The mark rides in each record.** Alternative: a message sent once per change, which needs its own
    queue and confirmation, and a lost one would mislabel everything after it. Cost if wrong: two more
    states need another bit.
-2. **A change takes a hold, not a press.** A press of START starts and stops the recording, and a bent wrist
-   or spray pushes a button or taps the screen by itself. A hold can still happen by accident; the
-   vibration says so, and another hold undoes it.
-3. **Holding START may belong to the watch.** On a fēnix 8 it opens Garmin's voice commands by default,
-   and whether an open app gets it first is not known. If it does not, the wearer changes the watch's
-   shortcut (Settings, System, Shortcuts) or uses the screen. This is tried on the watch before #1067 is
-   closed.
+2. **The lower right button marks only while recording.** It is where Garmin marks a lap. With no
+   recording it still leaves the app, so there the screen is the one way. A bent wrist can push it; the
+   vibration says so, and another press undoes it.
+3. **Not a hold of START.** On a fēnix 8 that opens Garmin's voice commands, tried on the watch, and
+   freeing it would change the whole watch's shortcuts.
 4. **Only the time at the helm is compared** once a watch has said it was there. Alternative: compare
    everything and report the two apart. Off the helm the wrist says nothing about the rudder.
 5. **One press stops, as in Garmin's activities.** It was two presses, so that a bent wrist could not
