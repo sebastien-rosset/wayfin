@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use engine_api::{Engine, Key, Value, View};
+use engine_api::{Engine, Freshness, Key, ReplayControl, ReplayPace, ReplayRefused, Value, View};
 
 /// A log that says it is at this latitude in degrees north.
 fn log(directory: &Path, name: &str, latitude: u8) -> PathBuf {
@@ -151,4 +151,94 @@ fn a_log_of_any_bytes_is_replayed() {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert!(!replay.has_failed());
+}
+
+/// A log of one fix a second for `seconds` seconds, going north a degree at each.
+fn voyage(directory: &Path, seconds: u64) -> PathBuf {
+    let text: String = (0..seconds)
+        .map(|second| {
+            let tag = format!("c:{}", 1_700_000_000 + second);
+            let body = format!(
+                "GPGLL,{:02}00.000,N,01131.000,E,1235{:02},A",
+                10 + second,
+                second
+            );
+            let sum = |text: &str| text.bytes().fold(0, |sum, byte| sum ^ byte);
+            format!("\\{tag}*{:02X}\\${body}*{:02X}\r\n", sum(&tag), sum(&body))
+        })
+        .collect();
+    let file = directory.join("voyage.log");
+    std::fs::write(&file, text).expect("log");
+    file
+}
+
+fn freshness(engine: &impl Engine) -> Option<Freshness> {
+    let key = Key::own("navigation.position").expect("a path");
+    Some(engine.read().get(&key)?.freshness)
+}
+
+// SPEC-0238, criterion 6: the log plays at the speed asked for.
+#[test]
+fn a_replay_plays_at_its_speed() {
+    let boat = directory("speed");
+    let replay = engine::replay(&boat, &voyage(&boat, 41)).expect("a replay");
+    replay.set_speed(20.0).expect("a speed");
+    assert_eq!(
+        replay.pace(),
+        Some(ReplayPace {
+            speed: 20.0,
+            paused: false
+        })
+    );
+    let started = Instant::now();
+    wait_for(&replay, 50.0);
+    let taken = started.elapsed();
+    assert!(taken < Duration::from_secs(10), "{taken:?}");
+    for speed in [0.0, -1.0, 51.0, f64::NAN] {
+        assert_eq!(replay.set_speed(speed), Err(ReplayRefused::Speed));
+    }
+}
+
+// SPEC-0238, criteria 6 and 7: nothing moves or ages while paused.
+#[test]
+fn a_paused_replay_holds_still() {
+    let boat = directory("pause");
+    let replay = engine::replay(&boat, &voyage(&boat, 30)).expect("a replay");
+    wait_for(&replay, 10.0);
+    replay.set_paused(true).expect("paused");
+    assert!(replay.pace().expect("a replay").paused);
+    std::thread::sleep(Duration::from_millis(300));
+    let held = latitude(&replay.read());
+    // Longer than a position stays fresh.
+    std::thread::sleep(Duration::from_secs(5));
+    assert_eq!(latitude(&replay.read()), held);
+    assert_eq!(freshness(&replay), Some(Freshness::Fresh));
+    replay.set_paused(false).expect("resumed");
+    wait_for(&replay, held.expect("a position") + 2.0);
+}
+
+// SPEC-0238, criterion 8: at the end the instance holds what it last had.
+#[test]
+fn a_replay_that_has_ended_holds_its_last_state() {
+    let boat = directory("end");
+    let replay = engine::replay(&boat, &voyage(&boat, 3)).expect("a replay");
+    replay.set_speed(10.0).expect("a speed");
+    let started = Instant::now();
+    while !(replay.is_finished() && replay.pace().is_some_and(|pace| pace.paused)) {
+        assert!(started.elapsed() < Duration::from_secs(20), "no end");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(latitude(&replay.read()), Some(12.0));
+    assert_eq!(freshness(&replay), Some(Freshness::Fresh));
+    assert_eq!(replay.set_paused(false), Err(ReplayRefused::Ended));
+}
+
+// SPEC-0238, criterion 2: the live engine has no pace to set.
+#[test]
+fn the_live_engine_is_not_paced() {
+    let live = engine::start(&directory("unpaced")).expect("an engine");
+    assert_eq!(live.pace(), None);
+    assert_eq!(live.set_paused(true), Err(ReplayRefused::NotAReplay));
+    assert_eq!(live.set_speed(2.0), Err(ReplayRefused::NotAReplay));
 }
