@@ -3,11 +3,14 @@
 
 use std::time::Duration;
 
-use engine_api::{Freshness, Key, Monotonic, Path, SourceHealth, Value};
+use engine_api::{
+    Basis, Content, Freshness, Key, Monotonic, Path, Quality, Reading, SourceHealth, Statement,
+    Value,
+};
 use ingest::output::{EngineValues, Protocol, RelayKind, RelayValue};
 use navcore::store::Snapshot;
 
-use super::{Heard, Relay, measured};
+use super::{Heard, Relay};
 
 /// The speed, which starts the fast message; boost goes with it.
 const REVOLUTIONS: &str = "revolutions";
@@ -40,7 +43,8 @@ pub(super) fn field(path: &str) -> Option<(u8, &str)> {
         "1" => 1,
         _ => return None,
     };
-    (field == REVOLUTIONS || SLOWER.contains(&field)).then_some((engine, field))
+    let known = field == REVOLUTIONS || field == BOOST || SLOWER.contains(&field);
+    known.then_some((engine, field))
 }
 
 /// Whether the source of a value is a J1939 message.
@@ -83,7 +87,7 @@ impl Relay {
         };
         // The value of a field from the same device, while it may be passed on, and its age.
         let read = |field: &str| -> Option<(f64, Duration)> {
-            let reading = measured(data, &key(field)?, now)?;
+            let reading = reported(data, &key(field)?, now)?;
             let same = reading.source.as_str().rsplit_once(':')?.0 == device;
             match reading.value {
                 Value::Number(number) if same => Some((number, reading.age)),
@@ -118,5 +122,99 @@ impl Relay {
         self.write(RelayKind::Engine, value, age, now, |target| {
             target.protocol == Protocol::Nmea2000 && !target.hearers.contains(&new.from)
         });
+    }
+}
+
+/// The selected value of a key while it is fresh and good. An engine's computer works some of its
+/// values out itself (load, torque, fuel rate), and those are its reports as much as the others.
+fn reported(data: &Snapshot, key: &Key, now: Monotonic) -> Option<Reading> {
+    data.sources(key, now)
+        .iter()
+        .find(|source| source.selected && source.health == SourceHealth::Good)?;
+    data.get(key, now).filter(|reading| {
+        reading.freshness == Freshness::Fresh
+            && reading.quality == Quality::Good
+            && matches!(reading.basis, Basis::Measured | Basis::Computed)
+    })
+}
+
+/// How far a value heard may be from the one written and still repeat it: the step of its field.
+fn step_of(field: &str) -> f64 {
+    match field {
+        "revolutions" => 0.005,
+        "boostPressure" | "oilPressure" | "coolantPressure" => 100.0,
+        "fuel.pressure" => 1000.0,
+        "oilTemperature" => 0.1,
+        "temperature" | "alternatorVoltage" => 0.01,
+        "fuel.rate" => 3e-8,
+        "runTime" => 1.0,
+        _ => 0.01,
+    }
+}
+
+/// The values of a message that was written, by field.
+fn written(value: RelayValue) -> (u8, &'static str, Vec<(&'static str, Option<f64>)>) {
+    match value {
+        RelayValue::EngineRapid {
+            instance,
+            revolutions,
+            boost,
+        } => (
+            instance,
+            OWN_MESSAGES[0],
+            vec![(REVOLUTIONS, revolutions), (BOOST, boost)],
+        ),
+        RelayValue::EngineDynamic(of) => (
+            of.instance,
+            OWN_MESSAGES[1],
+            SLOWER
+                .into_iter()
+                .zip([
+                    of.oil_pressure,
+                    of.oil_temperature,
+                    of.temperature,
+                    of.voltage,
+                    of.fuel_rate,
+                    of.run_time,
+                    of.coolant_pressure,
+                    of.fuel_pressure,
+                    of.load,
+                    of.torque,
+                ])
+                .collect(),
+        ),
+        _ => (0, "", Vec::new()),
+    }
+}
+
+/// Leaves out the message that was written, heard again: every value it has of that engine is one
+/// that was written. Without this the engine would take itself for an engine gateway.
+pub(super) fn drop_echo(value: RelayValue, statements: &mut Vec<Statement>) {
+    let (instance, message, values) = written(value);
+    let of_it = |statement: &Statement| -> Option<&'static str> {
+        let (engine, name) = field(statement.content.path()?.as_str())?;
+        let ours = engine == instance && statement.source.as_str().ends_with(message);
+        let known = [REVOLUTIONS, BOOST].iter().chain(&SLOWER);
+        known.copied().find(|&known| ours && known == name)
+    };
+    let mut heard = false;
+    let repeated = statements.iter().all(|statement| {
+        let Some(field) = of_it(statement) else {
+            return true;
+        };
+        heard = true;
+        let Content::Value {
+            value: Value::Number(number),
+            ..
+        } = &statement.content
+        else {
+            return false;
+        };
+        values.iter().any(|&(name, said)| {
+            name == field && said.is_some_and(|said| (said - number).abs() <= step_of(field))
+        })
+    });
+    if heard && repeated {
+        statements.retain(|statement| of_it(statement).is_none());
     }
 }

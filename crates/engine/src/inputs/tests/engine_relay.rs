@@ -159,3 +159,57 @@ fn a_replay_writes_nothing() {
     can(&mut p, 0, 100, SPEED);
     assert!(tick(&mut p, 100).is_empty());
 }
+
+/// SPEC-0252, criterion 3: what the engine's computer works out itself is written too.
+#[test]
+fn load_and_fuel_rate_are_written() {
+    let mut p = pipeline();
+    // PGN 61443, 40 percent load; PGN 65266, 10 litres an hour.
+    can(&mut p, 0, 100, "0CF00300#FFFF28FFFFFFFFFF");
+    can(&mut p, 0, 100, "18FEF200#C800FFFFFFFFFFFF");
+    let said = tick(&mut p, 100);
+    assert_eq!(groups(&said), [127_489]);
+    let data = &said[0].data;
+    assert_eq!(data[9..11], 100_u16.to_le_bytes());
+    assert_eq!(data[24], 40);
+}
+
+/// SPEC-0252, criterion 6.
+#[test]
+fn a_value_that_went_stale_is_not_available_in_the_next_message() {
+    let mut p = pipeline();
+    can(&mut p, 0, 100, COOLANT);
+    tick(&mut p, 100);
+    // Time goes on, as it does in the app: the store refuses what is far ahead of its clock.
+    tick(&mut p, 10_000);
+    // PGN 65271, alternator 14.0 V, long after the coolant temperature was last heard.
+    can(&mut p, 0, 20_000, "18FEF700#FFFF1801FFFFFFFF");
+    let said = tick(&mut p, 20_000);
+    assert_eq!(groups(&said), [127_489]);
+    assert_eq!(said[0].data[5..7], [0xFF, 0xFF]);
+    assert_eq!(said[0].data[7..9], 1400_i16.to_le_bytes());
+}
+
+/// SPEC-0252, criterion 4: what was written is not taken for an engine gateway when it is heard.
+#[test]
+fn the_engines_own_message_heard_again_stops_nothing() {
+    let mut p = pipeline();
+    can(&mut p, 0, 100, SPEED);
+    let said = tick(&mut p, 100);
+    let data: String = said[0].data.iter().map(|b| format!("{b:02X}")).collect();
+    can(&mut p, 2, 200, &format!("09F20023#{data}"));
+    tick(&mut p, 200);
+    can(&mut p, 0, 300, SPEED);
+    assert_eq!(groups(&tick(&mut p, 300)), [127_488]);
+}
+
+/// SPEC-0252, criterion 7.
+#[test]
+fn a_write_that_fails_is_said() {
+    let mut p = pipeline();
+    can(&mut p, 0, 100, SPEED);
+    tick(&mut p, 100);
+    p.relay_unsent(1, Monotonic::from_millis(200));
+    tick(&mut p, 300);
+    assert!(cautioned(&p));
+}
