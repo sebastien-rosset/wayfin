@@ -294,3 +294,158 @@ fn a_damaged_file_does_not_panic() {
         }
     }
 }
+
+#[test]
+fn the_keys_name_their_systems() {
+    let utm = |number, south| Some(System::Utm(Zone { number, south }));
+    assert_eq!(System::of(2, 4326, 0), Some(System::Geographic));
+    assert_eq!(System::of(2, 4269, 0), Some(System::Geographic));
+    assert_eq!(System::of(1, 0, 3857), Some(System::WebMercator));
+    assert_eq!(System::of(1, 0, 32_601), utm(1, false));
+    assert_eq!(System::of(1, 0, 32_660), utm(60, false));
+    assert_eq!(System::of(1, 0, 32_701), utm(1, true));
+    assert_eq!(System::of(1, 0, 32_756), utm(56, true));
+    assert_eq!(System::of(1, 0, 26_901), utm(1, false));
+    assert_eq!(System::of(1, 0, 26_923), utm(23, false));
+    for (model, geographic, projected) in [
+        (1, 4326, 0),
+        (2, 4267, 3857),
+        (3, 4326, 3857),
+        (1, 0, 32_600),
+        (1, 0, 32_661),
+        (1, 0, 26_924),
+    ] {
+        assert_eq!(System::of(model, geographic, projected), None);
+    }
+}
+
+#[test]
+fn each_system_goes_to_web_mercator_and_back() {
+    let near = |(a, b): (f64, f64), (c, d): (f64, f64), within: f64| {
+        assert!(
+            (a - c).abs() < within && (b - d).abs() < within,
+            "{a} {b} not {c} {d}"
+        );
+    };
+    let at = world(-33.0, 151.0);
+    for system in [
+        System::Geographic,
+        System::WebMercator,
+        System::Utm(Zone {
+            number: 56,
+            south: true,
+        }),
+    ] {
+        near(system.to_world(system.of_world(at)), at, 1e-9);
+    }
+    near(System::Geographic.of_world(at), (151.0, -33.0), 1e-9);
+    // The equator and the meridian of Greenwich are the origin, and y grows northwards.
+    let half = PI * RADIUS;
+    near(System::WebMercator.of_world((0.5, 0.5)), (0.0, 0.0), 1e-6);
+    near(System::WebMercator.of_world((1.0, 0.0)), (half, half), 1e-6);
+    near(
+        System::WebMercator.to_world((-half, -half)),
+        (0.0, 1.0),
+        1e-9,
+    );
+}
+
+#[test]
+fn a_directory_of_keys_is_read() {
+    let directory = [
+        1, 1, 0, 3, 1024, 0, 1, 2, 2048, 0, 1, 4326, 3072, 34736, 1, 7,
+    ];
+    assert_eq!(key(&directory, 1024), 2);
+    assert_eq!(key(&directory, 2048), 4326);
+    // Held in another tag, so not the value; and one that is not there.
+    assert_eq!(key(&directory, 3072), 0);
+    assert_eq!(key(&directory, 1025), 0);
+    // The first four are the directory's own, not a key.
+    assert_eq!(key(&directory, 1), 0);
+}
+
+/// A TIFF header and a directory of one entry, the photometric interpretation.
+fn header(little: bool, value: u16) -> Vec<u8> {
+    let short = |n: u16| {
+        if little {
+            n.to_le_bytes()
+        } else {
+            n.to_be_bytes()
+        }
+    };
+    let long = |n: u32| {
+        if little {
+            n.to_le_bytes()
+        } else {
+            n.to_be_bytes()
+        }
+    };
+    let mut bytes = if little {
+        b"II*\0".to_vec()
+    } else {
+        b"MM\0*".to_vec()
+    };
+    bytes.extend(long(8));
+    bytes.extend(short(1));
+    bytes.extend(short(262));
+    bytes.extend(short(3));
+    bytes.extend(long(1));
+    bytes.extend(short(value));
+    bytes.extend([0, 0]);
+    bytes
+}
+
+#[test]
+fn a_palette_is_told_as_grey_in_either_byte_order() {
+    for little in [true, false] {
+        let mut bytes = header(little, 3);
+        assert!(as_numbers(&mut bytes));
+        assert_eq!(bytes, header(little, 1));
+        for other in [1, 2] {
+            let mut bytes = header(little, other);
+            assert!(!as_numbers(&mut bytes));
+            assert_eq!(bytes, header(little, other));
+        }
+    }
+    assert!(!as_numbers(&mut b"II+\0\x08\0\0\0".to_vec()));
+    for short in 0..header(true, 3).len() - 2 {
+        assert!(
+            !as_numbers(&mut header(true, 3)[..short].to_vec()),
+            "{short}"
+        );
+    }
+}
+
+#[test]
+fn colour_is_made_from_ycbcr_and_both_kinds_of_tiff_are_known() {
+    assert_eq!(rgb(76, 85, 255), [254, 0, 0]);
+    assert_eq!(rgb(150, 44, 21), [0, 255, 1]);
+    assert_eq!(rgb(29, 255, 107), [0, 0, 254]);
+    assert_eq!(rgb(200, 128, 128), [200; 3]);
+    for magic in [b"II*\0", b"MM\0*", b"II+\0", b"MM\0+"] {
+        assert!(is_tiff(magic));
+    }
+    assert!(!is_tiff(b"II*"));
+}
+
+#[test]
+fn a_file_of_points_is_half_a_pixel_north_west_and_a_long_name_is_cut() {
+    let points: &[u16] = &[1, 1, 0, 3, 1024, 0, 1, 2, 1025, 0, 1, 2, 2048, 0, 1, 4326];
+    let tags = Tags {
+        keys: points,
+        ..Tags::default()
+    };
+    let bytes = file::<colortype::Gray8>(8, &[1; 64], &tags);
+    let made = pyramid(bytes, &"x".repeat(300)).unwrap().0;
+    assert!(
+        (made.bounds.north - 48.0005).abs() < 1e-6,
+        "{:?}",
+        made.bounds
+    );
+    assert!(
+        (made.bounds.west + 123.0005).abs() < 1e-6,
+        "{:?}",
+        made.bounds
+    );
+    assert_eq!((made.number.len(), made.name.len()), (200, 200));
+}
