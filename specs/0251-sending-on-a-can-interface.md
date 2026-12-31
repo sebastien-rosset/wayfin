@@ -13,8 +13,6 @@ As a sailor whose boat computer is wired to the NMEA 2000 bus through a CAN adap
 app to put its course and my instruments' values on the bus itself, so that no gateway is needed between
 the computer and the autopilot.
 
-Not implemented: #74.
-
 ## Behaviour
 
 A `socketcan` connection takes `course_output` (`xte`, `navigation`, `route`) and `relay`, with the
@@ -52,8 +50,8 @@ bus-off (`restart-ms`) and the length of the transmit queue are its settings too
 4. **Given** a frame the engine wrote, **when** the interface gives it back, **then** it counts as sent and
    nothing is taken from it; **given** none comes back within 2 s, **then** nothing more of the course or
    relay is written and the caution is raised.
-5. **Given** another device's frame at the engine's address, **then** it is heard as that device's and not
-   taken as the engine's frame sent back.
+5. **Given** a frame with the engine's address and other data than any that is waited for, **then** it is
+   not taken as the engine's frame sent back.
 6. **Given** the connection is lost and opened again, **then** the engine joins again before sending, and
    **given** a replayed log, **then** nothing is written.
 7. **Given** the kernel turns a frame away for lack of room, **then** it is written again and the frames of a

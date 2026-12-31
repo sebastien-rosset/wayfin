@@ -1,6 +1,6 @@
-//! Being a device on the bus through a gateway that takes frames (SPEC-0190): joining on each such
-//! connection that has something switched on, proving from what the gateway sends back that what was
-//! written reached the bus, and the caution when it did not. Also where the NAME and the address are
+//! Being a device on the bus through a gateway that takes frames (SPEC-0190) or a CAN interface
+//! (SPEC-0251): joining on each such connection that has something switched on, proving from what
+//! comes back that what was written reached the bus, and the caution when it did not. Also where the NAME and the address are
 //! kept. Pure but for that file: writing to the connections is the caller's.
 
 use std::borrow::Cow;
@@ -14,6 +14,7 @@ use engine_api::{
     Details, Identity, Monotonic, Origin, OutputFault, OutputState, Priority, Subject,
 };
 use ingest::mapping::n2k::OwnDevice;
+use ingest::n2k::candump::{CandumpLine, parse_candump};
 use ingest::n2k::claim::{Claimer, Identity as BusIdentity};
 use ingest::n2k::gateway::{Direction, parse_yacht_devices_raw};
 use ingest::n2k::{Frame, Message};
@@ -306,11 +307,38 @@ impl Joins {
             return;
         };
         let at = since_start(now);
-        let frame = line.frame;
         if line.direction == Direction::Transmitted {
-            join.sent_back(at, frame);
+            join.sent_back(at, line.frame);
             return;
         }
+        self.heard(connection, line.frame, at);
+    }
+
+    /// One `candump` line of a CAN interface (SPEC-0251). The interface gives back what was sent,
+    /// like any other frame: one with the identifier and data of a frame that is waited for is that
+    /// frame.
+    pub fn frame(&mut self, connection: ConnectionId, bytes: &[u8], now: Monotonic) {
+        let Some(join) = self.joins.get_mut(&connection) else {
+            return;
+        };
+        let text = std::str::from_utf8(bytes).ok();
+        let Some(Ok(CandumpLine::Frame(found))) = text.map(parse_candump) else {
+            return;
+        };
+        let at = since_start(now);
+        let same = |written: &Written| written.frame == found.frame;
+        if join.waited.iter().any(same) {
+            join.sent_back(at, found.frame);
+            return;
+        }
+        self.heard(connection, found.frame, at);
+    }
+
+    /// What another device asks and claims.
+    fn heard(&mut self, connection: ConnectionId, frame: Frame, at: Duration) {
+        let Some(join) = self.joins.get_mut(&connection) else {
+            return;
+        };
         let id = frame.id();
         // A claim and a request each fit one frame.
         if !matches!(id.pgn(), CLAIM | REQUEST) {

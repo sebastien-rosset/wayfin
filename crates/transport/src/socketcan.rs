@@ -1,5 +1,7 @@
 //! A Linux CAN interface as an endpoint (SPEC-0117, ADR-0034): each NMEA 2000 frame becomes a
-//! `candump` log line, so that it is read as a `candump` input is. Nothing is ever sent.
+//! `candump` log line, so that it is read as a `candump` input is. What is sent is frames that the
+//! output guard allowed (SPEC-0251), from a socket of their own, so that the reading socket is given
+//! them back once they are sent.
 //!
 //! What turns frames into lines is the same everywhere; the socket is built on Linux only.
 
@@ -8,8 +10,8 @@ use std::io::{self, Read, Write};
 use std::sync::Arc;
 use std::time::Duration;
 
-use ingest::n2k::Frame;
 use ingest::n2k::candump::{MAX_INTERFACE_LEN, write_line};
+use ingest::n2k::{CanId, Frame};
 use ingest::output::Frames;
 
 use crate::connection::{Endpoint, Kind};
@@ -85,19 +87,54 @@ pub trait Sink: Send + 'static {
 /// and eight bytes of data.
 const RECORD: usize = 13;
 
+/// The kernel's "no buffer space available": the interface's transmit queue is full.
+const ENOBUFS: i32 = 105;
+
+/// How long a full queue is left before the frame is written again: longer than a frame takes at
+/// 250 kbit/s.
+const QUEUE_WAIT: Duration = Duration::from_millis(1);
+
 /// The frames that the guard allowed, as the bytes that [`Writer`] takes.
 fn records(frames: &Frames) -> Vec<u8> {
-    let _ = frames;
-    Vec::new()
+    let mut bytes = Vec::with_capacity(frames.frames().len() * RECORD);
+    for frame in frames.frames() {
+        let mut record = [0u8; RECORD];
+        let data = frame.data();
+        record[..4].copy_from_slice(&frame.id().raw().to_be_bytes());
+        // A frame has at most eight bytes.
+        record[4] = data.len() as u8;
+        record[5..5 + data.len()].copy_from_slice(data);
+        bytes.extend_from_slice(&record);
+    }
+    bytes
+}
+
+/// The frame that starts `bytes`, if they start with one.
+fn record(bytes: &[u8]) -> Option<Frame> {
+    let record: &[u8; RECORD] = bytes.first_chunk()?;
+    let id = CanId::new(u32::from_be_bytes(*record.first_chunk()?))?;
+    Frame::new(id, record[5..].get(..usize::from(record[4]))?)
 }
 
 /// Puts the frames of [`records`] on a sink.
 struct Writer<S>(S);
 
 impl<S: Sink> Write for Writer<S> {
+    /// Sends one frame. `Interrupted` says that there was no room for it, so that the caller tries
+    /// again for as long as a write may take.
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        let _ = (&mut self.0, bytes, RECORD);
-        Err(io::ErrorKind::Unsupported.into())
+        let frame = record(bytes).ok_or(io::ErrorKind::InvalidInput)?;
+        match self.0.send(&frame) {
+            Ok(()) => Ok(RECORD),
+            Err(error)
+                if error.kind() == io::ErrorKind::WouldBlock
+                    || error.raw_os_error() == Some(ENOBUFS) =>
+            {
+                std::thread::sleep(QUEUE_WAIT);
+                Err(io::ErrorKind::Interrupted.into())
+            }
+            Err(error) => Err(error),
+        }
     }
 
     fn flush(&mut self) -> io::Result<()> {
@@ -139,10 +176,10 @@ mod kernel {
     use std::io;
 
     use ingest::n2k::{CanId, Frame};
-    use socketcan::{CanFrame, CanSocket, EmbeddedFrame, Id, Socket};
+    use socketcan::{CanFrame, CanSocket, EmbeddedFrame, ExtendedId, Id, Socket, SocketOptions};
 
-    use super::Source;
-    use crate::connection::READ_TIMEOUT;
+    use super::{Sink, Source};
+    use crate::connection::{READ_TIMEOUT, WRITE_TIMEOUT};
 
     /// A raw CAN socket, which by default passes data and remote frames and no error frames.
     #[derive(Debug)]
@@ -153,6 +190,27 @@ mod kernel {
             let socket = CanSocket::open(interface)?;
             socket.set_read_timeout(READ_TIMEOUT)?;
             Ok(Self(socket))
+        }
+    }
+
+    /// The socket that frames are written to; it receives nothing.
+    #[derive(Debug)]
+    pub struct Out(CanSocket);
+
+    impl Out {
+        pub fn open(interface: &str) -> io::Result<Self> {
+            let socket = CanSocket::open(interface)?;
+            socket.set_filter_drop_all()?;
+            socket.set_write_timeout(WRITE_TIMEOUT)?;
+            Ok(Self(socket))
+        }
+    }
+
+    impl Sink for Out {
+        fn send(&mut self, frame: &Frame) -> io::Result<()> {
+            let id = ExtendedId::new(frame.id().raw()).ok_or(io::ErrorKind::InvalidInput)?;
+            let frame = CanFrame::new(id, frame.data()).ok_or(io::ErrorKind::InvalidInput)?;
+            self.0.write_frame(&frame)
         }
     }
 
@@ -175,7 +233,23 @@ mod kernel {
 
     use ingest::n2k::Frame;
 
-    use super::Source;
+    use super::{Sink, Source};
+
+    /// There is no SocketCAN here; this cannot be opened.
+    #[derive(Debug)]
+    pub enum Out {}
+
+    impl Out {
+        pub fn open(_interface: &str) -> io::Result<Self> {
+            Err(io::ErrorKind::Unsupported.into())
+        }
+    }
+
+    impl Sink for Out {
+        fn send(&mut self, _frame: &Frame) -> io::Result<()> {
+            match *self {}
+        }
+    }
 
     /// There is no SocketCAN here; this cannot be opened.
     #[derive(Debug)]
@@ -206,6 +280,15 @@ impl Endpoint for SocketCan {
             bus,
             Arc::clone(&self.clock),
         ))
+    }
+
+    fn writer(&self, _reader: &Self::Reader) -> io::Result<Option<Box<dyn Write + Send>>> {
+        let out = kernel::Out::open(&self.interface)?;
+        Ok(Some(Box::new(Writer(out))))
+    }
+
+    fn frame_bytes(&self, frames: &Frames) -> Vec<u8> {
+        records(frames)
     }
 
     fn kind(&self) -> Kind {
