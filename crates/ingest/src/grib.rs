@@ -63,7 +63,7 @@ pub enum Skip {
     Quantity,
     /// A quantity it reads, at another level.
     Level,
-    /// A grid that is not a regular latitude and longitude grid.
+    /// A grid that is neither of latitude and longitude nor a Lambert grid that is read.
     Grid,
     /// A product or a packing that is not read.
     Product,

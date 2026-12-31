@@ -28,8 +28,11 @@ the download gains the model **HRRR**:
 it is read: each point of a grid of about the same spacing takes the value between the four file
 points around it. A point outside the file's grid, or next to a missing value, is missing. Where the
 file gives winds along the grid's axes, they are turned to true east and north. Read are grids on a
-sphere, with the spacing given at a standard parallel, scanned eastward and northward, from the
-North Pole's side; others are skipped as a grid not read.
+sphere (6000 to 7000 km), spaced 100 m to 100 km at a standard parallel, with parallels and first
+latitude short of 89° north, scanned eastward and northward, not around the pole; others are
+skipped as a grid not read. So is one that would take more than the limit of points once resampled,
+or more than 8 for each point of the file (and 10,000 beside), so that a small file cannot ask for
+much work. HRRR takes under 2.
 
 The engine reads HRRR from NOAA's GRIB filter, which cuts the area. It asks for 0.1° more on each
 side and cuts that off, so that the edges of the area have values.
@@ -62,13 +65,13 @@ A field recorded from the filter, resampled independently with PROJ and ecCodes
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
-| 1 | `ingest/src/grib/tests/lambert.rs::a_lambert_field_is_read_on_a_grid_of_latitude_and_longitude` | unit |
-| 2 | `ingest/src/grib/tests/lambert.rs::a_lambert_grid_not_read_is_skipped`, `ingest/src/grib/tests/lambert.rs::damaged_lambert_messages_do_not_panic` | unit |
-| 3, 4 | `engine/src/forecast/hrrr/tests.rs::hrrr_is_downloaded_from_the_filter_and_cut_to_the_area` | integration |
-| 5 | `engine/src/forecast/hrrr/tests.rs::a_long_hrrr_download_asks_only_the_runs_that_go_so_far`, `engine/src/forecast/hrrr/tests.rs::a_bad_answer_ends_an_hrrr_download_there` | integration |
+| 1 | `ingest/src/grib/tests/lambert.rs::a_lambert_field_is_read_on_a_grid_of_latitude_and_longitude`, `ingest/src/grib/tests/lambert.rs::a_cone_through_two_parallels_is_read`, `ingest/src/grib/tests/lambert.rs::winds_not_along_the_axes_are_not_turned`, `ingest/src/grib/tests/lambert.rs::a_lambert_grid_across_the_antimeridian_is_read` | unit |
+| 2 | `ingest/src/grib/tests/lambert.rs::a_lambert_grid_not_read_is_skipped`, `ingest/src/grib/tests/lambert.rs::a_lambert_grid_too_large_once_resampled_is_skipped`, `ingest/src/grib/tests/lambert.rs::damaged_lambert_messages_do_not_panic` | unit |
+| 3, 4 | `engine/src/forecast/hrrr/tests.rs::hrrr_is_downloaded_from_the_filter_and_cut_to_the_area`, `engine/src/forecast/hrrr/tests.rs::an_area_past_hrrr_is_asked_up_to_its_edges` | integration |
+| 5 | `engine/src/forecast/hrrr/tests.rs::a_long_hrrr_download_asks_only_the_runs_that_go_so_far`, `engine/src/forecast/hrrr/tests.rs::a_bad_answer_ends_an_hrrr_download_there`, `engine/src/forecast/hrrr/tests.rs::an_hrrr_download_stops_and_repeats_as_others_do` | integration |
 | 6 | `engine/src/forecast/hrrr/tests.rs::what_hrrr_cannot_do_asks_nothing`, `cli/src/forecast/tests.rs::hrrr_is_asked_18_hours_in_steps_of_3_when_not_said` | integration |
 
 ## Out of scope
 
 - HRRR Alaska. ICON-EU: #1109. A screen: #987.
-- Other projections (polar stereographic, Mercator).
+- Other projections (polar stereographic, Mercator): #1118.

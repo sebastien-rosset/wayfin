@@ -11,6 +11,11 @@ use super::Grid;
 /// The closest and the widest spacing of points that are read, in metres.
 const SPACING: std::ops::RangeInclusive<f64> = 100.0..=100_000.0;
 
+/// The most points of latitude and longitude taken for each point of a file, and beside those: a
+/// narrow strip set aslant takes several.
+const MOST_FOR_EACH: usize = 8;
+const MOST_BESIDE: usize = 10_000;
+
 /// What section 3 says of a Lambert grid, in degrees and metres.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Said {
@@ -87,7 +92,9 @@ impl Lambert {
             turns,
         };
         lambert.origin = lambert.project(said.first.0.to_radians(), said.first.1.to_radians());
-        let grid = lambert.covering(said.radius, most)?;
+        let points = lambert.columns.saturating_mul(lambert.rows);
+        let warranted = points.saturating_mul(MOST_FOR_EACH) + MOST_BESIDE.min(most);
+        let grid = lambert.covering(said.radius, most.min(warranted))?;
         Some((lambert, grid))
     }
 
