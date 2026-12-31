@@ -113,3 +113,36 @@ variant('direction', cur, direction(400.0))
 variant('height', lvl, height)
 # Read: a number that is not finite is no value.
 variant('not-finite', cur, speed(float('nan')))
+
+def unwritten(chunks, written):
+    def change(f):
+        g = f['SurfaceCurrent/SurfaceCurrent.01/Group_002']
+        v = g['values'][()]
+        del g['values']
+        d = g.create_dataset('values', shape=v.shape, dtype=v.dtype, chunks=chunks)
+        if written:
+            d[:1, :2] = v[:1, :2]
+    return change
+
+variant('never-written', cur, unwritten(None, False))
+variant('never-written-chunked', cur, unwritten((1, 2), False))
+variant('partly-written', cur, unwritten((1, 2), True))
+variant('longitude', cur, set_attr(i, 'gridSpacingLongitudinal', 180.0))
+variant('depth-sentinel', cur, set_attr('/', 'surfaceCurrentDepth', -9999.0))
+variant('depth-huge', cur, set_attr('/', 'surfaceCurrentDepth', 1.0e6))
+variant('direction-negative', cur, direction(-1.0))
+
+def low(f):
+    d = f['WaterLevel/WaterLevel.01/Group_002/values']
+    v = d[()]; v['waterLevelHeight'][0, 0] = -150.0; d[...] = v
+
+variant('height-low', lvl, low)
+
+def own_datum(value, dtype):
+    def change(f):
+        f['WaterLevel/WaterLevel.01'].attrs.create('verticalDatum', data=value, dtype=dtype)
+    return change
+
+variant('own-datum-text', lvl, own_datum('twelve', None))
+# Read: an instance's own datum wins.
+variant('own-datum', lvl, own_datum(3, 'u2'))

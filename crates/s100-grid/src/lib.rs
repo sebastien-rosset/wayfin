@@ -2,6 +2,7 @@
 //!
 //! All input is untrusted. A file is refused or read; nothing panics.
 
+use std::collections::HashSet;
 use std::fmt;
 
 use hdf5_reader::group::Group;
@@ -18,6 +19,8 @@ const SIGNATURE: &[u8] = b"\x89HDF\r\n\x1a\n";
 const KNOT: f64 = 1852.0 / 3600.0;
 /// What a file holds where it has no value.
 const NO_VALUE: f64 = -9999.0;
+/// Deeper than the sea, metres.
+const DEEPEST: f64 = 11_000.0;
 /// More than a record of any product here takes.
 const RECORD_BYTES: usize = 16;
 
@@ -65,6 +68,8 @@ pub enum Refusal {
     Times,
     /// A value outside what the product allows.
     Value,
+    /// Points of a time step that the file never wrote.
+    Unwritten,
     /// Over a limit.
     TooLarge,
 }
@@ -243,11 +248,15 @@ fn read_grid(instance: &Group, limits: Limits) -> Result<Grid, Refusal> {
     }
     // Points stay on the globe.
     #[allow(clippy::cast_precision_loss)]
-    let north = grid.south + grid.latitude_step * (rows - 1) as f64;
+    let (north, width) = (
+        grid.south + grid.latitude_step * (rows - 1) as f64,
+        grid.longitude_step * (columns - 1) as f64,
+    );
     let on_globe = grid.south >= -90.0
         && north <= 90.0
         && (-180.0..=180.0).contains(&grid.west)
-        && grid.longitude_step <= 360.0;
+        // No further than once round.
+        && width <= 360.0;
     if !on_globe {
         return Err(Refusal::Coordinates);
     }
@@ -301,8 +310,14 @@ fn read_steps(
 fn read_product(root: &Group, instance: &Group, kind: Kind) -> Result<Product, Refusal> {
     match kind {
         Kind::Current => {
+            // Publishers write a depth below the surface with either sign.
+            let written = number(root, "surfaceCurrentDepth")?;
+            #[allow(clippy::float_cmp)]
+            if written == NO_VALUE || written.abs() > DEEPEST {
+                return Err(Refusal::Value);
+            }
             #[allow(clippy::cast_possible_truncation)]
-            let depth = number(root, "surfaceCurrentDepth")?.abs() as f32;
+            let depth = written.abs() as f32;
             let kind = match integer(root, "depthTypeIndex")? {
                 1 => DepthKind::LayerAverage,
                 2 => DepthKind::BelowSurface,
@@ -313,12 +328,13 @@ fn read_product(root: &Group, instance: &Group, kind: Kind) -> Result<Product, R
             Ok(Product::SurfaceCurrent { depth, kind })
         }
         Kind::Level => {
-            // An instance may have a datum of its own.
-            let own = integer(instance, "verticalDatum").is_ok();
-            let at = if own { instance } else { root };
-            let datum =
-                u16::try_from(integer(at, "verticalDatum")?).map_err(|_| Refusal::Coordinates)?;
-            let epsg = match integer(at, "verticalDatumReference")? {
+            // An instance may have a datum of its own, with or without its own code list.
+            let of = |name| {
+                let own = instance.attribute(name).is_ok();
+                integer(if own { instance } else { root }, name)
+            };
+            let datum = u16::try_from(of("verticalDatum")?).map_err(|_| Refusal::Coordinates)?;
+            let epsg = match of("verticalDatumReference")? {
                 1 => false,
                 2 => true,
                 _ => return Err(Refusal::Coordinates),
@@ -354,6 +370,38 @@ fn float(record: &[u8], (offset, datatype): &(usize, Datatype)) -> Result<f64, R
         _ => None,
     }
     .ok_or(Refusal::Malformed)
+}
+
+/// HDF5 reads what was never written as the dataset's fill value, zero in the files seen, which
+/// would pass for slack water. A chunked step must hold every chunk, and no step may be zero
+/// bytes throughout, which is what one that was never allocated reads as.
+fn check_written(
+    step: &hdf5_reader::Dataset,
+    shape: [usize; 2],
+    bytes: &[u8],
+) -> Result<(), Refusal> {
+    if bytes.iter().all(|b| *b == 0) {
+        return Err(Refusal::Unwritten);
+    }
+    let Some(chunk) = step.chunks() else {
+        return Ok(());
+    };
+    let &[rows, columns] = chunk.as_slice() else {
+        return Err(Refusal::Malformed);
+    };
+    if rows == 0 || columns == 0 {
+        return Err(Refusal::Malformed);
+    }
+    let expected = shape[0].div_ceil(rows as usize) * shape[1].div_ceil(columns as usize);
+    let mut written = HashSet::new();
+    for chunk in step.iter_chunks().map_err(|_| Refusal::Malformed)? {
+        let chunk = chunk.map_err(|_| Refusal::Malformed)?;
+        written.insert(chunk.offsets().to_vec());
+    }
+    if written.len() < expected {
+        return Err(Refusal::Unwritten);
+    }
+    Ok(())
 }
 
 /// `None` where the file has no value; an error for one the product does not allow.
@@ -486,6 +534,7 @@ impl Dataset {
         if Some(bytes.len()) != (self.grid.rows * self.grid.columns).checked_mul(size) {
             return Err(Refusal::Malformed);
         }
+        check_written(step, [self.grid.rows, self.grid.columns], &bytes)?;
         let records = bytes.chunks_exact(size);
         match self.product {
             Product::SurfaceCurrent { .. } => {

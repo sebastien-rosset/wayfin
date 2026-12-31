@@ -2,7 +2,7 @@
 
 #![allow(clippy::unwrap_used, clippy::panic)]
 
-use s100_grid::{Current, Dataset, DepthKind, Limits, Product, Refusal, Values};
+use s100_grid::{Current, Dataset, DepthKind, Grid, Limits, Product, Refusal, Values};
 
 fn bytes(name: &str) -> Vec<u8> {
     let path = format!("{}/tests/data/{name}", env!("CARGO_MANIFEST_DIR"));
@@ -92,6 +92,7 @@ fn noaa_currents_of_edition_1_0_are_those_libhdf5_reads() {
     assert!((grid.south - 37.789_34).abs() < 1e-5);
     assert!((grid.west + 122.509_89).abs() < 1e-5);
     assert!((grid.latitude_step - 0.003_410_339).abs() < 1e-8);
+    assert!((grid.longitude_step - 0.003_410_339).abs() < 1e-8);
     assert_eq!(data.times().len(), 3);
 }
 
@@ -101,7 +102,26 @@ fn currents_of_edition_2_0_are_those_libhdf5_reads() {
     currents_match("s111-2.0-s100py.h5", "s111-2.0-s100py.expected");
     let data = open("s111-2.0-s100py.h5");
     assert_eq!(data.edition(), "2.0");
+    assert_eq!(data.name(), "test");
     assert_eq!(data.issued(), Some(seconds("20261230T042326Z")));
+    assert_eq!(
+        data.product(),
+        Product::SurfaceCurrent {
+            depth: 4.5,
+            kind: DepthKind::BelowSurface
+        }
+    );
+    assert_eq!(
+        data.grid(),
+        Grid {
+            south: 37.8,
+            west: -122.5,
+            latitude_step: 0.01,
+            longitude_step: 0.01,
+            rows: 3,
+            columns: 4
+        }
+    );
     assert_eq!(
         data.times(),
         [4, 5, 6].map(|hour| seconds(&format!("20261230T{hour:02}0000Z")))
@@ -123,8 +143,18 @@ fn noaa_water_levels_are_those_libhdf5_reads() {
         }
     );
     let columns = data.grid().columns;
+    let grid = data.grid();
+    assert_eq!((grid.rows, grid.columns), (12, 16));
+    // The cut starts 102 rows north and 0 columns east of the sample's origin.
+    let latitude_step = 0.001_796_407_187_427_462;
+    assert!((grid.south - (32.400_898_203_693_68 + 102.0 * latitude_step)).abs() < 1e-9);
+    assert!((grid.west + 80.098_936_170_111_74).abs() < 1e-9);
+    assert!((grid.latitude_step - latitude_step).abs() < 1e-12);
+    assert!((grid.longitude_step - 0.002_127_659_576_586_893_3).abs() < 1e-12);
     let mut missing = 0;
-    for (time, row, column, numbers) in expected("s104-2.0-noaa.expected") {
+    let lines = expected("s104-2.0-noaa.expected");
+    assert_eq!(lines.len(), data.times().len() * grid.rows * columns);
+    for (time, row, column, numbers) in lines {
         let step = data.times().iter().position(|t| *t == time).unwrap();
         let Values::Heights(values) = data.values(step).unwrap() else {
             panic!("not heights");
@@ -205,11 +235,48 @@ fn a_value_outside_the_product_is_never_passed_on() {
         "refused-speed-negative.h5",
         "refused-direction.h5",
         "refused-height.h5",
+        "refused-height-low.h5",
+        "refused-direction-negative.h5",
     ] {
         let data = open(name);
         assert!(data.values(0).is_ok(), "{name}");
         assert_eq!(data.values(1).err(), Some(Refusal::Value), "{name}");
     }
+}
+
+/// Criterion 10.
+#[test]
+fn points_that_were_never_written_are_never_read_as_still_water() {
+    for name in [
+        "refused-never-written.h5",
+        "refused-never-written-chunked.h5",
+        "refused-partly-written.h5",
+    ] {
+        let data = open(name);
+        assert!(data.values(0).is_ok(), "{name}");
+        assert_eq!(data.values(1).err(), Some(Refusal::Unwritten), "{name}");
+    }
+}
+
+/// Criterion 5.
+#[test]
+fn an_instance_datum_wins_and_must_be_a_number() {
+    assert_eq!(
+        open("own-datum.h5").product(),
+        Product::WaterLevel {
+            datum: 3,
+            epsg: false
+        }
+    );
+    assert_eq!(refused("refused-own-datum-text.h5"), Refusal::Malformed);
+}
+
+/// Criteria 5 and 7.
+#[test]
+fn a_grid_round_the_globe_twice_or_an_impossible_depth_is_refused() {
+    assert_eq!(refused("refused-longitude.h5"), Refusal::Coordinates);
+    assert_eq!(refused("refused-depth-sentinel.h5"), Refusal::Value);
+    assert_eq!(refused("refused-depth-huge.h5"), Refusal::Value);
 }
 
 /// Criterion 8.
