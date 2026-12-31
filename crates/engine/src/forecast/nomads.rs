@@ -1,6 +1,6 @@
 //! Downloads of a model's run, on request: GFS from NOAA's GRIB filter (SPEC-0221, ADR-0038),
-//! ECMWF's models through `ecmwf` (SPEC-0222), AROME through `meteofrance` (SPEC-0223) and HRRR
-//! from the same filter as GFS (SPEC-0224).
+//! ECMWF's models through `ecmwf` (SPEC-0222), AROME through `meteofrance` (SPEC-0223) HRRR
+//! from the same filter as GFS (SPEC-0224) and ICON-EU through `dwd` (SPEC-0225).
 
 use std::time::Duration;
 
@@ -9,7 +9,7 @@ use engine_api::{
 };
 use ingest::grib::{self, Quantity};
 
-use super::{Forecasts, ecmwf, hrrr, meteofrance};
+use super::{Forecasts, dwd, ecmwf, hrrr, meteofrance};
 use crate::download;
 
 #[cfg(test)]
@@ -24,6 +24,8 @@ pub(super) struct Source {
     pub ecmwf: String,
     /// The address of Météo-France's open data, without a slash at the end.
     pub meteofrance: String,
+    /// The address of DWD's open data, without a slash at the end.
+    pub dwd: String,
     pub https_only: bool,
     /// Between one request and the next.
     pub pause: Duration,
@@ -37,6 +39,7 @@ impl Default for Source {
             address: "https://nomads.ncep.noaa.gov/cgi-bin".to_owned(),
             ecmwf: "https://storage.googleapis.com/ecmwf-open-data".to_owned(),
             meteofrance: "https://meteofrance-pnt.s3.rbx.io.cloud.ovh.net".to_owned(),
+            dwd: "https://opendata.dwd.de".to_owned(),
             https_only: true,
             pause: Duration::from_secs(1),
             now: crate::inputs::computer_clock,
@@ -65,6 +68,9 @@ const AROME_AREA: Area = Area {
     west: -12.0,
     east: 16.0,
 };
+/// The furthest ICON-EU goes, and the furthest every run of it goes.
+const ICON_HOURS: u32 = 120;
+const ICON_SHORT: u32 = 51;
 /// How many runs are tried, the newest first.
 const RUNS: usize = 4;
 /// The furthest ECMWF goes, and the furthest its IFS runs of 06 and 18 UTC go.
@@ -95,6 +101,7 @@ pub(super) fn download(
         progress,
         stopped: false,
         packages: meteofrance::Packages::default(),
+        positions: dwd::Positions::default(),
     };
     let mut report = Vec::new();
     for product in products {
@@ -142,11 +149,13 @@ fn check(request: &Download) -> Result<(), ForecastError> {
     } else if !(wind || waves) {
         "neither wind nor waves are asked for"
     } else if !wind && !has_waves(model) {
-        "AIFS, AROME and HRRR have no waves"
+        "AIFS, AROME, HRRR and ICON-EU have no waves"
     } else if model == ForecastModel::Arome && !reaches(area, AROME_AREA) {
         "the area is outside AROME's: 37.5 to 55.4 north, 12 west to 16 east"
     } else if model == ForecastModel::Hrrr && !reaches(area, hrrr::AREA) {
         "the area is outside HRRR's: 21.1 to 52.6 north, 134.1 to 60.9 west"
+    } else if model == ForecastModel::IconEu && !reaches(area, dwd::AREA) {
+        "the area is outside ICON-EU's: 29.5 to 70.5 north, 23.5 west to 62.5 east"
     } else if let Some(why) = times(model, hours, step) {
         why
     } else {
@@ -179,16 +188,18 @@ fn times(model: ForecastModel, hours: u32, step: u32) -> Option<&'static str> {
         ForecastModel::Aifs => (&[6, 12], ECMWF_HOURS, 6, ECMWF_HOURS),
         ForecastModel::Arome => (&[1, 3, 6], AROME_HOURS, 1, AROME_HOURS),
         ForecastModel::Hrrr => (&[1, 3, 6], HRRR_HOURS, 1, HRRR_HOURS),
+        ForecastModel::IconEu => (&[1, 3, 6], ICON_HOURS, 1, ICON_HOURS),
     };
     if !steps.contains(&step) {
         Some(
             "the step is 1, 3, 6 or 12 hours for GFS, 3, 6 or 12 for IFS, 6 or 12 for AIFS, \
-             1, 3 or 6 for AROME and HRRR",
+             1, 3 or 6 for AROME, HRRR and ICON-EU",
         )
     } else if hours > most || !hours.is_multiple_of(step) {
         Some(
             "the hours are a multiple of the step, at most 384 for GFS, 360 for ECMWF, 51 for \
-             AROME and 48 for HRRR",
+             AROME, 48 for HRRR and \
+             120 for ICON-EU",
         )
     } else if step == fine && hours > fine_most {
         Some("hour by hour goes 120 hours for GFS, and 3 hours at a time 144 for IFS")
@@ -210,6 +221,7 @@ struct Session<'a> {
     progress: &'a mut dyn FnMut(usize, usize) -> bool,
     stopped: bool,
     packages: meteofrance::Packages,
+    positions: dwd::Positions,
 }
 
 impl Session<'_> {
@@ -223,7 +235,8 @@ impl Session<'_> {
     ) -> Result<(), ForecastError> {
         let last = request.hours;
         let cycle = match self.model {
-            ForecastModel::Arome => AROME_RUN_MS,
+            // Every three hours, as AROME.
+            ForecastModel::Arome | ForecastModel::IconEu => AROME_RUN_MS,
             ForecastModel::Hrrr => HRRR_RUN_MS,
             _ => RUN_MS,
         };
@@ -234,6 +247,7 @@ impl Session<'_> {
         let long = match self.model {
             ForecastModel::Ifs if last > IFS_SHORT => Some(2 * RUN_MS),
             ForecastModel::Hrrr if last > HRRR_SHORT => Some(RUN_MS),
+            ForecastModel::IconEu if last > ICON_SHORT => Some(RUN_MS),
             _ => None,
         };
         let runs = (0..)
@@ -321,6 +335,10 @@ impl Session<'_> {
         if self.model == ForecastModel::Arome {
             let address = &self.source.meteofrance;
             return self.packages.answer(&self.agent, address, run, hour);
+        }
+        if self.model == ForecastModel::IconEu {
+            let address = &self.source.dwd;
+            return self.positions.answer(&self.agent, address, run, hour);
         }
         if !matches!(self.model, ForecastModel::Gfs | ForecastModel::Hrrr) {
             let address = &self.source.ecmwf;
@@ -411,6 +429,7 @@ fn verify(
         ],
         (ForecastModel::Arome, _) => meteofrance::wanted(hour).to_vec(),
         (ForecastModel::Hrrr, _) => hrrr::WANTED.to_vec(),
+        (ForecastModel::IconEu, _) => dwd::wanted(hour).map(|(_, quantity)| quantity).collect(),
         _ => ecmwf::wanted(model, product)
             .iter()
             .map(|(_, quantity)| *quantity)

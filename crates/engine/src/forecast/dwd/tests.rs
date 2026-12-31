@@ -181,8 +181,8 @@ fn a_bad_answer_ends_an_icon_download_there() {
     let cases: [(Server, &str); 3] = [
         // Another hour than asked.
         (
-            |path| match path.contains("U_10M") && path.contains("PT000") {
-                true => Answer::Body(200, recorded("U_10M", 1).expect("a message")),
+            |path| match path.contains("PMSL") && path.contains("PT000") {
+                true => Answer::Body(200, recorded("PMSL", 1).expect("a message")),
                 false => published(path),
             },
             "not the run",

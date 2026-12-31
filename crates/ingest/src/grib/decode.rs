@@ -4,9 +4,11 @@
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::Arc;
 
 use grib::{DecodeLimits, Grib2SubmessageDecoder};
 
+use super::cells::{Cells, Mesh};
 use super::lambert::Lambert;
 use super::{Field, Grid, Identity, Quantity, Refusal, Statistic};
 
@@ -30,13 +32,17 @@ pub(super) struct Raster {
     /// The grid of latitude and longitude of the values returned.
     pub grid: Grid,
     pub scan: Scan,
-    /// The file's own grid, when it is not that one.
+    /// The file's own grid, when it is not that one: a Lambert grid, or cells.
     pub lambert: Option<Lambert>,
+    pub cells: Option<Cells>,
 }
 
 impl Raster {
     /// The rows and columns of the file's grid.
     fn shape(self) -> (usize, usize) {
+        if let Some(cells) = self.cells {
+            return (1, cells.count);
+        }
         self.lambert
             .map_or((self.grid.rows, self.grid.columns), |lambert| {
                 (lambert.rows, lambert.columns)
@@ -145,6 +151,8 @@ pub(super) struct Packed<'a> {
     pub data: &'a [u8],
     /// The other wind component, when the two are turned from the axes of their grid.
     pub partner: Option<Box<Packed<'a>>>,
+    /// Where the cells are, for a field on an unstructured grid.
+    pub mesh: Option<Arc<Mesh>>,
 }
 
 impl Packed<'_> {
@@ -168,6 +176,9 @@ impl Packed<'_> {
         if let Some(lambert) = self.raster.lambert {
             lambert.hash_into(&mut hasher);
         }
+        if let Some(cells) = self.raster.cells {
+            (cells.count, cells.name).hash(&mut hasher);
+        }
         Some(WindKey {
             northward,
             identity: self.identity,
@@ -180,6 +191,9 @@ impl Packed<'_> {
 
     pub fn decode(&self) -> Result<Field, Refusal> {
         let mut values = self.file_values()?;
+        if let Some(mesh) = &self.mesh {
+            values = mesh.resample(&values);
+        }
         if let Some(lambert) = self.raster.lambert {
             let grid = self.raster.grid;
             values = match &self.partner {
@@ -206,7 +220,7 @@ impl Packed<'_> {
     }
 
     /// The values at the points of the file's grid, rows from the south, west to east.
-    fn file_values(&self) -> Result<Vec<Option<f32>>, Refusal> {
+    pub fn file_values(&self) -> Result<Vec<Option<f32>>, Refusal> {
         if let Some(value) = self.one_value()? {
             return Ok(self.filled(value));
         }

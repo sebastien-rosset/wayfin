@@ -64,7 +64,8 @@ and cut.
 
 ## Budgets
 
-Set from the reference download (10° by 10°, 48 h in steps of 3).
+The reference download (10° by 10°, 48 h in steps of 3) is 69 MB received and 35 s, and the store
+then takes 4 MB. Measured on 2026-12-31 from a cloud container.
 
 ## Tests
 
