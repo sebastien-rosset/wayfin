@@ -174,3 +174,81 @@ fn a_grid_covers_another_only_with_all_its_area_and_no_coarser() {
     }
     assert!(grid(10.0, -180.0, 0.5, 5, 720).covers(&grid(10.0, 179.0, 0.5, 3, 9)));
 }
+
+/// SPEC-0222, criterion 2: what is kept of a field holds the area and the points around it.
+#[test]
+fn a_part_of_a_field_holds_the_area_and_the_points_around_it() {
+    let numbered = |grid: &Grid| {
+        (0..grid.rows * grid.columns)
+            .map(|at| Some(at as f32))
+            .collect::<Vec<_>>()
+    };
+    let small = grid(10.0, 20.0, 1.0, 5, 5);
+    let (part, values) = small
+        .crop(&numbered(&small), (11.5, 12.5), (21.0, 22.5))
+        .expect("inside");
+    assert_eq!(
+        (part.south, part.west, part.rows, part.columns),
+        (11.0, 21.0, 3, 3)
+    );
+    assert_eq!(
+        values,
+        [6, 7, 8, 11, 12, 13, 16, 17, 18].map(|v| Some(v as f32))
+    );
+    // Partly outside: what there is.
+    let (part, _) = small
+        .crop(&numbered(&small), (8.0, 10.0), (18.0, 20.5))
+        .expect("a corner");
+    assert_eq!(
+        (part.south, part.west, part.rows, part.columns),
+        (10.0, 20.0, 1, 2)
+    );
+    let values = numbered(&small);
+    assert!(small.crop(&values, (0.0, 5.0), (20.0, 22.0)).is_none());
+    assert!(small.crop(&values, (10.0, 12.0), (30.0, 35.0)).is_none());
+
+    // Round the globe: across the seam of the columns, and across 180 degrees.
+    let global = grid(0.0, -180.0, 90.0, 2, 4);
+    let values = numbered(&global);
+    let (part, kept) = global
+        .crop(&values, (0.0, 90.0), (100.0, -100.0))
+        .expect("across 180");
+    assert_eq!((part.west, part.columns), (90.0, 3));
+    assert_eq!(kept, [3, 0, 1, 7, 4, 5].map(|v| Some(v as f32)));
+    let (part, _) = global
+        .crop(&values, (0.0, 90.0), (-180.0, 180.0))
+        .expect("all of it");
+    assert_eq!((part.west, part.columns), (-180.0, 4));
+}
+
+proptest! {
+    /// SPEC-0222, criterion 2: whatever the area, a part has its own size and the field's values.
+    #[test]
+    fn any_part_of_a_field_keeps_its_values(
+        south in -100.0..100.0_f64,
+        height in 0.0..60.0_f64,
+        west in -200.0..200.0_f64,
+        east in -200.0..200.0_f64,
+        columns in 1..9_usize,
+        global in any::<bool>(),
+    ) {
+        let step = if global { 360.0 / columns as f64 } else { 7.0 };
+        let whole = Grid {
+            south: -10.0,
+            west: 150.0,
+            latitude_step: 10.0,
+            longitude_step: step,
+            rows: 4,
+            columns,
+        };
+        let values: Vec<_> = (0..4 * columns).map(|at| Some(at as f32)).collect();
+        if let Some((part, kept)) = whole.crop(&values, (south, south + height), (west, east)) {
+            prop_assert_eq!(kept.len(), part.rows * part.columns);
+            prop_assert!(part.rows <= whole.rows && part.columns <= whole.columns);
+            prop_assert!((-180.0..180.0).contains(&part.west));
+            let row = ((part.south - whole.south) / 10.0).round() as usize;
+            let column = ((part.west - whole.west).rem_euclid(360.0) / step).round() as usize;
+            prop_assert_eq!(kept[0], values[row * columns + column % columns]);
+        }
+    }
+}

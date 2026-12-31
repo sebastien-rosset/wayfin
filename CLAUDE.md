@@ -126,6 +126,10 @@ A marine navigation engine and chartplotter for cruisers and racers. Read before
     duplicate, close it with a comment that links the merged pull request, spec or issue that
     settles it. When you start a task, glance at the open issues it touches. Never close an issue
     that still has an unrecorded gap.
+  - **Link dependencies on GitHub.** An issue that cannot start until another is finished gets a
+    "blocked by" link to it, not only a sentence in the text, and a tracker's issues are its
+    sub-issues. Add the links when you open the issue or find the dependency. A related issue that
+    does not have to come first is not a blocker.
 - **Backend and UI are separate issues.** Current focus (maintainer, 2026-12-27, for the next couple
   of months): the library, `engine-api` and the engine. No UI work until the maintainer says so.
   - An issue is backend or UI, never both. A feature that needs both is two or more issues, and the UI

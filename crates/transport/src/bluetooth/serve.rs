@@ -40,7 +40,7 @@ pub(super) async fn serve(
     radio: &mut impl Radio,
     offer: &Offer,
     said: &SyncSender<Heard>,
-    values: &Receiver<Vec<u8>>,
+    values: &Receiver<(u128, Vec<u8>)>,
     stop: &AtomicBool,
     patience: Duration,
 ) -> Result<(), String> {
@@ -86,7 +86,7 @@ pub(super) async fn serve(
         }
         loop {
             match values.try_recv() {
-                Ok(value) => radio.notify(offer.notified, value).await?,
+                Ok((characteristic, value)) => radio.notify(characteristic, value).await?,
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => return Ok(()),
             }

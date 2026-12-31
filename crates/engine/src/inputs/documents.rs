@@ -87,6 +87,8 @@ pub struct Connection {
     pub send_to: Option<SocketAddr>,
     /// The measured values of other connections to write to it (SPEC-0160).
     pub relay: Vec<RelayKind>,
+    /// A CAN interface on an engine's own bus (SPEC-0252).
+    pub engine_bus: bool,
     /// What the engine's alerts are written to it as; none for most (SPEC-0189).
     pub alert_output: Vec<AlertFormat>,
 }
@@ -286,13 +288,26 @@ pub const DOCUMENT: DocumentType = DocumentType {
             },
             "listen: the addresses and ranges that may connect.", Doc::new("address", "Which computers may connect to a listen connection.").absent("needed for listen").related(&["port"])),
         field(
+            "engine_bus",
+            Holds::Bool,
+            "socketcan: whether the interface is an engine's own bus.",
+            Doc::new(
+                "address",
+                "On, the interface is read as an engine's own bus and nothing is written to it, so \
+                 course_output, relay and alert_output are refused here. An NMEA 2000 connection asks \
+                 for its engine values with the relay kind engine.",
+            )
+            .usual(Literal::Bool(false))
+            .related(&["kind", "relay"]),
+        ),
+        field(
             "course_output",
             Holds::List {
                 pattern: "^(apb|rmb|xte|bod|bearing|waypoint|navigation|route)$",
                 check: course_sentence,
                 max: 16,
             },
-            "What of the active course to write to it.", Doc::new("output", "Writes the active course to this connection, so that an autopilot or display can follow it. Off unless listed. It applies to tcp, serial, udp and listen. Sentences take sentence names; format actisense-binary or ydraw on tcp and serial takes xte, navigation and route.").absent("nothing of the course is written").related(&["course_bearings", "send_to"])),
+            "What of the active course to write to it.", Doc::new("output", "Writes the active course to this connection, so that an autopilot or display can follow it. Off unless listed. It applies to tcp, serial, udp, listen and socketcan. Sentences take sentence names; socketcan, and format actisense-binary or ydraw on tcp and serial, take xte, navigation and route.").absent("nothing of the course is written").related(&["course_bearings", "send_to"])),
         field(
             "course_bearings",
             text("^(magnetic|true)$", bearings_reference),
@@ -300,11 +315,11 @@ pub const DOCUMENT: DocumentType = DocumentType {
         field(
             "relay",
             Holds::List {
-                pattern: "^(position|cog-sog|heading|depth|speed|wind|water-temperature|rudder)$",
+                pattern: "^(position|cog-sog|heading|depth|speed|wind|water-temperature|rudder|engine)$",
                 check: relay_kind,
                 max: 16,
             },
-            "tcp, serial, udp, listen: measured values of other connections to pass on to it; none when absent.", Doc::new("output", "Passes measured values of other connections on to this one. A value is never written back where it came from. It applies to tcp, serial, udp and listen.").absent("nothing is passed on").related(&["send_to"])),
+            "Measured values of other connections to pass on to it.", Doc::new("output", "Passes measured values of other connections on to this one. A value is never written back where it came from. It applies to tcp, serial, udp, listen and socketcan; only what the connection can carry is taken. The kind engine passes engine bus values to NMEA 2000 connections.").absent("nothing is passed on").related(&["send_to"])),
         field(
             "alert_output",
             Holds::List {
@@ -312,7 +327,7 @@ pub const DOCUMENT: DocumentType = DocumentType {
                 check: alert_format,
                 max: 16,
             },
-            "What to write alerts to it as.", Doc::new("output", "Writes the engine's alerts to this connection in these forms. It applies to tcp, serial, udp and listen. alr and alf are sentences; alert needs format actisense-binary on tcp or serial.").absent("no alert is written").related(&["send_to"])),
+            "What to write alerts to it as.", Doc::new("output", "Writes the engine's alerts to this connection in these forms. It applies to tcp, serial, udp and listen, not socketcan. alr and alf are sentences; alert needs format actisense-binary on tcp or serial.").absent("no alert is written").related(&["send_to"])),
     ],
     tables: &[TableField {
         name: "transducer",
@@ -334,7 +349,16 @@ pub const DOCUMENT: DocumentType = DocumentType {
 };
 
 /// The fields of one kind of connection or another.
-const OF_A_KIND: [&str; 7] = ["host", "port", "send_to", "path", "speed", "file", "allow"];
+const OF_A_KIND: [&str; 8] = [
+    "host",
+    "port",
+    "send_to",
+    "path",
+    "speed",
+    "file",
+    "allow",
+    "engine_bus",
+];
 
 /// What a CAN interface is called where one is opened.
 const SOCKETCAN: &str = "socketcan";
@@ -555,6 +579,7 @@ pub fn read(id: &str, text: &str) -> Result<Connection, Vec<String>> {
             course_bearings: course_bearings.unwrap_or_default(),
             send_to,
             relay,
+            engine_bus: fields.yes("engine_bus").unwrap_or(false),
             alert_output,
         }),
         _ => Err(problems),
@@ -570,7 +595,7 @@ fn kind(document: &Document, problems: &mut Vec<String>) -> Option<Kind> {
         "udp" => &["host", "port", "send_to"],
         "serial" => &["path", "speed"],
         "log" => &["file"],
-        SOCKETCAN => &[],
+        SOCKETCAN => &["engine_bus"],
         _ => &["port", "allow"],
     };
     for name in fields.given() {
@@ -580,7 +605,7 @@ fn kind(document: &Document, problems: &mut Vec<String>) -> Option<Kind> {
     }
     for name in own {
         // The speed of a serial port is detected when it is not said; a destination is for output.
-        if !["speed", "send_to"].contains(name) && !fields.given().contains(name) {
+        if !["speed", "send_to", "engine_bus"].contains(name) && !fields.given().contains(name) {
             problems.push(format!("{name}: missing"));
         }
     }
@@ -639,8 +664,13 @@ fn unwritable(
     format: Option<GatewayFormat>,
 ) -> Option<&'static str> {
     let messages = takes_messages(format);
+    if document.fields.yes("engine_bus") == Some(true) {
+        return Some("nothing is written to an engine bus");
+    }
     // What a UDP address or a server's clients are sent is sentences only (SPEC-0157).
     match kind {
+        // Frames go on the bus of a CAN interface (SPEC-0251).
+        Some(Kind::SocketCan(_)) => None,
         Some(Kind::Tcp(_) | Kind::Serial(..)) => (format.is_some() && !messages)
             .then_some("only for a connection that carries NMEA 0183, actisense-binary or ydraw"),
         Some(Kind::Udp(_)) if !document.fields.given().contains(&"send_to") => {
@@ -649,7 +679,7 @@ fn unwritable(
         Some(Kind::Udp(_) | Kind::Listen(..)) => format
             .is_some()
             .then_some("only NMEA 0183 is sent on udp and listen connections"),
-        _ => Some("only for a tcp, serial, udp or listen connection"),
+        _ => Some("only for a tcp, serial, udp, listen or socketcan connection"),
     }
 }
 
@@ -681,7 +711,11 @@ fn relay(
             chosen.push(kind);
         }
     }
-    if let Some(why) = unwritable(document, kind, format).filter(|_| !chosen.is_empty()) {
+    let sentences = !takes_messages(format) && !matches!(kind, Some(Kind::SocketCan(_)));
+    let engine = (sentences && chosen.contains(&RelayKind::Engine))
+        .then_some("engine is for NMEA 2000: actisense-binary, ydraw or socketcan");
+    let refused = unwritable(document, kind, format).or(engine);
+    if let Some(why) = refused.filter(|_| !chosen.is_empty()) {
         problems.push(format!("relay: {why}"));
     }
     chosen
@@ -713,11 +747,16 @@ fn alert_output(
     };
     let frames = (format == Some(GatewayFormat::YachtDevicesRaw))
         .then_some("alerts are not written to a ydraw gateway");
-    let refused = unwritable(document, kind, format).or(frames).or_else(|| {
-        (!chosen.iter().all(|named| named.protocol() == protocol)).then_some(
-            "alr and alf are NMEA 0183; alert is for actisense-binary, which takes only it",
-        )
-    });
+    let can = matches!(kind, Some(Kind::SocketCan(_)))
+        .then_some("alerts are not written to a CAN interface");
+    let refused = unwritable(document, kind, format)
+        .or(frames)
+        .or(can)
+        .or_else(|| {
+            (!chosen.iter().all(|named| named.protocol() == protocol)).then_some(
+                "alr and alf are NMEA 0183; alert is for actisense-binary, which takes only it",
+            )
+        });
     if let Some(why) = refused.filter(|_| !chosen.is_empty()) {
         problems.push(format!("alert_output: {why}"));
     }
@@ -743,11 +782,11 @@ fn course_output(
             chosen.push(sentence);
         }
     }
-    let messages = takes_messages(format);
+    let messages = takes_messages(format) || matches!(kind, Some(Kind::SocketCan(_)));
     let refused = unwritable(document, kind, format);
     let refused = refused.or_else(|| {
         (!chosen.iter().all(|sentence| sentence.carried_by(messages))).then_some(
-            "navigation and route are for actisense-binary and ydraw, which take only them and xte",
+            "navigation and route are for actisense-binary, ydraw and socketcan, which take only them and xte",
         )
     });
     if let Some(why) = refused.filter(|_| !chosen.is_empty()) {

@@ -1,6 +1,6 @@
 [package]
 name = "chart-compiler-fuzz"
-description = "Fuzz targets for the chart readers (SPEC-0185, SPEC-0201, SPEC-0207, SPEC-0208, SPEC-0218). Not part of the workspace."
+description = "Fuzz targets for the chart readers (SPEC-0185, SPEC-0201, SPEC-0207, SPEC-0208, SPEC-0218, SPEC-0237, SPEC-0240). Not part of the workspace."
 version = "0.0.0"
 edition = "2024"
 license = "MPL-2.0"
@@ -91,3 +91,24 @@ doc = false
 bench = false
 
 [workspace]
+
+[[bin]]
+name = "kap"
+path = "fuzz_targets/kap.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mbtiles"
+path = "fuzz_targets/mbtiles.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "geotiff"
+path = "fuzz_targets/geotiff.rs"
+test = false
+doc = false
+bench = false

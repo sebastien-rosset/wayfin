@@ -1,6 +1,6 @@
 //! What is read, against what ecCodes reads (SPEC-0219, criteria 1 to 5).
 
-use super::super::{Field, Grid, Quantity, Skip, read};
+use super::super::{Field, Grid, Quantity, Skip, heading, read};
 use super::support::*;
 
 /// The data representation template number of each message of a file.
@@ -555,4 +555,41 @@ fn fields_can_be_iterated_more_than_once() {
     let forecast = read(&bytes).expect("read");
     assert_eq!(forecast.fields().count(), 4);
     assert_eq!(forecast.fields().count(), 4);
+}
+
+// SPEC-0223, criterion 7
+#[test]
+fn the_start_of_a_message_says_what_and_how_long_it_is() {
+    let whole = message("gfs-atmos", 3);
+    let file = read(&whole).expect("read");
+    let field = file.fields().next().expect("a field").expect("decoded");
+    let start = heading(&whole[..256.min(whole.len())]).expect("a heading");
+    assert_eq!(start.length, whole.len() as u64);
+    assert_eq!(start.quantity, Some(field.quantity));
+    assert_eq!(start.run, field.identity.run);
+    assert_eq!(start.valid, field.valid);
+    // A quantity that is not read still says how long its message is.
+    let other = patch(&whole, 4, 9, &[19, 200]);
+    assert_eq!(
+        heading(&other).map(|start| (start.length, start.quantity)),
+        Ok((other.len() as u64, None))
+    );
+}
+
+// SPEC-0223, criterion 7
+#[test]
+fn the_start_of_a_message_is_refused_and_never_panics() {
+    let whole = message("gfs-atmos", 3);
+    assert!(heading(b"no message").is_err());
+    assert!(heading(&[]).is_err());
+    // Cut before its product is said.
+    assert!(heading(&whole[..60]).is_err());
+    for end in 0..200.min(whole.len()) {
+        let _ = heading(&whole[..end]);
+    }
+    for at in 0..200.min(whole.len()) {
+        let mut damaged = whole.clone();
+        damaged[at] ^= 0xFF;
+        let _ = heading(&damaged);
+    }
 }

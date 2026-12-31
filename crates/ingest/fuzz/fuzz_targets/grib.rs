@@ -2,7 +2,7 @@
 //! field that claims many points does not use the fuzzer's time and memory.
 #![no_main]
 
-use ingest::grib::{Limits, read_with};
+use ingest::grib::{Limits, heading, read_with};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
@@ -10,6 +10,7 @@ fuzz_target!(|data: &[u8]| {
         points: 100_000,
         ..Limits::default()
     };
+    let _ = heading(data);
     let Ok(forecast) = read_with(data, limits) else {
         return;
     };

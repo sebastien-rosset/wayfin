@@ -161,7 +161,7 @@ impl Problem {
     }
 }
 
-fn points_of(places: &[Position]) -> Vec<CheckPoint> {
+pub(crate) fn points_of(places: &[Position]) -> Vec<CheckPoint> {
     places
         .iter()
         .map(|&position| CheckPoint {
@@ -413,19 +413,24 @@ fn at_end(
 
 /// The box of the start and the goal, widened; none when they do not fit in [`SPAN`].
 pub(crate) fn area(start: Position, goal: Position, times: f64) -> Option<Area> {
+    area_within(start, goal, times, SPAN)
+}
+
+/// [`area`] for a box of up to `span` degrees each way.
+pub(crate) fn area_within(start: Position, goal: Position, times: f64, span: f64) -> Option<Area> {
     let (one, other) = (start.latitude_degrees(), goal.latitude_degrees());
     let east = goal.longitude_degrees() - start.longitude_degrees();
     let east = east - 360.0 * (east / 360.0).round();
     let (south, north) = (one.min(other), one.max(other));
     let west = start.longitude_degrees() + east.min(0.0);
     let (high, wide) = (north - south, east.abs());
-    if high > SPAN || wide > SPAN {
+    if high > span || wide > span {
         return None;
     }
     let beyond = (length(start, goal) / 4.0).max(LEAST_BEYOND) * times / DEGREE;
     let across = beyond / f64::midpoint(south, north).to_radians().cos().max(0.1);
     // A hair less than the widest, so that rounding does not put the area over it.
-    let widest = SPAN - 1e-6;
+    let widest = span - 1e-6;
     let up = beyond.min((widest - high) / 2.0).max(0.0);
     let out = across.min((widest - wide) / 2.0).max(0.0);
     let turned = |longitude: f64| longitude - 360.0 * (longitude / 360.0).round();

@@ -126,3 +126,27 @@ proptest! {
         prop_assert_eq!(read(&write(&line)), Some(line));
     }
 }
+
+/// SPEC-0237: a raster chart's line reads back as it was written.
+#[test]
+fn a_raster_line_reads_back() {
+    for scale in [Some(25_000), None] {
+        let line = Line::Raster(engine_api::RasterChart {
+            number: "1\t2".into(),
+            name: "Sound\nand \\ reach".into(),
+            scale,
+            bounds: engine_api::Area {
+                south: 47.9,
+                north: 48.100_000_1,
+                west: -123.1,
+                east: -122.9,
+            },
+            min_zoom: 9,
+            max_zoom: 14,
+        });
+        assert_eq!(read(&write(&line)), Some(line.clone()));
+        assert_eq!(read(&format!("{}\t", write(&line))), None);
+    }
+    let refused = Line::NotARaster("no\tname".into());
+    assert_eq!(read(&write(&refused)), Some(refused));
+}

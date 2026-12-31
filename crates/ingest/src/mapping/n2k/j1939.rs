@@ -12,7 +12,7 @@ use crate::n2k::typed::messages::{ActiveTroubleCodes, ActiveTroubleCodesItem, Me
 pub(super) const FAULTS: u32 = 65_226;
 
 /// The PGNs that fill paths or raise alerts.
-pub(super) const PGNS: [u32; 10] = [
+pub(crate) const PGNS: [u32; 10] = [
     61_443, 61_444, 61_445, 65_253, 65_262, 65_263, 65_266, 65_270, 65_271, 65_272,
 ];
 
