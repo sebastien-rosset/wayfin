@@ -71,42 +71,6 @@ The plain `cargo` commands still work, where `cargo` is on your `PATH` (rustup's
 [mise activation](https://mise.jdx.dev/getting-started.html) puts it there). The Rust version is pinned
 in `rust-toolchain.toml`; the other tools in `mise.toml`. Claude Code hooks need `jq` installed and `cargo` on `PATH`.
 
-## Routes and waypoints from the command line
-
-```sh
-cargo run -p cli -- import plans.gpx     # keep the waypoints and routes of a GPX file
-cargo run -p cli -- routes               # list them with their ids (also: waypoints)
-cargo run -p cli -- export > all.gpx     # all waypoints and routes as GPX, or name the ids
-cargo run -p cli -- delete ID
-cargo run -p cli -- tracks               # where the boat has been; export one by its id
-```
-
-Each takes `--data-dir PATH` first; without it they use your data directory.
-
-## What the boat measured
-
-While the engine runs, it keeps every live value of the boat with the track, at the track interval, in
-`values.db`. Its size is limited by `limit` in `values.toml`, 1 GB when absent.
-
-```sh
-cargo run -p cli -- values                        # every value (--from, --to, or name paths)
-cargo run -p cli -- export --deltas > values.jsonl  # Signal K deltas, one a line
-cargo run -p cli -- export --vtk ID > track.vtk     # a track for Velocitek tools
-cargo run -p cli -- export --from 2026-12-24 ID > day.gpx
-```
-
-## Magnetic variation
-
-```sh
-cargo run -p cli -- variation 48.1 -4.5              # today; or add a date, 2027-06-01
-```
-
-A newer World Magnetic Model coefficient file, `WMM.COF`, or NOAA's high resolution one, `WMMHR.COF`, put in
-the data directory, or fetched with `magnetic update [high]`, answers the dates from its epoch on; a running
-engine takes it without a restart. Any file named `WMM*.COF` there is read, and each date is answered by the
-model of its years. WMM2025 (valid to 2030), WMM2015v2 and WMM2020 are built in, so that a recording from 2015
-on has the variation of its own time.
-
 ## Licence
 
 [Mozilla Public License 2.0](LICENSE). See [ADR-0001](adr/0001-licence-mpl-2.0.md).
