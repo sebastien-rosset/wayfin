@@ -303,7 +303,7 @@ fn engine_values_read_back_as_they_were_written() {
                 panic!("no {path} in {said:?}");
             };
             assert!(
-                (got - number).abs() <= number.abs() * 0.03 + 1e-7,
+                (got - number).abs() <= number.abs() * 0.005 + 3e-8,
                 "{path}: {got} {number}"
             );
         }

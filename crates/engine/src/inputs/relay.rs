@@ -265,7 +265,9 @@ impl Relay {
                     && (channel.target.hearers.contains(&from)
                         || (from_2000 && channel.target.protocol == Protocol::Nmea2000))
             });
-            if heard && repeats(value, statements) {
+            if heard && value.kind() == RelayKind::Engine {
+                engine::drop_echo(value, statements);
+            } else if heard && repeats(value, statements) {
                 echoed.extend(echoes(value.kind()));
             }
         }
