@@ -223,7 +223,129 @@ pub(crate) fn serve(
 
 #[cfg(test)]
 mod tests {
-    use super::{Failed, unanswered};
+    use std::io::{Read as _, Write as _};
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+    use std::sync::{Arc, Mutex, mpsc};
+    use std::time::{Duration, Instant};
+
+    use super::{Failed, Gate, gap_of, server_of, unanswered};
+
+    // SPEC-0262, criterion 1
+    #[test]
+    fn two_downloads_ask_a_server_one_after_the_other() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let address = format!("http://{}/file", listener.local_addr().expect("address"));
+        let open = Arc::new(AtomicUsize::new(0));
+        let most = Arc::new(AtomicUsize::new(0));
+        let (seen, held) = (Arc::clone(&most), Arc::clone(&open));
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { break };
+                let (open, most) = (Arc::clone(&held), Arc::clone(&seen));
+                std::thread::spawn(move || {
+                    let _ = stream.read(&mut [0; 4096]);
+                    most.fetch_max(open.fetch_add(1, SeqCst) + 1, SeqCst);
+                    super::wait(Duration::from_millis(100));
+                    open.fetch_sub(1, SeqCst);
+                    let answer = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                    let _ = stream.write_all(answer.as_bytes());
+                });
+            }
+        });
+        std::thread::scope(|threads| {
+            for _ in 0..2 {
+                threads.spawn(|| super::fetch(&address, false, 10).expect("an answer"));
+            }
+        });
+        assert_eq!(most.load(SeqCst), 1);
+    }
+
+    // SPEC-0262, criterion 1
+    #[test]
+    fn a_server_has_one_request_at_a_time() {
+        let gate = Gate::default();
+        let ended = Mutex::new(false);
+        let (begun, has_begun) = mpsc::channel();
+        std::thread::scope(|threads| {
+            threads.spawn(|| {
+                gate.pass("http://a", Duration::ZERO, || {
+                    begun.send(()).expect("sent");
+                    super::wait(Duration::from_millis(100));
+                    *ended.lock().expect("lock") = true;
+                });
+            });
+            has_begun.recv().expect("the first is in");
+            gate.pass("http://a", Duration::ZERO, || {
+                assert!(*ended.lock().expect("lock"));
+            });
+        });
+    }
+
+    // SPEC-0262, criterion 2
+    #[test]
+    fn starts_are_kept_apart_whoever_asks() {
+        let gate = Gate::default();
+        let gap = Duration::from_millis(80);
+        let start = || gate.pass("http://a", gap, Instant::now);
+        let (first, second) = std::thread::scope(|threads| {
+            let other = threads.spawn(start);
+            (start(), other.join().expect("joined"))
+        });
+        assert!(first.max(second) - first.min(second) >= gap);
+    }
+
+    // SPEC-0262, criterion 2
+    #[test]
+    fn the_servers_that_ask_for_time_are_given_it() {
+        let gap = |address| gap_of(&server_of(address));
+        assert_eq!(
+            gap("https://nomads.ncep.noaa.gov/cgi-bin/filter_gfs_0p25.pl?a=/b"),
+            Duration::from_secs(1)
+        );
+        assert_eq!(
+            gap("https://API.tidesandcurrents.noaa.gov/mdapi"),
+            Duration::from_millis(100)
+        );
+        assert_eq!(gap("https://example.org/nomads.ncep.noaa.gov"), Duration::ZERO);
+        assert_eq!(server_of("http://127.0.0.1:81/x"), "http://127.0.0.1:81");
+    }
+
+    // SPEC-0262, criterion 3
+    #[test]
+    fn another_server_is_not_waited_for() {
+        let gate = Gate::default();
+        gate.pass("http://a", Duration::ZERO, || {
+            gate.pass("http://b", Duration::ZERO, || {});
+        });
+    }
+
+    // SPEC-0262, criterion 4
+    #[test]
+    fn a_small_file_is_tried_again_after_a_failure_that_can_pass() {
+        let mut answers = vec![
+            Ok(b"held".to_vec()),
+            Err(Failed::Status(503)),
+            Err(Failed::Status(503)),
+        ];
+        let mut waited = Vec::new();
+        let got = super::tried(
+            || answers.pop().expect("an answer"),
+            |time| waited.push(time),
+        );
+        assert_eq!(got.expect("the third try"), b"held");
+        assert_eq!(waited, [Duration::from_secs(2), Duration::from_secs(8)]);
+
+        let mut asked = 0;
+        let got = super::tried(
+            || {
+                asked += 1;
+                Err(Failed::Status(404))
+            },
+            |_| {},
+        );
+        assert!(matches!(got, Err(Failed::Status(404))));
+        assert_eq!(asked, 1);
+    }
 
     // SPEC-0254, criterion 3
     #[test]
