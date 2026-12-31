@@ -45,6 +45,7 @@ use crate::inputs::documents::{self, Files, Update, read_directory, read_folder}
 use crate::limits;
 use crate::magnetic;
 use crate::recording::{self, Recorder};
+use crate::replay::Scratch;
 use crate::track_log::Pace;
 use crate::values::{self, Offset, Spans, ValuesLog};
 use crate::watches::{self, Watches};
@@ -208,6 +209,7 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         .spawn(move || running.run(&stopped))
         .map_err(|error| format!("the engine could not start: {error}"))?;
     Ok(Handle {
+        replayed: None,
         signal_k,
         watches,
         copies: Some(copies),
@@ -236,6 +238,9 @@ const CLOCK_EVERY: Duration = Duration::from_secs(60);
 /// A running engine. Dropping it stops the engine and every connection.
 #[derive(Debug)]
 pub struct Handle {
+    /// The working directory of a replay instance, removed when the handle is dropped; `None` for
+    /// an engine on a boat's own directory.
+    replayed: Option<Scratch>,
     /// What the settings ask of a Signal K server.
     signal_k: Option<SignalKServer>,
     cell: SnapshotCell,
@@ -574,6 +579,10 @@ impl History for Handle {
 }
 
 impl Engine for Handle {
+    fn is_replay(&self) -> bool {
+        self.replayed.is_some()
+    }
+
     fn read(&self) -> View {
         // Loaded before the clock is read, so that no value is from after the time of the read.
         let data = self.cell.load();
@@ -1504,3 +1513,11 @@ impl Documents {
 
 #[cfg(test)]
 mod tests;
+
+impl Handle {
+    /// Makes this the handle of a replay instance that works in `scratch`.
+    pub(crate) fn replaying(mut self, scratch: Scratch) -> Self {
+        self.replayed = Some(scratch);
+        self
+    }
+}

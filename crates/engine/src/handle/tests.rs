@@ -33,6 +33,7 @@ fn stopped() -> Handle {
         std::thread::sleep(Duration::from_millis(1));
     }
     Handle {
+        replayed: None,
         cell: Store::new(navcore::store::Config::new()).cell(),
         alerts: navcore::alerts::Alerts::default().cell(),
         alerts_refused: navcore::alerts::Alerts::default().refused_cell(),
