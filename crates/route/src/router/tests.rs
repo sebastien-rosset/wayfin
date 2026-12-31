@@ -21,11 +21,13 @@ mod binding;
 mod buoyage;
 mod channel;
 mod close;
+mod course;
 mod fairway;
 mod limits;
 mod margins;
 mod sets;
 mod traffic;
+mod turbulence;
 
 const DAY: CheckLimits = CheckLimits {
     draft: 2.0,
@@ -44,6 +46,7 @@ const DAY: CheckLimits = CheckLimits {
     traffic_rules: true,
     avoid_ship_channels: false,
     scheme_distance: None,
+    turbulence_detour: 0.0,
 };
 
 /// The night keeps farther from unlit marks.
@@ -234,6 +237,7 @@ impl Source for Chart {
                 scale: Value::Given(20_000),
                 vertical_datum: Value::Given(17),
                 sounding_datum: Value::Given(12),
+                signing: Default::default(),
             })
             .collect();
         then(&stored, &cells);
@@ -884,6 +888,7 @@ fn s101(number: u16) -> Code {
             131 => "restriction",
             117 => "orientationValue",
             36 => "categoryOfLateralMark",
+            69 => "categoryOfWaterTurbulence",
             _ => panic!("{number}"),
         }
         .into(),

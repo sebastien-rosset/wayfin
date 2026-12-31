@@ -15,9 +15,11 @@ use chart::query::{Stored, marks};
 use crate::buoyage::{Side, sides};
 use crate::fairway::{Fairway, fairways, port_side};
 use crate::keep_off::{self, KeepOff, keep_off, within};
+use crate::turbulence::{self, Rough, rough};
 use engine_api::{Area, ChartQueryError, CheckLimits, Finding, NoRoute};
 use geodesy::{Position, rhumb_line};
 
+use super::walls::Walls;
 use super::{Halted, Kept, Problem, length};
 
 mod bars;
@@ -84,6 +86,8 @@ pub(crate) struct Heeded {
     pub(crate) avoid_channels: bool,
     /// The distance to keep from schemes that are kept clear of.
     pub(crate) scheme_distance: Option<f64>,
+    /// Water turbulence is kept clear of where the profile allows (SPEC-0230).
+    pub(crate) turbulence: bool,
 }
 
 /// How much longer a way may be to keep out of what is avoided, as a share of the length that it
@@ -212,6 +216,8 @@ pub(super) struct Built {
     fairways: Vec<Fairway>,
     /// What the profile has a route keep out of or clear of.
     avoided: Vec<KeepOff>,
+    /// Where the water is charted as rough.
+    rough: Vec<Rough>,
     /// About the memory that all of this takes.
     bytes: usize,
 }
@@ -254,6 +260,8 @@ pub(super) struct Water {
     level: u8,
     /// The start and the goal.
     pub(super) ends: Vec<Point>,
+    /// What a race course closes to this search.
+    pub(super) walls: Walls,
     /// The leg that the last search without a way would have had to sail next: from the place
     /// nearest the far end that it reached, to that end; with how far was sailed there.
     pub(super) stopped: Cell<Option<([Position; 2], f64)>>,
@@ -263,6 +271,9 @@ pub(super) struct Water {
     #[cfg(test)]
     tested: Cell<usize>,
 }
+
+/// The zone of confidence of a place that nothing assesses.
+const UNASSESSED: u8 = 6;
 
 /// The most legs whose answer is kept from one search to the next, in under 50 MB: twice what
 /// 80 NM of coast asks about. Legs beyond it are tested again.
@@ -446,6 +457,11 @@ impl Water {
                             } else {
                                 Vec::new()
                             },
+                            rough: if heeded.turbulence {
+                                rough(features)
+                            } else {
+                                Vec::new()
+                            },
                             fairways: if heeded.traffic {
                                 fairways(features, &|_| true)
                             } else {
@@ -472,6 +488,7 @@ impl Water {
             ruled: Vec::new(),
             level: 0,
             ends: Vec::new(),
+            walls: Walls::default(),
             stopped: Cell::default(),
             answers: RefCell::default(),
             #[cfg(test)]
@@ -502,6 +519,8 @@ impl Water {
             .flat_map(Fairway::places)
             .collect();
         places.extend(keep_off::places(&self.built.avoided));
+        places.extend(turbulence::places(&self.built.rough));
+        places.extend_from_slice(&self.walls.places);
         places
     }
 
@@ -547,7 +566,7 @@ impl Water {
             kept
         });
         // What is ruled out grows from search to search, so it is asked every time.
-        kept && !self.is_ruled_out(from, to)
+        kept && !self.is_ruled_out(from, to) && !self.walls.bars(from, to)
     }
 
     fn is_ruled_out(&self, from: Position, to: Position) -> bool {
@@ -584,6 +603,10 @@ impl Water {
         let (position, fixed, part) = zone_margins(zone, limits);
         let needed = limits.draft + limits.under_keel;
         let required = needed + fixed + part * needed;
+        // A rock of a chart that surveys it poorly keeps that chart's margins, however well
+        // another surveys the water the leg is in, as the check has it.
+        let (poor_position, poor_fixed, poor_part) = zone_margins(UNASSESSED, limits);
+        let poor_required = needed + poor_fixed + poor_part * needed;
         let hull = limits.beam / 2.0;
         let marks = limits.lit_marks.max(limits.unlit_marks);
         let widest = [
@@ -598,25 +621,33 @@ impl Water {
         let plane = Plane::at(from);
         let (a, b) = (Xy { x: 0.0, y: 0.0 }, plane.xy(point(to)));
         [
-            (Hazard::Land, limits.land),
+            (Hazard::Land, limits.land, position),
             (
                 Hazard::Shallow {
                     required: floor.unwrap_or(required),
                 },
                 limits.dangers,
+                position,
             ),
             // A rock is no part of the depth of the area around it.
-            (Hazard::Danger { required }, limits.dangers),
-            (Hazard::Unsurveyed, limits.dangers),
-            (Hazard::Structure, limits.structures),
-            (Hazard::LitMark, limits.lit_marks),
-            (Hazard::UnlitMark, marks),
+            (Hazard::Danger { required }, limits.dangers, position),
+            (
+                Hazard::PoorDanger {
+                    required: poor_required,
+                },
+                limits.dangers,
+                poor_position,
+            ),
+            (Hazard::Unsurveyed, limits.dangers, position),
+            (Hazard::Structure, limits.structures, position),
+            (Hazard::LitMark, limits.lit_marks, position),
+            (Hazard::UnlitMark, marks, position),
         ]
         .into_iter()
-        .filter(|(hazard, _)| {
+        .filter(|(hazard, ..)| {
             !matches!(hazard, Hazard::Unsurveyed) || floor != Some(f64::NEG_INFINITY)
         })
-        .all(|(hazard, clearance)| {
+        .all(|(hazard, clearance, position)| {
             let within = hull + clearance + position + SLACK;
             self.built
                 .index
@@ -774,6 +805,17 @@ impl Water {
             });
         }
         self.ruled.len() > before
+    }
+
+    /// The metres that the leg counts for beyond its length for the turbulence it passes, for a
+    /// profile that allows `detour` of the way through it to keep clear (SPEC-0230).
+    pub(super) fn rough(&self, from: Position, to: Position, detour: f64) -> f64 {
+        if self.built.rough.is_empty() {
+            return 0.0;
+        }
+        let plane = Plane::at(from);
+        let to = plane.xy(point(to));
+        detour * turbulence::extra(&self.built.rough, &plane, to)
     }
 
     /// The metres that the leg counts for beyond its length, being outside dredged channels.

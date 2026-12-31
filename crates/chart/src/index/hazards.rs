@@ -44,6 +44,12 @@ pub enum Hazard {
         /// The depth that is needed.
         required: f64,
     },
+    /// Such a thing that its own chart surveys poorly: it states there a zone of confidence worse
+    /// than B, or none. It is also [`Hazard::Danger`].
+    PoorDanger {
+        /// The depth that is needed.
+        required: f64,
+    },
     /// Unsurveyed water.
     Unsurveyed,
     /// A structure in the water.
@@ -61,6 +67,8 @@ enum Kind {
     Depth(f64),
     /// A rock, wreck or obstruction, by its depth.
     Danger(f64),
+    /// [`Kind::Danger`] that its own chart surveys poorly.
+    PoorDanger(f64),
     Unsurveyed,
     Structure,
     LitMark,
@@ -71,9 +79,13 @@ impl Kind {
     fn is(self, wanted: Hazard) -> bool {
         match (self, wanted) {
             (Self::Depth(depth), Hazard::Shallow { required })
-            | (Self::Danger(depth), Hazard::Shallow { required } | Hazard::Danger { required }) => {
-                depth < required
-            }
+            | (Self::Danger(depth), Hazard::Shallow { required } | Hazard::Danger { required })
+            | (
+                Self::PoorDanger(depth),
+                Hazard::Shallow { required }
+                | Hazard::Danger { required }
+                | Hazard::PoorDanger { required },
+            ) => depth < required,
             (Self::Land, Hazard::Land)
             | (Self::Unsurveyed, Hazard::Unsurveyed)
             | (Self::Structure, Hazard::Structure)
@@ -302,6 +314,38 @@ fn kind_of(feature: &Stored<'_>, lit: bool) -> Option<(Kind, bool)> {
     })
 }
 
+/// The best zone of confidence that is worse than B.
+const POOR: u8 = 4;
+
+/// Whether the feature's own cell states no zone of confidence of B or better where it lies, as
+/// the route check reads it: the worst that a quality area of the cell holding the thing states.
+fn poorly_surveyed(flat: &Flat, features: &[Stored<'_>], feature: &Stored<'_>) -> bool {
+    let Some(at) = feature.pieces.iter().find_map(|piece| match &piece.shape {
+        Shape::Point(at) => Some(*at),
+        Shape::Soundings(soundings) => soundings.first().map(|&(at, _)| at),
+        Shape::Line(line) => line.first().copied(),
+        Shape::Area(rings) => rings.first().and_then(|ring| ring.first()).copied(),
+    }) else {
+        return true;
+    };
+    let at = flat.stored(at);
+    features
+        .iter()
+        .filter(|f| f.class == Class::DataQuality && f.cell == feature.cell)
+        .filter(|f| {
+            f.pieces.iter().any(|piece| match &piece.shape {
+                Shape::Area(rings) => Ring::new(flat, rings).holds(at),
+                _ => false,
+            })
+        })
+        .map(|f| match f.record.values.zone_of_confidence {
+            ChartValue::Given(zone) => zone,
+            ChartValue::Absent | ChartValue::Unknown => u8::MAX,
+        })
+        .max()
+        .is_none_or(|zone| zone >= POOR)
+}
+
 /// Answers whether a hazard is near, for one choice of kinds and distance.
 pub(crate) struct Nearby<'a> {
     hazards: &'a Hazards,
@@ -399,9 +443,14 @@ impl Hazards {
             .collect();
         for feature in features {
             let lit = MARKS.contains(&feature.class) && shows_light(feature);
-            let Some((kind, everywhere)) = kind_of(feature, lit) else {
+            let Some((mut kind, everywhere)) = kind_of(feature, lit) else {
                 continue;
             };
+            if let Kind::Danger(depth) = kind
+                && poorly_surveyed(flat, features, feature)
+            {
+                kind = Kind::PoorDanger(depth);
+            }
             let cell = (!everywhere).then_some(feature.cell);
             for piece in feature.pieces {
                 match &piece.shape {

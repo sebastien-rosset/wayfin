@@ -26,6 +26,7 @@ mod radar;
 mod received_routes;
 mod receivers;
 mod recorded_senders;
+mod restart;
 mod safety;
 mod senders;
 mod serial_speed;

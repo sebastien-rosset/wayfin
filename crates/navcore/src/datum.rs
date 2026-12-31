@@ -5,7 +5,9 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use engine_api::{Details, Identity, Monotonic, Origin, Priority, SourceId, Subject};
+use engine_api::{
+    Alert, Condition, Details, Identity, Monotonic, Origin, Priority, SourceId, Subject,
+};
 
 use crate::alerts::{Alerts, Raise};
 use crate::targets::named;
@@ -26,6 +28,19 @@ pub struct Datums {
 }
 
 impl Datums {
+    /// Takes up the restored cautions (SPEC-0214).
+    pub fn take_up(&mut self, alerts: &[Alert], now: Monotonic) {
+        for alert in alerts {
+            if let Subject::Source(source) = &alert.identity.subject
+                && alert.identity.origin == ORIGIN
+                && alert.condition != Condition::Ended
+                && self.heard.len() < MAX_SENDERS
+            {
+                self.heard.insert(source.to_string(), now);
+            }
+        }
+    }
+
     /// Takes what a sender says.
     pub fn take(&mut self, report: DatumReport, alerts: &mut Alerts, at: Monotonic) {
         let Some(wgs84) = is_wgs84(&report.name) else {

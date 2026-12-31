@@ -66,6 +66,7 @@ pub(super) fn class(name: &str) -> Class {
         "DeepWaterRouteCentreline" => C::DeepWaterRouteCentreline,
         "DeepWaterRoutePart" => C::DeepWaterRoutePart,
         "TwoWayRoutePart" => C::TwoWayRoutePart,
+        "WaterTurbulence" => C::WaterTurbulence,
         "RecommendedTrack" => C::RecommendedTrack,
         "RecommendedRouteCentreline" => C::RecommendedCentreline,
         "NavigationLine" => C::NavigationLine,

@@ -1,7 +1,10 @@
 //! SPEC-0199, criterion 10: a route planned over a compiled store through `engine-api` passes the
 //! check of a drawn route.
 
-use engine_api::{ChartQueryError, NoRoute, RouteAnswer, RoutingProblem, Stop};
+use engine_api::{
+    ChartQueryError, CourseElement, NoRoute, RaceCourse, RoundingSide, RouteAnswer, RoutingProblem,
+    Stop,
+};
 
 use super::*;
 
@@ -16,6 +19,7 @@ fn problem(start: Position, goal: Position) -> RoutingProblem {
         }),
         profile: None,
         timing: RouteTiming::Any,
+        course: None,
     }
 }
 
@@ -100,4 +104,37 @@ fn a_stopped_solve_is_answered_with_nothing() {
         charts.plan_route(&asked, &stop),
         Err(ChartQueryError::Stopped)
     );
+}
+
+/// SPEC-0231, criteria 1 and 2: the course of a problem is sailed, with the profile's clearance.
+#[test]
+fn the_course_of_a_problem_is_sailed() {
+    let dir = Dir::new();
+    dir.add(&cell("C1", 10.0, 50.0, 20.0, 0, None));
+    let charts = open(&dir);
+    // North to a mark and back past the start.
+    let mark = at(10.02, 50.52);
+    let asked = RoutingProblem {
+        course: Some(RaceCourse {
+            elements: vec![CourseElement::Mark {
+                at: mark,
+                leave: RoundingSide::Port,
+            }],
+            keep_out: Vec::new(),
+        }),
+        ..problem(at(10.02, 50.505), at(10.021, 50.505))
+    };
+    let answer = charts.plan_route(&asked, &Stop::default()).unwrap();
+    let RouteAnswer::Route(route) = answer else {
+        panic!("{answer:?}");
+    };
+    // About 1.7 km each way.
+    assert!(route.length.metres() > 3_300.0, "{route:?}");
+    let north = route
+        .points
+        .iter()
+        .map(|point| point.position.latitude_degrees())
+        .fold(f64::MIN, f64::max);
+    // Standard keeps 100 m, so the places of the rounding are 120 m off the mark.
+    assert!((50.521..50.5215).contains(&north), "{north}");
 }

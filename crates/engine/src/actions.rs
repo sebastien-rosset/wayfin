@@ -120,7 +120,12 @@ impl Service {
         self.tell(pipeline, now);
         let transitions = pipeline.drain_alert_transitions();
         let alerts = pipeline.alerts().load();
-        for due in self.actions.observe(&transitions, &alerts, now) {
+        let mut dues = match pipeline.take_restored() {
+            Some(restored) => self.actions.announce(&restored, now),
+            None => Vec::new(),
+        };
+        dues.extend(self.actions.observe(&transitions, &alerts, now));
+        for due in dues {
             self.runner.run(due);
         }
         self.runner.forget(&alerts);
@@ -134,7 +139,9 @@ impl Service {
         let failed: BTreeSet<&str> = self.actions.failed().collect();
         for alert in alerts.iter().filter(|a| a.condition != Condition::Ended) {
             if alert.identity.kind == ACTION_FAILED
-                && matches!(&alert.identity.subject, Subject::Output(id) if !failed.contains(&**id))
+                && matches!(&alert.identity.subject, Subject::Output(id) if !failed.contains(&**id)
+                    // Restored, it is over only once the rule has been tried again (SPEC-0214).
+                    && !(pipeline.alert_restored(&alert.identity) && self.actions.untried(id)))
             {
                 pipeline.end(&alert.identity, now);
             }
@@ -144,7 +151,10 @@ impl Service {
         }
         if self.actions.undelivered(&pipeline.alerts().load()) {
             pipeline.raise(undelivered_alert(), now);
-        } else if alerts.iter().any(|a| a.identity.kind == UNDELIVERED) {
+        } else if alerts.iter().any(|a| a.identity.kind == UNDELIVERED)
+            && !(pipeline.alert_restored(&undelivered_alert().identity)
+                && self.actions.undelivered_untold(&pipeline.alerts().load()))
+        {
             pipeline.end(&undelivered_alert().identity, now);
         }
     }

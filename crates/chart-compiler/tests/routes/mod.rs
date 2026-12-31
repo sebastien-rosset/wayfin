@@ -116,6 +116,7 @@ pub fn standard() -> CheckLimits {
         traffic_rules: true,
         avoid_ship_channels: false,
         scheme_distance: None,
+        turbulence_detour: 0.0,
     }
 }
 

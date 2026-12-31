@@ -150,6 +150,22 @@ pub trait ChartChange {
     ///
     /// The compiler cannot be run, or what is installed cannot be read.
     fn permits(&mut self) -> Result<Vec<ChartPermit>, PermitError>;
+
+    /// Installs the certificate of the file in place of the one installed. Stored cells stay as
+    /// they are; adding their sets again judges them by it.
+    ///
+    /// # Errors
+    ///
+    /// The compiler cannot be run, the file is not a certificate, or the data directory cannot be
+    /// written. The installed one is then as it was.
+    fn install_certificate(&mut self, file: &Path) -> Result<ChartCertificate, CertificateError>;
+
+    /// The installed certificate, if one is.
+    ///
+    /// # Errors
+    ///
+    /// The compiler cannot be run, or what is installed cannot be read or is not a certificate.
+    fn certificate(&mut self) -> Result<Option<ChartCertificate>, CertificateError>;
 }
 
 /// An installed permit for one cell (SPEC-0218). It does not hold the cell's keys.
@@ -634,7 +650,58 @@ pub struct ChartCell {
     pub vertical_datum: ChartValue<u8>,
     /// The datum of depths, as a `VERDAT` code.
     pub sounding_datum: ChartValue<u8>,
+    /// Whether who signed its data was established (SPEC-0213).
+    pub signing: ChartSigning,
 }
+
+/// Whether who signed the data of a stored cell was established (SPEC-0213).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ChartSigning {
+    /// It carries no signature: an S-57 cell that is not protected.
+    #[default]
+    NotSigned,
+    /// Every file it was built from was signed under the installed certificate.
+    Verified,
+    /// Who signed some of it was not established.
+    Unverified,
+}
+
+/// The certificate that signatures of chart data have to lead to (SPEC-0213).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChartCertificate {
+    /// Whom it was issued to.
+    pub subject: String,
+    /// Its last day, as year, month and day.
+    pub expires: (u16, u8, u8),
+    /// Whether that day is past.
+    pub expired: bool,
+}
+
+/// Why the certificate was not installed or read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CertificateError {
+    /// The compiler cannot be run.
+    NoCompiler(String),
+    /// The file is not a certificate, or cannot be read.
+    NotACertificate(String),
+    /// The data directory cannot be used.
+    Store(String),
+    /// The compiler stopped before it had finished.
+    Stopped(String),
+}
+
+impl fmt::Display for CertificateError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoCompiler(why) => write!(f, "the chart compiler cannot be run: {why}"),
+            Self::NotACertificate(why) => write!(f, "not a certificate: {why}"),
+            Self::Store(why) => write!(f, "the data directory cannot be used: {why}"),
+            Self::Stopped(why) => write!(f, "the chart compiler stopped: {why}"),
+        }
+    }
+}
+
+impl std::error::Error for CertificateError {}
 
 /// The object classes the engine acts on, and [`ChartClass::Other`].
 ///
@@ -720,6 +787,8 @@ pub enum ChartClass {
     BuoyageSystem,
     /// Where the direction of buoyage is stated (SPEC-0205).
     LocalDirectionOfBuoyage,
+    /// Charted overfalls, tide rips, eddies, breakers and bombora (SPEC-0230).
+    WaterTurbulence,
     /// Any other class; the feature keeps its source code.
     Other,
 }
@@ -753,7 +822,7 @@ pub enum ChartGroup {
 
 impl ChartClass {
     /// Every class.
-    pub const ALL: [Self; 77] = [
+    pub const ALL: [Self; 78] = [
         Self::DepthArea,
         Self::DredgedArea,
         Self::DepthContour,
@@ -830,6 +899,7 @@ impl ChartClass {
         Self::VerticalDatumArea,
         Self::BuoyageSystem,
         Self::LocalDirectionOfBuoyage,
+        Self::WaterTurbulence,
         Self::Other,
     ];
 
@@ -916,7 +986,7 @@ impl ChartClass {
             | C::VerticalDatumArea
             | C::BuoyageSystem
             | C::LocalDirectionOfBuoyage => ChartGroup::Datum,
-            C::Other => ChartGroup::Other,
+            C::WaterTurbulence | C::Other => ChartGroup::Other,
         }
     }
 }

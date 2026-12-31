@@ -25,12 +25,14 @@
 
 mod actions;
 mod active_course;
+mod alert_log;
 mod anchor;
 mod charts;
 mod config;
 mod copies;
 mod data_directory;
 mod download;
+mod forecast;
 mod handle;
 mod inputs;
 mod limits;
@@ -44,7 +46,9 @@ mod values;
 
 use std::path::{Path, PathBuf};
 
-use engine_api::{LibraryChange, LibraryError, LibraryRead};
+use engine_api::{
+    ForecastChange, ForecastError, ForecastRead, LibraryChange, LibraryError, LibraryRead,
+};
 
 pub use handle::{ClientSafety, Handle, start};
 
@@ -58,6 +62,18 @@ pub fn library(
     data: &Path,
 ) -> Result<impl LibraryRead + LibraryChange + std::fmt::Debug + use<>, LibraryError> {
     database::library::Library::open(data)
+}
+
+/// The forecasts of a data directory (SPEC-0220), made when there are none. It starts no
+/// connection, and works beside an engine that runs on the same directory.
+///
+/// # Errors
+///
+/// When the store cannot be read; it is left as it is.
+pub fn forecasts(
+    data: &Path,
+) -> Result<impl ForecastRead + ForecastChange + std::fmt::Debug + use<>, ForecastError> {
+    forecast::Forecasts::open(data)
 }
 
 /// The charts of a data directory (SPEC-0191), as `chart-compiler` compiled them; none when it has
@@ -89,6 +105,12 @@ pub fn chart_library(
 /// changes nothing, and works beside an engine that writes them.
 pub fn values(data: &Path) -> impl engine_api::KeptValues + std::fmt::Debug + use<> {
     values::Kept::new(data)
+}
+
+/// The history of the alerts of a data directory (SPEC-0214). It starts no connection, changes
+/// nothing, and works beside an engine that writes it.
+pub fn alert_history(data: &Path) -> impl engine_api::AlertHistory + std::fmt::Debug + use<> {
+    alert_log::History::new(data)
 }
 
 /// The magnetic variation at any place and date (SPEC-0148), from the model of a data directory. It

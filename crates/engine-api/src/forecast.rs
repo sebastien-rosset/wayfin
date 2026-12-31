@@ -1,0 +1,213 @@
+//! Forecasts: the datasets of a data directory and sampling them (SPEC-0220). SI units, angles in
+//! radians, times in milliseconds since 1970 UTC.
+
+use std::fmt;
+
+use crate::{Area, Position};
+
+/// A dataset in one data directory.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct DatasetId(pub u64);
+
+impl fmt::Display for DatasetId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+/// Which run of which model: what makes a dataset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ModelRun {
+    /// Originating centre (GRIB2 common code table C-11).
+    pub centre: u16,
+    /// The centre's number for the model.
+    pub process: u8,
+    /// The run's reference time.
+    pub run: i64,
+    /// Ensemble member; `None` for a forecast that is not of an ensemble.
+    pub member: Option<u8>,
+}
+
+/// What a value is of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Measure {
+    /// Wind at 10 m.
+    Wind,
+    /// Wind gust, m/s.
+    Gust,
+    /// Pressure at mean sea level, Pa.
+    Pressure,
+    /// Significant height of wind waves and swell together, m.
+    WaveHeight,
+    /// Direction the primary waves come from.
+    PrimaryWaveDirection,
+    /// Mean direction the waves come from.
+    MeanWaveDirection,
+    /// Primary wave mean period, s.
+    PrimaryWavePeriod,
+    /// Mean wave period, s.
+    MeanWavePeriod,
+    /// Peak wave period, s.
+    PeakWavePeriod,
+}
+
+impl Measure {
+    /// The unit of the number: of the speed for wind.
+    #[must_use]
+    pub fn unit(self) -> &'static str {
+        match self {
+            Self::Wind | Self::Gust => "m/s",
+            Self::Pressure => "Pa",
+            Self::WaveHeight => "m",
+            Self::PrimaryWaveDirection | Self::MeanWaveDirection => "rad",
+            Self::PrimaryWavePeriod | Self::MeanWavePeriod | Self::PeakWavePeriod => "s",
+        }
+    }
+}
+
+/// How a value was found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ForecastQuality {
+    /// On a grid point at a time step.
+    Exact,
+    /// Between points or steps.
+    Interpolated,
+    /// After the last step or before the first: no value.
+    BeyondHorizon,
+    /// The dataset has no value there: no value.
+    Missing,
+}
+
+/// A sampled value.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Amount {
+    /// A number in the unit of the measure.
+    Number(f64),
+    /// The direction something comes from, clockwise from true north, from 0 up to a turn.
+    From(f64),
+    /// Wind: its speed in m/s and the direction it comes from.
+    Wind {
+        /// Speed.
+        speed: f64,
+        /// Direction it comes from.
+        from: f64,
+    },
+}
+
+/// One measure of one dataset at a place and time.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Sampled {
+    /// What it is of.
+    pub measure: Measure,
+    /// How it was found.
+    pub quality: ForecastQuality,
+    /// `None` when the quality says there is no value.
+    pub amount: Option<Amount>,
+}
+
+/// What one dataset says of a place and time.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ForecastSample {
+    /// The dataset.
+    pub dataset: DatasetId,
+    /// Its model and run.
+    pub model: ModelRun,
+    /// Milliseconds from the run to now; negative when the clock is before it.
+    pub age: i64,
+    /// Its measures, in the order of [`Measure`].
+    pub values: Vec<Sampled>,
+}
+
+/// A dataset as it is listed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DatasetSummary {
+    /// Its id.
+    pub id: DatasetId,
+    /// Its model and run.
+    pub model: ModelRun,
+    /// What it has, in the order of [`Measure`].
+    pub measures: Vec<Measure>,
+    /// The part of the world its grids span.
+    pub area: Area,
+    /// Its first valid time.
+    pub first: i64,
+    /// Its last valid time.
+    pub last: i64,
+    /// The bytes its values take.
+    pub bytes: u64,
+}
+
+/// What an import did. A field is one quantity of the file at one time step.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Imported {
+    /// The datasets the file has fields of.
+    pub datasets: Vec<DatasetId>,
+    /// Fields that were not there before.
+    pub added: usize,
+    /// Fields that replaced one with other values.
+    pub replaced: usize,
+    /// Fields that were there already.
+    pub unchanged: usize,
+    /// Fields of the file that are not read.
+    pub skipped: usize,
+}
+
+/// Why an operation on forecasts failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ForecastError {
+    /// The file is not imported; nothing of it is kept.
+    Refused(String),
+    /// There is no dataset with this id.
+    NotFound(DatasetId),
+    /// The store cannot be read; it is left as it is.
+    Unreadable(String),
+    /// The database failed.
+    Failed(String),
+}
+
+impl fmt::Display for ForecastError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Refused(why) => write!(f, "not imported: {why}"),
+            Self::NotFound(id) => write!(f, "no forecast has the id {id}"),
+            Self::Unreadable(why) => write!(f, "the forecasts cannot be read: {why}"),
+            Self::Failed(why) => write!(f, "the forecasts failed: {why}"),
+        }
+    }
+}
+
+impl std::error::Error for ForecastError {}
+
+/// The forecasts of one data directory, as far as reading goes (ADR-0003, the read group).
+pub trait ForecastRead {
+    /// The datasets, in the order they were added.
+    ///
+    /// # Errors
+    ///
+    /// When the store fails.
+    fn datasets(&self) -> Result<Vec<DatasetSummary>, ForecastError>;
+
+    /// What each dataset that covers the place says of each place and time, in the order asked.
+    ///
+    /// # Errors
+    ///
+    /// When the store fails.
+    fn sample(&self, at: &[(Position, i64)]) -> Result<Vec<Vec<ForecastSample>>, ForecastError>;
+}
+
+/// The operations that change the forecasts (ADR-0003, the change group).
+pub trait ForecastChange {
+    /// Imports a GRIB2 file, all of it or none.
+    ///
+    /// # Errors
+    ///
+    /// When the file is refused or the store fails.
+    fn import(&mut self, grib: &[u8]) -> Result<Imported, ForecastError>;
+
+    /// Deletes a dataset.
+    ///
+    /// # Errors
+    ///
+    /// When there is none with this id, or the store fails.
+    fn delete(&mut self, id: DatasetId) -> Result<(), ForecastError>;
+}

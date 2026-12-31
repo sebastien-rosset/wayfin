@@ -49,6 +49,7 @@ fuzz_target!(|input: (u8, &[u8], Vec<(u8, Vec<u8>)>)| {
         scale: Value::Unknown,
         vertical_datum: Value::Unknown,
         sounding_datum: Value::Unknown,
+        signing: Default::default(),
     }];
     let area = Area {
         south: -0.5,

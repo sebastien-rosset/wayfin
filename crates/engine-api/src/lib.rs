@@ -7,6 +7,7 @@
 mod active_course;
 mod aid_area;
 mod alert;
+mod alert_history;
 mod anchor;
 mod approach;
 mod arrivals;
@@ -17,6 +18,7 @@ mod date;
 mod devices;
 mod dsc;
 mod engine;
+mod forecast;
 mod history;
 mod library;
 mod limits;
@@ -40,6 +42,7 @@ mod way;
 
 pub use active_course::*;
 pub use alert::*;
+pub use alert_history::*;
 // A client that gives a position makes it with this, and needs no other crate.
 pub use aid_area::{AidArea, AidAreaPart, AidShape};
 pub use anchor::*;
@@ -52,6 +55,7 @@ pub use date::*;
 pub use devices::*;
 pub use dsc::*;
 pub use engine::*;
+pub use forecast::*;
 pub use geodesy::Position;
 pub use geodesy::magnetic::{Date, LegCourse, MagneticCourse, NoCourse, NoVariation, Variation};
 pub use geodesy::{Angle, Distance, Leg as LegLine, LegKind};

@@ -510,6 +510,8 @@ fn each_class_is_known_by_its_old_and_new_names() {
         ("DeepWaterRouteCentreline", Class::DeepWaterRouteCentreline),
         ("DeepWaterRoutePart", Class::DeepWaterRoutePart),
         ("TwoWayRoutePart", Class::TwoWayRoutePart),
+        // SPEC-0230, criterion 1.
+        ("WaterTurbulence", Class::WaterTurbulence),
         ("RecommendedTrack", Class::RecommendedTrack),
         ("RecommendedRouteCentreline", Class::RecommendedCentreline),
         ("NavigationLine", Class::NavigationLine),

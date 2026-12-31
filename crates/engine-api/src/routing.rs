@@ -84,6 +84,12 @@ pub struct ProfileSettings {
     /// How much longer a way may be to stay in a dredged channel, as a part of its length
     /// (SPEC-0204): 0 to 1.
     pub channel_preference: f64,
+    /// How much longer a way may be to keep clear of charted water turbulence, as a part of the
+    /// length that it would run through it (SPEC-0230): 0 to 5, and 0 for none of it.
+    pub turbulence_detour: f64,
+    /// The least distance from a position of a race course that is rounded or passed between
+    /// (SPEC-0231).
+    pub course_mark: f64,
     /// Whether the traffic rules are heeded; they are in Standard.
     pub traffic_rules: bool,
     /// Whether to keep out of fairways where there is water outside; not in Standard.
@@ -221,6 +227,46 @@ pub struct RoutingProblem {
     pub profile: Option<String>,
     /// When it is sailed.
     pub timing: RouteTiming,
+    /// The race course to sail on the way (SPEC-0231); `None` for none.
+    pub course: Option<RaceCourse>,
+}
+
+/// The side that a mark is left on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RoundingSide {
+    /// The mark is on the boat's port side: round it anticlockwise, seen from above.
+    Port,
+    /// The mark is on the boat's starboard side.
+    Starboard,
+}
+
+/// One element of a race course (SPEC-0231).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum CourseElement {
+    /// A mark to leave on a side.
+    Mark {
+        /// Where it is.
+        at: Position,
+        /// On which side.
+        leave: RoundingSide,
+    },
+    /// A line to pass between its ends: a gate, a start line or a finish line.
+    Line {
+        /// Its two ends.
+        ends: [Position; 2],
+        /// The direction to cross it in, as the true bearing in radians that the crossing is
+        /// within a quarter turn of; `None` for either way.
+        toward: Option<f64>,
+    },
+}
+
+/// A race course (SPEC-0231).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RaceCourse {
+    /// What to sail, in order.
+    pub elements: Vec<CourseElement>,
+    /// Areas that no leg may enter, each as its corners in order.
+    pub keep_out: Vec<Vec<Position>>,
 }
 
 /// What the router answers.

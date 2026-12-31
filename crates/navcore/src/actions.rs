@@ -113,6 +113,7 @@ pub fn default_on() -> Vec<Change> {
         Change::Returned,
         Change::Escalated,
         Change::SilenceEnded,
+        Change::Worsened,
     ]
 }
 
@@ -190,6 +191,7 @@ impl Due {
                     | Change::Returned
                     | Change::Escalated
                     | Change::SilenceEnded
+                    | Change::Worsened
                     | Change::Updated
                     | Change::Unknown
             )
@@ -226,6 +228,8 @@ pub struct Actions {
     rules: Vec<Rule>,
     repeats: BTreeMap<(String, AlertId), Repeat>,
     failed: BTreeSet<String>,
+    /// The rules that have had a run since they were taken.
+    ran: BTreeSet<String>,
 }
 
 impl Actions {
@@ -238,6 +242,7 @@ impl Actions {
             .collect();
         self.repeats.retain(|(id, _), _| same.contains(id.as_str()));
         self.failed.retain(|id| same.contains(id.as_str()));
+        self.ran.retain(|id| same.contains(id.as_str()));
         self.rules = rules;
     }
 
@@ -309,6 +314,7 @@ impl Actions {
 
     /// Takes how a run of a rule went.
     pub fn result(&mut self, rule: &str, succeeded: bool) {
+        self.ran.insert(rule.to_owned());
         if succeeded {
             self.failed.remove(rule);
         } else if self.rules.iter().any(|r| r.id == rule) {
@@ -319,6 +325,46 @@ impl Actions {
     /// The rules whose last run failed.
     pub fn failed(&self) -> impl Iterator<Item = &str> {
         self.failed.iter().map(String::as_str)
+    }
+
+    /// What is due for the alerts that are there after a restart: each that asks is announced as a
+    /// new one is (SPEC-0214).
+    pub fn announce(&mut self, alerts: &[Alert], now: Monotonic) -> Vec<Due> {
+        let mut due = Vec::new();
+        for alert in alerts.iter().filter(|alert| asks(alert)) {
+            let change = Change::Raised;
+            for rule in &self.rules {
+                if !rule.matches(alert) || !rule.on.contains(&change) {
+                    continue;
+                }
+                due.push(Due::new(rule, change, alert));
+                if let Some(every) = rule.repeat {
+                    let next = now.plus(every);
+                    self.repeats
+                        .insert((rule.id.clone(), alert.id), Repeat { next, change });
+                }
+            }
+        }
+        due
+    }
+
+    /// Whether an enabled rule of this id has not run yet, so that nothing is known of whether it
+    /// fails.
+    pub fn untried(&self, rule: &str) -> bool {
+        !self.ran.contains(rule) && self.rules.iter().any(|r| r.enabled && r.id == rule)
+    }
+
+    /// Whether an alert that is urgent and asks has a rule that has not run yet.
+    pub fn undelivered_untold(&self, alerts: &[Alert]) -> bool {
+        alerts.iter().any(|alert| {
+            alert.priority <= Priority::Alarm
+                && alert.identity.kind != UNDELIVERED
+                && asks(alert)
+                && self
+                    .rules
+                    .iter()
+                    .any(|rule| rule.matches(alert) && self.untried(&rule.id))
+        })
     }
 
     /// Whether an emergency or alarm asks for attention and no rule can give it.
