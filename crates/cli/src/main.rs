@@ -44,8 +44,10 @@ commands: waypoints | routes | tracks | import FILE | delete ID
           [--model gfs|ifs|aifs|arome|hrrr|icon-eu]
           forecast request SOUTH WEST NORTH EAST [--wind] [--waves] [--hours N] [--step H]
           [--spacing D] [--model gfs|ifs]  (the email to send to Saildocs for a forecast)
-          jobs | job add [--every HOURS] [--priority N] [--replace ID] forecast ... (as forecast download)
+          jobs | job add [--every HOURS] [--priority N] [--replace ID] [--regardless] forecast ... (as forecast download)
           job pause ID | job resume ID | job cancel ID | job run  (run the due jobs, then end)
+          policy | connection unmarked|free|metered|expensive | allow CLASS CATEGORIES
+          situation NAME on|off | situation NAME pause CATEGORIES  (charts,weather,currents,reference)
           replay FILE [--speed N]  (a recorded log beside the boat; nothing is saved, and only
           watches are sent to, marked as replayed, when the boat sends to them)
           describe [KIND [NAME]] | describe find WORD

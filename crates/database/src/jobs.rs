@@ -15,7 +15,7 @@ pub const FILE: &str = "jobs.sqlite";
 const STORE: Store = Store {
     file: FILE,
     backup: "jobs.backup.sqlite",
-    version: 1,
+    version: 2,
     shrinks: false,
     checked: true,
     schema: "
@@ -32,7 +32,9 @@ const STORE: Store = Store {
             done INTEGER NOT NULL,
             total INTEGER NOT NULL,
             problem TEXT,
-            turn INTEGER NOT NULL);
+            turn INTEGER NOT NULL,
+            regardless INTEGER NOT NULL);
+        CREATE TABLE policy (id INTEGER PRIMARY KEY CHECK (id = 0), policy TEXT NOT NULL);
     ",
 };
 
@@ -72,10 +74,11 @@ pub struct Stored {
     pub problem: Option<String>,
     /// Counts the times it was started, so that a run that lost its job can tell.
     pub turn: i64,
+    /// Whether it runs whatever the policy says.
+    pub regardless: bool,
 }
 
-const COLUMNS: &str =
-    "id, request, priority, state, not_before, every, attempts, done, total, problem, turn";
+const COLUMNS: &str = "id, request, priority, state, not_before, every, attempts, done, total, problem, turn, regardless";
 
 fn stored(row: &Row<'_>) -> rusqlite::Result<Stored> {
     Ok(Stored {
@@ -90,6 +93,7 @@ fn stored(row: &Row<'_>) -> rusqlite::Result<Stored> {
         total: row.get(8)?,
         problem: row.get(9)?,
         turn: row.get(10)?,
+        regardless: row.get(11)?,
     })
 }
 
@@ -121,11 +125,12 @@ fn insert(
     priority: i64,
     not_before: Option<i64>,
     every: Option<i64>,
+    regardless: bool,
 ) -> rusqlite::Result<i64> {
     change.execute(
         "INSERT INTO job (request, priority, state, not_before, every, attempts, done, total,
-             turn) VALUES (?1, ?2, ?3, ?4, ?5, 0, 0, 0, 0)",
-        params![request, priority, WAITING, not_before, every],
+             turn, regardless) VALUES (?1, ?2, ?3, ?4, ?5, 0, 0, 0, 0, ?6)",
+        params![request, priority, WAITING, not_before, every, regardless],
     )?;
     Ok(change.last_insert_rowid())
 }
@@ -169,9 +174,12 @@ impl Jobs {
         priority: i64,
         not_before: Option<i64>,
         every: Option<i64>,
+        regardless: bool,
     ) -> Result<i64, Unusable> {
         store::change(&mut self.connection, |change| {
-            Ok(insert(change, request, priority, not_before, every)?)
+            Ok(insert(
+                change, request, priority, not_before, every, regardless,
+            )?)
         })
     }
 
@@ -188,12 +196,15 @@ impl Jobs {
         priority: i64,
         not_before: Option<i64>,
         every: Option<i64>,
+        regardless: bool,
     ) -> Result<Option<i64>, Unusable> {
         store::change(&mut self.connection, |change| {
             if change.execute("DELETE FROM job WHERE id = ?1", [id])? == 0 {
                 return Ok(None);
             }
-            Ok(Some(insert(change, request, priority, not_before, every)?))
+            Ok(Some(insert(
+                change, request, priority, not_before, every, regardless,
+            )?))
         })
     }
 
@@ -229,20 +240,51 @@ impl Jobs {
         })
     }
 
-    /// Takes the waiting job that is due at `now` and comes first, as running.
+    /// The policy as it was set, if it was.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be read.
+    pub fn policy(&self) -> Result<Option<String>, Unusable> {
+        Ok(self
+            .connection
+            .query_row("SELECT policy FROM policy", [], |row| row.get(0))
+            .optional()?)
+    }
+
+    /// Sets the policy.
     ///
     /// # Errors
     ///
     /// When it cannot be written.
-    pub fn claim(&mut self, now: i64) -> Result<Option<Stored>, Unusable> {
+    pub fn set_policy(&mut self, policy: &str) -> Result<(), Unusable> {
+        store::change(&mut self.connection, |change| {
+            change.execute("INSERT OR REPLACE INTO policy VALUES (0, ?1)", [policy])?;
+            Ok(())
+        })
+    }
+
+    /// Takes, of the waiting jobs that are due at `now` and that `may` run, the one that comes
+    /// first, as running.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be written.
+    pub fn claim(
+        &mut self,
+        now: i64,
+        may: impl Fn(&Stored) -> bool,
+    ) -> Result<Option<Stored>, Unusable> {
         store::change(&mut self.connection, |change| {
             let sql = format!(
                 "SELECT {COLUMNS} FROM job
                      WHERE state = ?1 AND (not_before IS NULL OR not_before <= ?2)
-                     ORDER BY priority DESC, id LIMIT 1"
+                     ORDER BY priority DESC, id"
             );
-            let due = change.query_row(&sql, [WAITING, now], stored).optional()?;
-            let Some(mut job) = due else {
+            let mut statement = change.prepare(&sql)?;
+            let mut due = statement.query_map([WAITING, now], stored)?;
+            let found = due.find(|job| job.as_ref().map_or(true, &may));
+            let Some(mut job) = found.transpose()? else {
                 return Ok(None);
             };
             job.state = RUNNING;
