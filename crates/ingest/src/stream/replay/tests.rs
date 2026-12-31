@@ -1036,3 +1036,70 @@ fn a_sentence_says_a_time_of_day_to_the_millisecond() {
         assert_eq!(said_by(none), None, "{none}");
     }
 }
+
+/// The `candump` lines, without times, of one NMEA 2000 message.
+fn can_lines(pgn: u32, data: Vec<u8>) -> String {
+    let message = crate::n2k::Message {
+        pgn,
+        priority: 3,
+        source: 0x22,
+        destination: None,
+        time: None,
+        data,
+    };
+    crate::n2k::fast::split(&message, crate::n2k::pgn::is_fast, 0)
+        .unwrap()
+        .iter()
+        .map(|frame| {
+            let data: String = frame.data().iter().map(|b| format!(" {b:02X}")).collect();
+            format!(
+                "  can0  {:08X}   [{}] {data}\r\n",
+                frame.id().raw(),
+                frame.data().len()
+            )
+        })
+        .collect()
+}
+
+/// PGN 126992 saying this time of day, from this source (0 is GPS, 5 a crystal clock).
+fn system_time(seconds: u32, source: u8) -> String {
+    let mut data = vec![0x01, 0xF0 | source, 0x00, 0x4E];
+    data.extend((seconds * 10_000).to_le_bytes());
+    can_lines(126_992, data)
+}
+
+/// PGN 129029 saying this time of day; everything after it is not available.
+fn gnss_position(seconds: u32) -> String {
+    let mut data = vec![0x01, 0x00, 0x4E];
+    data.extend((seconds * 10_000).to_le_bytes());
+    data.resize(43, 0xFF);
+    can_lines(129_029, data)
+}
+
+#[test]
+fn nmea_2000_system_times_pace_a_log_without_line_times() {
+    let depth = can_lines(
+        128_267,
+        vec![0x01, 0x10, 0x02, 0x00, 0x00, 0x00, 0x00, 0xFF],
+    );
+    let log = system_time(3600, 0) + &depth + &system_time(3603, 0);
+    assert_eq!(offsets(&log), [ms(0), ms(1500), ms(3000)]);
+}
+
+#[test]
+fn nmea_2000_positions_pace_by_the_frame_that_completes_them() {
+    let first = gnss_position(3600);
+    let second = gnss_position(3607);
+    let frames = first.lines().count();
+    assert!(frames > 1);
+    let at = offsets(&(first + &second));
+    // The first message ends where nothing was known yet; the second's frames share the step.
+    assert_eq!(at[frames - 1], ms(100 * (frames as u64 - 1)));
+    assert_eq!(at.last(), Some(&(at[frames - 1] + ms(7000))));
+}
+
+#[test]
+fn a_crystal_clock_says_no_time() {
+    let log = system_time(3600, 5) + &system_time(3603, 5);
+    assert_eq!(offsets(&log), [ms(0), ms(100)]);
+}
