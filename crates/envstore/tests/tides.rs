@@ -2,7 +2,7 @@
 
 #![allow(clippy::expect_used)]
 
-use envstore::harmonic::{Harmonics, Line, speed};
+use envstore::harmonic::{Harmonics, Line, doodson, speed};
 
 struct Station {
     harmonics: Harmonics,
@@ -153,4 +153,28 @@ fn a_defined_line_is_predicted_as_the_one_it_names() {
     ] {
         assert!(!harmonics.add_line("X", &refused, 1.0, 0.0), "{refused:?}");
     }
+}
+
+// SPEC-0257, criterion 2
+#[test]
+fn a_line_has_the_numbers_and_the_limits_it_says() {
+    // Doodson's numbers of constituents, as tables give them.
+    for (name, numbers) in [
+        ("M2", [2, 0, 0, 0, 0, 0, 0]),
+        ("N2", [2, -1, 0, 1, 0, 0, 0]),
+        ("S2", [2, 2, -2, 0, 0, 0, 0]),
+        ("T2", [2, 2, -3, 0, 0, 1, 0]),
+        ("O1", [1, -1, 0, 0, 0, 0, 1]),
+    ] {
+        assert_eq!(doodson(name), Some(numbers), "{name}");
+    }
+    assert_eq!(doodson("M7"), None);
+    let line = |members: usize, times: f64| Line {
+        doodson: [2, 0, 0, 0, 0, 0, 0],
+        members: vec![("M2".to_owned(), times); members],
+    };
+    let mut harmonics = Harmonics::new(0.0).expect("a mean");
+    assert!(harmonics.add_line("A", &line(16, 16.0), 1.0, 0.0));
+    assert!(!harmonics.add_line("B", &line(17, 1.0), 1.0, 0.0));
+    assert!(!harmonics.add_line("C", &line(1, -16.5), 1.0, 0.0));
 }
