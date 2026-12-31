@@ -85,7 +85,8 @@ pub struct ChartPicture {
     pub features_drawn: usize,
     /// How many features the rules could not portray.
     pub rules_failed: usize,
-    /// How many drawing instructions of each kind were not drawn.
+    /// How many drawing instructions of each kind were not drawn; under `ScaleMinimum`, how many
+    /// features were left out as not meant for so small a scale.
     pub left_out: BTreeMap<String, usize>,
 }
 

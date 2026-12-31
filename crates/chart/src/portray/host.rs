@@ -76,6 +76,12 @@ fn attributes(
     typed(&mut all, "depthRangeMaximumValue", &values.depth_to);
     typed(&mut all, "valueOfDepthContour", &values.contour_depth);
     typed(&mut all, "valueOfSounding", &values.sounding_depth);
+    match values.scale_minimum {
+        Value::Absent | Value::Unknown => {}
+        Value::Given(scale) => {
+            all.insert("scaleMinimum".to_owned(), vec![scale.to_string()]);
+        }
+    }
     match values.water_level {
         Value::Absent => {}
         Value::Unknown => {

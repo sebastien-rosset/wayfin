@@ -95,6 +95,8 @@ pub enum Draw {
 pub struct Read {
     /// What is drawn, in the order of the instructions.
     pub draws: Vec<Draw>,
+    /// The smallest scale at which the feature is meant to be read, as its denominator.
+    pub scale_minimum: Option<f64>,
     /// How many drawing instructions of each name are not drawn. Instructions that only set
     /// how a later one draws are not counted.
     pub left_out: BTreeMap<String, usize>,
@@ -123,6 +125,10 @@ pub fn read(text: &str) -> Read {
         let done = match name {
             "ViewingGroup" => set(&mut place.viewing_group, parts.next()),
             "DrawingPriority" => set(&mut place.priority, parts.next()),
+            "ScaleMinimum" => {
+                read.scale_minimum = number(rest).filter(|&scale| scale > 0.0);
+                true
+            }
             "DisplayPlane" => {
                 match rest {
                     "OverRadar" => place.plane = Plane::OverRadar,

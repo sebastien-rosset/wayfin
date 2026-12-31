@@ -13,9 +13,13 @@ use super::instructions::{self, Draw, LineStyle, Place, Symbol};
 use super::linestyles::{self, Style};
 use super::placement::{self, Anchor};
 use super::symbols::{self, Part};
+use crate::model::Group;
 use crate::pieces::{EdgeRef, Point, Shape, Topology};
 use crate::query::Stored;
 use engine_api::{Area, ChartPicture, ChartPictureError, MAX_PICTURE_PIXELS, MIN_PICTURE_PIXELS};
+
+/// Metres in a degree of longitude at the equator.
+const METRES_A_DEGREE: f64 = 111_319.49;
 
 /// The pixels of a millimetre of the rules' widths, as on a screen of 96 pixels an inch.
 const PIXELS_A_MILLIMETRE: f64 = 96.0 / 25.4;
@@ -101,6 +105,15 @@ impl Frame {
             width,
             height,
         })
+    }
+
+    /// The denominator of the scale at the middle of the picture, on a screen of 96 pixels an
+    /// inch.
+    fn denominator(&self) -> f64 {
+        let middle = self.top - f64::from(self.height) / 2.0 / self.scale;
+        // The cosine of the latitude of a Mercator northing.
+        let shrunk = middle.to_radians().cosh().recip();
+        METRES_A_DEGREE * shrunk / self.scale * PIXELS_A_MILLIMETRE * 1000.0
     }
 
     /// The pixel of a position, which may be outside the picture.
@@ -443,11 +456,19 @@ pub(super) fn draw(
 
     let mut left_out = BTreeMap::<String, usize>::new();
     let mut draws = Vec::new();
+    let scale = frame.denominator();
     for (at, instructions) in portrayed.instructions.iter().enumerate() {
         let Some(instructions) = instructions else {
             continue;
         };
         let read = instructions::read(instructions);
+        let kept = features
+            .get(at)
+            .is_some_and(|feature| matches!(feature.class.group(), Group::Mark | Group::Danger));
+        if !kept && read.scale_minimum.is_some_and(|minimum| scale > minimum) {
+            *left_out.entry("ScaleMinimum".to_owned()).or_default() += 1;
+            continue;
+        }
         for (name, count) in read.left_out {
             *left_out.entry(name).or_default() += count;
         }
