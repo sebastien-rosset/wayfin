@@ -2,11 +2,12 @@
 //!
 //! All input is untrusted. A file is refused as a whole or read; nothing panics.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 use geodesy::{Angle, Position};
 
 mod decode;
+mod lambert;
 mod message;
 #[cfg(test)]
 mod tests;
@@ -242,13 +243,22 @@ pub fn read_with(bytes: &[u8], limits: Limits) -> Result<Forecast<'_>, Refusal> 
         mut skipped,
     } = message::walk(bytes, limits)?;
     // A wind component is only returned with the other one of its run, time and grid.
-    let components: HashSet<_> = fields.iter().filter_map(Packed::wind_key).collect();
+    let components: HashMap<_, _> = fields
+        .iter()
+        .filter_map(|field| Some((field.wind_key()?, field.clone())))
+        .collect();
     let before = fields.len();
-    fields.retain(|field| {
-        field.wind_key().is_none_or(|mut key| {
-            key.northward = !key.northward;
-            components.contains(&key)
-        })
+    fields.retain_mut(|field| {
+        let Some(mut key) = field.wind_key() else {
+            return true;
+        };
+        key.northward = !key.northward;
+        let other = components.get(&key);
+        // Along the axes of a grid, each component needs the other to be turned.
+        if field.raster.lambert.is_some_and(|lambert| lambert.turns) {
+            field.partner = other.cloned().map(Box::new);
+        }
+        other.is_some()
     });
     skipped.add(Skip::LoneWindComponent, before - fields.len());
     Ok(Forecast {

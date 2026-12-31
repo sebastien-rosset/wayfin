@@ -27,7 +27,7 @@ pub enum Request {
 }
 
 /// `forecast download SOUTH WEST NORTH EAST [--wind] [--waves] [--hours N] [--step H]
-/// [--model gfs|ifs|aifs|arome]`,
+/// [--model gfs|ifs|aifs|arome|hrrr]`,
 /// `forecast import FILE`, `forecast delete ID` or `forecast at LAT LON [TIME]`.
 pub fn request(arguments: &[OsString]) -> Option<Request> {
     let word = |at: usize| arguments.get(at).and_then(|a| a.to_str());
@@ -72,6 +72,7 @@ fn download(arguments: &[OsString]) -> Option<Download> {
                     "ifs" => ForecastModel::Ifs,
                     "aifs" => ForecastModel::Aifs,
                     "arome" => ForecastModel::Arome,
+                    "hrrr" => ForecastModel::Hrrr,
                     _ => return None,
                 };
             }
@@ -81,11 +82,13 @@ fn download(arguments: &[OsString]) -> Option<Download> {
     if !(wind || waves) {
         (wind, waves) = (true, true);
     }
-    // ECMWF's fields are global: fewer of them unless asked. AROME goes 51 hours.
+    // ECMWF's fields are global: fewer of them unless asked. AROME goes 51 hours, and every run of
+    // HRRR 18.
     let (usual_hours, usual_step) = match model {
         ForecastModel::Gfs => (120, 3),
         ForecastModel::Ifs | ForecastModel::Aifs => (120, 6),
         ForecastModel::Arome => (48, 3),
+        ForecastModel::Hrrr => (18, 3),
     };
     let (hours, step) = (hours.unwrap_or(usual_hours), step.unwrap_or(usual_step));
     Some(Download {
@@ -154,7 +157,7 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
                 .try_for_each(|product| write_download(&mut out, product));
             // The centre whose licence asks for its name, and what was cut.
             let centre = match request.model {
-                ForecastModel::Gfs => None,
+                ForecastModel::Gfs | ForecastModel::Hrrr => None,
                 ForecastModel::Ifs | ForecastModel::Aifs => Some((98, "global fields")),
                 ForecastModel::Arome => Some((85, "whole fields")),
             };
