@@ -404,7 +404,7 @@ pub(crate) fn stations(
     let datums = file.texts(root, 3)?;
     let common = lines(file, root, 7, &names)?;
     // The lines of a source replace those of the same name for its stations.
-    let mut of_source: HashMap<usize, Lines<'_>> = HashMap::new();
+    let mut of_source: HashMap<Option<usize>, Lines<'_>> = HashMap::new();
     let mut found = Vec::new();
     let mut terms = 0;
     for at in file.list(root, 1, 4)? {
@@ -445,10 +445,16 @@ pub(crate) fn stations(
         if noaa || file.byte(licence, 3)? == 0 {
             continue;
         }
+        // Each station has a source table of its own; the lines of a source are one list that
+        // they share.
+        let list = file
+            .field(source, 4)?
+            .map(|at| file.target(at))
+            .transpose()?;
         if of_source.len() > MOST_SOURCES {
             return Err("it has more entries than a tide database".to_owned());
         }
-        let own = match of_source.entry(source.at) {
+        let own = match of_source.entry(list) {
             Entry::Occupied(read) => read.into_mut(),
             Entry::Vacant(new) => new.insert(lines(file, source, 4, &names)?),
         };
