@@ -5,13 +5,14 @@
 mod tests;
 
 use engine_api::{
-    ChartCertificate, ChartImported, ChartOutcome, ChartPermit, PermitImported, PermitState,
+    Area, ChartCertificate, ChartImported, ChartOutcome, ChartPermit, PermitImported, PermitState,
+    RasterChart,
 };
 
 use crate::model::{Behind, Staleness};
 
 /// One line of a report.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Line {
     /// A cell is done.
     Cell(ChartImported),
@@ -35,6 +36,10 @@ pub enum Line {
     Certificate(ChartCertificate),
     /// The file is not a certificate.
     NotACertificate(String),
+    /// A raster chart was added.
+    Raster(RasterChart),
+    /// The file is not a raster chart that can be added.
+    NotARaster(String),
 }
 
 const STATES: [(PermitState, &str); 3] = [
@@ -113,6 +118,25 @@ pub fn write(line: &Line) -> String {
                 state.map_or("expired", |(_, name)| name)
             );
         }
+        Line::NotARaster(why) => return format!("raster-file\t{}", escaped(why)),
+        Line::Raster(chart) => {
+            let scale = chart
+                .scale
+                .map_or_else(String::new, |scale| scale.to_string());
+            let Area {
+                south,
+                north,
+                west,
+                east,
+            } = chart.bounds;
+            return format!(
+                "raster\t{}\t{}\t{scale}\t{south}\t{north}\t{west}\t{east}\t{}\t{}",
+                escaped(&chart.number),
+                escaped(&chart.name),
+                chart.min_zoom,
+                chart.max_zoom
+            );
+        }
         Line::Cell(cell) => cell,
     };
     let (outcome, marked, why) = match &cell.outcome {
@@ -182,6 +206,23 @@ pub fn read(text: &str) -> Option<Line> {
                 let name = fields.next()?;
                 STATES.iter().find(|(_, one)| *one == name)?.0
             },
+        }),
+        "raster-file" => Line::NotARaster(unescaped(fields.next()?)?),
+        "raster" => Line::Raster(RasterChart {
+            number: unescaped(fields.next()?)?,
+            name: unescaped(fields.next()?)?,
+            scale: match fields.next()? {
+                "" => None,
+                scale => Some(scale.parse().ok()?),
+            },
+            bounds: Area {
+                south: fields.next()?.parse().ok()?,
+                north: fields.next()?.parse().ok()?,
+                west: fields.next()?.parse().ok()?,
+                east: fields.next()?.parse().ok()?,
+            },
+            min_zoom: fields.next()?.parse().ok()?,
+            max_zoom: fields.next()?.parse().ok()?,
         }),
         "cell" => return cell(fields).map(Line::Cell),
         _ => return None,

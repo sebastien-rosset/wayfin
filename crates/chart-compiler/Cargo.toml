@@ -23,6 +23,7 @@ x509-cert.workspace = true
 blowfish.workspace = true
 dsa.workspace = true
 toml.workspace = true
+image-webp.workspace = true
 
 [dev-dependencies]
 criterion.workspace = true

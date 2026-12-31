@@ -13,7 +13,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use chart::model::{Behind, Cell, Class, Code, Header, Signing, Staleness, Value};
 use chart::pieces::{Piece, decode, encode, pieces, qualities};
 use chart::record::{self, Record};
-use engine_api::Area;
+use engine_api::{Area, RasterChart};
 use flate2::Compression;
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
@@ -38,7 +38,8 @@ const STORE: Store = Store {
     // 8: each dredged area has the shallowest depth area beside it.
     // 9: a protected cell has its data server and its permit's last day.
     // 10: a cell says whether who signed it was established.
-    version: 10,
+    // 11: raster charts and their tiles.
+    version: 11,
     shrinks: true,
     checked: true,
     schema: "
@@ -104,8 +105,28 @@ const STORE: Store = Store {
             shape BLOB NOT NULL,
             quality BLOB NOT NULL);
         CREATE INDEX piece_feature ON piece(cell, place);
-        CREATE VIRTUAL TABLE box USING rtree_i32(id, west, east, south, north);",
+        CREATE VIRTUAL TABLE box USING rtree_i32(id, west, east, south, north);
+        CREATE TABLE raster(
+            number TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            scale INTEGER,
+            south REAL NOT NULL,
+            north REAL NOT NULL,
+            west REAL NOT NULL,
+            east REAL NOT NULL,
+            min_zoom INTEGER NOT NULL,
+            max_zoom INTEGER NOT NULL) WITHOUT ROWID;
+        CREATE TABLE tile(
+            number TEXT NOT NULL,
+            zoom INTEGER NOT NULL,
+            x INTEGER NOT NULL,
+            y INTEGER NOT NULL,
+            picture BLOB NOT NULL,
+            PRIMARY KEY (number, zoom, x, y));",
 };
+
+/// The tiles of a raster chart, by zoom, x and y.
+pub type Tiles = BTreeMap<(u8, u32, u32), Vec<u8>>;
 
 /// The files a cell was read from: 0 is the base file, the others its updates.
 pub type Sources = BTreeMap<u32, Vec<u8>>;
@@ -675,6 +696,11 @@ fn find_in(
         .collect())
 }
 
+fn delete_raster(change: &Connection, number: &str) -> Result<bool, ChartError> {
+    change.execute("DELETE FROM tile WHERE number = ?1", [number])?;
+    Ok(change.execute("DELETE FROM raster WHERE number = ?1", [number])? > 0)
+}
+
 impl Charts {
     /// Opens the store of the data directory, making an empty one when there is none.
     ///
@@ -838,6 +864,97 @@ impl Charts {
             delete_files(change, name)?;
             delete(change, name)
         })?;
+        self.shrink();
+        Ok(removed)
+    }
+
+    /// Keeps a raster chart and its tiles, in place of the one of its number (SPEC-0237).
+    ///
+    /// # Errors
+    ///
+    /// The database failed. Nothing is changed.
+    pub fn put_raster(&mut self, chart: &RasterChart, tiles: &Tiles) -> Result<(), ChartError> {
+        store::change(&mut self.connection, |change| {
+            delete_raster(change, &chart.number)?;
+            let bounds = &chart.bounds;
+            change.execute(
+                "INSERT INTO raster VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                params![
+                    chart.number,
+                    chart.name,
+                    chart.scale,
+                    bounds.south,
+                    bounds.north,
+                    bounds.west,
+                    bounds.east,
+                    chart.min_zoom,
+                    chart.max_zoom
+                ],
+            )?;
+            let mut insert = change.prepare("INSERT INTO tile VALUES (?1, ?2, ?3, ?4, ?5)")?;
+            for (&(zoom, x, y), picture) in tiles {
+                insert.execute(params![chart.number, zoom, x, y, picture])?;
+            }
+            Ok::<_, ChartError>(())
+        })?;
+        self.shrink();
+        Ok(())
+    }
+
+    /// The raster charts, in the order of their numbers.
+    ///
+    /// # Errors
+    ///
+    /// The database failed.
+    pub fn rasters(&self) -> Result<Vec<RasterChart>, ChartError> {
+        let mut read = self.connection.prepare(
+            "SELECT number, name, scale, south, north, west, east, min_zoom, max_zoom \
+             FROM raster ORDER BY number",
+        )?;
+        let charts = read.query_map([], |row| {
+            Ok(RasterChart {
+                number: row.get(0)?,
+                name: row.get(1)?,
+                scale: row.get(2)?,
+                bounds: Area {
+                    south: row.get(3)?,
+                    north: row.get(4)?,
+                    west: row.get(5)?,
+                    east: row.get(6)?,
+                },
+                min_zoom: row.get(7)?,
+                max_zoom: row.get(8)?,
+            })
+        })?;
+        Ok(charts.collect::<Result<_, _>>()?)
+    }
+
+    /// The picture of one tile of a raster chart, if it has it.
+    ///
+    /// # Errors
+    ///
+    /// The database failed.
+    pub fn raster_tile(
+        &self,
+        number: &str,
+        zoom: u8,
+        x: u32,
+        y: u32,
+    ) -> Result<Option<Vec<u8>>, ChartError> {
+        let read = "SELECT picture FROM tile WHERE number = ?1 AND zoom = ?2 AND x = ?3 AND y = ?4";
+        Ok(self
+            .connection
+            .query_row(read, params![number, zoom, x, y], |row| row.get(0))
+            .optional()?)
+    }
+
+    /// Removes a raster chart and its tiles; whether there was one.
+    ///
+    /// # Errors
+    ///
+    /// The database failed.
+    pub fn remove_raster(&mut self, number: &str) -> Result<bool, ChartError> {
+        let removed = store::change(&mut self.connection, |change| delete_raster(change, number))?;
         self.shrink();
         Ok(removed)
     }

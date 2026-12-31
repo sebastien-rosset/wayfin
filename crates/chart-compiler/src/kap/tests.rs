@@ -58,7 +58,10 @@ fn the_header_and_every_pixel_are_read() {
     // Runs of more than 32 and of more than 32 * 128 take two and three bytes.
     let bytes = file_of(&header, &[&[(1, 700), (2, 300)], &[(3, 1), (1, 999)]]);
     let kap = read(&bytes).unwrap();
-    assert_eq!((kap.number.as_str(), kap.name.as_str()), ("1234", "Test Sound"));
+    assert_eq!(
+        (kap.number.as_str(), kap.name.as_str()),
+        ("1234", "Test Sound")
+    );
     assert_eq!((kap.scale, kap.mercator), (Some(25_000), true));
     assert_eq!((kap.width, kap.height), (1000, 2));
     assert_eq!(kap.palette[2], Some([40, 50, 60]));
@@ -66,7 +69,12 @@ fn the_header_and_every_pixel_are_read() {
     assert_eq!(kap.references.len(), 4);
     assert_eq!(
         kap.references[2],
-        Reference { x: 1000.0, y: 2.0, latitude: 47.9, longitude: -122.9 }
+        Reference {
+            x: 1000.0,
+            y: 2.0,
+            latitude: 47.9,
+            longitude: -122.9
+        }
     );
     assert_eq!(kap.outline, [(48.1, -123.1)]);
     assert!((kap.shift.0 - 0.001).abs() < 1e-12 && (kap.shift.1 + 0.002).abs() < 1e-12);
@@ -134,10 +142,19 @@ fn a_chart_that_cannot_be_placed_or_drawn_is_refused() {
         kept.join("\r\n") + "\r\n"
     };
     assert_eq!(refused(&whole.replace("NU=1234", "NU=")), KapError::NoName);
-    assert_eq!(refused(&whole.replace("RA=2,1", "RA=0,1")), KapError::NoSize);
-    assert_eq!(refused(&whole.replace("RA=2,1", "XX=2,1")), KapError::NoSize);
+    assert_eq!(
+        refused(&whole.replace("RA=2,1", "RA=0,1")),
+        KapError::NoSize
+    );
+    assert_eq!(
+        refused(&whole.replace("RA=2,1", "XX=2,1")),
+        KapError::NoSize
+    );
     assert_eq!(refused(&without("RGB/")), KapError::NoPalette);
-    assert_eq!(refused(&without("REF/1") .replace("REF/2", "XXX/2")), KapError::TooFewReferences);
+    assert_eq!(
+        refused(&without("REF/1").replace("REF/2", "XXX/2")),
+        KapError::TooFewReferences
+    );
     // A second order fit needs six points.
     let other = whole.replace("PR=MERCATOR", "PR=POLYCONIC");
     assert_eq!(refused(&other), KapError::TooFewReferences);
