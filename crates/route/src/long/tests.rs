@@ -153,3 +153,11 @@ fn a_failure_at_a_true_end_or_one_too_many_is_the_answer() {
     assert_eq!(closing(&way, true, true, TRIES), Some(16));
     assert_eq!(closing(&way, true, true, TRIES + 1), None);
 }
+
+/// Criterion 11: a piece is looked for where the way to its end goes, not the rest of the way.
+#[test]
+fn the_way_up_to_the_end_of_a_piece_is_what_it_holds() {
+    let way = along(3);
+    assert_eq!(up_to(&way, way[1]), &way[..2]);
+    assert_eq!(up_to(&way, east(150.0)), &way[..]);
+}
