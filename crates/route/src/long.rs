@@ -9,6 +9,7 @@ use crate::check::Source;
 use crate::race::{close_away, timed};
 use crate::router::{
     Halt, Halted, JOIN_METRES, Kept, Problem, Solved, area_within, length, points_of, solve,
+    solve_through,
 };
 use crate::{sets, timing};
 
@@ -119,6 +120,12 @@ fn about(way: &[Position], piece: f64) -> (Vec<Position>, f64) {
         }
     }
     (near, sailed)
+}
+
+/// The way as far as `to`, or all of it where `to` is not on it.
+fn up_to(way: &[Position], to: Position) -> &[Position] {
+    let end = way.iter().position(|&place| place == to);
+    end.and_then(|end| way.get(..=end)).unwrap_or(way)
 }
 
 /// The place about `piece` metres along the way that has the most room, or none where the way is
@@ -240,8 +247,9 @@ pub(crate) fn in_pieces(
             timing: timed(problem.timing, sailed),
             ..*problem
         };
-        // Nothing of a piece is kept when the next is built.
-        match solve(&wanted, source, &Kept::holding(0), halted)? {
+        // The piece is looked for where the coarse way to its end goes, however far round that is.
+        // Nothing of it is kept when the next is built.
+        match solve_through(&wanted, up_to(&way, to), source, &Kept::holding(0), halted)? {
             Solved::NoRoute(why) => {
                 tries += 1;
                 let around = closing(&why, start == problem.start, goal == problem.goal, tries);

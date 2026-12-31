@@ -227,12 +227,26 @@ fn a_passage_from_san_francisco_bay_to_santa_barbara_is_found() {
         panic!("{solved:?}, {:?}", began.elapsed());
     };
     println!("{:.1} NM, {:?}", length.metres() / 1852.0, began.elapsed());
-    for point in &points {
-        println!(
-            "{:.4} {:.4}",
-            point.position.latitude_degrees(),
-            point.position.longitude_degrees()
-        );
-    }
-    assert!(check.clear);
+    // Out by the Golden Gate, which lies north of both ends.
+    assert!(
+        points
+            .iter()
+            .any(|p| p.position.latitude_degrees() > 37.8
+                && p.position.longitude_degrees() < -122.45),
+        "{points:?}"
+    );
+    // The berth and the harbour chart less than the boat draws; nothing else is in the way, and
+    // no bridge is too low anywhere.
+    let near = |place: Position| {
+        [problem.start, problem.goal]
+            .iter()
+            .any(|&end| geodesy::rhumb_line::inverse(end, place).distance.metres() < 2_000.0)
+    };
+    let barring: Vec<_> = check
+        .findings
+        .iter()
+        .filter(|f| f.kind.blocks())
+        .filter(|f| !(matches!(f.kind, FindingKind::Shallow { .. }) && near(f.position)))
+        .collect();
+    assert!(barring.is_empty(), "{barring:?}");
 }
