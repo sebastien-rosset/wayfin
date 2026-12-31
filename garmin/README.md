@@ -1,14 +1,32 @@
 # The Garmin watch app
 
-A Connect IQ app, written in Monkey C, for Garmin watches (ADR-0043). Today it records: START begins
-an activity with the raw accelerometer and gyroscope samples in its FIT file, and START twice within
-3 s saves it.
+A Connect IQ app, written in Monkey C, for Garmin watches (ADR-0043). While it is open it reports to
+the boat's computer over Bluetooth (SPEC-0232), and shows whether it is connected, how many records
+wait and which build it is. It can also record: START begins an activity with the raw accelerometer
+and gyroscope samples in its FIT file, and START twice within 3 s saves it.
 
 | Path | Holds |
 | --- | --- |
 | `manifest.xml` | the devices and permissions |
 | `source/`, `resources/` | the app |
 | `source/tests/` | unit tests, built only for `test:garmin` |
+
+## Watches
+
+The names are the SDK's devices. A quatix takes the build of the watch it shares its hardware with.
+
+| Watch | Device |
+| --- | --- |
+| fēnix 8 AMOLED 43 mm | `fenix843mm` |
+| fēnix 8 AMOLED 47 and 51 mm, quatix 8 | `fenix847mm` |
+| fēnix 8 Solar 47 and 51 mm | `fenix8solar47mm`, `fenix8solar51mm` |
+| fēnix 8 Pro 47 and 51 mm, quatix 8 Pro | `fenix8pro47mm` |
+| fēnix 7, quatix 7 | `fenix7` |
+| fēnix 7X, quatix 7X Solar | `fenix7x` |
+| epix (Gen 2), quatix 7 Sapphire | `epix2` |
+| epix Pro 47 mm, quatix 7 Pro | `epix2pro47mm` |
+| fēnix 6 Pro, quatix 6 | `fenix6pro` |
+| fēnix 6X Pro, quatix 6X | `fenix6xpro` |
 
 ## Set up once
 
@@ -52,3 +70,8 @@ uses MTP, so a Mac needs a tool such as OpenMTP.
 
 The app on the boat analyses it, not anything here (ADR-0043, SPEC-0212). Until the watch can send its
 samples, copy the newest file in `GARMIN/Activity` from the watch.
+
+## Reporting to the boat
+
+On the boat's computer (a Mac, or Linux with BlueZ), put these two lines in `watch.toml` in the data directory, `schema = 1` and `receive = true`, and run the engine. The
+Mac asks once for leave to use Bluetooth. The records of a run are in `watch-sessions/`.

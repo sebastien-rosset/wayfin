@@ -1,0 +1,67 @@
+name: Platforms
+
+# The whole workspace, tests included, compiles for the platforms a boat computer may run. It builds
+# and runs nothing: ci.yml runs the tests on x86_64 Linux, and the geodesy tests on aarch64.
+#
+# x86_64 Linux is built by ci.yml. Here only macOS is on, to leave the concurrent jobs free while
+# development is busy. To enable ARM Linux, delete its `if: false`; to enable Windows, uncomment its
+# lines in the matrix.
+#
+# It runs after a merge to main, not on pull requests, to save jobs: a break shows on main. To check
+# a branch before merging, run the workflow by hand.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer run of the same branch replaces the old one.
+concurrency:
+  group: platforms-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Cross-compiled from x86_64, for a Raspberry Pi and other ARM Linux computers.
+  linux-aarch64:
+    if: false   # disabled for now, see above
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions-rust-lang/setup-rust-toolchain@v2   # reads rust-toolchain.toml (has the target)
+      - uses: jdx/mise-action@v5
+        with:
+          version: 2026.12.14
+      - name: Install the cross compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross
+      - name: Build for ARM Linux
+        run: mise run cross-aarch64
+
+  # macOS (Apple silicon) and Windows build on their own runners: their SDKs do not cross-compile
+  # from Linux.
+  native:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macos-arm64, os: macos-latest }
+          # - { name: windows-x64, os: windows-latest }
+          # - { name: windows-arm64, os: windows-11-arm }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      # A build needs none of mise's tools, and cargo-deny has no build for ARM Windows.
+      MISE_DISABLE_TOOLS: python,aqua:EmbarkStudios/cargo-deny
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+      - uses: jdx/mise-action@v5
+        with:
+          version: 2026.12.14
+      - name: Build
+        run: mise run build:rust --all-targets

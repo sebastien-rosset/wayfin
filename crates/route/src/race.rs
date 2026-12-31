@@ -404,7 +404,7 @@ pub fn solve_course(
 }
 
 /// The timing of a stretch that is `sailed` metres from the end whose time is stated.
-fn timed(timing: RouteTiming, sailed: f64) -> RouteTiming {
+pub(crate) fn timed(timing: RouteTiming, sailed: f64) -> RouteTiming {
     let later = |speed: f64| (sailed / speed * 1000.0).round() as i64;
     match timing {
         RouteTiming::Any => RouteTiming::Any,
@@ -435,7 +435,7 @@ fn keeps_course(line: &[Position], joins: &[usize], rounded: &[Rounded], areas: 
 }
 
 /// Whether a leg is in close quarters farther than `reach` from the route's ends.
-fn close_away(points: &[CheckPoint], ends: [Position; 2], reach: f64) -> bool {
+pub(crate) fn close_away(points: &[CheckPoint], ends: [Position; 2], reach: f64) -> bool {
     let near = |position: Position| ends.iter().any(|&end| length(end, position) <= reach);
     points.windows(2).any(|pair| match pair {
         [from, to] => {

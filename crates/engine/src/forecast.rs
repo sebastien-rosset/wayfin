@@ -4,21 +4,27 @@ use std::path::Path;
 
 use database::forecast::{Field, Forecasts as Store};
 use engine_api::{
-    DatasetId, DatasetSummary, ForecastChange, ForecastError, ForecastRead, ForecastSample,
-    Imported, Measure, ModelRun, Position,
+    DatasetId, DatasetSummary, Download, Downloaded, ForecastChange, ForecastError, ForecastRead,
+    ForecastSample, Imported, Measure, ModelRun, Position,
 };
 use envstore::grid::Grid;
 use envstore::sample::Component;
 use ingest::grib::{self, Quantity};
 
+mod nomads;
+
 #[derive(Debug)]
 pub(crate) struct Forecasts {
     store: Store,
+    source: nomads::Source,
 }
 
 impl Forecasts {
     pub(crate) fn open(data: &Path) -> Result<Self, ForecastError> {
-        Store::open(data).map(|store| Self { store })
+        Store::open(data).map(|store| Self {
+            store,
+            source: nomads::Source::default(),
+        })
     }
 }
 
@@ -48,6 +54,14 @@ impl ForecastChange for Forecasts {
         Ok(Imported { skipped, ..done })
     }
 
+    fn download(
+        &mut self,
+        request: &Download,
+        progress: &mut dyn FnMut(usize, usize) -> bool,
+    ) -> Result<Downloaded, ForecastError> {
+        nomads::download(self, &self.source.clone(), request, progress)
+    }
+
     fn delete(&mut self, id: DatasetId) -> Result<(), ForecastError> {
         self.store.delete(id)
     }
@@ -69,6 +83,15 @@ fn refused(why: grib::Refusal) -> ForecastError {
     )
 }
 
+/// The model a generating process stands for. NCEP numbers the hour 0 of GFS as an analysis (81)
+/// and its other hours as the forecast model (96): they are one run.
+fn model_of(centre: u16, process: u8) -> u8 {
+    match (centre, process) {
+        (7, 81) => 96,
+        _ => process,
+    }
+}
+
 /// A decoded field as the store keeps it, with times in milliseconds.
 fn stored(field: grib::Field) -> Field {
     let millis = |seconds: i64| seconds.saturating_mul(1_000);
@@ -88,7 +111,7 @@ fn stored(field: grib::Field) -> Field {
     Field {
         model: ModelRun {
             centre: field.identity.centre,
-            process: field.identity.process,
+            process: model_of(field.identity.centre, field.identity.process),
             run: millis(field.identity.run),
             member: field.identity.member,
         },
