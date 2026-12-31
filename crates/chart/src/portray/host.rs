@@ -1,0 +1,536 @@
+//! The host of the rules: a Lua 5.4 state that can read the rules of one directory and the
+//! features given to it, and nothing else.
+
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::rc::Rc;
+
+use engine_api::{ChartPictureError, ChartPictureRequest, Distance};
+use mlua::{Function, HookTriggers, Lua, LuaOptions, StdLib, Table, VmState};
+
+use mlua::chunk::ChunkMode;
+
+use super::catalogue::{Catalogue, read_text};
+use super::types::{COMPLEX, FEATURES, SIMPLE};
+use crate::model::{Value, Values};
+use crate::pieces::Shape;
+use crate::query::Stored;
+
+/// The most memory the rules may hold, 256 MiB.
+/// Written as one number: a mutation of a sum of it would take the limit away, and the test of
+/// rules that fill memory would then fill the machine's.
+const MOST_MEMORY: usize = 268_435_456;
+/// The instructions a run may take, and how many more for each feature.
+const INSTRUCTIONS: u64 = 50_000_000;
+const INSTRUCTIONS_A_FEATURE: u64 = 500_000;
+/// How often the instructions are counted.
+const EVERY: u32 = 10_000;
+/// What the rules take for a value that is written but not known.
+const UNKNOWN: &str = "13BD40516CF742E886D5B4125DBB89742A043D0050E44B568CBB1FDDA8B464FF";
+
+/// What the rules said.
+#[derive(Debug, Default)]
+pub(super) struct Portrayed {
+    /// The drawing instructions of each feature, by its index.
+    pub instructions: Vec<Option<String>>,
+    /// The features that got the default symbology because their rules failed.
+    pub failed: usize,
+}
+
+/// One feature as the rules ask for it.
+struct Feature {
+    name: Box<str>,
+    shape: &'static str,
+    attributes: HashMap<String, Vec<String>>,
+    points: Vec<(f64, f64, Option<f64>)>,
+}
+
+fn typed(to: &mut HashMap<String, Vec<String>>, name: &str, value: &Value<f64>) {
+    let text = match value {
+        Value::Absent => return,
+        Value::Unknown => String::new(),
+        Value::Given(number) => number.to_string(),
+    };
+    to.insert(name.to_owned(), vec![text]);
+}
+
+/// The attributes under their paths, with those that the typed values hold (SPEC-0185).
+fn attributes(
+    values: &Values,
+    written: &[crate::model::Attribute],
+) -> HashMap<String, Vec<String>> {
+    let mut all = HashMap::<String, Vec<String>>::new();
+    for attribute in written {
+        if let crate::model::Code::Name(path) = &attribute.code {
+            // A name in the national language is the same attribute again.
+            if !attribute.national {
+                all.entry(path.to_string())
+                    .or_default()
+                    .push(attribute.text.clone());
+            }
+        }
+    }
+    typed(&mut all, "depthRangeMinimumValue", &values.depth_from);
+    typed(&mut all, "depthRangeMaximumValue", &values.depth_to);
+    typed(&mut all, "valueOfDepthContour", &values.contour_depth);
+    typed(&mut all, "valueOfSounding", &values.sounding_depth);
+    match values.water_level {
+        Value::Absent => {}
+        Value::Unknown => {
+            all.insert("waterLevelEffect".to_owned(), vec![String::new()]);
+        }
+        Value::Given(code) => {
+            all.insert("waterLevelEffect".to_owned(), vec![code.to_string()]);
+        }
+    }
+    all
+}
+
+fn feature(stored: &Stored<'_>) -> Feature {
+    let mut shape = "None";
+    let mut points = Vec::new();
+    for piece in stored.pieces {
+        match &piece.shape {
+            Shape::Point(at) => {
+                let (lon, lat) = at.degrees();
+                shape = "Point";
+                points.push((lon, lat, None));
+            }
+            Shape::Soundings(soundings) => {
+                shape = "MultiPoint";
+                points.extend(soundings.iter().map(|(at, depth)| {
+                    let (lon, lat) = at.degrees();
+                    (lon, lat, Some(*depth))
+                }));
+            }
+            Shape::Line(_) => shape = "Curve",
+            Shape::Area(_) => shape = "Surface",
+        }
+    }
+    Feature {
+        name: stored.record.name.clone(),
+        shape,
+        attributes: attributes(&stored.record.values, &stored.record.attributes),
+        points,
+    }
+}
+
+/// The part of a path for the `index`th of a name, from 1.
+fn indexed(path: &mut String, name: &str, index: &str) {
+    if !path.is_empty() {
+        path.push('.');
+    }
+    path.push_str(name);
+    if index != "1" {
+        path.push('[');
+        path.push_str(index);
+        path.push(']');
+    }
+}
+
+/// The path of the attribute `code` under the rules' path `featureName:1;...`.
+fn path_of(under: &str, code: &str) -> String {
+    let mut path = String::new();
+    for part in under.split(';').filter(|part| !part.is_empty()) {
+        let (name, index) = part.split_once(':').unwrap_or((part, "1"));
+        indexed(&mut path, name, index);
+    }
+    indexed(&mut path, code, "1");
+    path
+}
+
+impl Feature {
+    /// Every value of a simple attribute, in order.
+    fn values(&self, path: &str) -> Vec<String> {
+        let mut found = Vec::new();
+        let mut at = path.to_owned();
+        let mut index = 1;
+        while let Some(values) = self.attributes.get(&at) {
+            found.extend(values.iter().map(|text| {
+                if text.is_empty() {
+                    UNKNOWN.to_owned()
+                } else {
+                    text.clone()
+                }
+            }));
+            index += 1;
+            at = format!("{path}[{index}]");
+        }
+        found
+    }
+
+    /// How many of a complex attribute are written.
+    fn count(&self, path: &str) -> usize {
+        let mut count = 0;
+        loop {
+            let mut prefix = path.to_owned();
+            if count > 0 {
+                prefix = format!("{path}[{}]", count + 1);
+            }
+            prefix.push('.');
+            if !self.attributes.keys().any(|key| key.starts_with(&prefix)) {
+                return count;
+            }
+            count += 1;
+        }
+    }
+}
+
+fn bindings(lua: &Lua, attributes: &[(&str, bool)]) -> mlua::Result<Table> {
+    let info = lua.create_table()?;
+    let bound = lua.create_table()?;
+    for &(code, one) in attributes {
+        let binding = lua.create_table()?;
+        if one {
+            binding.set("UpperMultiplicity", 1)?;
+        }
+        bound.set(code, binding)?;
+    }
+    info.set("AttributeBindings", bound)?;
+    Ok(info)
+}
+
+/// The type information of the feature catalogue, as the rules ask for it.
+fn catalogue_functions(lua: &Lua) -> mlua::Result<()> {
+    let globals = lua.globals();
+    let codes = |list: Vec<&'static str>| lua.create_function(move |_, ()| Ok(list.clone()));
+    globals.set(
+        "HostGetFeatureTypeCodes",
+        codes(FEATURES.iter().map(|f| f.0).collect())?,
+    )?;
+    globals.set(
+        "HostGetSimpleAttributeTypeCodes",
+        codes(SIMPLE.iter().map(|a| a.0).collect())?,
+    )?;
+    globals.set(
+        "HostGetComplexAttributeTypeCodes",
+        codes(COMPLEX.iter().map(|a| a.0).collect())?,
+    )?;
+    for name in [
+        "HostGetInformationTypeCodes",
+        "HostGetRoleTypeCodes",
+        "HostGetInformationAssociationTypeCodes",
+        "HostGetFeatureAssociationTypeCodes",
+    ] {
+        globals.set(name, codes(Vec::new())?)?;
+    }
+    for (name, types) in [
+        ("HostGetFeatureTypeInfo", FEATURES),
+        ("HostGetComplexAttributeTypeInfo", COMPLEX),
+    ] {
+        globals.set(
+            name,
+            lua.create_function(move |lua, code: String| {
+                match types.iter().find(|one| one.0 == code) {
+                    Some(one) => Ok(mlua::Value::Table(bindings(lua, one.1)?)),
+                    None => Ok(mlua::Value::Nil),
+                }
+            })?,
+        )?;
+    }
+    globals.set(
+        "HostGetSimpleAttributeTypeInfo",
+        lua.create_function(|lua, code: String| {
+            let info = lua.create_table()?;
+            if let Some(one) = SIMPLE.iter().find(|one| one.0 == code) {
+                info.set("ValueType", one.1)?;
+            }
+            Ok(info)
+        })?,
+    )?;
+    Ok(())
+}
+
+/// The features, as the rules ask for them.
+fn feature_functions(lua: &Lua, features: &Rc<Vec<Feature>>) -> mlua::Result<()> {
+    let globals = lua.globals();
+    // The rules name a feature by its index, written.
+    let of = |features: &Rc<Vec<Feature>>, id: &str| {
+        id.parse::<usize>()
+            .ok()
+            .filter(|&at| at < features.len())
+            .ok_or_else(|| mlua::Error::runtime("no such feature"))
+    };
+    let all = features.clone();
+    globals.set(
+        "HostGetFeatureIDs",
+        lua.create_function(move |_, ()| {
+            Ok((0..all.len()).map(|at| at.to_string()).collect::<Vec<_>>())
+        })?,
+    )?;
+    let all = features.clone();
+    globals.set(
+        "HostFeatureGetCode",
+        lua.create_function(move |_, id: String| Ok(all[of(&all, &id)?].name.to_string()))?,
+    )?;
+    let all = features.clone();
+    globals.set(
+        "HostFeatureGetSimpleAttribute",
+        lua.create_function(move |_, (id, under, code): (String, String, String)| {
+            Ok(all[of(&all, &id)?].values(&path_of(&under, &code)))
+        })?,
+    )?;
+    let all = features.clone();
+    globals.set(
+        "HostFeatureGetComplexAttributeCount",
+        lua.create_function(move |_, (id, under, code): (String, String, String)| {
+            Ok(all[of(&all, &id)?].count(&path_of(&under, &code)))
+        })?,
+    )?;
+    let all = features.clone();
+    globals.set(
+        "HostFeatureGetSpatialAssociations",
+        lua.create_function(move |lua, id: String| {
+            let at = of(&all, &id)?;
+            let shape = all[at].shape;
+            if shape == "None" {
+                return Ok(mlua::Value::Nil);
+            }
+            let create: Function = lua.globals().get("CreateSpatialAssociation")?;
+            let association: Table = create.call((shape, format!("{shape}/{id}"), "Forward"))?;
+            Ok(mlua::Value::Table(lua.create_sequence_from([association])?))
+        })?,
+    )?;
+    // Shared geometry is not kept, so an edge is beside its own feature only.
+    globals.set(
+        "HostSpatialGetAssociatedFeatureIDs",
+        lua.create_function(|_, spatial: String| {
+            Ok(spatial
+                .split_once('/')
+                .map(|(_, id)| id.to_owned())
+                .into_iter()
+                .collect::<Vec<_>>())
+        })?,
+    )?;
+    let all = features.clone();
+    globals.set(
+        "HostGetSpatial",
+        lua.create_function(move |lua, spatial: String| spatial_of(lua, &all, &spatial))?,
+    )?;
+    for name in [
+        "HostFeatureGetAssociatedFeatureIDs",
+        "HostFeatureGetAssociatedInformationIDs",
+        "HostSpatialGetAssociatedInformationIDs",
+    ] {
+        globals.set(
+            name,
+            lua.create_function(|_, _: mlua::MultiValue| Ok(Vec::<String>::new()))?,
+        )?;
+    }
+    Ok(())
+}
+
+/// The geometry that the rules read: the positions of points and soundings, and for a line or an
+/// area only that it is one.
+fn spatial_of(lua: &Lua, features: &[Feature], spatial: &str) -> mlua::Result<mlua::Value> {
+    let globals = lua.globals();
+    let Some((shape, at)) = spatial
+        .split_once('/')
+        .and_then(|(shape, id)| Some((shape, id.parse::<usize>().ok()?)))
+    else {
+        return Ok(mlua::Value::Nil);
+    };
+    let Some(feature) = features.get(at) else {
+        return Ok(mlua::Value::Nil);
+    };
+    let point: Function = globals.get("CreatePoint")?;
+    let at_point = |&(lon, lat, depth): &(f64, f64, Option<f64>)| {
+        point.call::<Table>((
+            lon.to_string(),
+            lat.to_string(),
+            depth.map(|depth| depth.to_string()),
+        ))
+    };
+    match shape {
+        "Point" => feature.points.first().map_or(Ok(mlua::Value::Nil), |one| {
+            at_point(one).map(mlua::Value::Table)
+        }),
+        "MultiPoint" => {
+            let points = feature
+                .points
+                .iter()
+                .map(at_point)
+                .collect::<mlua::Result<Vec<_>>>()?;
+            let create: Function = globals.get("CreateMultiPoint")?;
+            create.call(lua.create_sequence_from(points)?)
+        }
+        "Surface" => {
+            let association: Function = globals.get("CreateSpatialAssociation")?;
+            let ring: Table = association.call(("Curve", format!("Curve/{at}"), "Forward"))?;
+            let create: Function = globals.get("CreateSurface")?;
+            create.call(ring)
+        }
+        _ => Ok(mlua::Value::Nil),
+    }
+}
+
+/// `require`, of the rules in the directory and of nothing else.
+fn require(lua: &Lua, rules: std::path::PathBuf) -> mlua::Result<()> {
+    let loaded = RefCell::new(HashSet::<String>::new());
+    let require = lua.create_function(move |lua, name: String| {
+        if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+            return Err(mlua::Error::runtime(format!("{name} is not a rule")));
+        }
+        if !loaded.borrow_mut().insert(name.clone()) {
+            return Ok(());
+        }
+        let source = read_text(&rules.join(format!("{name}.lua"))).map_err(|why| {
+            loaded.borrow_mut().remove(&name);
+            mlua::Error::runtime(why)
+        })?;
+        lua.load(source)
+            .set_name(name)
+            .set_mode(ChunkMode::Text)
+            .exec()
+    })?;
+    lua.globals().set("require", require)
+}
+
+/// The context parameters, with those of the request in place of the catalogue's defaults.
+fn parameters(catalogue: &Catalogue, request: &ChartPictureRequest) -> Vec<[String; 3]> {
+    let mut given = BTreeMap::new();
+    let mut depth = |name, value: Option<Distance>| {
+        if let Some(value) = value {
+            given.insert(name, value.metres().to_string());
+        }
+    };
+    depth("SafetyContour", request.safety_contour);
+    depth("SafetyDepth", request.safety_depth);
+    depth("ShallowContour", request.shallow_contour);
+    depth("DeepContour", request.deep_contour);
+    if let Some(four) = request.four_shades {
+        given.insert("FourShades", four.to_string());
+    }
+    catalogue
+        .parameters
+        .iter()
+        .map(|one| {
+            let value = given.get(one.id.as_str()).unwrap_or(&one.default);
+            [one.id.clone(), one.kind.clone(), value.clone()]
+        })
+        .collect()
+}
+
+const RUN: &str = r#"
+-- An error of the host is not text, and the rules join what they catch to text. Once the rules
+-- have gone on too long, catching that must not let them go on.
+local caught, spent = pcall, HostSpent
+HostSpent, xpcall = nil, nil
+pcall = function(...)
+    local results = table.pack(caught(...))
+    if spent() then error('the rules go on too long', 0) end
+    if not results[1] then results[2] = tostring(results[2]) end
+    return table.unpack(results, 1, results.n)
+end
+require 'main'
+local parameters = {}
+for _, p in ipairs(...) do
+    parameters[#parameters + 1] = PortrayalCreateContextParameter(p[1], p[2], p[3])
+end
+PortrayalInitializeContextParameters(parameters)
+return PortrayalMain()
+"#;
+
+/// Runs the rules of the catalogue over the features.
+pub(super) fn portray(
+    features: &[Stored<'_>],
+    catalogue: &Catalogue,
+    request: &ChartPictureRequest,
+) -> Result<Portrayed, ChartPictureError> {
+    let count = u64::try_from(features.len()).unwrap_or(u64::MAX);
+    let budget = INSTRUCTIONS.saturating_add(INSTRUCTIONS_A_FEATURE.saturating_mul(count));
+    run(
+        features.iter().map(feature).collect(),
+        catalogue,
+        request,
+        budget,
+    )
+    .map_err(ChartPictureError::Rules)
+}
+
+fn run(
+    features: Vec<Feature>,
+    catalogue: &Catalogue,
+    request: &ChartPictureRequest,
+    budget: u64,
+) -> Result<Portrayed, String> {
+    let why = |error: mlua::Error| error.to_string();
+    let lua = Lua::new_with(
+        StdLib::TABLE | StdLib::STRING | StdLib::MATH,
+        LuaOptions::default(),
+    )
+    .map_err(why)?;
+    lua.set_memory_limit(MOST_MEMORY).map_err(why)?;
+    // The base library reads files and compiles text.
+    for name in ["dofile", "loadfile", "load", "print"] {
+        lua.globals().set(name, mlua::Value::Nil).map_err(why)?;
+    }
+
+    let count = features.len();
+    let features = Rc::new(features);
+    let instructions = Rc::new(RefCell::new(vec![None; count]));
+    let failed = Rc::new(Cell::new(0));
+    require(&lua, catalogue.rules.clone()).map_err(why)?;
+    catalogue_functions(&lua).map_err(why)?;
+    feature_functions(&lua, &features).map_err(why)?;
+
+    let emitted = instructions.clone();
+    let emit = lua
+        .create_function(move |_, (id, drawing, _): (String, String, mlua::Value)| {
+            let mut emitted = emitted.borrow_mut();
+            if let Some(slot) = id.parse::<usize>().ok().and_then(|at| emitted.get_mut(at)) {
+                *slot = Some(drawing);
+            }
+            Ok(true)
+        })
+        .map_err(why)?;
+    lua.globals().set("HostPortrayalEmit", emit).map_err(why)?;
+    // The rules say through this that a feature's rules failed.
+    let failures = failed.clone();
+    let debug = lua
+        .create_function(move |_, (action, message): (String, Option<String>)| {
+            if action == "trace" && message.is_some_and(|m| m.starts_with("Error: ")) {
+                failures.set(failures.get() + 1);
+            }
+            Ok(())
+        })
+        .map_err(why)?;
+    lua.globals().set("HostDebuggerEntry", debug).map_err(why)?;
+
+    // The rules catch errors, so that the run has gone on too long is also kept here.
+    let spent = Rc::new(Cell::new(0_u64));
+    let asked = spent.clone();
+    let over = lua
+        .create_function(move |_, ()| Ok(asked.get() > budget))
+        .map_err(why)?;
+    lua.globals().set("HostSpent", over).map_err(why)?;
+    let used = spent.clone();
+    lua.set_hook(
+        HookTriggers::new().every_nth_instruction(EVERY),
+        move |_, _| {
+            used.set(used.get() + u64::from(EVERY));
+            if used.get() > budget {
+                Err(mlua::Error::runtime("the rules go on too long"))
+            } else {
+                Ok(VmState::Continue)
+            }
+        },
+    )
+    .map_err(why)?;
+
+    let ran = lua
+        .load(RUN)
+        .set_name("host")
+        .call::<bool>(parameters(catalogue, request));
+    if spent.get() > budget {
+        return Err("the rules go on too long".to_owned());
+    }
+    if !ran.map_err(why)? {
+        return Err("the rules stopped".to_owned());
+    }
+    let instructions = std::mem::take(&mut *instructions.borrow_mut());
+    Ok(Portrayed {
+        instructions,
+        failed: failed.get(),
+    })
+}

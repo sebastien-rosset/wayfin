@@ -12,10 +12,11 @@ use chart::model::Header;
 use chart::query::{AREA_CLASSES, DEPTH_CLASSES, Stored, area_answer, depth, search_box};
 use database::chart::{ChartError, Found};
 use engine_api::{
-    Area, BoatDimensions, ChartCell, ChartClass, ChartFeatures, ChartQueryError, ChartRead,
-    CheckPoint, CheckedRoute, CheckedSimplifyError, DepthAnswer, Distance, MAX_CHART_FEATURES,
-    MAX_DEPTH_RADIUS_METRES, PlannedRoute, Position, ProfileEntry, ProfileRead, RasterChart, Route,
-    RouteAnswer, RouteTiming, RoutingProblem, Saved, Simplified, Simplify, Stop,
+    Area, BoatDimensions, ChartCell, ChartClass, ChartFeatures, ChartPicture, ChartPictureError,
+    ChartPictureRequest, ChartPictures, ChartQueryError, ChartRead, CheckPoint, CheckedRoute,
+    CheckedSimplifyError, DepthAnswer, Distance, MAX_CHART_FEATURES, MAX_DEPTH_RADIUS_METRES,
+    PlannedRoute, Position, ProfileEntry, ProfileRead, RasterChart, Route, RouteAnswer,
+    RouteTiming, RoutingProblem, Saved, Simplified, Simplify, Stop,
 };
 use route::check::{Revision, Source};
 
@@ -97,6 +98,17 @@ impl Source for Charts {
         let (found, cells) = self.store.read(area, None, &[], usize::MAX).map_err(told)?;
         then(&stored(&found), &cells);
         Ok(())
+    }
+}
+
+impl ChartPictures for Charts {
+    fn draw_chart(&self, request: &ChartPictureRequest) -> Result<ChartPicture, ChartPictureError> {
+        let found = self
+            .store
+            .whole_cell(&request.cell)
+            .map_err(|error| ChartPictureError::Store(told(error)))?
+            .ok_or_else(|| ChartPictureError::UnknownCell(request.cell.clone()))?;
+        chart::portray::draw(&stored(&found), request)
     }
 }
 

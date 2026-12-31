@@ -2,6 +2,8 @@
 
 Compiled chart store and portrayal (ADR-0006, ADR-0011, ADR-0014).
 
+- `portray` runs the IHO rules in Lua and draws headless pictures (SPEC-0270, ADR-0052). The rules
+  come from a directory the caller names, never from embedded data.
 - Core crate: no UI, windowing, GPU or browser dependencies. Output is drawing instructions
   (data), so portrayal is tested without a GPU.
 - Styling that depends on mariner settings is a parameterised style rule in the instructions.

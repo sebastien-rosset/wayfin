@@ -1,0 +1,129 @@
+//! A picture of a chart cell, drawn by the IHO portrayal rules (SPEC-0270).
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::path::PathBuf;
+
+use geodesy::Distance;
+
+use crate::{Area, ChartQueryError};
+
+/// The narrowest picture, in pixels.
+pub const MIN_PICTURE_PIXELS: u32 = 16;
+
+/// The widest and the highest picture, in pixels.
+pub const MAX_PICTURE_PIXELS: u32 = 4096;
+
+/// The colours a picture is drawn in.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Palette {
+    /// For daylight.
+    #[default]
+    Day,
+    /// For dusk.
+    Dusk,
+    /// For the night.
+    Night,
+}
+
+/// What picture is asked for.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChartPictureRequest {
+    /// The installed cell to draw.
+    pub cell: String,
+    /// The IHO portrayal catalogue: the directory that holds `portrayal_catalogue.xml`, `Rules`
+    /// and `ColorProfiles`.
+    pub catalogue: PathBuf,
+    /// What the picture shows; the box of the cell's features when not given.
+    pub area: Option<Area>,
+    /// Its width in pixels. The height follows from the area.
+    pub width: u32,
+    /// The colours.
+    pub palette: Palette,
+    /// Water shallower than this is coloured as unsafe; the catalogue's when not given.
+    pub safety_contour: Option<Distance>,
+    /// The depth that soundings are marked against; the catalogue's when not given.
+    pub safety_depth: Option<Distance>,
+    /// The shallow contour of four shades; the catalogue's when not given.
+    pub shallow_contour: Option<Distance>,
+    /// The deep contour of four shades; the catalogue's when not given.
+    pub deep_contour: Option<Distance>,
+    /// Four depth shades instead of two; the catalogue's when not given.
+    pub four_shades: Option<bool>,
+}
+
+impl ChartPictureRequest {
+    /// A picture of a whole cell, 1024 pixels wide, in day colours.
+    #[must_use]
+    pub fn new(cell: impl Into<String>, catalogue: impl Into<PathBuf>) -> Self {
+        Self {
+            cell: cell.into(),
+            catalogue: catalogue.into(),
+            area: None,
+            width: 1024,
+            palette: Palette::Day,
+            safety_contour: None,
+            safety_depth: None,
+            shallow_contour: None,
+            deep_contour: None,
+            four_shades: None,
+        }
+    }
+}
+
+/// A picture and what it leaves out. It is not for navigation: symbols, soundings and text are
+/// not drawn.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChartPicture {
+    /// The picture, as PNG.
+    pub png: Vec<u8>,
+    /// Its width in pixels.
+    pub width: u32,
+    /// Its height in pixels.
+    pub height: u32,
+    /// How many features have something in the picture.
+    pub features_drawn: usize,
+    /// How many features the rules could not portray.
+    pub rules_failed: usize,
+    /// How many drawing instructions of each kind were not drawn.
+    pub left_out: BTreeMap<String, usize>,
+}
+
+/// Why there is no picture.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChartPictureError {
+    /// No cell of that name is installed.
+    UnknownCell(String),
+    /// The area has no extent, or the size is out of range.
+    Size,
+    /// The catalogue cannot be read, and why.
+    Catalogue(String),
+    /// The rules failed, went on too long or asked for too much, and why.
+    Rules(String),
+    /// The chart store cannot be read.
+    Store(ChartQueryError),
+}
+
+impl fmt::Display for ChartPictureError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnknownCell(name) => write!(f, "no chart {name} is installed"),
+            Self::Size => f.write_str("the area or the size of the picture is out of range"),
+            Self::Catalogue(why) => write!(f, "portrayal catalogue: {why}"),
+            Self::Rules(why) => write!(f, "portrayal rules: {why}"),
+            Self::Store(why) => why.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for ChartPictureError {}
+
+/// Drawing pictures of the installed charts.
+pub trait ChartPictures {
+    /// Draws one installed cell. Nothing is saved and no chart is compiled again.
+    ///
+    /// # Errors
+    ///
+    /// See [`ChartPictureError`].
+    fn draw_chart(&self, request: &ChartPictureRequest) -> Result<ChartPicture, ChartPictureError>;
+}

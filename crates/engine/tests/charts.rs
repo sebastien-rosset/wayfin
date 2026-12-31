@@ -17,6 +17,9 @@ use engine_api::{
     Position, Route, RoutePoint, RouteTiming, Saved, Simplify, Stop,
 };
 
+#[path = "charts/picture.rs"]
+mod picture;
+
 #[path = "charts/profiles.rs"]
 mod profiles;
 
