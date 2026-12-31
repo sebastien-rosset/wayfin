@@ -11,6 +11,23 @@ and gyroscope samples in its FIT file, and START twice within 3 s saves it.
 | `source/`, `resources/` | the app |
 | `source/tests/` | unit tests, built only for `test:garmin` |
 
+## Watches
+
+The names are the SDK's devices. A quatix takes the build of the watch it shares its hardware with.
+
+| Watch | Device |
+| --- | --- |
+| fēnix 8 AMOLED 43 mm | `fenix843mm` |
+| fēnix 8 AMOLED 47 and 51 mm, quatix 8 | `fenix847mm` |
+| fēnix 8 Solar 47 and 51 mm | `fenix8solar47mm`, `fenix8solar51mm` |
+| fēnix 8 Pro 47 and 51 mm, quatix 8 Pro | `fenix8pro47mm` |
+| fēnix 7, quatix 7 | `fenix7` |
+| fēnix 7X, quatix 7X Solar | `fenix7x` |
+| epix (Gen 2), quatix 7 Sapphire | `epix2` |
+| epix Pro 47 mm, quatix 7 Pro | `epix2pro47mm` |
+| fēnix 6 Pro, quatix 6 | `fenix6pro` |
+| fēnix 6X Pro, quatix 6X | `fenix6xpro` |
+
 ## Set up once
 
 From the repository's root:
