@@ -9,9 +9,9 @@ use engine_api::{
 };
 use envstore::grid::Grid;
 use envstore::sample::Component;
-use ingest::grib::{self, Quantity};
+use ingest::grib::{self, Quantity, Statistic};
 
-mod ecmwf;
+pub(crate) mod ecmwf;
 mod nomads;
 #[cfg(test)]
 mod testing;
@@ -67,7 +67,7 @@ impl Forecasts {
         area: Option<Area>,
     ) -> Result<Imported, ForecastError> {
         let file = grib::read(grib).map_err(refused)?;
-        let skipped = file.skipped().iter().map(|(_, count)| count).sum();
+        let skipped: usize = file.skipped().iter().map(|(_, count)| count).sum();
         let mut fields = file.fields().peekable();
         if fields.peek().is_none() {
             return Err(ForecastError::Refused(
@@ -75,6 +75,14 @@ impl Forecasts {
             ));
         }
         // Decoded one at a time, inside the one change.
+        // A maximum over no time is no maximum: ECMWF writes a gust of 0 for hour 0.
+        let mut empty = 0;
+        let fields = fields.filter(|field| {
+            let none = matches!(field, Ok(field) if field.interval_start == Some(field.valid)
+                && field.statistic == Some(Statistic::Maximum));
+            empty += usize::from(none);
+            !none
+        });
         let fields = fields.map(|field| {
             let field = field.map(stored).map_err(refused)?;
             match area {
@@ -83,7 +91,10 @@ impl Forecasts {
             }
         });
         let done = self.store.add(fields)?;
-        Ok(Imported { skipped, ..done })
+        Ok(Imported {
+            skipped: skipped + empty,
+            ..done
+        })
     }
 }
 

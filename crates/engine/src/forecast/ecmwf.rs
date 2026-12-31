@@ -65,11 +65,24 @@ pub(super) fn answer(
     let mut received = index.len() as u64;
     let mut grib = Vec::new();
     for (offset, length) in ranges(&index, wanted(model, product))? {
-        let field = download::get_range(agent, &format!("{file}.grib2"), offset, length)?;
+        // The index says the run is there: a field that is not is a failure, not another run.
+        let field = download::get_range(agent, &format!("{file}.grib2"), offset, length).map_err(
+            |why| match why {
+                Failed::Status(_) => Failed::Unusable(why.to_string()),
+                why => why,
+            },
+        )?;
         received += length;
         grib.extend(field);
     }
     Ok((grib, received))
+}
+
+/// Reads an index as a download does, for the fuzz target.
+pub(crate) fn read_index(index: &[u8]) {
+    for product in [Product::Wind, Product::Waves] {
+        let _ = ranges(index, wanted(ForecastModel::Ifs, product));
+    }
 }
 
 /// Where in the file each quantity wanted is, from its index of one JSON object a line.

@@ -175,6 +175,19 @@ fn ifs_is_downloaded_by_byte_range_and_cut_to_the_area() {
             Some("Contains ECMWF open data (www.ecmwf.int), CC BY 4.0")
         );
     }
+    // The served gust of hour 0 is a maximum over no time, and is not kept.
+    let start = forecasts
+        .sample(&[(
+            Position::from_degrees(48.0, -124.0).expect("a place"),
+            twelve(),
+        )])
+        .expect("sample");
+    let gust = start[0]
+        .iter()
+        .flat_map(|s| &s.values)
+        .find(|v| v.measure == Measure::Gust)
+        .expect("gust");
+    assert_eq!(gust.amount, None);
     // The point at 47° N 125° W is 4 rows from the south of the served field and 8 columns east.
     let at = Position::from_degrees(47.0, -125.0).expect("a place");
     let samples = forecasts.sample(&[(at, twelve())]).expect("sample");
@@ -326,4 +339,62 @@ fn a_gust_of_three_hours_is_the_gust() {
     let directory = Directory::new();
     let done = run(&mut directory.open(&source), &request(ForecastModel::Ifs));
     assert_eq!(done.products[0].hours, [0, 6, 12]);
+}
+
+/// SPEC-0222, criterion 3: a stop, the wrong hour, a field too large, and a field that is not there.
+#[test]
+fn an_ecmwf_download_stops_and_refuses_as_a_gfs_one_does() {
+    let (source, _) = serve_ranges(published);
+    let directory = Directory::new();
+    let done = directory
+        .open(&source)
+        .download(&request(ForecastModel::Ifs), &mut |_, _| false)
+        .expect("download");
+    assert!(done.stopped);
+    assert!(done.products[0].hours.is_empty());
+
+    type Change = fn(&str) -> Option<Answer>;
+    let wrong_hour: Change = |path| {
+        path.ends_with("-6h-oper-fc.grib2")
+            .then(|| Answer::Body(206, file("ifs-oper-0h.grib2").expect("recorded").to_vec()))
+    };
+    let huge: Change = |path| {
+        path.ends_with("-6h-oper-fc.index").then(|| {
+            let line =
+                "{\"param\": \"10u\", \"levtype\": \"sfc\", \"_offset\": 0, \"_length\": 6000000}";
+            Answer::Body(200, line.into())
+        })
+    };
+    let gone: Change = |path| {
+        path.ends_with("-12h-oper-fc.grib2")
+            .then(|| Answer::Body(404, Vec::new()))
+    };
+    for (change, hour, reason) in [
+        (wrong_hour, 6, ""),
+        (huge, 6, "too large"),
+        (gone, 12, "404"),
+    ] {
+        let (source, asked) = serve_ranges(move |path, range| {
+            match change(path) {
+                // The whole field, cut to what was asked.
+                Some(Answer::Body(206, body)) => match range {
+                    Some((first, last)) if last < body.len() => {
+                        Answer::Body(206, body[first..=last].to_vec())
+                    }
+                    _ => Answer::Body(206, body),
+                },
+                Some(other) => other,
+                None => published(path, range),
+            }
+        });
+        let directory = Directory::new();
+        let mut download = request(ForecastModel::Ifs);
+        download.waves = false;
+        let done = run(&mut directory.open(&source), &download);
+        let (failed, why) = done.products[0].failed.clone().expect("a failure");
+        assert_eq!(failed, hour, "{why}");
+        assert!(why.contains(reason), "{why}: not {reason}");
+        // The run whose index is there is the one reported, not an older one.
+        assert!(!paths(&asked).iter().any(|p| p.contains("/06z/")));
+    }
 }
