@@ -223,3 +223,22 @@ fn the_times_of_the_alerts_are_read_and_a_value_outside_leaves_the_one_in_force(
     assert_eq!(read(set), Times::default());
     std::fs::remove_dir_all(&data).expect("removed");
 }
+
+// SPEC-0250, criterion 7. `UPDATE_DOCS=1 cargo test -p engine committed` writes the files.
+#[test]
+fn the_committed_reference_is_what_the_declarations_generate() {
+    use engine_api::ReferenceRead as _;
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/reference");
+    let reference = crate::reference();
+    for kind in reference.kinds() {
+        let entries = reference.entries(kind).expect("a kind");
+        let generated = config::reference::markdown(kind, &entries);
+        let path = folder.join(format!("{kind}.md"));
+        if std::env::var_os("UPDATE_DOCS").is_some() {
+            std::fs::create_dir_all(&folder).expect("docs/reference");
+            std::fs::write(&path, &generated).expect("write");
+        }
+        let committed = std::fs::read_to_string(&path).expect("docs/reference");
+        assert_eq!(committed, generated, "{kind}: run with UPDATE_DOCS=1");
+    }
+}
