@@ -5,11 +5,15 @@ use std::io::{self, Write};
 use std::path::Path;
 
 use engine_api::{
-    Area, TideChange, TideError, TideKind, TideRead, TideStation, utc_millis, utc_text,
+    Area, TideChange, TideError, TideKind, TideRead, TideStation, TidesDownloaded, utc_millis,
+    utc_text,
 };
 
 use crate::library::shown;
 use crate::say;
+
+#[cfg(test)]
+mod tests;
 
 const HOUR: i64 = 3_600_000;
 
@@ -90,24 +94,13 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
             let mut said = None;
             let done = tides
                 .download(*area, &mut |done, total| {
-                    if total > 0 && said.replace(done) != Some(done) {
-                        say(&format!("{done} of {total}"));
+                    if let Some(line) = progress_line(&mut said, done, total) {
+                        say(&line);
                     }
                     true
                 })
                 .map_err(failed)?;
-            let written = writeln!(out, "{} stations kept", done.stations).and_then(|()| {
-                done.failed
-                    .iter()
-                    .try_for_each(|(id, why)| writeln!(out, "{id}: {}", shown(why)))
-            });
-            if done.unanswered {
-                return Err("the server no longer answers; ask again later".to_owned());
-            }
-            if !done.failed.is_empty() {
-                return Err("not every station was fetched".to_owned());
-            }
-            written
+            write_done(&mut out, &done)?
         }
         Request::Stations(area) => tides
             .stations(*area)
@@ -121,22 +114,50 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
             };
             let asked = times(from, *hours, *step);
             let found = tides.predict(id, &asked).map_err(failed)?;
-            write_station(&mut out, &found.station).and_then(|()| {
-                asked
-                    .iter()
-                    .zip(&found.values)
-                    .try_for_each(|(time, value)| {
-                        let (value, unit) = match found.station.kind {
-                            TideKind::Height => (*value, "m"),
-                            TideKind::Stream { .. } if *value < 0.0 => (-value, "m/s ebb"),
-                            TideKind::Stream { .. } => (*value, "m/s flood"),
-                        };
-                        writeln!(out, "  {} {value:.2} {unit}", utc_text(*time))
-                    })
-            })
+            write_station(&mut out, &found.station)
+                .and_then(|()| write_values(&mut out, found.station.kind, &asked, &found.values))
         }
     };
     written.map_err(|error| format!("cannot write: {error}"))
+}
+
+/// What to say of a download's progress: each count of stations once, when it is known how many
+/// there are.
+fn progress_line(said: &mut Option<usize>, done: usize, total: usize) -> Option<String> {
+    (total > 0 && said.replace(done) != Some(done)).then(|| format!("{done} of {total}"))
+}
+
+/// What a download kept; an error when not every station was.
+fn write_done(out: &mut impl Write, done: &TidesDownloaded) -> Result<io::Result<()>, String> {
+    let written = writeln!(out, "{} stations kept", done.stations).and_then(|()| {
+        done.failed
+            .iter()
+            .try_for_each(|(id, why)| writeln!(out, "{}: {}", shown(id), shown(why)))
+    });
+    if done.unanswered {
+        return Err("the server no longer answers; ask again later".to_owned());
+    }
+    if !done.failed.is_empty() {
+        return Err("not every station was kept".to_owned());
+    }
+    Ok(written)
+}
+
+/// A line for each time: the height, or the speed and whether it floods or ebbs.
+fn write_values(
+    out: &mut impl Write,
+    kind: TideKind,
+    times: &[i64],
+    values: &[f64],
+) -> io::Result<()> {
+    times.iter().zip(values).try_for_each(|(time, value)| {
+        let (value, unit) = match kind {
+            TideKind::Height => (*value, "m"),
+            TideKind::Stream { .. } if *value < 0.0 => (-value, "m/s ebb"),
+            TideKind::Stream { .. } => (*value, "m/s flood"),
+        };
+        writeln!(out, "  {} {value:.2} {unit}", utc_text(*time))
+    })
 }
 
 fn write_station(out: &mut impl Write, station: &TideStation) -> io::Result<()> {

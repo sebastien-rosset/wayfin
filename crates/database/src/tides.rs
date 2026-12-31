@@ -48,6 +48,9 @@ const STORE: Store = Store {
     ",
 };
 
+#[cfg(test)]
+mod tests;
+
 const COLUMNS: &str = "id, name, latitude, longitude, mean, flood, depth";
 
 /// The tide store.

@@ -271,3 +271,63 @@ fn too_many_stations_are_refused_and_the_lists_can_be_stopped() {
     assert!(done.stopped, "{done:?}");
     assert_eq!(asked.lock().expect("log").len(), 2);
 }
+
+/// `count` tide stations at one place, as NOAA lists them.
+fn listed(count: u16) -> String {
+    let station =
+        |n: u16| format!(r#"{{"id":"{n}","name":"a","lat":47.5,"lng":-122.5,"tidal":true}}"#);
+    let all: Vec<_> = (0..count).map(station).collect();
+    format!(r#"{{"stations":[{}]}}"#, all.join(","))
+}
+
+// SPEC-0256, criteria 1, 3 and 5
+#[test]
+fn the_limits_and_the_edges_of_an_area_are_kept() {
+    let (mut tides, _, _) = served(noaa);
+    tides.download(SEATTLE, &mut |_, _| true).expect("fetched");
+    // Inside by latitude and west of it, or east of it.
+    for (west, east) in [(-122.0, -121.0), (-124.0, -123.0)] {
+        let beside = Area {
+            west,
+            east,
+            ..SEATTLE
+        };
+        assert!(
+            tides.stations(beside).expect("read").is_empty(),
+            "{beside:?}"
+        );
+    }
+    let most = tides
+        .predict("9447130", &vec![0; 100_000])
+        .expect("as many as that");
+    assert_eq!(most.values.len(), 100_000);
+
+    // 500 stations are asked about; one is stopped at once.
+    let (mut tides, _, _) = served(|path| {
+        Some(if path.contains("type=harcon") {
+            listed(500)
+        } else {
+            r#"{"stations":[]}"#.to_owned()
+        })
+    });
+    let done = tides
+        .download(SEATTLE, &mut |_, total| total == 0)
+        .expect("not too many");
+    assert!(done.stopped, "{done:?}");
+}
+
+// SPEC-0256, criterion 6
+#[test]
+fn a_stop_between_a_stations_requests_is_no_failure() {
+    let (mut tides, asked, _) = served(noaa);
+    let mut told = 0;
+    let done = tides
+        .download(SEATTLE, &mut |_, total| {
+            told += usize::from(total > 0);
+            told < 2
+        })
+        .expect("fetched");
+    assert!(done.stopped && done.failed.is_empty(), "{done:?}");
+    // The two lists and the constants; not the datums.
+    assert_eq!(asked.lock().expect("log").len(), 3);
+}
