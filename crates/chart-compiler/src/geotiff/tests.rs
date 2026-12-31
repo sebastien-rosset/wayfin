@@ -449,3 +449,88 @@ fn a_file_of_points_is_half_a_pixel_north_west_and_a_long_name_is_cut() {
     );
     assert_eq!((made.number.len(), made.name.len()), (200, 200));
 }
+
+/// Sets the value of a short or long tag of a little-endian file's first directory.
+fn set(bytes: &mut [u8], tag: u16, value: u32) {
+    let start = u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize;
+    let entries = u16::from_le_bytes(bytes[start..start + 2].try_into().unwrap());
+    let at = (0..usize::from(entries))
+        .map(|entry| start + 2 + 12 * entry)
+        .find(|&at| bytes[at..at + 2] == tag.to_le_bytes())
+        .unwrap();
+    // As a long, which holds any value.
+    bytes[at + 2..at + 4].copy_from_slice(&4_u16.to_le_bytes());
+    bytes[at + 8..at + 12].copy_from_slice(&value.to_le_bytes());
+}
+
+/// Criteria 4 and 5: what the decoder would allocate or multiply without a limit is refused before
+/// it reads the file.
+#[test]
+fn sizes_the_decoder_does_not_bound_are_refused() {
+    let whole = file::<colortype::Gray8>(8, &[1; 64], &Tags::default());
+    // ImageWidth, ImageLength, SamplesPerPixel and RowsPerStrip.
+    for (tag, value) in [(256, u32::MAX), (257, u32::MAX), (277, 5)] {
+        let mut bytes = whole.clone();
+        set(&mut bytes, tag, value);
+        assert!(why(bytes).contains("limit"), "{tag}");
+    }
+    // A tile far wider than any picture: tags of tiles in place of two of the strips'.
+    for (tag, value) in [(322, 0xFFFF_FFF0), (323, 0xFFFF_FFF0)] {
+        let mut bytes = whole.clone();
+        let start = u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize;
+        let at = start + 2;
+        bytes[at..at + 2].copy_from_slice(&u16::to_le_bytes(tag));
+        bytes[at + 2..at + 4].copy_from_slice(&4_u16.to_le_bytes());
+        bytes[at + 4..at + 8].copy_from_slice(&1_u32.to_le_bytes());
+        bytes[at + 8..at + 12].copy_from_slice(&u32::to_le_bytes(value));
+        assert!(why(bytes).contains("limit"), "{tag}");
+    }
+}
+
+/// Criterion 5: a picture far smaller than a tile's pixel is refused, not a panic.
+#[test]
+fn a_picture_too_small_to_be_seen_does_not_panic() {
+    let tags = Tags {
+        at: Some(((0.0, 0.0), (1e-13, 1e-13))),
+        ..Tags::default()
+    };
+    drop(pyramid(file::<colortype::Gray8>(8, &[1; 64], &tags), "map"));
+}
+
+/// Criterion 4: samples after the colour that are not alpha, and `YCbCr` that is not in JPEG.
+#[test]
+fn other_kinds_of_samples_are_refused() {
+    let mut rgba = file::<colortype::RGBA8>(8, &[1; 256], &Tags::default());
+    // ExtraSamples: unspecified.
+    set_short(&mut rgba, 338, 0);
+    assert!(why(rgba).contains("not read"));
+    let mut ycbcr = file::<colortype::RGB8>(8, &[1; 192], &Tags::default());
+    set_short(&mut ycbcr, 262, 6);
+    assert!(why(ycbcr).contains("not read"));
+}
+
+fn set_short(bytes: &mut [u8], tag: u16, value: u16) {
+    set(bytes, tag, u32::from(value));
+    let start = u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize;
+    let entries = u16::from_le_bytes(bytes[start..start + 2].try_into().unwrap());
+    for entry in 0..usize::from(entries) {
+        let at = start + 2 + 12 * entry;
+        if bytes[at..at + 2] == tag.to_le_bytes() {
+            bytes[at + 2..at + 4].copy_from_slice(&3_u16.to_le_bytes());
+        }
+    }
+}
+
+/// Criterion 1: some old writers give a palette values of 8 bits, not 16.
+#[test]
+fn a_palette_of_8_bit_values_keeps_its_colours() {
+    let mut map = vec![0_u16; 768];
+    (map[1], map[257], map[513]) = (40, 50, 60);
+    let tags = Tags {
+        map: Some(&map),
+        ..Tags::default()
+    };
+    let mut bytes = file::<colortype::Gray8>(32, &four([[1]; 4]), &tags);
+    set_short(&mut bytes, 262, 3);
+    assert_eq!(colours(bytes), [Some([40, 50, 60]); 4]);
+}
