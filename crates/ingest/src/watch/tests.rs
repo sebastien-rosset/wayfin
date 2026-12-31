@@ -46,6 +46,7 @@ fn a_record_is_read_field_by_field() {
             sequence: 0x1234,
             second: 0x6000_0001,
             tenth: 5,
+            helm: Helm::NotSaid,
             oldest: true,
             acceleration: [1, -2, 1000],
             turning: [-32768, 32767, 0],
@@ -247,4 +248,29 @@ fn a_name_is_cut_between_characters_to_fit() {
     assert_eq!(message.len(), 19);
     assert_eq!(&message[1..], "a".repeat(18).as_bytes());
     assert_eq!(name_message(&"b".repeat(40)).map(|m| m.len()), Some(LENGTH));
+}
+
+// SPEC-0236, criterion 7.
+#[test]
+fn the_helm_mark_is_read_beside_the_tenth() {
+    for (mark, tenth, helm, oldest) in [
+        (0x09, 9, Helm::NotSaid, false),
+        (0x10, 0, Helm::At, false),
+        (0x25, 5, Helm::Off, false),
+        (0x99, 9, Helm::At, true),
+    ] {
+        let record = Record::parse(&bytes(1, 2, 3, mark)).expect("a record");
+        assert_eq!(
+            (record.tenth, record.helm, record.oldest),
+            (tenth, helm, oldest)
+        );
+    }
+}
+
+// SPEC-0236, criterion 7.
+#[test]
+fn a_state_of_three_a_high_tenth_or_the_free_bit_is_refused() {
+    for mark in [0x30, 0x35, 0x0a, 0x1a, 0x40, 0x45, 0xc0] {
+        assert_eq!(Record::parse(&bytes(1, 2, 3, mark)), Err(NotARecord));
+    }
 }
