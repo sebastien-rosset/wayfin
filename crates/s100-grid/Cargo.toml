@@ -1,0 +1,15 @@
+[package]
+name = "s100-grid"
+description = "Reads the gridded IHO S-100 products S-104 (water levels) and S-111 (surface currents)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+hdf5-reader.workspace = true

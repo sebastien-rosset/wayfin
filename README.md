@@ -35,6 +35,7 @@ specs, CI and Claude Code configuration) and one worked example of the test-firs
 | `chart` | Compiled chart store and S-52 / S-101 portrayal, output as drawing instructions. |
 | `chart-render` | wgpu renderer for those drawing instructions (used by `head`, and by the tests of `engine`). |
 | `envstore` | Environment store and timeline engine. |
+| `s100-grid` | Reads S-104 water level and S-111 surface current files. |
 | `route` | Route check, look-ahead, coastal and weather routing; GPX. |
 | `database` | The SQLite stores (waypoints and routes), used by `engine` only. |
 | `engine` | Assembles the engine and runs it behind `engine-api`. |
@@ -44,7 +45,7 @@ specs, CI and Claude Code configuration) and one worked example of the test-firs
 | `head` | Native UI application (toolkit pending ADR-0004). |
 
 Dependency rules between crates are enforced by `tools/check-deps.py` in CI. The core crates
-(`engine-api`, `geodesy`, `navcore`, `ingest`, `chart`, `envstore`, `route`) can never depend on
+(`engine-api`, `geodesy`, `navcore`, `ingest`, `chart`, `envstore`, `route`, `s100-grid`) can never depend on
 UI, windowing, GPU or browser libraries, so all of their logic is tested headless (ADR-0014).
 
 ## Build and test
