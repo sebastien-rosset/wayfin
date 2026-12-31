@@ -50,6 +50,8 @@ own time plus the time to go.
    is none, **then** it says there is no course.
 9. **Given** a trend page, **then** only speeds and depths can be chosen for it: a line of an angle
    would jump where it wraps.
+10. **Given** values of a replayed log, **then** every page that shows one, and a trend with replayed
+    points, says "REPLAY" across its top. A trend's line never has replayed and live points together.
 
 ## Design
 
@@ -82,3 +84,6 @@ Merging accepts them as written.
    the crew.
 4. **Whether the screen can be read without raising the wrist, and what it does to the battery, is not
    known.** Both are tried on the watch before this is called done.
+5. **A replay is marked by a label** on the data pages (the maintainer, 2026-12-30). Alternative: a
+   screen colour of its own, harder to read in sun. The status page has no values and no label. The
+   label is not in the drawn design.

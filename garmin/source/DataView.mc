@@ -7,6 +7,7 @@ import Toybox.WatchUi;
 
 const GREY = 0x9aa3ad;
 const BLUE = 0x4cc3ff;
+const ORANGE = 0xffaa00;
 
 // Draws the page shown (SPEC-0235). The screen is black, night and day.
 class DataView extends WatchUi.View {
@@ -64,7 +65,11 @@ class DataView extends WatchUi.View {
                 nextPoint(dc, now);
                 break;
         }
-        if (!mLink.state().equals("connected")) {
+        var connected = mLink.state().equals("connected");
+        // A trend keeps its points after the values are gone, so it stays marked.
+        if (mData.replayed(now) || (page["k"] as Number == KIND_TREND && mTrends.replayed())) {
+            replayMark(dc, connected ? "REPLAY" : "REPLAY, " + mLink.state());
+        } else if (!connected) {
             text(dc, 500, 60, Graphics.FONT_XTINY, mLink.state(), Graphics.COLOR_YELLOW);
         }
         if (mRecorder.isRecording()) {
@@ -79,6 +84,15 @@ class DataView extends WatchUi.View {
         dc.setColor(colour, Graphics.COLOR_TRANSPARENT);
         dc.drawText(dc.getWidth() * x / 1000, dc.getHeight() * y / 1000, font, what,
             Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+    }
+
+    // Black on orange across the top: what is shown is not the boat now.
+    private function replayMark(dc as Graphics.Dc, what as String) as Void {
+        var size = dc.getTextDimensions(what, Graphics.FONT_XTINY);
+        var y = dc.getHeight() * 70 / 1000;
+        dc.setColor(ORANGE, Graphics.COLOR_TRANSPARENT);
+        dc.fillRectangle((dc.getWidth() - size[0]) / 2 - 8, y - size[1] / 2, size[0] + 16, size[1]);
+        text(dc, 500, 70, Graphics.FONT_XTINY, what, Graphics.COLOR_BLACK);
     }
 
     private function status(dc as Graphics.Dc) as Void {
