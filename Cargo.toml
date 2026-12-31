@@ -118,7 +118,7 @@ opt-level = 2
 lto = "thin"
 codegen-units = 1
 
-# For the nightly mutation run (mise.toml). Every mutant runs the package's tests, which optimised
+# For the mutation runs (mise.toml), nightly and of a pull request. Every mutant runs the package's tests, which optimised
 # take a quarter of the time; debug assertions and overflow checks stay on.
 [profile.mutants]
 inherits = "test"
