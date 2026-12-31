@@ -38,6 +38,7 @@ commands: waypoints | routes | tracks | import FILE | delete ID
           magnetic status | magnetic update [high]
           forecasts | forecast import FILE | forecast delete ID
           forecast at LAT LON [TIME]
+          forecast download SOUTH WEST NORTH EAST [--wind] [--waves] [--hours N] [--step H]
 with no command, the engine runs and prints the live values
 with --interactive, it also reads commands about alerts, the anchor watch and the course from the input";
 
