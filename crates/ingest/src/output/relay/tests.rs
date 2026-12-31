@@ -67,6 +67,8 @@ fn expected(value: RelayValue) -> Vec<(&'static str, f64)> {
         ],
         RelayValue::WaterTemperature(kelvin) => vec![("environment.water.temperature", kelvin)],
         RelayValue::Rudder(angle) => vec![("steering.rudderAngle", angle.radians())],
+        // Checked apart: these name an engine.
+        RelayValue::EngineRapid { .. } | RelayValue::EngineDynamic(_) => vec![],
     }
 }
 
@@ -228,4 +230,140 @@ fn a_relayed_kind_takes_no_bytes_from_a_caller() {
         |_| Ok("$ECVHW,,T,,M,5.0,N,9.3,K*00".to_owned()),
     );
     assert_eq!(outcome.decision, Decision::Hold(Held::Rejected));
+}
+
+/// SPEC-0252, criteria 2 and 3.
+#[test]
+fn engine_values_read_back_as_they_were_written() {
+    let rapid = RelayValue::EngineRapid {
+        instance: 1,
+        revolutions: Some(30.0),
+        boost: Some(120_000.0),
+    };
+    let dynamic = RelayValue::EngineDynamic(EngineValues {
+        instance: 1,
+        oil_pressure: Some(300_000.0),
+        oil_temperature: Some(350.0),
+        temperature: Some(355.0),
+        voltage: Some(14.2),
+        fuel_rate: Some(1e-6),
+        run_time: Some(7200.0),
+        coolant_pressure: Some(90_000.0),
+        fuel_pressure: Some(400_000.0),
+        load: Some(0.4),
+        torque: Some(0.3),
+    });
+    for (value, wanted) in [
+        (
+            rapid,
+            vec![("revolutions", 30.0), ("boostPressure", 120_000.0)],
+        ),
+        (
+            dynamic,
+            vec![
+                ("oilPressure", 300_000.0),
+                ("oilTemperature", 350.0),
+                ("temperature", 355.0),
+                ("alternatorVoltage", 14.2),
+                ("fuel.rate", 1e-6),
+                ("runTime", 7200.0),
+                ("coolantPressure", 90_000.0),
+                ("fuel.pressure", 400_000.0),
+                ("engineLoad", 0.4),
+                ("engineTorque", 0.3),
+            ],
+        ),
+    ] {
+        let outcome = guard(&[RelayKind::Engine]).submit_relay(
+            Duration::from_secs(1),
+            Protocol::Nmea2000,
+            Duration::ZERO,
+            value,
+        );
+        let Decision::Message(message) = outcome.decision else {
+            panic!("{value:?}: {outcome:?}");
+        };
+        let message = Message {
+            priority: message.priority(),
+            pgn: message.pgn(),
+            source: 1,
+            destination: None,
+            time: None,
+            data: message.data().to_vec(),
+        };
+        let said = Mapper::new(Origin::new("out")).entries(&message, Monotonic::ZERO);
+        for (field, number) in wanted {
+            let path = format!("propulsion.engine1.{field}");
+            let got = said.iter().find(|e| e.key.path.as_str() == path);
+            let Some(Report::Value {
+                value: Said::Number(got),
+                ..
+            }) = got.map(|e| e.report.clone())
+            else {
+                panic!("no {path} in {said:?}");
+            };
+            assert!(
+                (got - number).abs() <= number.abs() * 0.005 + 3e-8,
+                "{path}: {got} {number}"
+            );
+        }
+    }
+}
+
+fn rapid(instance: u8) -> RelayValue {
+    RelayValue::EngineRapid {
+        instance,
+        revolutions: Some(20.0),
+        boost: None,
+    }
+}
+
+fn dynamic(instance: u8) -> RelayValue {
+    RelayValue::EngineDynamic(EngineValues {
+        instance,
+        temperature: Some(363.15),
+        ..EngineValues::default()
+    })
+}
+
+/// Whether the value is written at this time.
+fn written(g: &mut OutputGuard, millis: u64, value: RelayValue) -> bool {
+    let outcome = g.submit_relay(
+        Duration::from_millis(millis),
+        Protocol::Nmea2000,
+        Duration::ZERO,
+        value,
+    );
+    matches!(outcome.decision, Decision::Message(_))
+}
+
+/// SPEC-0252, criterion 2: each engine and each of the two messages is limited apart, the fast one
+/// to ten times a second and the slower one to twice.
+#[test]
+fn each_engine_message_has_its_own_interval() {
+    let mut g = guard(&[RelayKind::Engine]);
+    for value in [rapid(0), rapid(1), dynamic(0), dynamic(1)] {
+        assert!(written(&mut g, 1_000, value), "{value:?}");
+    }
+    for value in [rapid(0), rapid(1)] {
+        assert!(!written(&mut g, 1_099, value), "{value:?}");
+        assert!(written(&mut g, 1_100, value), "{value:?}");
+    }
+    for value in [dynamic(0), dynamic(1)] {
+        assert!(!written(&mut g, 1_499, value), "{value:?}");
+        assert!(written(&mut g, 1_500, value), "{value:?}");
+    }
+}
+
+/// SPEC-0188: the true and the magnetic heading do not hold each other back.
+#[test]
+fn the_two_headings_are_limited_apart() {
+    let mut g = guard(&[RelayKind::Heading]);
+    for magnetic in [false, true] {
+        let value = RelayValue::Heading {
+            angle: Angle::from_degrees(10.0),
+            magnetic,
+        };
+        assert!(written(&mut g, 1_000, value), "magnetic {magnetic}");
+    }
 }

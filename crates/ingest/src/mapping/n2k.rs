@@ -18,7 +18,7 @@ use navcore::store::Report;
 use engine_api::CourseReport;
 use engine_api::{MobReport, MobSays};
 
-mod j1939;
+pub(crate) mod j1939;
 mod more;
 pub(super) mod power;
 mod products;

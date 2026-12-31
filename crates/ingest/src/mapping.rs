@@ -696,6 +696,8 @@ pub fn store_config_ranked(
         // transducer fill too (SPEC-0092, SPEC-0159).
         if n2k::power::may_fill(path) {
             sources.extend(n2k::power::PGNS.map(|pgn| (true, 1, format!(":{pgn}"))));
+            // Or a J1939 engine's (SPEC-0196): one that is not listed is never selected.
+            sources.extend(n2k::j1939::PGNS.map(|pgn| (true, 1, format!(":{pgn}"))));
             sources.extend([130_316, 130_312].map(|pgn| (true, 1, format!(":{pgn}"))));
         } else if path.starts_with("environment.inside.")
             && !n2k::ROWS.iter().any(|row| row.path == path)

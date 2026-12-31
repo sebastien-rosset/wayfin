@@ -2,7 +2,7 @@
 
 - **Charter job:** Monitor
 - **Owner:** product owner
-- **Decision records:** ADR-0013 (rules 1, 3, 4 and 6)
+- **Decision records:** ADR-0013 (rules 1, 3, 4 and 6, the last as changed for this spec)
 - **Issue:** #1100
 - **Builds on:** SPEC-0160 (relaying), SPEC-0196 (J1939 engine values), SPEC-0251 (sending on a CAN
   interface)
@@ -11,8 +11,6 @@
 
 As a skipper whose engine speaks J1939 and whose boat computer is wired to it, I want its speed,
 temperatures and pressures on my chartplotter, without buying an engine gateway.
-
-Not implemented: #1100.
 
 ## Settings
 
@@ -34,7 +32,7 @@ engine_bus = true
 ```
 
 `engine_bus` promises that nothing of the boat's network is on that interface. The engine never writes to
-such a connection.
+such a connection. Another document for the same interface without it is a mistake in the settings.
 
 ## What is written
 
@@ -46,14 +44,16 @@ of an engine bus connection gave the paths under `propulsion.engine{n}`, `n` 0 o
 | 127488 | instance `n`, speed, boost pressure | 10 a second | a new speed is read |
 | 127489 | instance `n`, oil pressure and temperature, temperature, alternator potential, fuel rate, total hours, coolant pressure, fuel pressure, load, torque, both discrete status fields as 0 | 2 a second | a new value of one of these is read |
 
-A field whose path has no fresh, good, measured value from that device is written as not available.
+A field whose path has no fresh and good value from that device is written as not available. Load, torque
+and fuel rate are worked out by the engine's own computer and count like the rest.
 
 ## Acceptance criteria
 
 1. **Given** a `socketcan` document, **then** `engine_bus = true` parses, and with it `course_output`, `relay`
    and `alert_output` are refused; on another kind `engine_bus` is refused; `relay = ["engine"]` is refused
    on an NMEA 0183 connection.
-2. **Given** a new J1939 engine speed on an engine bus, **then** one 127488 is written to each connection
+2. **Given** a new J1939 engine speed on an engine bus, **then** it is the value of its path, also on a path
+   that NMEA 0183 sentences fill too, and one 127488 is written to each connection
    that asks for `engine`, and reads back as the same speed and engine.
 3. **Given** J1939 temperatures, pressures, hours, fuel rate, voltage, load or torque, **then** a 127489 is
    written that reads back to the same values, with the others not available and no warning raised.
@@ -76,13 +76,19 @@ Ordered by cost of changing later. Merging accepts them as written.
    on the boat's network would defeat; or ask on the target connection. Recommendation: `engine_bus` on the
    source, which also lets the engine refuse to write to the engine. Cost if wrong: a user who sets it on a
    boat network bus gets their own values written back once per report.
-2. **Warnings are written as none raised.** The fields have no "not available", and all ones raises every
+2. **A message repeats the values that are still fresh.** It carries several values that arrive in
+   different J1939 messages, and a display blanks a gauge whose field says "not available". So each
+   message holds every value that is still fresh, and one that the engine stops reporting is repeated until
+   it goes stale (5 s). This needs the change to ADR-0013 rule 6 that goes with this spec. Alternative:
+   only the new values, and gauges that flicker. Cost if wrong: a value up to 5 s old on a gauge.
+   The limits are 10 a second, the rate of 127488, and 2 a second, the rate of 127489.
+3. **Warnings are written as none raised.** The fields have no "not available", and all ones raises every
    warning on a display. Engine gateways write 0 when they have nothing to say. Alternative: leave 127489
    out, and lose temperatures and pressures. Cost if wrong: a skipper watching only the chartplotter sees no
    warning flag for a fault; the value itself, such as a high temperature, is shown. Flags are #1101.
-3. **Engines 0 and 1.** More than two engines on J1939 is not a yacht. Cost if wrong: a third engine is
+4. **Engines 0 and 1.** More than two engines on J1939 is not a yacht. Cost if wrong: a third engine is
    read and not relayed.
-4. **A silent engine is not a fault.** An engine that is switched off says nothing, and the watchdog of the
+5. **A silent engine is not a fault.** An engine that is switched off says nothing, and the watchdog of the
    other kinds would raise a caution all the time under sail. Cost if wrong: a broken engine bus is noticed
    by the absence of values only.
 
