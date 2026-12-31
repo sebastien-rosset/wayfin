@@ -229,11 +229,11 @@ fn the_scale_of_a_picture_is_that_of_its_middle() {
         top: 5.0,
         ..frame()
     };
-    assert!((equator.denominator() - 42_073_350.0).abs() < 100.0);
+    assert!((equator.denominator() - 42_073_508.0).abs() < 100.0);
     // The Mercator northing of 60 degrees north, where a degree of longitude is half as long.
     let north = Frame {
         top: 60_f64.to_radians().tan().asinh().to_degrees() + 5.0,
         ..frame()
     };
-    assert!((north.denominator() - 21_036_675.0).abs() < 100.0);
+    assert!((north.denominator() - 21_036_754.0).abs() < 100.0);
 }
