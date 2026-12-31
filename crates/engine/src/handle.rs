@@ -218,6 +218,15 @@ pub(crate) fn start_on(data: &Path, clock: Option<Arc<RunClock>>) -> Result<Hand
         .name("engine".to_owned())
         .spawn(move || running.run(&stopped))
         .map_err(|error| format!("the engine could not start: {error}"))?;
+    // A replay downloads nothing. The runner is not waited for when the engine stops: it stops at
+    // the next request, and a job it leaves running is taken up again.
+    if clock.is_none() {
+        let (data, stopped) = (data.to_owned(), Arc::clone(&stop));
+        std::thread::Builder::new()
+            .name("downloads".to_owned())
+            .spawn(move || crate::jobs::run_while(&data, &stopped))
+            .map_err(|error| format!("the engine could not start: {error}"))?;
+    }
     Ok(Handle {
         replayed: None,
         clock,

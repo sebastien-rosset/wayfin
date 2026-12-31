@@ -35,6 +35,7 @@ mod download;
 mod forecast;
 mod handle;
 mod inputs;
+mod jobs;
 mod limits;
 mod local_time;
 mod magnetic;
@@ -78,6 +79,21 @@ pub fn forecasts(
     data: &Path,
 ) -> Result<impl ForecastRead + ForecastChange + std::fmt::Debug + use<>, ForecastError> {
     forecast::Forecasts::open(data)
+}
+
+/// The download jobs of a data directory (SPEC-0263), made when there are none. A running engine
+/// runs those that are due; without one, [`engine_api::JobChange::run_due`] does.
+///
+/// # Errors
+///
+/// When the store cannot be read; it is left as it is.
+pub fn jobs(
+    data: &Path,
+) -> Result<
+    impl engine_api::JobRead + engine_api::JobChange + std::fmt::Debug + use<>,
+    engine_api::JobError,
+> {
+    jobs::Queue::open(data)
 }
 
 /// Reads an ECMWF index, for the fuzz target (SPEC-0222).

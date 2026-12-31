@@ -1,8 +1,8 @@
 //! SPEC-0263: the queue of download jobs.
 
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering::SeqCst};
-use std::sync::{Arc, Mutex};
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::time::Duration;
 
 use engine_api::{
@@ -103,10 +103,19 @@ fn a_job_is_kept_with_its_request() {
     let id = data.open().add(&new).expect("added");
     let kept = only(&data.open());
     assert_eq!(
-        (kept.id, kept.request, kept.priority, kept.not_before, kept.every),
+        (
+            kept.id,
+            kept.request,
+            kept.priority,
+            kept.not_before,
+            kept.every
+        ),
         (id, new.request, 3, Some(5), new.every)
     );
-    assert_eq!((kept.state, kept.done, kept.problem), (JobState::Waiting, 0, None));
+    assert_eq!(
+        (kept.state, kept.done, kept.problem),
+        (JobState::Waiting, 0, None)
+    );
 }
 
 // SPEC-0263, criterion 2
@@ -115,7 +124,12 @@ fn due_jobs_start_by_priority_then_age() {
     let data = Directory::new();
     let mut queue = data.open();
     for (hours, priority) in [(1, 0), (2, 1), (3, 0), (4, 1), (5, -1)] {
-        queue.add(&NewJob { priority, ..job(hours) }).expect("added");
+        queue
+            .add(&NewJob {
+                priority,
+                ..job(hours)
+            })
+            .expect("added");
     }
     let started = Mutex::new(Vec::new());
     let (open, most) = (AtomicUsize::new(0), AtomicUsize::new(0));
@@ -138,7 +152,10 @@ fn due_jobs_start_by_priority_then_age() {
     first[..3].sort_unstable();
     assert_eq!(first[..3], [1, 2, 4]);
     let jobs = queue.jobs().expect("jobs");
-    assert!(jobs.iter().all(|j| j.state == JobState::Done && (j.done, j.total) == (7, 7)));
+    assert!(
+        jobs.iter()
+            .all(|j| j.state == JobState::Done && (j.done, j.total) == (7, 7))
+    );
 }
 
 // SPEC-0263, criterion 3
@@ -194,7 +211,10 @@ fn a_paused_job_is_not_run_until_resumed() {
     assert_eq!(only(&queue).state, JobState::Done);
     queue.resume(id).expect("resumed");
     assert_eq!(only(&queue).state, JobState::Waiting);
-    assert!(matches!(queue.pause(JobId(9)), Err(JobError::NotFound(JobId(9)))));
+    assert!(matches!(
+        queue.pause(JobId(9)),
+        Err(JobError::NotFound(JobId(9)))
+    ));
     assert!(matches!(queue.resume(JobId(9)), Err(JobError::NotFound(_))));
 }
 
@@ -233,7 +253,11 @@ fn a_download_that_falls_short_is_tried_later_and_later() {
         let kept = only(&queue);
         assert_eq!(
             (kept.state, kept.not_before, kept.problem.as_deref()),
-            (JobState::Waiting, Some(now + minutes * MINUTE), Some("no answer"))
+            (
+                JobState::Waiting,
+                Some(now + minutes * MINUTE),
+                Some("no answer")
+            )
         );
         now += minutes * MINUTE;
     }
@@ -302,4 +326,35 @@ fn a_running_engine_runs_a_due_job() {
     }
     drop(engine);
     assert_eq!(only(&data.open()).state, JobState::Failed);
+}
+
+// SPEC-0263, criterion 12
+#[test]
+fn a_job_is_replaced_by_a_newer_one() {
+    let data = Directory::new();
+    let mut queue = data.open();
+    let old = queue.add(&job(6)).expect("added");
+    let new = queue.replace(old, &job(12)).expect("replaced");
+    let kept = only(&queue);
+    assert_eq!((kept.id, hours(&kept.request)), (new, 12));
+    assert!(matches!(queue.replace(old, &job(3)), Err(JobError::NotFound(_))));
+    assert_eq!(only(&queue).id, new);
+
+    let other = Mutex::new(data.open());
+    queue
+        .run_with(
+            &|| 0,
+            &|wanted, progress| {
+                if hours(wanted) == 12 {
+                    let mut other = other.lock().expect("lock");
+                    other.replace(new, &job(3)).expect("replaced");
+                    assert!(!progress(1, 4));
+                    return Outcome::Stopped;
+                }
+                Outcome::Complete
+            },
+            &|| true,
+        )
+        .expect("run");
+    assert_eq!(hours(&only(&queue).request), 3);
 }

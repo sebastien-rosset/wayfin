@@ -5,7 +5,9 @@ use std::path::Path;
 
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 
-use crate::store::{self, Store, Unusable};
+use crate::store::{self, Store};
+
+pub use crate::store::Unusable;
 
 /// The store's file in the data directory.
 pub const FILE: &str = "jobs.sqlite";
@@ -137,9 +139,7 @@ impl Jobs {
     pub fn all(&self) -> Result<Vec<Stored>, Unusable> {
         let sql = format!("SELECT {COLUMNS} FROM job ORDER BY id");
         let mut statement = self.connection.prepare(&sql)?;
-        let found = statement
-            .query_map([], stored)?
-            .collect::<Result<_, _>>()?;
+        let found = statement.query_map([], stored)?.collect::<Result<_, _>>()?;
         Ok(found)
     }
 
@@ -209,9 +209,7 @@ impl Jobs {
                      WHERE state = ?1 AND (not_before IS NULL OR not_before <= ?2)
                      ORDER BY priority DESC, id LIMIT 1"
             );
-            let due = change
-                .query_row(&sql, [WAITING, now], stored)
-                .optional()?;
+            let due = change.query_row(&sql, [WAITING, now], stored).optional()?;
             let Some(mut job) = due else {
                 return Ok(None);
             };

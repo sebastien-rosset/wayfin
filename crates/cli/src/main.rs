@@ -3,6 +3,7 @@
 
 mod describe;
 mod forecast;
+mod job;
 mod library;
 mod report;
 mod time;
@@ -43,6 +44,8 @@ commands: waypoints | routes | tracks | import FILE | delete ID
           [--model gfs|ifs|aifs|arome|hrrr|icon-eu]
           forecast request SOUTH WEST NORTH EAST [--wind] [--waves] [--hours N] [--step H]
           [--spacing D] [--model gfs|ifs]  (the email to send to Saildocs for a forecast)
+          jobs | job add [--every HOURS] [--priority N] forecast ... (as forecast download)
+          job pause ID | job resume ID | job cancel ID | job run  (run the due jobs, then end)
           replay FILE [--speed N]  (a recorded log beside the boat; nothing is saved, and only
           watches are sent to, marked as replayed, when the boat sends to them)
           describe [KIND [NAME]] | describe find WORD
@@ -77,6 +80,7 @@ fn main() -> ExitCode {
                 Command::Time(request) => time::run(&data, request),
                 Command::Magnetic(request) => variation::run_model(&data, request),
                 Command::Forecast(request) => forecast::run(&data, request),
+                Command::Job(request) => job::run(&data, request),
                 command => library::run(&data, command),
             };
             return match done {
