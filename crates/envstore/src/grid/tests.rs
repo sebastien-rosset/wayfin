@@ -220,3 +220,35 @@ fn a_part_of_a_field_holds_the_area_and_the_points_around_it() {
         .expect("all of it");
     assert_eq!((part.west, part.columns), (-180.0, 4));
 }
+
+proptest! {
+    /// SPEC-0222, criterion 2: whatever the area, a part has its own size and the field's values.
+    #[test]
+    fn any_part_of_a_field_keeps_its_values(
+        south in -100.0..100.0_f64,
+        height in 0.0..60.0_f64,
+        west in -200.0..200.0_f64,
+        east in -200.0..200.0_f64,
+        columns in 1..9_usize,
+        global in any::<bool>(),
+    ) {
+        let step = if global { 360.0 / columns as f64 } else { 7.0 };
+        let whole = Grid {
+            south: -10.0,
+            west: 150.0,
+            latitude_step: 10.0,
+            longitude_step: step,
+            rows: 4,
+            columns,
+        };
+        let values: Vec<_> = (0..4 * columns).map(|at| Some(at as f32)).collect();
+        if let Some((part, kept)) = whole.crop(&values, (south, south + height), (west, east)) {
+            prop_assert_eq!(kept.len(), part.rows * part.columns);
+            prop_assert!(part.rows <= whole.rows && part.columns <= whole.columns);
+            prop_assert!((-180.0..180.0).contains(&part.west));
+            let row = ((part.south - whole.south) / 10.0).round() as usize;
+            let column = ((part.west - whole.west).rem_euclid(360.0) / step).round() as usize;
+            prop_assert_eq!(kept[0], values[row * columns + column % columns]);
+        }
+    }
+}

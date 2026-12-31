@@ -77,6 +77,12 @@ pub fn forecasts(
     forecast::Forecasts::open(data)
 }
 
+/// Reads an ECMWF index, for the fuzz target (SPEC-0222).
+#[doc(hidden)]
+pub fn fuzz_forecast_index(bytes: &[u8]) {
+    forecast::ecmwf::read_index(bytes);
+}
+
 /// The charts of a data directory (SPEC-0191), as `chart-compiler` compiled them; none when it has
 /// compiled none. It starts no connection, and works beside an engine or a compiler that runs on
 /// the same directory.
