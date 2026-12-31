@@ -87,6 +87,20 @@ pub(crate) fn get_range(
     }
 }
 
+/// What a file has from `offset` on, at most `most` bytes: less where it ends before.
+pub(crate) fn get_start(
+    agent: &ureq::Agent,
+    address: &str,
+    offset: u64,
+    most: u64,
+) -> Result<Vec<u8>, Failed> {
+    let last = offset.saturating_add(most.saturating_sub(1));
+    let request = agent
+        .get(address)
+        .header("Range", format!("bytes={offset}-{last}"));
+    read(request, most)
+}
+
 fn read(
     request: ureq::RequestBuilder<ureq::typestate::WithoutBody>,
     most: u64,

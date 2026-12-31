@@ -27,7 +27,7 @@ pub enum Request {
 }
 
 /// `forecast download SOUTH WEST NORTH EAST [--wind] [--waves] [--hours N] [--step H]
-/// [--model gfs|ifs|aifs]`,
+/// [--model gfs|ifs|aifs|arome]`,
 /// `forecast import FILE`, `forecast delete ID` or `forecast at LAT LON [TIME]`.
 pub fn request(arguments: &[OsString]) -> Option<Request> {
     let word = |at: usize| arguments.get(at).and_then(|a| a.to_str());
@@ -58,19 +58,20 @@ fn download(arguments: &[OsString]) -> Option<Download> {
     let mut words = arguments.iter().map(|argument| argument.to_str());
     let mut degrees = || -> Option<f64> { words.next()??.parse().ok() };
     let (south, west, north, east) = (degrees()?, degrees()?, degrees()?, degrees()?);
-    let (mut wind, mut waves, mut hours, mut step) = (false, false, 120, None);
+    let (mut wind, mut waves, mut hours, mut step) = (false, false, None, None);
     let mut model = ForecastModel::Gfs;
     while let Some(word) = words.next() {
         match word? {
             "--wind" => wind = true,
             "--waves" => waves = true,
-            "--hours" => hours = words.next()??.parse().ok()?,
+            "--hours" => hours = Some(words.next()??.parse().ok()?),
             "--step" => step = Some(words.next()??.parse().ok()?),
             "--model" => {
                 model = match words.next()?? {
                     "gfs" => ForecastModel::Gfs,
                     "ifs" => ForecastModel::Ifs,
                     "aifs" => ForecastModel::Aifs,
+                    "arome" => ForecastModel::Arome,
                     _ => return None,
                 };
             }
@@ -80,8 +81,13 @@ fn download(arguments: &[OsString]) -> Option<Download> {
     if !(wind || waves) {
         (wind, waves) = (true, true);
     }
-    // ECMWF's fields are global: fewer of them unless asked.
-    let step = step.unwrap_or(if model == ForecastModel::Gfs { 3 } else { 6 });
+    // ECMWF's fields are global: fewer of them unless asked. AROME goes 51 hours.
+    let (usual_hours, usual_step) = match model {
+        ForecastModel::Gfs => (120, 3),
+        ForecastModel::Ifs | ForecastModel::Aifs => (120, 6),
+        ForecastModel::Arome => (48, 3),
+    };
+    let (hours, step) = (hours.unwrap_or(usual_hours), step.unwrap_or(usual_step));
     Some(Download {
         model,
         area: Area {
@@ -146,23 +152,27 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
                 .products
                 .iter()
                 .try_for_each(|product| write_download(&mut out, product));
+            // The centre whose licence asks for its name, and what was cut.
+            let centre = match request.model {
+                ForecastModel::Gfs => None,
+                ForecastModel::Ifs | ForecastModel::Aifs => Some((98, "global fields")),
+                ForecastModel::Arome => Some((85, "whole fields")),
+            };
             let written = written.and_then(|()| {
-                if request.model == ForecastModel::Gfs {
-                    Ok(())
-                } else {
-                    // Centre 98 is ECMWF, whose licence asks for both.
-                    let by = ModelRun {
-                        centre: 98,
-                        process: 0,
-                        run: 0,
-                        member: None,
-                    };
-                    writeln!(
-                        out,
-                        "{}; cut to the area from the global fields",
-                        by.attribution().unwrap_or_default()
-                    )
-                }
+                let Some((centre, fields)) = centre else {
+                    return Ok(());
+                };
+                let by = ModelRun {
+                    centre,
+                    process: 0,
+                    run: 0,
+                    member: None,
+                };
+                writeln!(
+                    out,
+                    "{}; cut to the area from the {fields}",
+                    by.attribution().unwrap_or_default()
+                )
             });
             if done.products.iter().any(|product| product.failed.is_some()) {
                 return Err("not all of the forecast was downloaded".to_owned());
@@ -292,3 +302,6 @@ fn shown(value: &Sampled) -> String {
         ),
     }
 }
+
+#[cfg(test)]
+mod tests;

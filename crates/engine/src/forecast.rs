@@ -12,6 +12,7 @@ use envstore::sample::Component;
 use ingest::grib::{self, Quantity, Statistic};
 
 pub(crate) mod ecmwf;
+mod meteofrance;
 mod nomads;
 #[cfg(test)]
 mod testing;
