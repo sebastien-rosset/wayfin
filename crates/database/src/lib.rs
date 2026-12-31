@@ -6,4 +6,5 @@ pub mod chart;
 pub mod forecast;
 pub mod library;
 mod store;
+pub mod tides;
 pub mod values;

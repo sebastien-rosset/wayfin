@@ -71,4 +71,11 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "noaa_tides"
+path = "fuzz_targets/noaa_tides.rs"
+test = false
+doc = false
+bench = false
+
 [workspace]

@@ -118,6 +118,6 @@ impl<'a> Line<'a> {
 
 // The requests are spaced out, as the servers ask of their clients.
 #[allow(clippy::disallowed_methods)]
-pub(super) fn pause(length: Duration) {
+pub(crate) fn pause(length: Duration) {
     std::thread::sleep(length);
 }
