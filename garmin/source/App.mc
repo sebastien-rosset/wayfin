@@ -20,8 +20,7 @@ class SailingApp extends Application.AppBase {
     // The watch reports to the boat as soon as the app is open (SPEC-0232).
     function onStart(state as Dictionary?) as Void {
         var pages = new Pages(validPages(Storage.getValue("pages")));
-        var units = new Units(Storage.getValue("feet") == true,
-            Storage.getValue("kilometres") == true);
+        var units = new Units(chosen("feet"), chosen("kilometres"));
         var link = new Link(mData, mTrends, pages);
         // The simulator has no radio, and on a Mac it crashes when asked for one.
         if (!SIMULATED) {
@@ -33,6 +32,12 @@ class SailingApp extends Application.AppBase {
         mUnits = units;
         mLink = link;
         mSampler = sampler;
+    }
+
+    // A choice that was kept; off when none was.
+    private function chosen(key as String) as Boolean {
+        var kept = Storage.getValue(key);
+        return kept instanceof Lang.Boolean && kept;
     }
 
     // Leaving the app must not lose a recording.
