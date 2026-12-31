@@ -1,9 +1,13 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 
-use ingest::watch::LENGTH;
+use engine_api::{CoursePoint, Monotonic, StatementOrigin};
+use geodesy::Position;
+use ingest::nmea0183::checksum;
+use ingest::watch::{CONFIRMATION, LENGTH, VALUES};
 
 use super::*;
+use crate::inputs::Pipeline;
 
 /// The oldest or a later record of a watch.
 fn record(watch: u8, sequence: u16, oldest: bool) -> [u8; LENGTH] {
@@ -86,14 +90,15 @@ fn what_is_heard_is_kept_and_notified() {
     let stop = AtomicBool::new(false);
     std::thread::scope(|scope| {
         let stop = &stop;
-        let session = Session::new(&data, 42);
+        let session = Some(Session::new(&data, 42));
         let started = std::time::Instant::now();
         scope.spawn(move || {
             serve(
                 session,
                 &heard,
-                |value| {
-                    let _ = notified.send(value);
+                &mpsc::channel().1,
+                |characteristic, value| {
+                    let _ = notified.send((characteristic, value));
                 },
                 |event| {
                     let _ = said.send(event);
@@ -111,7 +116,10 @@ fn what_is_heard_is_kept_and_notified() {
         let problem = events.recv_timeout(wait);
         let reporting = events.recv_timeout(wait);
         stop.store(true, Ordering::Release);
-        assert_eq!(notification.expect("confirmed"), vec![5, 1, 0]);
+        assert_eq!(
+            notification.expect("confirmed"),
+            (CONFIRMATION, vec![5, 1, 0])
+        );
         assert!(matches!(problem, Ok(Event::Problem(why)) if why.contains("Bluetooth is off")));
         // Confirmations are gathered, not sent record by record.
         assert!(after >= CONFIRM_EVERY, "{after:?}");
@@ -131,13 +139,14 @@ fn after_a_record_could_not_be_written_nothing_is_confirmed() {
     let stop = AtomicBool::new(false);
     std::thread::scope(|scope| {
         let stop = &stop;
-        let session = Session::new(&data, 42);
+        let session = Some(Session::new(&data, 42));
         scope.spawn(move || {
             serve(
                 session,
                 &heard,
-                |value| {
-                    let _ = notified.send(value);
+                &mpsc::channel().1,
+                |characteristic, value| {
+                    let _ = notified.send((characteristic, value));
                 },
                 |event| {
                     let _ = said.send(event);
@@ -165,4 +174,144 @@ fn after_a_record_could_not_be_written_nothing_is_confirmed() {
 fn a_session_is_named_by_its_second() {
     assert_eq!(second(1_900_000_000_999), 1_900_000_000);
     assert_eq!(second(-1000), 0);
+}
+
+/// The engine's state after these sentences, heard at 0.
+fn boat(sentences: &[&str]) -> Pipeline {
+    let mut pipeline = Pipeline::new(&["boat".to_owned()]);
+    for body in sentences {
+        pipeline.handle(&transport::Event::Line {
+            connection: 0,
+            at: Duration::ZERO,
+            sender: None,
+            bytes: format!("${body}*{:02X}", checksum(body)).into_bytes(),
+        });
+    }
+    pipeline.tick(Monotonic::from_millis(0));
+    pipeline
+}
+
+fn view(pipeline: &Pipeline, millis: u64) -> View {
+    View::new(pipeline.cell().load(), Monotonic::from_millis(millis))
+        .with_course(pipeline.course().1)
+}
+
+/// The numbers and counts of the value messages.
+fn values(messages: &[Vec<u8>]) -> Vec<(u8, i32)> {
+    messages
+        .iter()
+        .filter(|message| message[0] == 1)
+        .flat_map(|message| message[1..].chunks(4))
+        .map(|entry| {
+            let count = i32::from_le_bytes([0, entry[1], entry[2], entry[3]]) >> 8;
+            (entry[0], count)
+        })
+        .collect()
+}
+
+const WIND_AND_DEPTH: [&str; 2] = ["WIMWV,315.0,R,10.0,N,A", "SDDBT,39.4,f,12.00,M,6.5,F"];
+
+// SPEC-0234, criteria 2 and 3: fresh values go under their numbers, stale and missing ones do not.
+#[test]
+fn the_fresh_values_are_sent_under_their_numbers() {
+    let pipeline = boat(&WIND_AND_DEPTH);
+    let sent = values(&feed(&view(&pipeline, 100), None, false));
+    // 45 degrees to port, 10 knots, 12 m under the transducer.
+    assert_eq!(sent, vec![(1, -785), (2, 514), (10, 1200), (22, 0)]);
+    // Stale: only that there is no course is left to say.
+    assert_eq!(
+        values(&feed(&view(&pipeline, 60_000), None, false)),
+        vec![(22, 0)]
+    );
+}
+
+// SPEC-0234, criterion 3.
+#[test]
+fn what_a_plugin_an_ai_feature_or_a_replay_said_is_not_sent() {
+    let pipeline = boat(&WIND_AND_DEPTH);
+    let key = Key::own("environment.depth.belowTransducer").expect("a path");
+    let mut reading = view(&pipeline, 100).get(&key).expect("a depth");
+    assert!(sendable(&reading));
+    for origin in [
+        StatementOrigin::Plugin,
+        StatementOrigin::Ai,
+        StatementOrigin::Replay,
+    ] {
+        reading.origin = origin;
+        assert!(!sendable(&reading), "{origin:?}");
+    }
+}
+
+// SPEC-0234, criterion 3: nothing of a replayed log is sent, the course and its name included.
+#[test]
+fn nothing_is_sent_while_a_log_is_replayed() {
+    let pipeline = boat(&WIND_AND_DEPTH);
+    assert!(feed(&view(&pipeline, 100), None, true).is_empty());
+}
+
+// SPEC-0234, criterion 5: the course and the next point's name, only while there is a course.
+#[test]
+fn the_course_is_sent_while_there_is_one() {
+    let mut pipeline = boat(&["GPGLL,4807.038,N,01131.000,E,123519,A"]);
+    assert_eq!(
+        values(&feed(&view(&pipeline, 100), None, false)),
+        vec![(22, 0)]
+    );
+    let to = CoursePoint {
+        position: Position::from_degrees(48.2, 11.6).expect("a position"),
+        name: "Point Wilson".to_owned(),
+    };
+    pipeline
+        .navigate(
+            Monotonic::from_millis(100),
+            |navigator, from, alerts, now| navigator.go_to(to, from, alerts, now),
+        )
+        .expect("a course");
+    let course = pipeline.course().1.expect("a course");
+    let leg = course.values.expect("computed");
+    let messages = feed(&view(&pipeline, 100), Some((20_000.0, 3600.0)), false);
+    let sent = values(&messages);
+    let of = |number: u8| sent.iter().find(|(n, _)| *n == number).map(|(_, v)| *v);
+    assert_eq!(of(16), in_steps(leg.distance, 1.0));
+    assert_eq!(of(17), in_steps(leg.bearing.radians(), 0.001));
+    assert_eq!(of(18), Some(0));
+    assert_eq!(of(20), Some(20_000));
+    assert_eq!(of(21), Some(3600));
+    assert_eq!(of(22), Some(1));
+    assert!(messages.contains(&b"\x02Point Wilson".to_vec()));
+    assert!(messages.iter().all(|message| message.len() <= LENGTH));
+}
+
+// SPEC-0234, criteria 1, 7 and 8: without `receive` nothing is kept, and the feed still goes.
+#[test]
+fn the_feed_and_the_records_each_work_alone() {
+    let (send, heard) = mpsc::channel();
+    let (give, feed) = mpsc::channel();
+    let (notified, notifications) = mpsc::channel();
+    let stop = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        let stop = &stop;
+        scope.spawn(move || {
+            serve(
+                None,
+                &heard,
+                &feed,
+                |characteristic, value| {
+                    let _ = notified.send((characteristic, value));
+                },
+                |_| {},
+                stop,
+            );
+        });
+        send.send(Heard::Written(record(5, 1, true).to_vec()))
+            .expect("sent");
+        give.send(vec![vec![1, 2, 3, 0, 0]]).expect("given");
+        let wait = Duration::from_secs(5);
+        let first = notifications.recv_timeout(wait);
+        let confirmation = notifications.recv_timeout(CONFIRM_EVERY * 3);
+        stop.store(true, Ordering::Release);
+        assert_eq!(first.expect("fed"), (VALUES, vec![1, 2, 3, 0, 0]));
+        assert!(confirmation.is_err());
+        assert_ne!(VALUES, CONFIRMATION);
+    });
 }
