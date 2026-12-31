@@ -80,22 +80,20 @@ limits are well above them and keep the decoded picture under 400 MB.
     as before.
 12. **Given** any raster chart in the store, **then** a route check and a route are as without it.
 
-Not implemented: #824
-
 ## Design
 
 No UI; drawing raster charts is a UI issue. New dependency `image-webp` (ADR-0049).
 
 ## Budgets
 
-None in `goals/budgets.toml`. The implementation states compile time and store size for a chart of
-10,000 by 10,000 pixels.
+None in `goals/budgets.toml`. A synthetic chart of 10,000 by 10,000 pixels compiles in 3 s with a
+peak of 113 MB into 10 MB of tiles (4-core x86 machine). A scanned chart compresses less.
 
 ## Out of scope
 
 - MBTiles and GeoTIFF: #825.
-- Obfuscated `.NOS` and `.NO1` files, the dusk and night palettes, charts across the date line, and
-  checking against a published chart of each producer: filed as issues with the implementation.
+- Obfuscated `.NOS` and `.NO1` files: #1080. The dusk and night palettes: #1081. Charts across the date
+  line: #1082. Checking against published charts: #1083.
 - Quilting of overlapping charts, and drawing: #712 and UI issues.
 
 ## Decisions

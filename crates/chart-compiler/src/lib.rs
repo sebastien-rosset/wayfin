@@ -3,6 +3,8 @@
 
 pub mod certificate;
 pub mod compile;
+pub mod kap;
+pub mod raster;
 pub mod s100;
 pub mod s101;
 pub mod s57;
