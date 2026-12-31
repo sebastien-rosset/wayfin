@@ -160,3 +160,9 @@ def retyped(kind):
 for name, kind in [('wide-little', '<f8'), ('wide-big', '>f8'), ('narrow-big', '>f4')]:
     variant(name, cur, retyped(kind))
     os.rename(f'{out}/refused-{name}.h5', f'{out}/{name}.h5')
+
+# A file that names no area (SPEC-0261).
+def unnamed(f):
+    del f.attrs['geographicIdentifier']
+variant('unnamed', lvl, unnamed)
+os.rename(f'{out}/refused-unnamed.h5', f'{out}/unnamed.h5')

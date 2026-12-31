@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use engine_api::{
     Amount, Area, DatasetId, Download, ForecastChange, ForecastError, ForecastModel,
     ForecastQuality, ForecastRead, ForecastSample, Measure, ModelRun, Position, Product,
-    ProductDownload, Sampled, utc_millis, utc_text,
+    ProductDownload, Sampled, Source, WaterProduct, utc_millis, utc_text,
 };
 
 use crate::say;
@@ -136,7 +136,7 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
                     out,
                     "{} {} {} to {} area {:.3} {:.3} {:.3} {:.3} deg {} bytes: {}",
                     dataset.id,
-                    model(dataset.model),
+                    source(&dataset.source),
                     utc_text(dataset.first),
                     utc_text(dataset.last),
                     dataset.area.south,
@@ -147,7 +147,7 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
                     measures.join(", ")
                 )?;
                 dataset
-                    .model
+                    .source
                     .attribution()
                     .map_or(Ok(()), |text| writeln!(out, "  {text}"))
             }),
@@ -276,6 +276,25 @@ fn read(path: &Path) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
+fn source(source: &Source) -> String {
+    let water = match source {
+        Source::Model(of) => return model(*of),
+        Source::Water(water) => water,
+    };
+    let product = match water.product {
+        WaterProduct::Current { depth, kind } => format!("current at {depth:.1} m ({kind:?})"),
+        WaterProduct::Level { datum, epsg } => {
+            let list = if epsg { "EPSG" } else { "S-100" };
+            format!("water level above {list} datum {datum}")
+        }
+    };
+    format!(
+        "{product} of {} issued {}",
+        water.area,
+        utc_text(water.issued)
+    )
+}
+
 fn model(model: ModelRun) -> String {
     let member = model
         .member
@@ -299,6 +318,8 @@ fn name(measure: Measure) -> &'static str {
         Measure::PrimaryWavePeriod => "primary wave period",
         Measure::MeanWavePeriod => "mean wave period",
         Measure::PeakWavePeriod => "peak wave period",
+        Measure::Current => "current",
+        Measure::WaterLevel => "water level",
     }
 }
 
@@ -308,7 +329,7 @@ fn write_sample(out: &mut impl Write, sample: &ForecastSample) -> io::Result<()>
         out,
         "{} {} age {} h",
         sample.dataset,
-        model(sample.model),
+        source(&sample.source),
         sample.age / 3_600_000
     )?;
     sample
@@ -331,6 +352,10 @@ fn shown(value: &Sampled) -> String {
         Some(Amount::From(from)) => {
             format!("from {:.0} deg ({quality})", from.to_degrees())
         }
+        Some(Amount::Current { speed, towards }) => format!(
+            "{speed:.2} {unit} towards {:.0} deg ({quality})",
+            towards.to_degrees()
+        ),
         Some(Amount::Wind { speed, from }) => format!(
             "{speed:.1} {unit} from {:.0} deg ({quality})",
             from.to_degrees()

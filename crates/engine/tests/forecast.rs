@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use engine_api::{
     Amount, ForecastChange, ForecastError, ForecastQuality, ForecastRead, ForecastSample, Measure,
-    ModelRun, Position, Sampled,
+    ModelRun, Position, Sampled, Source,
 };
 
 const HOUR: i64 = 3_600_000;
@@ -99,7 +99,7 @@ fn an_imported_forecast_gives_the_files_values_when_opened_again() {
     let listed = forecasts.datasets().expect("list");
     assert_eq!(listed.len(), 1);
     assert_eq!(done.datasets, [listed[0].id]);
-    assert_eq!(listed[0].model, GFS);
+    assert_eq!(listed[0].source, GFS.into());
     assert_eq!(
         listed[0].measures,
         [Measure::Wind, Measure::Gust, Measure::Pressure]
@@ -125,7 +125,10 @@ fn an_imported_forecast_gives_the_files_values_when_opened_again() {
     for (index, answer) in answers.iter().enumerate() {
         assert_eq!(answer.len(), 1, "point {index}");
         let sample = &answer[0];
-        assert_eq!((sample.dataset, sample.model), (listed[0].id, GFS));
+        assert_eq!(
+            (sample.dataset, sample.source.clone()),
+            (listed[0].id, GFS.into())
+        );
         assert!((before - RUN..=after - RUN).contains(&sample.age));
         for (measure, points) in [(Measure::Gust, gust), (Measure::Pressure, pressure)] {
             let got = value(sample, measure);
@@ -167,7 +170,7 @@ fn land_is_missing_and_a_gust_holds_for_its_hour() {
     // Land in the wave model.
     let waves = answers[0]
         .iter()
-        .find(|s| s.model.process == 11)
+        .find(|s| matches!(&s.source, Source::Model(m) if m.process == 11))
         .expect("the waves");
     let height = value(waves, Measure::WaveHeight);
     assert_eq!(
@@ -177,7 +180,7 @@ fn land_is_missing_and_a_gust_holds_for_its_hour() {
     // Half an hour before the only step: the wind has no value, the gust of that hour has.
     let ecmwf = answers[1]
         .iter()
-        .find(|s| s.model.centre == 98)
+        .find(|s| matches!(&s.source, Source::Model(m) if m.centre == 98))
         .expect("ECMWF");
     let wind = value(ecmwf, Measure::Wind);
     assert_eq!(
@@ -211,20 +214,20 @@ fn a_file_is_added_once_and_other_values_replace() {
 
     let done = forecasts.import(&file("member.grib2")).expect("a member");
     assert_eq!((done.added, done.replaced), (2, 0));
-    let models: Vec<ModelRun> = forecasts
+    let models: Vec<Source> = forecasts
         .datasets()
         .expect("list")
         .iter()
-        .map(|d| d.model)
+        .map(|d| d.source.clone())
         .collect();
     assert_eq!(
         models,
         [
-            GFS,
-            ModelRun {
+            GFS.into(),
+            Source::Model(ModelRun {
                 member: Some(3),
                 ..GFS
-            }
+            })
         ]
     );
 }

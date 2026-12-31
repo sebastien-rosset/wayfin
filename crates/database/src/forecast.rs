@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use engine_api::{
-    Area, DatasetId, DatasetSummary, ForecastError, ForecastSample, Imported, Measure, ModelRun,
-    Position,
+    Area, CurrentDepth, DatasetId, DatasetSummary, ForecastError, ForecastSample, Imported,
+    Measure, ModelRun, Position, Source, WaterProduct, WaterRun,
 };
 use envstore::chunk::{Chunk, TILE};
 use envstore::grid::Grid;
@@ -18,27 +18,12 @@ use crate::store::{self, Store, Unusable};
 /// The store's file in the data directory.
 pub const FILE: &str = "forecasts.sqlite";
 
-/// One component of one dataset on one grid at one time, to be kept. Times are in milliseconds.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Field {
-    /// Which dataset.
-    pub model: ModelRun,
-    /// What it holds.
-    pub component: Component,
-    /// The valid time; for an interval, its end.
-    pub valid: i64,
-    /// The start of the interval; `None` for a value at one time.
-    pub interval_start: Option<i64>,
-    /// Where the values are.
-    pub grid: Grid,
-    /// `rows * columns` values, row by row.
-    pub values: Vec<Option<f32>>,
-}
+pub use envstore::field::Field;
 
 const STORE: Store = Store {
     file: FILE,
     backup: "forecasts.backup.sqlite",
-    version: 1,
+    version: 2,
     shrinks: true,
     // It holds gigabytes, and is opened for each question.
     checked: false,
@@ -51,7 +36,12 @@ const STORE: Store = Store {
             process INTEGER NOT NULL,
             run INTEGER NOT NULL,
             member INTEGER NOT NULL,
-            UNIQUE (centre, process, run, member));
+            -- 0 for a model; 1 currents and 2 water levels, which have no centre or process.
+            product INTEGER NOT NULL,
+            area TEXT NOT NULL,
+            depth REAL NOT NULL,
+            qualifier INTEGER NOT NULL,
+            UNIQUE (centre, process, run, member, product, area, depth, qualifier));
         CREATE TABLE field (
             id INTEGER PRIMARY KEY,
             dataset INTEGER NOT NULL REFERENCES dataset ON DELETE CASCADE,
@@ -78,7 +68,7 @@ const STORE: Store = Store {
 };
 
 /// The measures that are not wind; component `n + 2` of a row is the `n`th.
-const SCALARS: [Measure; 8] = [
+const SCALARS: [Measure; 9] = [
     Measure::Gust,
     Measure::Pressure,
     Measure::WaveHeight,
@@ -87,6 +77,21 @@ const SCALARS: [Measure; 8] = [
     Measure::PrimaryWavePeriod,
     Measure::MeanWavePeriod,
     Measure::PeakWavePeriod,
+    Measure::WaterLevel,
+];
+/// The codes of the current's components, clear of those [`SCALARS`] grows into.
+const CURRENT_EAST: i64 = 100;
+const CURRENT_NORTH: i64 = 101;
+/// What the store writes for a model's forecast, for currents and for water levels.
+const MODEL_PRODUCT: i64 = 0;
+const CURRENTS: i64 = 1;
+const LEVELS: i64 = 2;
+/// The kinds of depth, by their S-100 codes less one.
+const DEPTHS: [CurrentDepth; 4] = [
+    CurrentDepth::LayerAverage,
+    CurrentDepth::BelowSurface,
+    CurrentDepth::BelowDatum,
+    CurrentDepth::AboveBottom,
 ];
 /// What the store writes for a forecast of no ensemble and for a value at one time.
 const NO_MEMBER: i64 = -1;
@@ -119,6 +124,8 @@ fn code(component: Component) -> Result<i64, Failure> {
     let found = match component {
         Component::WindEastward => Some(0),
         Component::WindNorthward => Some(1),
+        Component::CurrentEastward => return Ok(CURRENT_EAST),
+        Component::CurrentNorthward => return Ok(CURRENT_NORTH),
         Component::Scalar(measure) => SCALARS.iter().position(|&m| m == measure).map(|n| n + 2),
     };
     found
@@ -130,6 +137,8 @@ fn component(code: i64) -> Result<Component, Failure> {
     Ok(match code {
         0 => Component::WindEastward,
         1 => Component::WindNorthward,
+        CURRENT_EAST => Component::CurrentEastward,
+        CURRENT_NORTH => Component::CurrentNorthward,
         n => Component::Scalar(
             usize::try_from(n - 2)
                 .ok()
@@ -166,18 +175,120 @@ fn tiles(field: &Field) -> Vec<(usize, usize, Chunk)> {
     tiles
 }
 
-/// The dataset of a model and run, made when it is not there.
-fn dataset(connection: &Connection, model: ModelRun) -> Result<i64, Failure> {
+/// The columns that make a dataset.
+struct Key<'a> {
+    centre: u16,
+    process: u8,
+    run: i64,
+    member: i64,
+    product: i64,
+    area: &'a str,
+    depth: f64,
+    qualifier: i64,
+}
+
+impl<'a> Key<'a> {
+    fn of(source: &'a Source) -> Self {
+        match source {
+            Source::Model(model) => Self {
+                centre: model.centre,
+                process: model.process,
+                run: model.run,
+                member: model.member.map_or(NO_MEMBER, i64::from),
+                product: MODEL_PRODUCT,
+                area: "",
+                depth: 0.0,
+                qualifier: 0,
+            },
+            Source::Water(water) => {
+                let (product, depth, qualifier) = match water.product {
+                    WaterProduct::Current { depth, kind } => {
+                        let kind = match kind {
+                            CurrentDepth::LayerAverage => 0,
+                            CurrentDepth::BelowSurface => 1,
+                            CurrentDepth::BelowDatum => 2,
+                            CurrentDepth::AboveBottom => 3,
+                        };
+                        (CURRENTS, depth, kind)
+                    }
+                    // The datum's code, and whose code it is in the lowest bit.
+                    WaterProduct::Level { datum, epsg } => {
+                        (LEVELS, 0.0, i64::from(datum) * 2 + i64::from(epsg))
+                    }
+                };
+                Self {
+                    centre: 0,
+                    process: 0,
+                    run: water.issued,
+                    member: NO_MEMBER,
+                    product,
+                    area: &water.area,
+                    depth,
+                    qualifier,
+                }
+            }
+        }
+    }
+}
+
+/// The source a row of the dataset table stands for, from its second column on.
+fn source(row: &Row<'_>) -> Result<Source, Failure> {
+    let run = row.get(3)?;
+    let qualifier: i64 = row.get(8)?;
+    let product = match row.get::<_, i64>(5)? {
+        MODEL_PRODUCT => {
+            let member: i64 = row.get(4)?;
+            return Ok(Source::Model(ModelRun {
+                centre: row.get(1)?,
+                process: row.get(2)?,
+                run,
+                member: u8::try_from(member).ok(),
+            }));
+        }
+        CURRENTS => WaterProduct::Current {
+            depth: Some(row.get::<_, f64>(7)?)
+                .filter(|depth| depth.is_finite() && *depth >= 0.0)
+                .ok_or_else(|| damaged("depth"))?,
+            kind: usize::try_from(qualifier)
+                .ok()
+                .and_then(|n| DEPTHS.get(n).copied())
+                .ok_or_else(|| damaged("depth"))?,
+        },
+        LEVELS => WaterProduct::Level {
+            // Halved only when not negative: -1 would halve to a datum.
+            datum: u64::try_from(qualifier)
+                .ok()
+                .and_then(|q| u16::try_from(q / 2).ok())
+                .ok_or_else(|| damaged("datum"))?,
+            epsg: qualifier % 2 == 1,
+        },
+        _ => return Err(damaged("product")),
+    };
+    Ok(Source::Water(WaterRun {
+        product,
+        area: row.get(6)?,
+        issued: run,
+    }))
+}
+
+/// The dataset of a source, made when it is not there.
+fn dataset(connection: &Connection, source: &Source) -> Result<i64, Failure> {
+    let of = Key::of(source);
     let key = params![
-        model.centre,
-        model.process,
-        model.run,
-        model.member.map_or(NO_MEMBER, i64::from)
+        of.centre,
+        of.process,
+        of.run,
+        of.member,
+        of.product,
+        of.area,
+        of.depth,
+        of.qualifier
     ];
     let found = connection
         .query_row(
             "SELECT id FROM dataset
-             WHERE centre = ?1 AND process = ?2 AND run = ?3 AND member = ?4",
+             WHERE centre = ?1 AND process = ?2 AND run = ?3 AND member = ?4
+                 AND product = ?5 AND area = ?6 AND depth = ?7 AND qualifier = ?8",
             key,
             |row| row.get(0),
         )
@@ -187,7 +298,8 @@ fn dataset(connection: &Connection, model: ModelRun) -> Result<i64, Failure> {
     }
     // Only now: an insert that is ignored would still use up an id.
     connection.execute(
-        "INSERT INTO dataset (centre, process, run, member) VALUES (?1, ?2, ?3, ?4)",
+        "INSERT INTO dataset (centre, process, run, member, product, area, depth, qualifier)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         key,
     )?;
     Ok(connection.last_insert_rowid())
@@ -332,25 +444,21 @@ fn keep(connection: &Connection, dataset: i64, field: &Field) -> Result<Kept, Fa
 /// A dataset and the steps of its fields.
 struct Loaded {
     id: i64,
-    model: ModelRun,
+    source: Source,
     steps: Vec<Step>,
 }
 
 fn load(connection: &Connection) -> Result<Vec<Loaded>, Failure> {
     let mut datasets = Vec::new();
-    let mut query =
-        connection.prepare("SELECT id, centre, process, run, member FROM dataset ORDER BY id")?;
+    let mut query = connection.prepare(
+        "SELECT id, centre, process, run, member, product, area, depth, qualifier
+         FROM dataset ORDER BY id",
+    )?;
     let mut rows = query.query([])?;
     while let Some(row) = rows.next()? {
-        let member: i64 = row.get(4)?;
         datasets.push(Loaded {
             id: row.get(0)?,
-            model: ModelRun {
-                centre: row.get(1)?,
-                process: row.get(2)?,
-                run: row.get(3)?,
-                member: u8::try_from(member).ok(),
-            },
+            source: source(row)?,
             steps: Vec::new(),
         });
     }
@@ -472,6 +580,7 @@ fn summaries(connection: &Connection) -> Result<Vec<DatasetSummary>, Failure> {
                 .iter()
                 .map(|step| match step.component {
                     Component::WindEastward | Component::WindNorthward => Measure::Wind,
+                    Component::CurrentEastward | Component::CurrentNorthward => Measure::Current,
                     Component::Scalar(measure) => measure,
                 })
                 .collect();
@@ -481,7 +590,7 @@ fn summaries(connection: &Connection) -> Result<Vec<DatasetSummary>, Failure> {
             let size: i64 = bytes.query_row([loaded.id], |row| row.get(0))?;
             Ok(DatasetSummary {
                 id: DatasetId(u64::try_from(loaded.id).map_err(|_| damaged("dataset"))?),
-                model: loaded.model,
+                source: loaded.source,
                 measures,
                 area: area(&loaded.steps),
                 first: valid.clone().min().ok_or_else(|| damaged("dataset"))?,
@@ -523,7 +632,7 @@ impl Forecasts {
             let mut done = Imported::default();
             for field in fields {
                 let field = field.map_err(Failure)?;
-                let dataset = dataset(transaction, field.model)?;
+                let dataset = dataset(transaction, &field.source)?;
                 let id = DatasetId(u64::try_from(dataset).map_err(|_| damaged("dataset"))?);
                 if !done.datasets.contains(&id) {
                     done.datasets.push(id);
@@ -623,8 +732,8 @@ fn sampled(
                         dataset: DatasetId(
                             u64::try_from(loaded.id).map_err(|_| damaged("dataset"))?,
                         ),
-                        model: loaded.model,
-                        age: now.saturating_sub(loaded.model.run),
+                        source: loaded.source.clone(),
+                        age: now.saturating_sub(loaded.source.run()),
                         values,
                     });
                 }

@@ -47,6 +47,84 @@ impl ModelRun {
     }
 }
 
+/// What the depth of a current is measured as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CurrentDepth {
+    /// The average of a layer.
+    LayerAverage,
+    /// Below the sea surface.
+    BelowSurface,
+    /// Below the vertical datum.
+    BelowDatum,
+    /// Above the sea bottom.
+    AboveBottom,
+}
+
+/// What a current or water level dataset holds, and what qualifies its values (SPEC-0261).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum WaterProduct {
+    /// Surface currents.
+    Current {
+        /// Metres, never negative.
+        depth: f64,
+        /// What the depth is measured as.
+        kind: CurrentDepth,
+    },
+    /// Water levels.
+    Level {
+        /// The S-100 code of the vertical datum, or the EPSG code when `epsg`.
+        datum: u16,
+        /// The code is EPSG's.
+        epsg: bool,
+    },
+}
+
+/// A current or water level forecast: what makes its dataset (SPEC-0261).
+#[derive(Debug, Clone, PartialEq)]
+pub struct WaterRun {
+    /// What it holds.
+    pub product: WaterProduct,
+    /// The area's name, as the file gives it.
+    pub area: String,
+    /// When it was issued.
+    pub issued: i64,
+}
+
+/// Whose forecast a dataset is.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Source {
+    /// A run of a weather or wave model, from GRIB.
+    Model(ModelRun),
+    /// A current or water level forecast.
+    Water(WaterRun),
+}
+
+impl Source {
+    /// The reference time, which its age counts from.
+    #[must_use]
+    pub fn run(&self) -> i64 {
+        match self {
+            Self::Model(model) => model.run,
+            Self::Water(water) => water.issued,
+        }
+    }
+
+    /// What must be said of whose data this is, where the licence asks for it.
+    #[must_use]
+    pub fn attribution(&self) -> Option<&'static str> {
+        match self {
+            Self::Model(model) => model.attribution(),
+            Self::Water(_) => None,
+        }
+    }
+}
+
+impl From<ModelRun> for Source {
+    fn from(model: ModelRun) -> Self {
+        Self::Model(model)
+    }
+}
+
 /// What a value is of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Measure {
@@ -68,6 +146,10 @@ pub enum Measure {
     MeanWavePeriod,
     /// Peak wave period, s.
     PeakWavePeriod,
+    /// Current at the dataset's depth.
+    Current,
+    /// Height of the water above the dataset's vertical datum, m.
+    WaterLevel,
 }
 
 impl Measure {
@@ -75,9 +157,9 @@ impl Measure {
     #[must_use]
     pub fn unit(self) -> &'static str {
         match self {
-            Self::Wind | Self::Gust => "m/s",
+            Self::Wind | Self::Gust | Self::Current => "m/s",
             Self::Pressure => "Pa",
-            Self::WaveHeight => "m",
+            Self::WaveHeight | Self::WaterLevel => "m",
             Self::PrimaryWaveDirection | Self::MeanWaveDirection => "rad",
             Self::PrimaryWavePeriod | Self::MeanWavePeriod | Self::PeakWavePeriod => "s",
         }
@@ -111,6 +193,13 @@ pub enum Amount {
         /// Direction it comes from.
         from: f64,
     },
+    /// Current: its speed in m/s and the direction it flows towards, its set and drift.
+    Current {
+        /// Speed.
+        speed: f64,
+        /// Direction it flows towards.
+        towards: f64,
+    },
 }
 
 /// One measure of one dataset at a place and time.
@@ -129,8 +218,8 @@ pub struct Sampled {
 pub struct ForecastSample {
     /// The dataset.
     pub dataset: DatasetId,
-    /// Its model and run.
-    pub model: ModelRun,
+    /// Whose forecast.
+    pub source: Source,
     /// Milliseconds from the run to now; negative when the clock is before it.
     pub age: i64,
     /// Its measures, in the order of [`Measure`].
@@ -142,8 +231,8 @@ pub struct ForecastSample {
 pub struct DatasetSummary {
     /// Its id.
     pub id: DatasetId,
-    /// Its model and run.
-    pub model: ModelRun,
+    /// Whose forecast.
+    pub source: Source,
     /// What it has, in the order of [`Measure`].
     pub measures: Vec<Measure>,
     /// The part of the world its grids span.

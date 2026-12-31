@@ -223,7 +223,7 @@ fn icon_eu_is_downloaded_with_its_positions_and_cut_to_the_area() {
         "{values:?}"
     );
     assert_eq!(
-        dataset.model.attribution(),
+        dataset.source.attribution(),
         Some("Source: Deutscher Wetterdienst, CC BY 4.0")
     );
 }

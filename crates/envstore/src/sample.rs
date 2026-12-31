@@ -13,7 +13,11 @@ pub enum Component {
     WindEastward,
     /// Wind towards the north, m/s.
     WindNorthward,
-    /// Any measure but the wind. Directions are in radians.
+    /// Current towards the east, m/s.
+    CurrentEastward,
+    /// Current towards the north, m/s.
+    CurrentNorthward,
+    /// Any measure but the wind and the current. Directions are in radians.
     Scalar(Measure),
 }
 
@@ -102,7 +106,7 @@ pub fn sample<V: Values>(
 }
 
 /// Every measure, in their order.
-const MEASURES: [Measure; 9] = [
+const MEASURES: [Measure; 11] = [
     Measure::Wind,
     Measure::Gust,
     Measure::Pressure,
@@ -112,6 +116,8 @@ const MEASURES: [Measure; 9] = [
     Measure::PrimaryWavePeriod,
     Measure::MeanWavePeriod,
     Measure::PeakWavePeriod,
+    Measure::Current,
+    Measure::WaterLevel,
 ];
 
 /// How the two numbers that a measure is interpolated as are made and read.
@@ -123,12 +129,15 @@ enum Kind {
     Direction,
     /// The eastward and northward components of the wind.
     Wind,
+    /// Those of the current.
+    Current,
 }
 
 impl Kind {
     fn of(measure: Measure) -> Self {
         match measure {
             Measure::Wind => Self::Wind,
+            Measure::Current => Self::Current,
             Measure::PrimaryWaveDirection | Measure::MeanWaveDirection => Self::Direction,
             _ => Self::Number,
         }
@@ -148,11 +157,15 @@ impl Kind {
                 speed: a.hypot(b),
                 from: turn((-a).atan2(-b)),
             }),
+            Self::Current => Some(Amount::Current {
+                speed: a.hypot(b),
+                towards: turn(a.atan2(b)),
+            }),
         }
     }
 }
 
-/// One time of one measure: its step, and for the wind the northward one beside it.
+/// One time of one measure: its step, and for wind and current the northward one beside it.
 #[derive(Clone, Copy)]
 struct At<'a> {
     first: &'a Step,
@@ -168,10 +181,15 @@ fn times_of(steps: &[Step], measure: Measure, position: Position) -> Vec<At<'_>>
         })
     };
     let key = |step: &Step| (step.valid, step.interval_start);
-    let mut times: Vec<At<'_>> = if measure == Measure::Wind {
-        let mut north: Vec<&Step> = covering(Component::WindNorthward).collect();
+    let components = match measure {
+        Measure::Wind => Some((Component::WindEastward, Component::WindNorthward)),
+        Measure::Current => Some((Component::CurrentEastward, Component::CurrentNorthward)),
+        _ => None,
+    };
+    let mut times: Vec<At<'_>> = if let Some((east, north)) = components {
+        let mut north: Vec<&Step> = covering(north).collect();
         north.sort_by_key(|step| key(step));
-        covering(Component::WindEastward)
+        covering(east)
             .filter_map(|east| {
                 let from = north.partition_point(|step| key(step) < key(east));
                 let north = north
@@ -274,7 +292,7 @@ fn in_space<V: Values>(
         }
         let first = values.value(at.first.field, row, column)?;
         let point = match (kind, at.north) {
-            (Kind::Wind, Some(north)) => {
+            (Kind::Wind | Kind::Current, Some(north)) => {
                 let second = values.value(north.field, row, column)?;
                 first.zip(second).map(|(u, v)| [u, v])
             }

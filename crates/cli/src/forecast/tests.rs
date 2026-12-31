@@ -2,9 +2,12 @@
 
 use std::ffi::OsString;
 
-use engine_api::ForecastModel;
+use engine_api::{
+    Amount, CurrentDepth, ForecastModel, ForecastQuality, Measure, Sampled, Source, WaterProduct,
+    WaterRun,
+};
 
-use super::{Request, request};
+use super::{Request, name, request, shown, source};
 
 fn asked(words: &str) -> (ForecastModel, u32, u32) {
     let words: Vec<OsString> = words.split(' ').map(OsString::from).collect();
@@ -89,4 +92,41 @@ fn a_request_by_email_is_asked_72_hours_at_a_degree_when_not_said() {
     assert_eq!(what("request 47 -130 50 -125"), (area, true, true));
     assert_eq!(what("request 47 -130 50 -125 --wind"), (area, true, false));
     assert_eq!(what("request 47 -130 50 -125 --waves"), (area, false, true));
+}
+
+// SPEC-0261, criterion 1
+#[test]
+fn a_current_and_a_water_level_are_written_with_what_qualifies_them() {
+    let water = |product| {
+        source(&Source::Water(WaterRun {
+            product,
+            area: "San_Francisco_Bay".to_owned(),
+            issued: 0,
+        }))
+    };
+    assert_eq!(
+        water(WaterProduct::Current {
+            depth: 4.5,
+            kind: CurrentDepth::BelowSurface
+        }),
+        "current at 4.5 m (BelowSurface) of San_Francisco_Bay issued 1970-01-01T00:00:00.000Z"
+    );
+    assert_eq!(
+        water(WaterProduct::Level {
+            datum: 12,
+            epsg: false
+        }),
+        "water level above S-100 datum 12 of San_Francisco_Bay issued 1970-01-01T00:00:00.000Z"
+    );
+    assert_eq!(name(Measure::Current), "current");
+    assert_eq!(name(Measure::WaterLevel), "water level");
+    let current = Sampled {
+        measure: Measure::Current,
+        quality: ForecastQuality::Exact,
+        amount: Some(Amount::Current {
+            speed: 1.25,
+            towards: std::f64::consts::FRAC_PI_2,
+        }),
+    };
+    assert_eq!(shown(&current), "1.25 m/s towards 90 deg (exact)");
 }

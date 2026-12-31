@@ -12,8 +12,7 @@ fuzz_target!(|bytes: &[u8]| {
         times: 64,
     };
     if let Ok(data) = Dataset::open_with(bytes.to_vec(), limits) {
-        for step in 0..data.times().len() {
-            let _ = data.values(step);
-        }
+        // Every step, as the fields an import would keep (SPEC-0261).
+        data.fields().for_each(drop);
     }
 });

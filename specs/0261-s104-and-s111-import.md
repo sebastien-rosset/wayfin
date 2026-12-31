@@ -52,7 +52,8 @@ Not implemented: #986
    same forecast, **then** it is added to the same dataset.
 7. **Given** a file that SPEC-0260 refuses at any step, a reader that fails, or a kill during the
    import, **then** none of that file is in the store, and the caller is told why.
-8. **Given** a data directory with GRIB2 forecasts, **then** their datasets and samples are unchanged.
+8. **Given** GRIB2 forecasts imported as SPEC-0220 says, **then** their datasets and samples are as
+   before. A store written before this spec is not read (ADR-0030).
 
 ## Budgets
 
@@ -62,7 +63,9 @@ Not implemented: #986
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
-| 1 to 8 | to be written with the implementation | integration |
+| 1 to 6 | `database/tests/waters.rs`, `envstore` and `cli` unit tests; the import handle is not wired yet | integration, unit |
+| 7 | `database/tests/waters.rs` (a refused step); a kill is SPEC-0220's transaction | integration |
+| 8 | the SPEC-0220 tests, unchanged in what they check | integration |
 
 ## Out of scope
 
