@@ -17,8 +17,11 @@ the helm, the winch or the bunk.
 | --- | --- | --- |
 | wind dial | apparent wind angle large, apparent and true wind speed, true wind angle, both angles as arrows | nothing |
 | numbers | one to four values | the values |
-| trend | one value now, and a line of the last while with its least and most | the value; 10, 30 or 60 minutes |
+| trend | one speed or depth now, and a line of the last while with its least and most | the value; 10, 30 or 60 minutes |
 | next point | the point's name, distance, bearing, arrival time and cross-track error | nothing |
+
+After the pages chosen comes the status page of SPEC-0232 (connected, records waiting, build, and
+the recording), which cannot be removed.
 
 A new watch has four pages: wind dial; numbers (speed over ground, true wind speed, depth); trend
 (true wind speed, 30 minutes); next point. UP and DOWN turn the pages. Holding UP opens a menu to add,
@@ -31,9 +34,8 @@ own time plus the time to go.
 
 ## Acceptance criteria
 
-Not implemented: #1051
-
-1. **Given** a new install, **then** the four pages above are there, in that order.
+1. **Given** a new install, **then** the four pages above are there, in that order, followed by the
+   status page.
 2. **Given** UP or DOWN, **then** the page before or after is shown, the last followed by the first.
 3. **Given** a change in the menu, **then** it is shown at once and is still there after the app is
    closed and opened.
@@ -41,11 +43,13 @@ Not implemented: #1051
 5. **Given** a value not heard for 3 s, or no connection, **then** it is shown as `--` and no arrow or
    marker is drawn from it. A page says when the watch is not connected.
 6. **Given** a trend, **then** it keeps a point every 30 s of each value a trend page names, for an hour,
-   and time without the value is a gap in the line.
+   and time without the value is a gap in the line. A value no page names any more is forgotten.
 7. **Given** bytes that are not a message, or a value's number the app does not know, **then** they are
    ignored.
-8. **Given** an active course, **then** the next point's page shows it; **given** none, **then** it says
-   there is no course.
+8. **Given** an active course, **then** the next point's page shows it; **given** that the boat says there
+   is none, **then** it says there is no course.
+9. **Given** a trend page, **then** only speeds and depths can be chosen for it: a line of an angle
+   would jump where it wraps.
 
 ## Design
 
