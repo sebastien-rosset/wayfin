@@ -5,8 +5,6 @@
 - **Decision records:** ADR-0038, ADR-0046, ADR-0003
 - **Issues:** #981 (tracker #988). Builds on SPEC-0219, SPEC-0220 and SPEC-0221.
 
-Not implemented: #981
-
 ## User story
 
 As a skipper or racer, I want the ECMWF forecasts beside the GFS ones, so that I can see where the models
@@ -47,7 +45,8 @@ and that the area was cut from the global fields.
 3. **Given** a run without the last hour, a failed, cut off, oversized or wrong answer, a stop, progress
    and repeating a download, **then** SPEC-0221, criteria 3, 4 and 8 to 10 hold. A missing index (404)
    means the run is not there; an index that lacks a quantity or cannot be read is a failed answer. A
-   field over 5 MB or an index over 1 MB is too large. At hour 0 AIFS and waves have what they have.
+   field over 5 MB or an index over 1 MB is too large. The gust is `10fg`, or `10fg3` from 93 to
+   144 h.
 4. **Given** a request the model cannot do (AIFS waves only, a step or horizon not in the table),
    **then** it is refused before anything is asked. AIFS with wind and waves gives the wind.
 5. **Given** a dataset of centre 98, **then** listing it gives the attribution.
@@ -55,8 +54,8 @@ and that the area was cut from the global fields.
 
 ## Budgets
 
-The bytes, time and store size of the reference download (10° by 10°, wind and waves, 120 h in steps of
-6, IFS) are measured and written here when implemented.
+The reference download (10° by 10°, wind and waves, 120 h in steps of 6, IFS) is 93 MB received and
+28 s, measured on 2026-12-31 from a cloud container. The store then takes 0.75 MB.
 
 ## Tests
 
@@ -65,7 +64,11 @@ to a small grid so that the repository does not hold global ones.
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
-| 1 to 6 | Not written yet | unit and integration |
+| 1 | `engine/src/forecast/ecmwf/tests.rs::ifs_is_downloaded_by_byte_range_and_cut_to_the_area` | integration |
+| 2 | `engine/src/forecast/ecmwf/tests.rs::ifs_is_downloaded_by_byte_range_and_cut_to_the_area`, `envstore/src/grid/tests.rs::a_part_of_a_field_holds_the_area_and_the_points_around_it` | integration |
+| 3 | `engine/src/forecast/ecmwf/tests.rs::a_bad_answer_ends_its_model_there`, `engine/src/forecast/ecmwf/tests.rs::a_long_ifs_download_asks_only_the_runs_that_go_so_far`, `engine/src/forecast/ecmwf/tests.rs::a_gust_of_three_hours_is_the_gust`, `engine/src/forecast/ecmwf/tests.rs::the_same_ecmwf_download_again_leaves_the_store_as_it_was` | integration |
+| 4 | `engine/src/forecast/ecmwf/tests.rs::what_a_model_cannot_do_asks_nothing`, `engine/src/forecast/ecmwf/tests.rs::aifs_gives_wind_and_pressure` | integration |
+| 5 and 6 | `engine/src/forecast/ecmwf/tests.rs::ifs_is_downloaded_by_byte_range_and_cut_to_the_area` | integration |
 
 ## Out of scope
 
