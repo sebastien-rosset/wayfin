@@ -11,25 +11,6 @@ function elapsedHasTwoDigitSeconds(logger as Test.Logger) as Boolean {
 }
 
 (:test)
-function onePressDoesNotStop(logger as Test.Logger) as Boolean {
-    return !new TwoPresses(3000).press(0);
-}
-
-(:test)
-function twoClosePressesStop(logger as Test.Logger) as Boolean {
-    var presses = new TwoPresses(3000);
-    presses.press(1000);
-    return presses.press(3999);
-}
-
-(:test)
-function aLatePressStartsOver(logger as Test.Logger) as Boolean {
-    var presses = new TwoPresses(3000);
-    presses.press(1000);
-    return !presses.press(4000) && presses.press(4100);
-}
-
-(:test)
 function aStoppedSessionIsNotShownAsRecording(logger as Test.Logger) as Boolean {
     return statusText(true, true, false, 5).equals("REC 0:05")
         && statusText(true, false, false, 5).equals("STOPPED")
@@ -247,4 +228,122 @@ function aTrendDoesNotMixReplayedAndLive(logger as Test.Logger) as Boolean {
     data.take([1, 6, 100, 0, 0]b, TREND_EVERY);
     trends.sample(data, numbers, TREND_EVERY);
     return marked && !trends.replayed() && trends.line(SOG, 10).size() == 1;
+}
+
+// SPEC-0236, criterion 1: a button held for a second is a hold, once, and not also a press.
+(:test)
+function aButtonHeldASecondIsAHoldAndNotAPress(logger as Test.Logger) as Boolean {
+    var button = new Hold(1000);
+    button.press(5000);
+    var early = button.held(5999);
+    var held = button.held(6000);
+    var again = button.held(6100);
+    return !early && held && !again && button.release(6200) == RELEASE_NOTHING;
+}
+
+// SPEC-0236, criteria 1 and 2: a shorter one is a press; a late timer still counts as a hold.
+(:test)
+function aShortButtonIsAPress(logger as Test.Logger) as Boolean {
+    var button = new Hold(1000);
+    var unpressed = button.release(10) == RELEASE_NOTHING;
+    button.press(100);
+    var press = button.release(1099) == RELEASE_PRESS;
+    button.press(2000);
+    var hold = button.release(3000) == RELEASE_HOLD;
+    return unpressed && press && hold && !button.held(4000);
+}
+
+// A session that only remembers what it was told.
+class FakeSession {
+    var running as Boolean = false;
+    var told as Array<String> = [] as Array<String>;
+
+    function start() as Boolean {
+        running = true;
+        told.add("start");
+        return true;
+    }
+
+    function stop() as Boolean {
+        running = false;
+        told.add("stop");
+        return true;
+    }
+
+    function save() as Boolean {
+        told.add("save");
+        return true;
+    }
+
+    function discard() as Boolean {
+        told.add("discard");
+        return true;
+    }
+
+    function isRecording() as Boolean {
+        return running;
+    }
+}
+
+// SPEC-0236, criteria 2 and 3: a press stops at once; Resume, Save and Discard act on it.
+(:test)
+function aStoppedRecordingIsResumedSavedOrDiscarded(logger as Test.Logger) as Boolean {
+    var session = new FakeSession();
+    var recorder = new Recorder();
+    recorder.hold(session);
+    recorder.stop();
+    var stopped = recorder.hasRecording() && !recorder.isRecording();
+    recorder.resume();
+    var resumed = recorder.isRecording();
+    recorder.stop();
+    recorder.save();
+    var saved = !recorder.hasRecording();
+    var other = new FakeSession();
+    recorder.hold(other);
+    recorder.stop();
+    recorder.discard();
+    return stopped && resumed && saved && !recorder.hasRecording()
+        && session.told.toString().equals(["start", "stop", "start", "stop", "stop", "save"].toString())
+        && other.told.toString().equals(["start", "stop", "discard"].toString());
+}
+
+// SPEC-0236, criterion 2: what a press does.
+(:test)
+function aPressStartsOrStopsOrAsks(logger as Test.Logger) as Boolean {
+    return pressDoes(false, false) == PRESS_STARTS
+        && pressDoes(true, true) == PRESS_STOPS
+        && pressDoes(true, false) == PRESS_ASKS;
+}
+
+// SPEC-0236, criteria 1, 4 and 5: each change goes to at the helm, then off it, with one buzz or two.
+(:test)
+function theHelmMarkGoesBetweenAtAndOff(logger as Test.Logger) as Boolean {
+    var helm = new Helm();
+    var first = helm.state == HELM_NOT_SAID && helmText(helm.state).equals("");
+    helm.change();
+    var at = helm.state == HELM_AT && helmText(helm.state).equals("At helm") && buzzes(helm.state) == 1;
+    helm.change();
+    var off = helm.state == HELM_OFF && helmText(helm.state).equals("Off helm") && buzzes(helm.state) == 2;
+    helm.change();
+    return first && at && off && helm.state == HELM_AT;
+}
+
+// SPEC-0236, criterion 5: the state is on the line that tells of the link, when there is one.
+(:test)
+function theTopLineSaysTheHelmAndTheLink(logger as Test.Logger) as Boolean {
+    return topLine(HELM_NOT_SAID, "connected").equals("")
+        && topLine(HELM_AT, "connected").equals("At helm")
+        && topLine(HELM_NOT_SAID, "searching").equals("searching")
+        && topLine(HELM_OFF, "searching").equals("Off helm, searching");
+}
+
+// SPEC-0236, criterion 6: a record carries the state, and keeps it while it waits to be sent.
+(:test)
+function aRecordCarriesTheHelmMark(logger as Test.Logger) as Boolean {
+    var record = encodeRecord(1, 2, 100, markedTenth(5, HELM_OFF), [0, 0, 0, 0, 0, 0]);
+    var queue = new Queue(2);
+    queue.add(record);
+    var sent = queue.next();
+    return record[7] == 0x25 && markedTenth(9, HELM_AT) == 0x19 && markedTenth(3, HELM_NOT_SAID) == 3
+        && sent != null && sent[7] == 0xa5;
 }

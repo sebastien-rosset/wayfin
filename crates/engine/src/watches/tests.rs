@@ -319,3 +319,18 @@ fn the_feed_and_the_records_each_work_alone() {
         assert_ne!(VALUES, CONFIRMATION);
     });
 }
+
+// SPEC-0236, criterion 8.
+#[test]
+fn a_record_with_a_helm_mark_is_kept_with_it() {
+    let data = directory("helm");
+    let mut session = Session::new(&data, 42);
+    let mut at_helm = record(3, 0, true);
+    at_helm[7] |= 0x10;
+    let mut off_helm = record(3, 1, false);
+    off_helm[7] |= 0x20;
+    session.take(&at_helm).expect("kept");
+    session.take(&off_helm).expect("kept");
+    let kept = std::fs::read(data.join("watch-sessions/42.wrist")).expect("a file");
+    assert_eq!(kept, [at_helm, off_helm].concat());
+}
