@@ -1,5 +1,7 @@
 //! SPEC-0260. The expected values are what libhdf5 reads (`data/make.py`).
 
+#![allow(clippy::unwrap_used, clippy::panic)]
+
 use s100_grid::{Current, Dataset, DepthKind, Limits, Product, Refusal, Values};
 
 fn bytes(name: &str) -> Vec<u8> {
