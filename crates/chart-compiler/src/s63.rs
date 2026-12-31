@@ -134,24 +134,21 @@ struct Permit {
     keys: Vec<[u8; 5]>,
 }
 
-/// Reads any bytes as a permit file, for the fuzz target.
+/// Reads any bytes as a permit file, for the fuzz target, as the system with these credentials.
+/// The target brings them, so that no key is written into the program.
 #[doc(hidden)]
-pub fn fuzz_permits(bytes: &[u8]) {
-    let ours = Credentials {
-        m_id: *b"10",
-        m_key: *b"10121",
-        hw_id: *b"12345",
-    };
+pub fn fuzz_permits(bytes: &[u8], m_id: [u8; 2], m_key: [u8; 5], hw_id: [u8; 5]) {
+    let ours = Credentials { m_id, m_key, hw_id };
     let _ = records(bytes, &ours);
 }
 
 /// Reads any bytes as a certificate, a signature file and a cell file, for the fuzz target.
 #[doc(hidden)]
-pub fn fuzz_protected(bytes: &[u8], rest: &[u8]) {
+pub fn fuzz_protected(bytes: &[u8], rest: &[u8], cell_key: &[u8]) {
     let certificate = signature::certificate(bytes, 0);
     let _ = signature::holds(rest, bytes, certificate.as_ref());
     let _ = signature::holds(bytes, rest, None);
-    let _ = cell::open(b"12345", bytes);
+    let _ = cell::open(cell_key, bytes);
 }
 
 /// The installed permits, by cell and data server.
