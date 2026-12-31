@@ -13,7 +13,7 @@ my profile's margins from everything the chart shows, so that I do not have to d
 ## What this is
 
 There is one router, for inland, coastal and ocean water, with and without weather (ADR-0020). This
-is its base: it goes round what the chart shows, at one speed, in an area of up to 3°. Weather, water
+is its base: it goes round what the chart shows, at one speed, in an area of up to 3° (wider passages in pieces, SPEC-0233). Weather, water
 levels and longer passages add moves and costs to the same search; they do not add another router.
 
 It is pure code in `route`: a problem goes in and an answer comes out (ADR-0018).

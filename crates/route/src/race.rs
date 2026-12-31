@@ -10,8 +10,9 @@ use engine_api::{
 use geodesy::{Distance, Position};
 
 use crate::check::Source;
+use crate::long::solve_long;
 use crate::router::walls::Walls;
-use crate::router::{Halted, Kept, Problem, Solved, length, solve, solve_walled};
+use crate::router::{Halted, Kept, Problem, Solved, length, solve_walled};
 use crate::sets;
 
 #[cfg(test)]
@@ -342,12 +343,12 @@ fn no_way() -> Solved {
     Solved::NoRoute(NoRoute::NoWay(Vec::new()))
 }
 
-/// [`solve`], with the race course sailed on the way, keeping `clearance` metres from its
+/// [`solve_long`], with the race course sailed on the way, keeping `clearance` metres from its
 /// positions.
 ///
 /// # Errors
 ///
-/// As [`solve`], and a course that cannot be one: see SPEC-0231.
+/// As [`solve_long`], and a course that cannot be one: see SPEC-0231.
 pub fn solve_course(
     problem: &Problem,
     course: &RaceCourse,
@@ -358,7 +359,7 @@ pub fn solve_course(
 ) -> Result<Solved, ChartQueryError> {
     check_course(course)?;
     if course.elements.is_empty() && course.keep_out.is_empty() {
-        return solve(problem, source, kept, halted);
+        return solve_long(problem, source, kept, halted);
     }
     let Chain {
         mut stretches,

@@ -161,7 +161,7 @@ impl Problem {
     }
 }
 
-fn points_of(places: &[Position]) -> Vec<CheckPoint> {
+pub(crate) fn points_of(places: &[Position]) -> Vec<CheckPoint> {
     places
         .iter()
         .map(|&position| CheckPoint {
