@@ -57,7 +57,8 @@ time, and a download says so and that the area was cut from the whole field.
 
 ## Budgets
 
-Set from the reference download (10° by 10°, 48 h in steps of 3).
+The reference download (10° by 10°, 48 h in steps of 3) is 41 MB received and about 2 minutes,
+measured on 2026-12-31 from a cloud container. The store then takes 23 MB.
 
 ## Tests
 
@@ -66,7 +67,7 @@ by a local server.
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
-| 1, 2, 6 | `engine/src/forecast/meteofrance/tests.rs::arome_is_downloaded_message_by_message_and_cut_to_the_area` | integration |
+| 1, 2, 6 | `engine/src/forecast/meteofrance/tests.rs::arome_is_downloaded_message_by_message_and_cut_to_the_area`, `engine/src/forecast/meteofrance/tests.rs::an_area_partly_outside_keeps_the_part_inside` | integration |
 | 3 | `engine/src/forecast/meteofrance/tests.rs::a_bad_answer_ends_an_arome_download_there`, `engine/src/forecast/meteofrance/tests.rs::a_run_not_yet_published_gives_the_one_before`, `engine/src/forecast/meteofrance/tests.rs::an_arome_download_stops_and_repeats_as_others_do` | integration |
 | 4 | `engine/src/forecast/meteofrance/tests.rs::what_arome_cannot_do_asks_nothing` | integration |
 | 5 | `engine/src/forecast/meteofrance/tests.rs::arome_is_downloaded_message_by_message_and_cut_to_the_area` | integration |
