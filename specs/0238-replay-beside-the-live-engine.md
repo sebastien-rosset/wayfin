@@ -52,9 +52,10 @@ call old values fresh.
 9. **Given** the command-line head and a log, **then** it replays the log with a given speed, and sends it to
    watches as replayed values when the boat's settings ask for `send` (SPEC-0234).
 10. **Given** any bytes as a log, **then** nothing panics.
-11. **Given** a log whose lines carry no time of their own but whose RMC or ZDA sentences say one, **then**
-    the replay keeps their intervals. A step back, or forward by more than 60 s, is not waited for, as in
-    SPEC-0067.
+11. **Given** a log whose lines carry no time of their own but whose sentences say one (RMC and ZDA; in
+    NMEA 2000, PGN 126992 and 129029), **then** the replay keeps those intervals, and the lines between
+    two times are spread evenly between them. A step back, or forward by more than 60 s, is not waited
+    for, as in SPEC-0067; where no next time comes, lines are the default gap apart.
 
 ## Budgets
 
