@@ -241,3 +241,71 @@ fn a_zip64_archive_that_lacks_what_it_points_to_does_not_unpack() {
         assert_eq!(unpack(&bad, 1000), None, "{what}");
     }
 }
+
+/// A ZIP archive of files, stored.
+fn many(files: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut content = Vec::new();
+    let mut directory = Vec::new();
+    for (name, bytes) in files {
+        let one = zipped(name, bytes, 0);
+        let at = one.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+        let mut entry = one[at..one.len() - 22].to_vec();
+        entry[42..46].copy_from_slice(&(content.len() as u32).to_le_bytes());
+        directory.extend(entry);
+        content.extend(&one[..at]);
+    }
+    let count = (files.len() as u16).to_le_bytes();
+    let offset = (content.len() as u32).to_le_bytes();
+    let size = (directory.len() as u32).to_le_bytes();
+    content.extend(directory);
+    content.extend(b"PK\x05\x06\0\0\0\0");
+    content.extend(count);
+    content.extend(count);
+    content.extend(size);
+    content.extend(offset);
+    content.extend([0, 0]);
+    content
+}
+
+fn listed(zip: &[u8], most: Limits) -> Result<Vec<(String, Vec<u8>)>, Refused> {
+    let mut got = Vec::new();
+    each_file(&mut std::io::Cursor::new(zip), most, &mut |name, bytes| {
+        got.push((name.to_owned(), bytes));
+        Ok(())
+    })?;
+    Ok(got)
+}
+
+// SPEC-0269, criterion 2
+#[test]
+fn every_file_of_a_set_is_read() {
+    let zip = many(&[("ENC_ROOT/CATALOG.031", b"one"), ("ENC_ROOT/A/", b""), ("ENC_ROOT/A/b", b"two")]);
+    let got = listed(&zip, LIMITS).expect("read");
+    assert_eq!(
+        got,
+        [("ENC_ROOT/CATALOG.031".to_owned(), b"one".to_vec()), ("ENC_ROOT/A/b".to_owned(), b"two".to_vec())]
+    );
+}
+
+// SPEC-0269, criterion 2
+#[test]
+fn a_set_that_could_do_harm_is_refused() {
+    for name in ["../a", "a/../../b", "/etc/a", "a\\b", "c:a", ""] {
+        let zip = many(&[(name, b"x")]);
+        assert_eq!(listed(&zip, LIMITS), Err(Refused::Name), "{name}");
+    }
+    let zip = many(&[("a", b"12345"), ("b", b"12345")]);
+    for most in [
+        Limits { files: 1, ..LIMITS },
+        Limits { file: 4, ..LIMITS },
+        Limits { all: 9, ..LIMITS },
+    ] {
+        assert_eq!(listed(&zip, most), Err(Refused::TooLarge));
+    }
+    let mut damaged = zip.clone();
+    damaged[31] ^= 1;
+    assert_eq!(listed(&damaged, LIMITS), Err(Refused::Damaged));
+    for cut in [0, 10, zip.len() - 1] {
+        assert_eq!(listed(&zip[..cut], LIMITS), Err(Refused::Damaged));
+    }
+}
