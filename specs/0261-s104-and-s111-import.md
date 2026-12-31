@@ -15,9 +15,10 @@ height of water will be at a place and time, so that I can plan with them offlin
 The forecast handle of SPEC-0220 also takes S-104 and S-111 files: importing, listing, sampling and
 deleting are the same operations. A file is told apart from GRIB2 by its first bytes.
 
-**Where the file is read.** In the `chart-compiler` program, which the engine runs for the import as it
-does for charts, so that a file that stops the reader stops that program only. (ADR-0019 leaves this
-open; this is the proposal.) The `engine` crate does not depend on `s100-grid`.
+**Where the file is read.** In the engine, as a GRIB2 file is. Fetching is the download manager's work
+(ADR-0051); reading the file that arrives is this spec's. A refusal, or a panic in the reader, fails
+that import only. A reader that aborts the process or exhausts its memory would take the engine with
+it: the limits and fuzzing of SPEC-0260 are what stand against that.
 
 **A dataset** is one product of one area from one issue: the product, the area's name, the issue time,
 and what qualifies the values (a current's depth and its kind; a water level's vertical datum). Files
@@ -50,7 +51,7 @@ Not implemented: #986
 5. **Given** two issues, depths or datums of one area, **then** each is its own dataset.
 6. **Given** a file that was imported before, **then** nothing is added. **Given** another tile of the
    same forecast, **then** it is added to the same dataset.
-7. **Given** a file that SPEC-0260 refuses at any step, a reader that stops, or a kill during the
+7. **Given** a file that SPEC-0260 refuses at any step, a panic in the reader, or a kill during the
    import, **then** none of that file is in the store, the caller is told why, and the engine runs on.
 8. **Given** a data directory with GRIB2 forecasts, **then** their datasets and samples are unchanged.
 
@@ -66,6 +67,7 @@ Not implemented: #986
 
 ## Out of scope
 
-- Downloading these files: #986 covers files the user already has.
+- Downloading these files, later a job of the download manager (#1148): #986 covers files the user
+  already has.
 - Other S-100 codings and editions: #1142.
 - Converting between vertical datums, and water levels in the route check: #757.
