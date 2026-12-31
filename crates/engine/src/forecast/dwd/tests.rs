@@ -6,6 +6,7 @@ use engine_api::{
     Measure, Position, Product, utc_millis,
 };
 
+use crate::forecast::dwd::Positions;
 use crate::forecast::nomads::Source;
 use crate::forecast::testing::{Answer, Asked, Directory, paths, serve};
 
@@ -97,6 +98,58 @@ fn run(directory: &Directory, source: &Source) -> Downloaded {
         .open(source)
         .download(&request(), &mut |_, _| true)
         .expect("a download")
+}
+
+/// Every file, two megabytes of it.
+fn large(_: &str) -> Answer {
+    Answer::Body(200, vec![0; 2 << 20])
+}
+
+// SPEC-0225, criterion 3: the positions are fetched once for each run.
+#[test]
+fn the_positions_are_fetched_again_only_for_another_run() {
+    let (source, asked) = serve(large);
+    let agent = ureq::Agent::new_with_defaults();
+    let run = utc_millis("2026-12-31T00:00:00Z").expect("a time");
+    let mut positions = Positions::default();
+    let mut answer = |run| {
+        let (grib, received) = positions
+            .answer(&agent, &source.dwd, run, 0)
+            .expect("an answer");
+        (grib.len(), received >> 21)
+    };
+    // Two files of positions and three of hour 0.
+    assert_eq!(answer(run), (5 * (2 << 20), 5));
+    assert_eq!(answer(run), (5 * (2 << 20), 3));
+    assert_eq!(answer(run + 6 * 3_600_000), (5 * (2 << 20), 5));
+    assert_eq!(paths(&asked).len(), 13);
+}
+
+// SPEC-0225, criterion 5: every run goes to 51 hours.
+#[test]
+fn an_icon_download_of_51_hours_asks_every_run() {
+    let directory = Directory::new();
+    let (source, asked) = source(|_| Answer::Body(404, Vec::new()));
+    let mut request = request();
+    request.hours = 51;
+    request.step = 3;
+    directory
+        .open(&source)
+        .download(&request, &mut |_, _| true)
+        .expect("a report");
+    let runs: Vec<String> = paths(&asked)
+        .iter()
+        .map(|path| path[path.find("/r/").expect("run") + 3..][..13].to_owned())
+        .collect();
+    assert_eq!(
+        runs,
+        [
+            "2026-12-31T03",
+            "2026-12-31T00",
+            "2026-12-30T21",
+            "2026-12-30T18"
+        ]
+    );
 }
 
 // SPEC-0225, criteria 3, 4 and 7

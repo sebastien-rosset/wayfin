@@ -5,6 +5,9 @@ use geodesy::Angle;
 
 use super::Grid;
 
+#[cfg(test)]
+mod tests;
+
 /// The most points of latitude and longitude taken for each cell, and beside those.
 const MOST_FOR_EACH: usize = 8;
 const MOST_BESIDE: usize = 10_000;

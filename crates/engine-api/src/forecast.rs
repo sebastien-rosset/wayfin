@@ -5,6 +5,9 @@ use std::fmt;
 
 use crate::{Area, Position};
 
+#[cfg(test)]
+mod tests;
+
 /// A dataset in one data directory.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DatasetId(pub u64);
