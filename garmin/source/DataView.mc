@@ -220,7 +220,7 @@ class DataView extends WatchUi.View {
         text(dc, 860, 770, Graphics.FONT_XTINY, valueText(number, least, mUnits), GREY);
         dc.setColor(BLUE, Graphics.COLOR_TRANSPARENT);
         dc.setPenWidth(4);
-        var before = null;
+        var before = null as Array<Number>?;
         for (var i = 0; i < line.size(); i++) {
             var value = line[i] as Float?;
             if (value == null) {
@@ -298,7 +298,7 @@ function saysNoCourse(course as Float?) as Boolean {
 
 // The least and the most of the points that are there; null with none.
 function leastAndMost(line as Array) as Array<Float>? {
-    var range = null;
+    var range = null as Array<Float>?;
     for (var i = 0; i < line.size(); i++) {
         var value = line[i] as Float?;
         if (value == null) {
