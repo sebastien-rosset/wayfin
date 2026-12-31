@@ -24,6 +24,7 @@ mod close;
 mod course;
 mod fairway;
 mod limits;
+mod long;
 mod margins;
 mod sets;
 mod traffic;

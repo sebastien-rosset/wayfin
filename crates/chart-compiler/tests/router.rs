@@ -9,7 +9,8 @@ use std::time::Instant;
 
 use engine_api::{CheckLimits, FindingKind};
 use geodesy::Position;
-use route::router::Solved;
+use route::long::solve_long;
+use route::router::{Kept, Problem, Solved};
 
 mod routes;
 use routes::{Place, at, compiled, solved, standard};
@@ -163,4 +164,35 @@ fn a_route_along_the_strait_keeps_the_traffic_schemes() {
             Solved::NoRoute(why) => panic!("{pair:?}: {why:?}"),
         }
     }
+}
+
+/// SPEC-0233, criterion 9: more than the index takes at once, from south of the Tacoma Narrows to
+/// off Cape Flattery, in pieces.
+#[test]
+#[ignore = "compiles the NOAA cells of Washington and takes ten minutes; run in release"]
+fn a_passage_too_long_to_index_whole_is_found() {
+    let (_dir, store) = compiled("enc-wa");
+    let limits = CheckLimits {
+        zone_margin: 50.0,
+        cable_margin: Some(3.0),
+        ..standard()
+    };
+    let problem = Problem {
+        channel_preference: 1.0,
+        night_begins: engine_api::NightBegins::Sunset,
+        start: at((47.250, -122.580)),
+        goal: at((48.492, -124.7268)),
+        day: limits,
+        night: limits,
+        minimum: routes::minimum(),
+        close: routes::close(),
+        timing: engine_api::RouteTiming::Any,
+    };
+    let began = Instant::now();
+    let solved = solve_long(&problem, &store, &Kept::default(), &|| None).unwrap();
+    let Solved::Route { length, check, .. } = solved else {
+        panic!("{solved:?}, {:?}", began.elapsed());
+    };
+    println!("{:.1} NM, {:?}", length.metres() / 1852.0, began.elapsed());
+    assert!(check.clear);
 }

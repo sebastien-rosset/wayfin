@@ -15,8 +15,32 @@ const FETCH_FOR: Duration = Duration::from_secs(300);
 /// The longest a connection may take to open.
 const CONNECT_FOR: Duration = Duration::from_secs(20);
 
-/// The bytes at an address, at most `most` of them.
-pub(crate) fn fetch(address: &str, https_only: bool, most: u64) -> Result<Vec<u8>, String> {
+/// What was asked for did not come.
+#[derive(Debug)]
+pub(crate) enum Failed {
+    /// The server answered with this status.
+    Status(u16),
+    /// The answer is over the limit.
+    TooLarge,
+    /// The answer ended before all of it was there.
+    CutOff(String),
+    /// Nothing was answered.
+    Unreached(String),
+}
+
+impl std::fmt::Display for Failed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Status(status) => write!(f, "the server answered with status {status}"),
+            Self::TooLarge => write!(f, "the answer is too large"),
+            Self::CutOff(why) => write!(f, "the answer was cut off: {why}"),
+            Self::Unreached(why) => why.fmt(f),
+        }
+    }
+}
+
+/// What fetches, keeping connections between requests.
+pub(crate) fn agent(https_only: bool) -> ureq::Agent {
     let found = rustls_native_certs::load_native_certs();
     let roots: Vec<_> = found
         .certs
@@ -28,18 +52,35 @@ pub(crate) fn fetch(address: &str, https_only: bool, most: u64) -> Result<Vec<u8
         .root_certs(RootCerts::new_with_certs(&roots))
         .unversioned_rustls_crypto_provider(provider)
         .build();
-    let agent: ureq::Agent = ureq::Agent::config_builder()
+    ureq::Agent::config_builder()
         .https_only(https_only)
         .timeout_connect(Some(CONNECT_FOR))
         .timeout_global(Some(FETCH_FOR))
         .tls_config(tls)
         .build()
-        .into();
-    agent
-        .get(address)
-        .call()
-        .and_then(|mut response| response.body_mut().with_config().limit(most).read_to_vec())
-        .map_err(|error| error.to_string())
+        .into()
+}
+
+/// The answer to one request, at most `most` bytes of it.
+pub(crate) fn get(agent: &ureq::Agent, address: &str, most: u64) -> Result<Vec<u8>, Failed> {
+    let mut response = agent.get(address).call().map_err(|error| match error {
+        ureq::Error::StatusCode(status) => Failed::Status(status),
+        error => Failed::Unreached(error.to_string()),
+    })?;
+    response
+        .body_mut()
+        .with_config()
+        .limit(most)
+        .read_to_vec()
+        .map_err(|error| match error {
+            ureq::Error::BodyExceedsLimit(_) => Failed::TooLarge,
+            error => Failed::CutOff(error.to_string()),
+        })
+}
+
+/// The bytes at an address, at most `most` of them.
+pub(crate) fn fetch(address: &str, https_only: bool, most: u64) -> Result<Vec<u8>, String> {
+    get(&agent(https_only), address, most).map_err(|error| error.to_string())
 }
 
 /// Writes a file beside its place and renames it over it, so that a file cut short never takes
