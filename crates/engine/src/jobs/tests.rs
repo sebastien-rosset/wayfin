@@ -1,8 +1,8 @@
 //! SPEC-0263: the queue of download jobs.
 
 use std::path::PathBuf;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+use std::sync::{Mutex, mpsc};
 use std::time::Duration;
 
 use engine_api::{
@@ -15,7 +15,22 @@ use super::{Outcome, Queue, written};
 
 const MINUTE: i64 = 60_000;
 
-struct Directory(PathBuf);
+/// The longest a test may take with its directory; each takes under a second.
+const PATIENCE: Duration = Duration::from_secs(60);
+
+struct Directory(PathBuf, #[allow(dead_code)] mpsc::Sender<()>);
+
+/// Ends the tests when one is still at it after [`PATIENCE`]: a runner that never ends would
+/// otherwise hang them, and a test cannot stop a thread.
+fn watchdog() -> mpsc::Sender<()> {
+    let (done, is_done) = mpsc::channel();
+    std::thread::spawn(move || {
+        if is_done.recv_timeout(PATIENCE) == Err(mpsc::RecvTimeoutError::Timeout) {
+            std::process::abort();
+        }
+    });
+    done
+}
 
 impl Directory {
     fn new() -> Self {
@@ -27,7 +42,7 @@ impl Directory {
         ));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path).expect("directory");
-        Self(path)
+        Self(path, watchdog())
     }
 
     /// The queue, on a free connection.
