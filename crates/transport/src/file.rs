@@ -358,6 +358,17 @@ impl<R: Read> LogReader<R> {
     }
 }
 
+/// How long to wait in real time for what is `left` on a clock at `speed`: never longer than
+/// [`READ_TIMEOUT`], and that long while the clock stands.
+fn wait_for(left: Duration, speed: f64, stands: bool) -> Duration {
+    if stands {
+        return READ_TIMEOUT;
+    }
+    Duration::try_from_secs_f64(left.as_secs_f64() / speed)
+        .unwrap_or(READ_TIMEOUT)
+        .min(READ_TIMEOUT)
+}
+
 impl<R: Read> Read for LogReader<R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         while self.pending.is_empty() {
@@ -365,15 +376,12 @@ impl<R: Read> Read for LogReader<R> {
                 return Ok(0);
             }
             if let Some(due) = self.fill()? {
-                let wait = match &self.time {
-                    Time::Since(_) => due.saturating_sub(self.elapsed()),
-                    Time::Run(_) if self.stands() => READ_TIMEOUT,
-                    Time::Run(clock) => Duration::try_from_secs_f64(
-                        due.saturating_sub(self.elapsed()).as_secs_f64() / clock.speed(),
-                    )
-                    .unwrap_or(READ_TIMEOUT),
+                let speed = match &self.time {
+                    Time::Since(_) => 1.0,
+                    Time::Run(clock) => clock.speed(),
                 };
-                std::thread::sleep(wait.min(READ_TIMEOUT));
+                let left = due.saturating_sub(self.elapsed());
+                std::thread::sleep(wait_for(left, speed, self.stands()));
                 return Err(io::ErrorKind::TimedOut.into());
             }
         }
