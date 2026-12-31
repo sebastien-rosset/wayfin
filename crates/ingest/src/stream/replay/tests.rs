@@ -956,3 +956,28 @@ fn a_log_with_times_on_its_lines_does_not_look_at_sentence_times() {
     );
     assert_eq!(offsets(&log), [ms(0), ms(100), ms(200)]);
 }
+
+#[test]
+fn lines_still_held_at_the_end_of_a_log_are_placed() {
+    let log = said("GPRMC,094737,A") + &said("SDDPT,5.3,0.4,") + &said("SDDPT,5.4,0.4,");
+    assert_eq!(offsets(&log), [ms(0), ms(100), ms(200)]);
+}
+
+#[test]
+fn once_a_line_has_a_time_of_its_own_sentence_times_are_never_looked_at() {
+    let sentences = said("GPRMC,094737,A") + &said("SDDPT,5.3,0.4,") + &said("GPRMC,094750,A");
+    let log = tag("c:10") + &said("SDDPT,5.3,0.4,") + &said("SDDPT,5.3,0.4,") + &sentences;
+    assert_eq!(offsets(&log), [ms(0), ms(100), ms(200), ms(300), ms(400)]);
+
+    // Also when the timed line is one that nothing may move.
+    let mut pacer = Pacer::new(DEFAULT_GAP);
+    pacer.push_now((tag("c:10") + &said("SDDPT,5.3,0.4,")).trim_end().into());
+    for line in sentences.lines() {
+        pacer.push(line.into());
+    }
+    pacer.finish();
+    let at: Vec<_> = std::iter::from_fn(|| pacer.pop())
+        .map(|(at, _)| at)
+        .collect();
+    assert_eq!(at, [ms(0), ms(100), ms(200), ms(300)]);
+}
