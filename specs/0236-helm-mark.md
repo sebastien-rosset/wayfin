@@ -34,10 +34,6 @@ This replaces pressing START twice within 3 s to save.
 
 ## Acceptance criteria
 
-Not implemented: #1067, criteria 1 to 6
-
-Not implemented: #1066, criteria 7 and 8
-
 Not implemented: #914, criterion 9
 
 1. **Given** START held for 1 s, **then** the state changes, and no recording is started or saved.

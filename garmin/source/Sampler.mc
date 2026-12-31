@@ -14,8 +14,11 @@ class Sampler {
     // so it is up to a second early, which `engine wrist` searches for with its clock shift.
     private var mClock as Long;
 
-    function initialize(link as Link) {
+    private var mHelm as Helm;
+
+    function initialize(link as Link, helm as Helm) {
         mLink = link;
+        mHelm = helm;
         var id = System.getDeviceSettings().uniqueIdentifier;
         mWatch = id == null ? 0 : id.hashCode() & 0xff;
         var now = Time.now().value();
@@ -64,7 +67,7 @@ class Sampler {
             meanOfTwoBytes(turning.z, from, to, 10)
         ] as Array<Number>;
         mLink.add(encodeRecord(mWatch, mSequence, (start / 1000).toNumber(),
-            ((start % 1000) / 100).toNumber(), means));
+            markedTenth(((start % 1000) / 100).toNumber(), mHelm.state), means));
         mSequence = (mSequence + 1) & 0xffff;
     }
 }
