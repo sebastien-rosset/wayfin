@@ -459,7 +459,9 @@ fn listed(count: u16) -> String {
 #[test]
 fn the_limits_and_the_edges_of_an_area_are_kept() {
     let (mut tides, _, _) = served(noaa);
-    tides.download(SEATTLE, &mut |_, _| true).expect("fetched");
+    tides
+        .download(SEATTLE, TideSource::Noaa, &mut |_, _| true)
+        .expect("fetched");
     // Inside by latitude and west of it, or east of it.
     for (west, east) in [(-122.0, -121.0), (-124.0, -123.0)] {
         let beside = Area {
@@ -486,7 +488,7 @@ fn the_limits_and_the_edges_of_an_area_are_kept() {
         })
     });
     let done = tides
-        .download(SEATTLE, &mut |_, total| total == 0)
+        .download(SEATTLE, TideSource::Noaa, &mut |_, total| total == 0)
         .expect("not too many");
     assert!(done.stopped, "{done:?}");
 }
@@ -497,7 +499,7 @@ fn a_stop_between_a_stations_requests_is_no_failure() {
     let (mut tides, asked, _) = served(noaa);
     let mut told = 0;
     let done = tides
-        .download(SEATTLE, &mut |_, total| {
+        .download(SEATTLE, TideSource::Noaa, &mut |_, total| {
             told += usize::from(total > 0);
             told < 2
         })

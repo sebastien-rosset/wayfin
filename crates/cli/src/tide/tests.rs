@@ -126,6 +126,8 @@ fn a_station_is_said() {
         name: "West\u{1b}Point".to_owned(),
         position: Position::from_degrees(47.5, -122.25).expect("a place"),
         kind: TideKind::Height,
+        datum: Some("MLLW".to_owned()),
+        attribution: None,
     };
     let said = |station: &TideStation| {
         let mut out = Vec::new();
@@ -139,5 +141,8 @@ fn a_station_is_said() {
         flood: std::f64::consts::PI,
         depth: Some(5.0),
     };
-    assert!(said(&station).contains("stream, flood 180 deg at 5 m deep: "));
+    station.attribution = Some("by someone".to_owned());
+    let stream = said(&station);
+    assert!(stream.contains("stream, flood 180 deg at 5 m deep: "));
+    assert!(stream.ends_with("\n  by someone\n"), "{stream}");
 }
