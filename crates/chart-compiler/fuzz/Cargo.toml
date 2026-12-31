@@ -98,3 +98,10 @@ path = "fuzz_targets/kap.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "mbtiles"
+path = "fuzz_targets/mbtiles.rs"
+test = false
+doc = false
+bench = false
