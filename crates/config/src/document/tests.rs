@@ -19,6 +19,7 @@ const fn field(name: &'static str, kind: Kind, required: bool, default: Option<L
         required,
         default,
         description: "A test.",
+        doc: crate::reference::Doc::new("tests", "A test."),
     }
 }
 

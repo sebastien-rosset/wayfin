@@ -28,11 +28,17 @@ const THING: DocumentType = DocumentType {
     fields: &[
         field("keel", Doc::new("depths", "Deeper keeps off more.")),
         field("mast", Doc::new("heights", "Higher keeps off more.")),
-        field("draft", Doc::new("depths", "The boat's.").safer(Safer::Larger)),
+        field(
+            "draft",
+            Doc::new("depths", "The boat's.").safer(Safer::Larger),
+        ),
     ],
     tables: &[TableField {
         name: "night",
-        fields: &[field("keel", Doc::new("depths", "At night.").usual(Literal::Number(3.0)))],
+        fields: &[field(
+            "keel",
+            Doc::new("depths", "At night.").usual(Literal::Number(3.0)),
+        )],
         max: 1,
         single: true,
         description: "At night.",
@@ -49,7 +55,10 @@ fn a_document_has_one_entry_for_each_field_by_topic_and_declaration() {
     assert_eq!((draft.kind, draft.topic), ("thing", "depths"));
     assert_eq!((draft.summary, draft.details), ("A depth.", "The boat's."));
     assert_eq!(draft.default, Some(Literal::Number(2.0)));
-    assert_eq!((draft.safer, draft.required, draft.applies), (Safer::Larger, false, None));
+    assert_eq!(
+        (draft.safer, draft.required, draft.applies),
+        (Safer::Larger, false, None)
+    );
     assert!(matches!(draft.value, Kind::Number { unit: "m", .. }));
     // Standard's value in a table, where it is not what reading takes for a missing field.
     assert_eq!(entries[2].default, Some(Literal::Number(3.0)));

@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use config::document::DocumentType;
+use config::reference::Doc;
 use config::{Kind as Holds, Literal};
 use engine_api::{Key, LimitBound, LimitRefused, LimitSetting, Priority};
 use navcore::limits::{Bound, Limit};
@@ -50,71 +51,61 @@ pub const DOCUMENT: DocumentType = DocumentType {
         required(
             "path",
             text("^[a-zA-Z0-9.]+$", path),
-            "A number of the own vessel, such as environment.depth.belowKeel.",
-        ),
+            "A number of the own vessel, such as environment.depth.belowKeel.", Doc::new("value", "The number of the own vessel that the limit watches. It decides which of the defaults of margin applies.").related(&["below", "above", "falls", "rises", "from"])),
         field(
             "below",
             number(-HUGE),
-            "Less than this is past the limit, in SI units.",
-        ),
+            "Less than this is past the limit, in SI units.", Doc::new("bound", "An alert is raised when the value stays under this for delay seconds. Larger alerts sooner. A limit states one kind of bound.").absent("no lower bound").related(&["above", "margin", "delay"])),
         field(
             "above",
             number(-HUGE),
-            "More than this is past the limit, in SI units.",
-        ),
+            "More than this is past the limit, in SI units.", Doc::new("bound", "An alert is raised when the value stays over this for delay seconds. Smaller alerts sooner. A limit states one kind of bound.").absent("no upper bound").related(&["below", "margin", "delay"])),
         field(
             "falls",
             number(0.0),
-            "A fall of more than this within `over` is past the limit, in SI units.",
-        ),
+            "A fall of more than this within `over` is past the limit, in SI units.", Doc::new("bound", "An alert is raised when the value drops by more than this within over. Smaller alerts on smaller drops.").absent("falls are not watched").related(&["over", "rises"])),
         field(
             "rises",
             number(0.0),
-            "A rise of more than this within `over` is past the limit, in SI units.",
-        ),
+            "A rise of more than this within `over` is past the limit, in SI units.", Doc::new("bound", "An alert is raised when the value climbs by more than this within over. Smaller alerts on smaller climbs.").absent("rises are not watched").related(&["over", "falls"])),
         field(
             "over",
             Holds::Integer {
                 min: 60,
                 max: 21_600,
             },
-            "The seconds that `falls` and `rises` look back.",
-        ),
+            "The seconds that `falls` and `rises` look back.", Doc::new("bound", "How far back falls and rises compare with. Longer also catches slower changes.").absent("there is nothing to look back over").related(&["falls", "rises"])),
         field(
             "from",
             angle(),
-            "With `to`: an angle outside the arc clockwise from `from` to `to` is past the limit, in radians.",
-        ),
-        field("to", angle(), "Where the arc of `from` ends, in radians."),
+            "With `to`: an angle outside the arc clockwise from `from` to `to` is past the limit, in radians.", Doc::new("bound", "The start of the arc of allowed angles, which runs clockwise to to. An alert is raised when the angle is outside it.").absent("no arc is watched").related(&["to"])),
+        field("to", angle(), "Where the arc of `from` ends, in radians.", Doc::new("bound", "The end of the arc of allowed angles that starts at from.").absent("no arc is watched").related(&["from"])),
         or(
             Literal::Text("alarm"),
             field(
                 "priority",
                 Holds::Choice(&["alarm", "warning", "caution"]),
-                "How urgent the alert is.",
-            ),
+                "How urgent the alert is.", Doc::new("alert", "How urgent the raised alert is, which decides how it sounds and which rules take it.")),
         ),
         or(
             Literal::Integer(5),
             field(
                 "delay",
                 Holds::Integer { min: 0, max: 600 },
-                "Seconds past the limit before the alert.",
-            ),
+                "Seconds past the limit before the alert.", Doc::new("alert", "The value must stay past the limit this long before the alert. Longer ignores brief excursions and warns later.")),
         ),
         field(
             "margin",
             number(0.0),
-            "How far back over the limit ends the alert. Without it: 0.3 m on a depth, 2 kn on a \
-             wind speed, 5 degrees on an angle, else 5% of the limit.",
+            "How far back inside the limit the value must come to end the alert.",
+            Doc::new("alert", "The value must come back this far inside the limit before the alert ends. Larger stops an alert from ending and returning as the value wavers.").absent("0.3 m on a depth, 2 kn on a wind speed, 5 degrees on an angle, else 5% of the limit"),
         ),
         or(
             Literal::Bool(false),
             field(
                 "magnitude",
                 Holds::Bool,
-                "Whether the absolute value is compared.",
-            ),
+                "Whether the absolute value is compared.", Doc::new("value", "Compares the value without its sign, so that one limit covers both sides, as for a rate of turn or a cross-track error.")),
         ),
     ],
     tables: &[],

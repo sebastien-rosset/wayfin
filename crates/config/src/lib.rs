@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 pub mod document;
+pub mod reference;
 
 /// What a setting holds.
 #[derive(Debug, Clone, Copy)]
@@ -94,8 +95,10 @@ pub struct Definition {
     pub default: Option<Literal>,
     /// When a change takes effect.
     pub applies: Applies,
-    /// What it means.
+    /// What it means, in one line.
     pub description: &'static str,
+    /// The rest of its reference.
+    pub doc: reference::Doc,
 }
 
 /// Why definitions are refused.
@@ -250,6 +253,7 @@ impl Definition {
             let default = default.json();
             parts.push(format!("\"default\": {default}"));
         }
+        parts.extend(self.doc.schema());
         parts.push(format!("\"description\": {}", quoted(self.description)));
         let applies = match self.applies {
             Applies::AtOnce => "at-once",

@@ -12,6 +12,7 @@ use crate::settings::{
 use config::Kind;
 use config::Literal;
 use config::document::{Document, DocumentType, Field, Record, TableField};
+use config::reference::Doc;
 use engine_api::{
     BoatDimensions, CheckLimits, CloseQuarters, Margins, NightBegins, ProfileSettings,
     RoutingProfile,
@@ -139,6 +140,10 @@ const NAME: Field = Field {
     required: true,
     default: None,
     description: "What the crew calls the profile.",
+    doc: Doc::new(
+        "profile",
+        "Shown for the profile, and needed. It changes nothing in a route.",
+    ),
 };
 
 /// The words of `night_begins`, and what each is.
@@ -157,6 +162,10 @@ const NIGHT_BEGINS: Field = Field {
     required: false,
     default: Some(Literal::Text("sunset")),
     description: "When the night begins and ends: at sunset, or at the end of a twilight.",
+    doc: Doc::new(
+        "night",
+        "Decides when the settings of the night table and Standard's night values apply. A later twilight makes the night shorter.",
+    ),
 };
 
 const TRAFFIC_RULES_STANDARD: bool = true;
@@ -170,6 +179,10 @@ const TRAFFIC_RULES: Field = Field {
     default: Some(Literal::Bool(TRAFFIC_RULES_STANDARD)),
     description: "Heed traffic lanes, separation zones and lines. Off, routes and checks say \
                   nothing of them.",
+    doc: Doc::new(
+        "traffic",
+        "On, routes follow traffic lanes and keep out of separation zones, and checks note what breaks the rules.",
+    ),
 };
 
 const AVOID_SHIP_CHANNELS_STANDARD: bool = false;
@@ -182,6 +195,10 @@ const AVOID_SHIP_CHANNELS: Field = Field {
     required: false,
     default: Some(Literal::Bool(AVOID_SHIP_CHANNELS_STANDARD)),
     description: "Keep out of fairways where there is water enough outside them.",
+    doc: Doc::new(
+        "preferences",
+        "On, a route stays out of fairways where the water outside is deep enough, to keep clear of ships.",
+    ),
 };
 
 const AVOID_SCHEMES_STANDARD: bool = false;
@@ -192,6 +209,10 @@ const AVOID_SCHEMES: Field = Field {
     required: false,
     default: Some(Literal::Bool(AVOID_SCHEMES_STANDARD)),
     description: "Keep clear of traffic schemes where there is a way round.",
+    doc: Doc::new(
+        "traffic",
+        "On, a route goes round traffic separation schemes where it can, at scheme_distance.",
+    ),
 };
 
 margins! {

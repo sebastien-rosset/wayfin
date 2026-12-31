@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use config::document::DocumentType;
+use config::reference::Doc;
 use config::{Kind as Holds, Literal};
 
 pub use crate::inputs::documents::Reading;
@@ -58,15 +59,14 @@ pub fn connection_id(text: &str) -> bool {
 pub const DOCUMENT: DocumentType = DocumentType {
     title: "recording",
     fields: &[
-        field("name", text("^.{1,64}$", label), "What the crew calls it."),
+        field("name", text("^.{1,64}$", label), "What the crew calls it.", Doc::new("recording", "Shown for the recording; it changes nothing that is kept.").absent("the name of the file")),
         required(
             "format",
             Holds::Choice(&["candump", "nmea0183"]),
-            "candump for NMEA 2000, nmea0183 for sentences.",
-        ),
+            "candump for NMEA 2000, nmea0183 for sentences.", Doc::new("what is kept", "Whether the recording keeps NMEA 2000 frames or sentences.")),
         or(
             Literal::Bool(true),
-            field("enabled", Holds::Bool, "Whether it records."),
+            field("enabled", Holds::Bool, "Whether it records.", Doc::new("recording", "A recording that is off writes nothing.")),
         ),
         field(
             "connections",
@@ -75,8 +75,7 @@ pub const DOCUMENT: DocumentType = DocumentType {
                 check: connection_id,
                 max: 64,
             },
-            "The connections it records; all when absent.",
-        ),
+            "The connections it records; all when absent.", Doc::new("what is kept", "Limits the recording to what arrives on these connections.").absent("all connections")),
         or(
             Literal::Integer(SEGMENT),
             field(
@@ -85,8 +84,7 @@ pub const DOCUMENT: DocumentType = DocumentType {
                     min: 60,
                     max: 86_400,
                 },
-                "Seconds in one file.",
-            ),
+                "Seconds in one file.", Doc::new("files", "A new file is started this often. Shorter makes more and smaller files.").related(&["limit"])),
         ),
         or(
             Literal::Integer(LIMIT),
@@ -96,14 +94,12 @@ pub const DOCUMENT: DocumentType = DocumentType {
                     min: 10_000_000,
                     max: 1_000_000_000_000,
                 },
-                "The most bytes its files take; the oldest goes first.",
-            ),
+                "The most bytes its files take; the oldest goes first.", Doc::new("files", "When the files of the recording use more than this, the oldest is deleted. Larger keeps a longer history.").related(&["segment", "compress"])),
         ),
         field(
             "compress",
             Holds::Bool,
-            "Whether closed files are gzip; yes when absent.",
-        ),
+            "Whether closed files are gzip; yes when absent.", Doc::new("files", "Compresses a file with gzip once it is closed, which fits more history under limit.").usual(Literal::Bool(true)).related(&["limit"])),
     ],
     tables: &[],
 };

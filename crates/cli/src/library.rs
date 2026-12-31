@@ -25,6 +25,8 @@ pub enum Command {
     Import(PathBuf),
     Export(crate::values::Export),
     Delete(Id),
+    /// What a setting or a field means (SPEC-0250).
+    Describe(crate::describe::Request),
 }
 
 /// The command of a name and the arguments after it.
@@ -41,6 +43,9 @@ pub fn command(name: &OsStr, rest: Vec<OsString>) -> Result<Command, String> {
             .ok_or_else(wrong),
         Some("variation") => crate::variation::request(&rest)
             .map(|(position, date)| Command::Variation(position, date))
+            .ok_or_else(wrong),
+        Some("describe") => crate::describe::request(&rest)
+            .map(Command::Describe)
             .ok_or_else(wrong),
         Some("magnetic") => crate::variation::model_request(&rest)
             .map(Command::Magnetic)
@@ -149,7 +154,8 @@ pub fn run(data: &Path, command: &Command) -> Result<(), String> {
         | Command::Variation(..)
         | Command::Time(_)
         | Command::Forecast(_)
-        | Command::Magnetic(_) => {
+        | Command::Magnetic(_)
+        | Command::Describe(_) => {
             return Err("not a command of the library".to_owned());
         }
         Command::Delete(id) => {

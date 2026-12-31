@@ -5,7 +5,6 @@
 - **Decision records:** ADR-0003, ADR-0014, ADR-0021, ADR-0029
 - **Issues:** #1039. Relates to #275 (reading and changing values).
 
-Not implemented: #1039
 
 ## User story
 

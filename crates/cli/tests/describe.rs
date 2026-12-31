@@ -21,12 +21,20 @@ fn said(words: &[&str]) -> String {
 #[test]
 fn each_form_prints_what_it_says() {
     let kinds = said(&[]);
-    assert!(kinds.lines().any(|line| line == "routing-profile"), "{kinds}");
+    assert!(
+        kinds.lines().any(|line| line == "routing-profile"),
+        "{kinds}"
+    );
     let listed = said(&["routing-profile"]);
     assert!(listed.contains("minimum.land"), "{listed}");
     assert!(listed.contains("The clearance from land"), "{listed}");
     let entry = said(&["routing-profile", "land"]);
-    for part in ["routing-profile land", "1 to 3704 m", "Default: 50", "Safer: larger"] {
+    for part in [
+        "routing-profile land",
+        "1 to 3704 m",
+        "Default: 50",
+        "Safer: larger",
+    ] {
         assert!(entry.contains(part), "{part}: {entry}");
     }
     let found = said(&["find", "MMSI"]);
