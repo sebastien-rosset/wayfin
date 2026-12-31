@@ -49,8 +49,13 @@ function validPage(page as Object?) as Boolean {
     }
     if (kind == KIND_TREND) {
         var span = page["m"];
-        return values.size() == 1 && TREND_CHOICES.indexOf(values[0]) >= 0
-            && span != null && SPANS.indexOf(span) >= 0;
+        if (values.size() != 1 || TREND_CHOICES.indexOf(values[0]) < 0) {
+            return false;
+        }
+        if (span == null || SPANS.indexOf(span) < 0) {
+            return false;
+        }
+        return true;
     }
     if (values.size() > MOST_VALUES) {
         return false;

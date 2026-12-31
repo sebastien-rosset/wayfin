@@ -21,7 +21,7 @@ than that carries, so the watch sends averages: one record every 0.5 s, the wind
 averages turning over.
 
 A record is 20 bytes, little-endian: the watch's number (1 byte, from its unique identifier), the
-record's sequence number (2), the UTC second (4), the tenth of a second (1, with the top bit set when the watch keeps no older record), the mean acceleration on
+record's sequence number (2), the UTC second (4), the tenth of a second (1, with the top bit set when the watch keeps no older record, and the helm mark of SPEC-0236 in bits 4 and 5), the mean acceleration on
 three axes in mg (3 × 2) and the mean turning rate on three axes in 0.1 deg/s (3 × 2). That is 40
 bytes a second for each watch.
 
