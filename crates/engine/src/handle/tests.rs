@@ -168,3 +168,13 @@ fn an_engine_that_stopped_shows_no_satellites_as_in_view() {
     engine.receivers = receivers.cell();
     assert!(engine.read().receivers().is_empty());
 }
+
+// SPEC-0238, criterion 9: what a replay instance holds is never sent as the boat now, also when
+// its log has been read to the end.
+#[test]
+fn what_is_sent_to_watches_is_marked_replayed_in_a_replay_and_while_a_log_is_read() {
+    assert!(marked_replayed(true, false));
+    assert!(marked_replayed(true, true));
+    assert!(marked_replayed(false, true));
+    assert!(!marked_replayed(false, false));
+}
