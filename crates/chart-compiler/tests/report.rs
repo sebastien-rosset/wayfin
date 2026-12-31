@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use chart::report::{Line, read};
+use chart_compiler::compile::{CompileError, compile_each};
 use engine_api::ChartOutcome;
 
 struct Dir(PathBuf);
@@ -159,4 +160,30 @@ fn a_zip_of_a_set_compiles_as_the_folder_does() {
         name.to_string_lossy().starts_with("unpacking")
     });
     assert_eq!(left.count(), 0);
+}
+
+/// SPEC-0269, criterion 7: what a killed compiler left unpacked is removed, and a set that cannot
+/// be unpacked here is not said to be no set.
+#[test]
+fn what_was_left_unpacked_is_removed() {
+    let data = std::env::temp_dir().join(format!("unpack-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    let left = data.join("unpacking-1");
+    std::fs::create_dir_all(&left).unwrap();
+    std::fs::write(left.join("cell"), b"x").unwrap();
+    let archive = data.join("set.zip");
+    std::fs::write(&archive, b"not an archive").unwrap();
+    let refused = compile_each(&archive, &data, &mut |_| {});
+    assert!(
+        matches!(refused, Err(CompileError::Archive(_))),
+        "{refused:?}"
+    );
+    assert!(!left.exists());
+    std::fs::write(data.join(format!("unpacking-{}", std::process::id())), b"").unwrap();
+    let unpacked = compile_each(&archive, &data, &mut |_| {});
+    assert!(
+        matches!(unpacked, Err(CompileError::Unpack(_))),
+        "{unpacked:?}"
+    );
+    std::fs::remove_dir_all(&data).unwrap();
 }

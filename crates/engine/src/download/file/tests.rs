@@ -159,3 +159,59 @@ fn a_file_may_be_as_large_as_allowed_and_no_larger() {
     let (address, _asked) = answering(vec![("200 OK", "", b"hello world", usize::MAX)]);
     assert!(matches!(most(&address, 5), Err(Failed::TooLarge)));
 }
+
+// SPEC-0269, criterion 3: a part that has all of the file is the file.
+#[test]
+fn a_part_that_is_the_whole_file_is_not_fetched_again() {
+    let dir = Dir::new("whole");
+    let into = dir.0.join("set.zip");
+    std::fs::write(beside(&into, ".part"), b"hello").expect("a part");
+    std::fs::write(beside(&into, ".tag"), "\"one\"").expect("a tag");
+    let (address, _asked) = answering(vec![(
+        "416 Range Not Satisfiable",
+        "Content-Range: bytes */5\r\n",
+        b"",
+        0,
+    )]);
+    assert_eq!(
+        get(&address, &into, None).expect("got"),
+        Got::File(Some("\"one\"".to_owned()))
+    );
+    assert_eq!(std::fs::read(&into).expect("file"), b"hello");
+}
+
+// SPEC-0269, criterion 9
+#[test]
+fn a_wait_asked_of_a_file_is_kept() {
+    let dir = Dir::new("asked");
+    let into = dir.0.join("set.zip");
+    let (address, asked) = answering(vec![(
+        "429 Too Many Requests",
+        "Retry-After: 90\r\n",
+        b"",
+        0,
+    )]);
+    assert!(matches!(
+        get(&address, &into, None),
+        Err(Failed::Status(429))
+    ));
+    assert!(matches!(
+        get(&address, &into, None),
+        Err(Failed::Status(503))
+    ));
+    assert_eq!(asked.try_iter().count(), 1);
+}
+
+// SPEC-0269, criterion 9: a caller waiting for a busy server is still heard.
+#[test]
+fn a_file_waiting_for_the_server_can_be_stopped() {
+    let dir = Dir::new("busy");
+    let into = dir.0.join("set.zip");
+    let address = "http://busy.invalid/set.zip";
+    let turn = super::super::GATE.turn_of("http://busy.invalid");
+    let held = turn.lock().expect("free");
+    let agent = super::super::agent(false);
+    let got = get_file(&agent, address, &into, None, 10, &mut |_, _| false);
+    assert!(matches!(got, Err(Failed::Stopped)), "{got:?}");
+    drop(held);
+}

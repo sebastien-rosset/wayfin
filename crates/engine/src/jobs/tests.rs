@@ -872,12 +872,12 @@ fn a_set_that_could_not_be_compiled_is_not_fetched_again() {
     let (address, asked) = crate::download::serve("200 OK", vec![0; 3 << 20]);
     let files = super::Files {
         data: data.0.clone(),
-        here: None,
+        here: &|| None,
         from: Some(address),
     };
     let mut told = Vec::new();
     let mut progress = |done, total| {
-        if total > 0 {
+        if total > 0 && told.last() != Some(&(done, total)) {
             told.push((done, total));
         }
         true
@@ -894,4 +894,65 @@ fn a_set_that_could_not_be_compiled_is_not_fetched_again() {
         panic!("tried again later");
     };
     assert_eq!(first, second);
+}
+
+// SPEC-0269, criteria 7 and 8: a set fetched long ago is asked about, a refused one is not fetched.
+#[test]
+fn an_old_or_refused_set_is_asked_about() {
+    let set = ChartSet::State(*b"WA");
+    for refused in [false, true] {
+        let data = Directory::new();
+        let folder = data.0.join("charts-incoming");
+        std::fs::create_dir_all(&folder).expect("folder");
+        if refused {
+            std::fs::write(folder.join("WA_ENCs.zip.refused"), "\"one\"").expect("a tag");
+        } else {
+            let zip = folder.join("WA_ENCs.zip");
+            std::fs::write(&zip, b"zip").expect("a set");
+            std::fs::write(folder.join("WA_ENCs.zip.tag"), "\"one\"").expect("a tag");
+            let old = std::time::UNIX_EPOCH + Duration::from_secs(1_000);
+            let file = std::fs::File::options()
+                .write(true)
+                .open(&zip)
+                .expect("open");
+            file.set_modified(old).expect("aged");
+        }
+        let (address, asked) = crate::download::serve("304 Not Modified", Vec::new());
+        let files = super::Files {
+            data: data.0.clone(),
+            here: &|| None,
+            from: Some(address),
+        };
+        let outcome = files.chart_set(set, &mut |_, _| true);
+        let Outcome::Short(why) = outcome else {
+            panic!("{refused}: tried again later");
+        };
+        assert_eq!(why.contains("could not be read"), refused, "{why}");
+        let _ = asked.recv_timeout(Duration::from_secs(10)).expect("asked");
+    }
+}
+
+// SPEC-0269, criterion 9: chart sets run one at a time and leave room for the rest.
+#[test]
+fn one_chart_set_runs_at_a_time() {
+    let data = Directory::new();
+    let mut queue = data.open();
+    for request in [washington(), washington(), washington()] {
+        queue.add(&of(request)).expect("added");
+    }
+    let (now, most) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    let ran = queue
+        .run_with(
+            &|| 0,
+            &|_, _| {
+                most.fetch_max(now.fetch_add(1, SeqCst) + 1, SeqCst);
+                std::thread::park_timeout(Duration::from_millis(50));
+                now.fetch_sub(1, SeqCst);
+                Outcome::Complete
+            },
+            &|| true,
+        )
+        .expect("run");
+    assert_eq!(ran, Some(3));
+    assert_eq!(most.load(SeqCst), 1);
 }

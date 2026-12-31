@@ -3,9 +3,10 @@
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::TryLockError;
 use std::time::Duration;
 
-use super::{Failed, GATE, gap_of, server_of, unanswered};
+use super::{Failed, GATE, asked_for, gap_of, server_of, unanswered, wait};
 
 /// The longest the body of a file may take; what came is kept and continued.
 const BODY_FOR: Duration = Duration::from_hours(1);
@@ -27,6 +28,9 @@ pub(crate) fn beside(path: &Path, ending: &str) -> PathBuf {
     name.into()
 }
 
+/// How often a caller waiting for a busy server is asked whether to go on.
+const BUSY_FOR: Duration = Duration::from_millis(500);
+
 /// Fetches the file at an address to `into`, of at most `most` bytes. What an earlier call left is
 /// continued if the server's file is still the same. A file of the tag `known` is not fetched.
 /// `progress` is told the bytes there and in all, and says whether to go on.
@@ -39,9 +43,25 @@ pub(crate) fn get_file(
     progress: &mut dyn FnMut(u64, u64) -> bool,
 ) -> Result<Got, Failed> {
     let server = server_of(address);
-    GATE.pass(&server, gap_of(&server), |_| {
-        fetched(agent, address, into, known, most, progress)
-    })
+    let turn = GATE.turn_of(&server);
+    // A file may take an hour: who waits for the server meanwhile is still heard.
+    let mut turn = loop {
+        match turn.try_lock() {
+            Ok(turn) => break turn,
+            Err(TryLockError::Poisoned(poisoned)) => break poisoned.into_inner(),
+            Err(TryLockError::WouldBlock) => {}
+        }
+        if !progress(0, 0) {
+            return Err(Failed::Stopped);
+        }
+        wait(BUSY_FOR);
+    };
+    turn.begin(gap_of(&server));
+    turn.heed()?;
+    let mut asked = None;
+    let got = fetched(agent, address, into, known, most, progress, &mut asked);
+    turn.asked(asked);
+    got
 }
 
 fn fetched(
@@ -51,6 +71,7 @@ fn fetched(
     known: Option<&str>,
     most: u64,
     progress: &mut dyn FnMut(u64, u64) -> bool,
+    asked: &mut Option<Duration>,
 ) -> Result<Got, Failed> {
     let (part, tag) = (beside(into, ".part"), beside(into, ".tag"));
     let kept = std::fs::read_to_string(&tag).ok();
@@ -84,12 +105,26 @@ fn fetched(
     let from = match status {
         304 => return Ok(Got::Unchanged),
         200 => 0,
-        206 if range.is_some_and(|range| range.starts_with(&format!("bytes {have}-"))) => have,
+        206 if range
+            .as_ref()
+            .is_some_and(|range| range.starts_with(&format!("bytes {have}-"))) =>
+        {
+            have
+        }
+        // All of it was here already, and was not renamed.
+        416 if range.as_deref() == Some(&format!("bytes */{have}")) => {
+            std::fs::rename(&part, into)
+                .map_err(|error| Failed::Unusable(format!("{}: {error}", into.display())))?;
+            return Ok(Got::File(kept));
+        }
         416 => {
             let _ = std::fs::remove_file(&part);
             return Err(Failed::CutOff("the part kept does not fit".to_owned()));
         }
-        status => return Err(Failed::Status(status)),
+        status => {
+            *asked = asked_for(&response);
+            return Err(Failed::Status(status));
+        }
     };
     let total = length.map(|length| from.saturating_add(length));
     if total.is_some_and(|total| total > most) {

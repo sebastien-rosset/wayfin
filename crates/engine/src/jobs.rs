@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
+use std::time::UNIX_EPOCH;
 
 use database::jobs::{self as store, Jobs, Stored};
 use engine_api::{
@@ -110,7 +111,20 @@ impl Queue {
             loop {
                 while result.is_ok() && running < AT_ONCE && go_on() {
                     let claimed = self.policy().and_then(|policy| {
-                        let may = |job: &Stored| held(&policy, job).is_none();
+                        let is_chart = |job: &Stored| {
+                            matches!(read_request(&job.request), Some(JobRequest::ChartSet(_)))
+                        };
+                        // One chart set at a time: they come from one server, and each that
+                        // waited for it would keep another job from starting.
+                        let charting = self
+                            .store
+                            .all()
+                            .map_err(failed)?
+                            .iter()
+                            .any(|job| job.state == store::RUNNING && is_chart(job));
+                        let may = |job: &Stored| {
+                            held(&policy, job).is_none() && !(charting && is_chart(job))
+                        };
                         self.store.claim(now(), may).map_err(failed)
                     });
                     match claimed {
@@ -512,8 +526,10 @@ impl Files<'_> {
 const CHART_SETS: &str = "https://charts.noaa.gov/ENCs";
 /// The most a set may be, well over the whole of NOAA's.
 const MOST_SET: u64 = 2 << 30;
+/// How long a fetched set is compiled without asking the server again.
+const FRESH: Duration = Duration::from_secs(24 * 60 * 60);
 
-impl Files {
+impl Files<'_> {
     /// Fetches a chart set and compiles it (SPEC-0269).
     fn chart_set(&self, set: ChartSet, progress: &mut dyn FnMut(usize, usize) -> bool) -> Outcome {
         let name = match set {
@@ -536,9 +552,23 @@ impl Files {
             file::beside(&into, ".compiled"),
             file::beside(&into, ".tag"),
         );
-        // A file that is here already was fetched and not yet compiled.
-        if !into.exists() {
-            let known = std::fs::read_to_string(&compiled).ok();
+        // A file fetched a while ago and not yet compiled may not be the server's any more.
+        let refused = file::beside(&into, ".refused");
+        let age = std::fs::metadata(&into)
+            .and_then(|file| file.modified())
+            .map(|written| {
+                let written = written.duration_since(UNIX_EPOCH).unwrap_or_default();
+                let now = Duration::from_millis(u64::try_from(computer_clock()).unwrap_or(0));
+                now.saturating_sub(written)
+            })
+            .ok();
+        if age.is_none_or(|age| age >= FRESH) {
+            let tag_of = match age {
+                Some(_) => &tag,
+                None if refused.exists() => &refused,
+                None => &compiled,
+            };
+            let known = std::fs::read_to_string(tag_of).ok();
             let mut said = None;
             let got = file::get_file(
                 &crate::download::agent(https),
@@ -548,12 +578,19 @@ impl Files {
                 MOST_SET,
                 &mut |there, total| {
                     let mebibytes = |bytes: u64| usize::try_from(bytes >> 20).unwrap_or(usize::MAX);
-                    // Told once a mebibyte: each telling is a write.
-                    said.replace(mebibytes(there)) == Some(mebibytes(there))
+                    // Told once a mebibyte: each telling is a write. With nothing there yet, as
+                    // while waiting for the server, each asking is a telling.
+                    there > 0 && said.replace(mebibytes(there)) == Some(mebibytes(there))
                         || progress(mebibytes(there), mebibytes(total))
                 },
             );
             match got {
+                Ok(file::Got::Unchanged) if age.is_some() => {}
+                Ok(file::Got::Unchanged) if refused.exists() => {
+                    return Outcome::Short(
+                        "the server still has the set that could not be read".to_owned(),
+                    );
+                }
                 Ok(file::Got::Unchanged) => return Outcome::Complete,
                 Ok(file::Got::File(_)) => {}
                 Err(Failed::Stopped) => return Outcome::Stopped,
@@ -578,12 +615,16 @@ impl Files {
                     let _ = std::fs::remove_file(&compiled);
                 }
                 let _ = std::fs::remove_file(&into);
+                let _ = std::fs::remove_file(&refused);
                 Outcome::Complete
             }
             Err(ChartImportError::Cancelled { .. }) => Outcome::Stopped,
             Err(error) => {
-                // A file that is no set is fetched anew; one the compiler never read is kept.
+                // A file that is no set is not fetched again until the server's is another; one
+                // the compiler never read is kept.
                 if matches!(error, ChartImportError::NotAnExchangeSet(_)) {
+                    // Without a tag the next run fetches it again, which only costs the data.
+                    let _ = std::fs::rename(&tag, &refused);
                     let _ = std::fs::remove_file(&into);
                 }
                 Outcome::Short(error.to_string())

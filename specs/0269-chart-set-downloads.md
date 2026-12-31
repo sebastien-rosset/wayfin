@@ -36,6 +36,13 @@ names that leave the folder, encrypted or ZIP64 archives, more than 100,000 file
 4. **Given** the file was compiled and is unchanged, **then** a run downloads nothing and succeeds.
 5. **Given** a chart set job, **then** it is kept, held as charts, and `cli` adds and lists it.
 6. **Given** the server has no such set, **then** the job fails.
+7. **Given** a downloaded file is no set that can be read, **then** it is not downloaded again while
+   the server's is the same. **Given** it could not be unpacked here (a full disk), **then** it is
+   kept and compiled another time, and what a killed compiler left unpacked is removed.
+8. **Given** a fetched set was not compiled for a day, **then** the server is asked whether it is
+   still its set.
+9. **Given** several chart set jobs, **then** they run one at a time, and one waiting for the server
+   can still be stopped. A wait the server asks for holds for files too.
 
 ## Budgets
 
@@ -54,8 +61,15 @@ None set. The archive is read from disk one file at a time.
 | 5 | `engine/src/jobs/tests.rs::a_chart_set_job_is_kept_and_held_as_charts` | integration |
 | 5 | `cli/tests/jobs.rs::a_chart_set_job_is_added_and_listed` | integration |
 | 6 | `engine/src/jobs/tests.rs::a_set_the_server_does_not_have_fails` | integration |
+| 3 | `engine/src/download/file/tests.rs::a_part_that_is_the_whole_file_is_not_fetched_again` | integration |
+| 7 and 8 | `engine/src/jobs/tests.rs::an_old_or_refused_set_is_asked_about` | integration |
+| 7 | `chart-compiler/tests/report.rs::what_was_left_unpacked_is_removed` | integration |
+| 9 | `engine/src/jobs/tests.rs::one_chart_set_runs_at_a_time` | integration |
+| 9 | `engine/src/download/file/tests.rs::a_wait_asked_of_a_file_is_kept` | integration |
+| 9 | `engine/src/download/file/tests.rs::a_file_waiting_for_the_server_can_be_stopped` | integration |
 
 ## Out of scope
 
 - Reading which sets and cells are due from NOAA's product catalogue, other publishers, and removing
   cells that left a set.
+- Stopping during unpacking: #1184.

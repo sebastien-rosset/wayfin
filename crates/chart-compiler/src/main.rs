@@ -162,6 +162,11 @@ fn reported(folder: &Path, data: &Path) -> ExitCode {
             })
             .map_err(|error| match error {
                 CompileError::Store(why) => Line::Store(format!("{why:?}")),
+                // Not the set's fault: it is kept, to be compiled another time.
+                CompileError::Unpack(why) => Line::Store(why),
+                CompileError::Certificate => {
+                    Line::Store(format!("{:?}", CompileError::Certificate))
+                }
                 other => Line::NotASet(format!("{other:?}")),
             })
         });
