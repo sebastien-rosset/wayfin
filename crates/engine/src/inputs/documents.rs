@@ -86,6 +86,8 @@ pub struct Connection {
     pub send_to: Option<SocketAddr>,
     /// The measured values of other connections to write to it (SPEC-0160).
     pub relay: Vec<RelayKind>,
+    /// A CAN interface on an engine's own bus (SPEC-0252).
+    pub engine_bus: bool,
     /// What the engine's alerts are written to it as; none for most (SPEC-0189).
     pub alert_output: Vec<AlertFormat>,
 }
@@ -284,6 +286,11 @@ pub const DOCUMENT: DocumentType = DocumentType {
             "listen: the addresses and ranges that may connect.",
         ),
         field(
+            "engine_bus",
+            Holds::Bool,
+            "socketcan: the interface is an engine's own bus: its engine values can be relayed, and nothing is written to it.",
+        ),
+        field(
             "course_output",
             Holds::List {
                 pattern: "^(apb|rmb|xte|bod|bearing|waypoint|navigation|route)$",
@@ -300,7 +307,7 @@ pub const DOCUMENT: DocumentType = DocumentType {
         field(
             "relay",
             Holds::List {
-                pattern: "^(position|cog-sog|heading|depth|speed|wind|water-temperature|rudder)$",
+                pattern: "^(position|cog-sog|heading|depth|speed|wind|water-temperature|rudder|engine)$",
                 check: relay_kind,
                 max: 16,
             },
@@ -338,7 +345,16 @@ pub const DOCUMENT: DocumentType = DocumentType {
 };
 
 /// The fields of one kind of connection or another.
-const OF_A_KIND: [&str; 7] = ["host", "port", "send_to", "path", "speed", "file", "allow"];
+const OF_A_KIND: [&str; 8] = [
+    "host",
+    "port",
+    "send_to",
+    "path",
+    "speed",
+    "file",
+    "allow",
+    "engine_bus",
+];
 
 /// What a CAN interface is called where one is opened.
 const SOCKETCAN: &str = "socketcan";
@@ -559,6 +575,7 @@ pub fn read(id: &str, text: &str) -> Result<Connection, Vec<String>> {
             course_bearings: course_bearings.unwrap_or_default(),
             send_to,
             relay,
+            engine_bus: fields.yes("engine_bus").unwrap_or(false),
             alert_output,
         }),
         _ => Err(problems),
@@ -574,7 +591,7 @@ fn kind(document: &Document, problems: &mut Vec<String>) -> Option<Kind> {
         "udp" => &["host", "port", "send_to"],
         "serial" => &["path", "speed"],
         "log" => &["file"],
-        SOCKETCAN => &[],
+        SOCKETCAN => &["engine_bus"],
         _ => &["port", "allow"],
     };
     for name in fields.given() {
@@ -584,7 +601,7 @@ fn kind(document: &Document, problems: &mut Vec<String>) -> Option<Kind> {
     }
     for name in own {
         // The speed of a serial port is detected when it is not said; a destination is for output.
-        if !["speed", "send_to"].contains(name) && !fields.given().contains(name) {
+        if !["speed", "send_to", "engine_bus"].contains(name) && !fields.given().contains(name) {
             problems.push(format!("{name}: missing"));
         }
     }
@@ -643,6 +660,9 @@ fn unwritable(
     format: Option<GatewayFormat>,
 ) -> Option<&'static str> {
     let messages = takes_messages(format);
+    if document.fields.yes("engine_bus") == Some(true) {
+        return Some("nothing is written to an engine bus");
+    }
     // What a UDP address or a server's clients are sent is sentences only (SPEC-0157).
     match kind {
         // Frames go on the bus of a CAN interface (SPEC-0251).
@@ -687,7 +707,11 @@ fn relay(
             chosen.push(kind);
         }
     }
-    if let Some(why) = unwritable(document, kind, format).filter(|_| !chosen.is_empty()) {
+    let sentences = !takes_messages(format) && !matches!(kind, Some(Kind::SocketCan(_)));
+    let engine = (sentences && chosen.contains(&RelayKind::Engine))
+        .then_some("engine is for NMEA 2000: actisense-binary, ydraw or socketcan");
+    let refused = unwritable(document, kind, format).or(engine);
+    if let Some(why) = refused.filter(|_| !chosen.is_empty()) {
         problems.push(format!("relay: {why}"));
     }
     chosen

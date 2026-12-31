@@ -27,7 +27,12 @@ fn line(p: &mut Pipeline, connection: u16, millis: u64, text: &str) {
 }
 
 fn can(p: &mut Pipeline, connection: u16, millis: u64, frame: &str) {
-    line(p, connection, millis, &format!("(0000000001.000000) can1 {frame}"));
+    line(
+        p,
+        connection,
+        millis,
+        &format!("(0000000001.000000) can1 {frame}"),
+    );
 }
 
 /// The engine's bus on connection 0, a gateway to the boat's network on 1, and on 2 the same kind
@@ -78,9 +83,10 @@ fn groups(messages: &[Message]) -> Vec<u32> {
 }
 
 fn cautioned(p: &Pipeline) -> bool {
-    p.alerts().load().iter().any(|alert| {
-        alert.identity.kind == RELAY_STOPPED && alert.condition == Condition::Active
-    })
+    p.alerts()
+        .load()
+        .iter()
+        .any(|alert| alert.identity.kind == RELAY_STOPPED && alert.condition == Condition::Active)
 }
 
 /// SPEC-0252, criterion 2.

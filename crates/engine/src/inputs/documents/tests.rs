@@ -460,10 +460,22 @@ fn an_engine_bus_is_read_only_and_engine_data_goes_to_nmea2000_alone() {
     );
     for (text, field) in [
         (format!("{engine}\nrelay = [\"depth\"]"), "relay"),
-        (format!("{engine}\ncourse_output = [\"xte\"]"), "course_output"),
-        (format!("{engine}\nalert_output = [\"alr\"]"), "alert_output"),
-        ("kind = \"tcp\"\nhost = \"h\"\nport = 1\nengine_bus = true".to_owned(), "engine_bus"),
-        ("kind = \"tcp\"\nhost = \"h\"\nport = 1\nrelay = [\"engine\"]".to_owned(), "relay"),
+        (
+            format!("{engine}\ncourse_output = [\"xte\"]"),
+            "course_output",
+        ),
+        (
+            format!("{engine}\nalert_output = [\"alr\"]"),
+            "alert_output",
+        ),
+        (
+            "kind = \"tcp\"\nhost = \"h\"\nport = 1\nengine_bus = true".to_owned(),
+            "engine_bus",
+        ),
+        (
+            "kind = \"tcp\"\nhost = \"h\"\nport = 1\nrelay = [\"engine\"]".to_owned(),
+            "relay",
+        ),
     ] {
         let problems = read("a", &document(&text)).expect_err(&text);
         assert!(

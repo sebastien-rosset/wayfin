@@ -12,8 +12,6 @@
 As a skipper whose engine speaks J1939 and whose boat computer is wired to it, I want its speed,
 temperatures and pressures on my chartplotter, without buying an engine gateway.
 
-Not implemented: #1100.
-
 ## Settings
 
 A `socketcan` connection says that it is on an engine's own bus, and a connection to the boat's network
@@ -53,7 +51,8 @@ A field whose path has no fresh, good, measured value from that device is writte
 1. **Given** a `socketcan` document, **then** `engine_bus = true` parses, and with it `course_output`, `relay`
    and `alert_output` are refused; on another kind `engine_bus` is refused; `relay = ["engine"]` is refused
    on an NMEA 0183 connection.
-2. **Given** a new J1939 engine speed on an engine bus, **then** one 127488 is written to each connection
+2. **Given** a new J1939 engine speed on an engine bus, **then** it is the value of its path, also on a path
+   that NMEA 0183 sentences fill too, and one 127488 is written to each connection
    that asks for `engine`, and reads back as the same speed and engine.
 3. **Given** J1939 temperatures, pressures, hours, fuel rate, voltage, load or torque, **then** a 127489 is
    written that reads back to the same values, with the others not available and no warning raised.

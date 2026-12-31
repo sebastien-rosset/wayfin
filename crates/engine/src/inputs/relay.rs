@@ -23,6 +23,7 @@ use transport::ConnectionId;
 use super::course_output::Ready;
 use records::Records;
 
+mod engine;
 mod records;
 use super::course_output::fault;
 
@@ -73,6 +74,7 @@ fn kind_of(path: &str) -> Option<RelayKind> {
         WIND_ANGLE => RelayKind::Wind,
         WATER_TEMPERATURE => RelayKind::WaterTemperature,
         RUDDER => RelayKind::Rudder,
+        _ if engine::field(path).is_some() => RelayKind::Engine,
         _ => return None,
     })
 }
@@ -95,8 +97,9 @@ fn echoes(kind: RelayKind) -> &'static [&'static str] {
         RelayKind::Wind => &[WIND_ANGLE, WIND_SPEED],
         RelayKind::WaterTemperature => &[WATER_TEMPERATURE],
         RelayKind::Rudder => &[RUDDER],
-        // Records, not paths.
-        RelayKind::Ais | RelayKind::Dsc => &[],
+        // Records, not paths. An engine's values go out as messages that are the engine's own by
+        // their address, and come from a bus that is not written to.
+        RelayKind::Ais | RelayKind::Dsc | RelayKind::Engine => &[],
     }
 }
 
@@ -204,8 +207,15 @@ impl Relay {
     }
 
     /// Takes the statements of a line of connection `from`: leaves out those that are the engine's
-    /// own coming back, and notes those that may be passed on.
-    pub fn hear(&mut self, from: usize, at: Monotonic, statements: &mut Vec<Statement>) {
+    /// own coming back, and notes those that may be passed on. An engine's values are taken only
+    /// from a connection that is on its own bus (SPEC-0252).
+    pub fn hear(
+        &mut self,
+        from: usize,
+        at: Monotonic,
+        engine_bus: bool,
+        statements: &mut Vec<Statement>,
+    ) {
         if self.channels.is_empty() {
             return;
         }
@@ -214,7 +224,11 @@ impl Relay {
             let Content::Value { path, .. } = &statement.content else {
                 continue;
             };
-            if kind_of(path.as_str()).is_some() {
+            let wanted = kind_of(path.as_str()).is_some_and(|kind| {
+                kind != RelayKind::Engine
+                    || (engine_bus && engine::is_j1939(statement.source.as_str()))
+            });
+            if wanted {
                 self.heard.push(Heard {
                     from,
                     key: Key::new(statement.subject.clone(), path.clone()),
@@ -315,6 +329,10 @@ impl Relay {
         let Some(kind) = kind_of(new.key.path.as_str()) else {
             return;
         };
+        if kind == RelayKind::Engine {
+            self.pass_engine(new, data, now);
+            return;
+        }
         // Only the report just heard, and only while it is the selected value.
         let Some(reading) = measured(data, &new.key, now)
             .filter(|reading| reading.source == new.source && reading.received == new.at)
@@ -325,19 +343,31 @@ impl Relay {
             return;
         };
         let from_2000 = new.source.as_str().starts_with("nmea2000:");
+        self.write(kind, value, reading.age, now, |target| {
+            !target.hearers.contains(&new.from)
+                && !(from_2000 && target.protocol == Protocol::Nmea2000)
+        });
+    }
+
+    /// Writes one value to each connection that asks for its kind and that `may` take it.
+    fn write(
+        &mut self,
+        kind: RelayKind,
+        value: RelayValue,
+        age: Duration,
+        now: Monotonic,
+        may: impl Fn(&Target) -> bool,
+    ) {
         let at = Duration::from_nanos(now.as_nanos());
         for channel in &mut self.channels {
             let target = &channel.target;
-            if !target.kinds.contains(&kind)
-                || target.hearers.contains(&new.from)
-                || (from_2000 && target.protocol == Protocol::Nmea2000)
-            {
+            if !target.kinds.contains(&kind) || !may(target) {
                 continue;
             }
             let Some(guard) = &mut channel.guard else {
                 continue;
             };
-            let outcome = guard.submit_relay(at, target.protocol, reading.age, value);
+            let outcome = guard.submit_relay(at, target.protocol, age, value);
             if let Some(notice) = outcome.notice {
                 note(&mut channel.stopped, notice);
             }
@@ -495,6 +525,8 @@ fn repeats(value: RelayValue, statements: &[Statement]) -> bool {
         }
         RelayValue::WaterTemperature(kelvin) => near(WATER_TEMPERATURE, kelvin, KELVIN_WITHIN),
         RelayValue::Rudder(angle) => turned(RUDDER, angle),
+        // What is written of an engine is not looked for on the way back.
+        RelayValue::EngineRapid { .. } | RelayValue::EngineDynamic(_) => false,
     }
 }
 
