@@ -225,7 +225,7 @@ fn arome_is_downloaded_message_by_message_and_cut_to_the_area() {
         .iter()
         .find(|value| value.measure == Measure::Gust)
         .expect("gust");
-    assert_eq!(gust.amount, Some(Amount::Scalar(15.0)));
+    assert_eq!(gust.amount, Some(Amount::Number(15.0)));
 }
 
 // SPEC-0223, criterion 2: an area that reaches past the model's keeps the part inside.
@@ -368,25 +368,28 @@ fn an_arome_download_stops_and_repeats_as_others_do() {
     assert_eq!(directory.open(&source).datasets().expect("datasets"), first);
 }
 
+fn outside(south: f64, north: f64, west: f64, east: f64) -> Area {
+    Area {
+        south,
+        north,
+        west,
+        east,
+    }
+}
+
 // SPEC-0223, criterion 4
 #[test]
 fn what_arome_cannot_do_asks_nothing() {
     let directory = Directory::new();
     let (source, asked) = serve_ranges(published);
-    let outside = |south, north, west, east| Area {
-        south,
-        north,
-        west,
-        east,
-    };
-    let changes: [Box<dyn Fn(&mut Download)>; 7] = [
-        Box::new(|r| r.wind = false),
-        Box::new(|r| r.step = 12),
-        Box::new(|r| r.hours = 54),
-        Box::new(move |r| r.area = outside(56.0, 58.0, -4.0, -3.0)),
-        Box::new(move |r| r.area = outside(30.0, 37.0, -4.0, -3.0)),
-        Box::new(move |r| r.area = outside(47.0, 48.0, -20.0, -13.0)),
-        Box::new(move |r| r.area = outside(47.0, 48.0, 170.0, -170.0)),
+    let changes: [fn(&mut Download); 7] = [
+        |r| r.wind = false,
+        |r| r.step = 12,
+        |r| r.hours = 54,
+        |r| r.area = outside(56.0, 58.0, -4.0, -3.0),
+        |r| r.area = outside(30.0, 37.0, -4.0, -3.0),
+        |r| r.area = outside(47.0, 48.0, -20.0, -13.0),
+        |r| r.area = outside(47.0, 48.0, 170.0, -170.0),
     ];
     for change in changes {
         let mut request = request();

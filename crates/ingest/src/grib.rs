@@ -173,6 +173,29 @@ pub struct Field {
     pub values: Vec<Option<f32>>,
 }
 
+/// What the start of a message says, for one who reads a file message by message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Heading {
+    /// The bytes of the whole message.
+    pub length: u64,
+    /// The run's reference time, seconds since 1970-01-01 UTC.
+    pub run: i64,
+    /// The valid time of the field, or the end of its interval; the run's for a field that is not
+    /// read.
+    pub valid: i64,
+    /// What the field is; `None` for one that is not read.
+    pub quantity: Option<Quantity>,
+}
+
+/// Reads the start of a message, up to where it says what its field is.
+///
+/// # Errors
+///
+/// When the bytes are not such a start, or end before it says.
+pub fn heading(start: &[u8]) -> Result<Heading, Refusal> {
+    message::heading(start)
+}
+
 /// A file whose framing was checked. Its fields are decoded one at a time.
 #[derive(Debug)]
 pub struct Forecast<'a> {
