@@ -7,6 +7,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use grib::{DecodeLimits, Grib2SubmessageDecoder};
 
+use super::lambert::Lambert;
 use super::{Field, Grid, Identity, Quantity, Refusal, Statistic};
 
 /// The scanning mode of code table 3.4.
@@ -26,14 +27,31 @@ impl Scan {
 /// A grid, and the order in which the file gives its points.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Raster {
+    /// The grid of latitude and longitude of the values returned.
     pub grid: Grid,
     pub scan: Scan,
+    /// The file's own grid, when it is not that one.
+    pub lambert: Option<Lambert>,
 }
 
 impl Raster {
+    /// The rows and columns of the file's grid.
+    fn shape(self) -> (usize, usize) {
+        self.lambert
+            .map_or((self.grid.rows, self.grid.columns), |lambert| {
+                (lambert.rows, lambert.columns)
+            })
+    }
+
+    /// The number of points of the file's grid.
+    fn points(self) -> usize {
+        let (rows, columns) = self.shape();
+        rows * columns
+    }
+
     /// Where the point the file gives at `index` is kept: rows from the south, west to east.
     fn place(self, index: usize) -> usize {
-        let Grid { rows, columns, .. } = self.grid;
+        let (rows, columns) = self.shape();
         let columns_first = self.scan.0 & 0x20 != 0;
         let line = if columns_first { rows } else { columns };
         let across = index / line;
@@ -108,7 +126,7 @@ pub(super) struct WindKey {
 }
 
 /// A field whose framing was checked and whose values are still packed.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct Packed<'a> {
     pub identity: Identity,
     pub quantity: Quantity,
@@ -125,6 +143,8 @@ pub(super) struct Packed<'a> {
     pub bitmap: Option<&'a [u8]>,
     /// Section 7, whole.
     pub data: &'a [u8],
+    /// The other wind component, when the two are turned from the axes of their grid.
+    pub partner: Option<Box<Packed<'a>>>,
 }
 
 impl Packed<'_> {
@@ -145,6 +165,9 @@ impl Packed<'_> {
             angle.degrees().to_bits().hash(&mut hasher);
         }
         (grid.rows, grid.columns).hash(&mut hasher);
+        if let Some(lambert) = self.raster.lambert {
+            lambert.hash_into(&mut hasher);
+        }
         Some(WindKey {
             northward,
             identity: self.identity,
@@ -156,16 +179,21 @@ impl Packed<'_> {
     }
 
     pub fn decode(&self) -> Result<Field, Refusal> {
-        let values = match self.one_value()? {
-            Some(value) => self.filled(value),
-            None => {
-                self.check()?;
-                // The sizes are checked above. Should the crate panic all the same, the file is
-                // refused.
-                let unpacked = catch_unwind(AssertUnwindSafe(|| self.unpack()));
-                unpacked.map_err(|_| Refusal::Malformed)??
-            }
-        };
+        let mut values = self.file_values()?;
+        if let Some(lambert) = self.raster.lambert {
+            let grid = self.raster.grid;
+            values = match &self.partner {
+                None => lambert.resample(&values, grid),
+                Some(partner) => {
+                    let other = partner.file_values()?;
+                    if self.quantity == Quantity::WindNorthward {
+                        lambert.turned(&other, &values, grid, true)
+                    } else {
+                        lambert.turned(&values, &other, grid, false)
+                    }
+                }
+            };
+        }
         Ok(Field {
             identity: self.identity,
             quantity: self.quantity,
@@ -175,6 +203,17 @@ impl Packed<'_> {
             grid: self.raster.grid,
             values,
         })
+    }
+
+    /// The values at the points of the file's grid, rows from the south, west to east.
+    fn file_values(&self) -> Result<Vec<Option<f32>>, Refusal> {
+        if let Some(value) = self.one_value()? {
+            return Ok(self.filled(value));
+        }
+        self.check()?;
+        // The sizes are checked above. Should the crate panic all the same, the file is refused.
+        let unpacked = catch_unwind(AssertUnwindSafe(|| self.unpack()));
+        unpacked.map_err(|_| Refusal::Malformed)?
     }
 
     /// The value of every point that has one, where nothing is packed: a field with no point that
@@ -203,7 +242,7 @@ impl Packed<'_> {
 
     /// `value` at every point the bitmap does not leave out.
     fn filled(&self, value: f32) -> Vec<Option<f32>> {
-        let points = self.raster.grid.rows * self.raster.grid.columns;
+        let points = self.raster.points();
         let value = self.in_unit(value);
         let value = value.is_finite().then_some(value);
         let bits = self.bitmap.and_then(|bitmap| bitmap.get(6..));
@@ -229,7 +268,7 @@ impl Packed<'_> {
     }
 
     fn unpack(&self) -> Result<Vec<Option<f32>>, Refusal> {
-        let points = self.raster.grid.rows * self.raster.grid.columns;
+        let points = self.raster.points();
         let no_bitmap = [0, 0, 0, 6, 6, 255];
         let decoder = Grib2SubmessageDecoder::new(
             points,

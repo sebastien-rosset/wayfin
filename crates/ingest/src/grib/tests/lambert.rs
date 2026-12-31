@@ -86,7 +86,7 @@ fn a_lambert_grid_not_read_is_skipped() {
         let file = read(&changed).unwrap_or_else(|why| panic!("{what}: {why:?}"));
         assert_eq!(file.skipped(), [(Skip::Grid, 1)], "{what}");
     }
-    // A spacing that would make a grid larger than the limit of points once resampled.
+    // A spacing of 1000 km is none of a forecast.
     let huge = patch(&pressure, 3, 55, &[0x3B, 0x9A, 0xCA, 0x00]);
     assert_eq!(read(&huge).expect("read").skipped(), [(Skip::Grid, 1)]);
 }

@@ -143,7 +143,8 @@ fn a_long_hrrr_download_asks_only_the_runs_that_go_so_far() {
 // SPEC-0224, criterion 5
 #[test]
 fn a_bad_answer_ends_an_hrrr_download_there() {
-    let cases: [(fn(&str) -> Answer, &str); 2] = [
+    type Server = fn(&str) -> Answer;
+    let cases: [(Server, &str); 2] = [
         // Another hour than asked.
         (
             |path| match path.contains("wrfsfcf00") {

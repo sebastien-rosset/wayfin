@@ -183,7 +183,7 @@ pub struct Download {
     pub step: u32,
 }
 
-/// Whose forecast to download (SPEC-0221 to SPEC-0223).
+/// Whose forecast to download (SPEC-0221 to SPEC-0224).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ForecastModel {
     /// NOAA's GFS and GFS-Wave.
@@ -195,6 +195,8 @@ pub enum ForecastModel {
     Aifs,
     /// Météo-France's AROME, of 0.025° over France and around it.
     Arome,
+    /// NOAA's HRRR, of 3 km over the contiguous United States.
+    Hrrr,
 }
 
 /// A part of a download: one model.

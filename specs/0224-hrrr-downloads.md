@@ -52,7 +52,8 @@ side and cuts that off, so that the edges of the area have values.
 
 ## Budgets
 
-Set from the reference download (10° by 10°, 18 h in steps of 3).
+The reference download (10° by 10°, 18 h in steps of 3) is 5.5 MB received and 15 s, and the store
+then takes 8 MB; 48 h is 13 MB. Measured on 2026-12-31 from a cloud container.
 
 ## Tests
 
