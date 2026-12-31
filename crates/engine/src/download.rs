@@ -88,6 +88,15 @@ fn gated(
     request: ureq::RequestBuilder<ureq::typestate::WithoutBody>,
     most: u64,
 ) -> Result<Vec<u8>, Failed> {
+    in_turn(address, || read(request, most))
+}
+
+/// What `ask` answers, asked in the server's turn and after the wait it asked for. `ask` also says
+/// how long the server now asks to be left alone.
+fn in_turn<T>(
+    address: &str,
+    ask: impl FnOnce() -> (Result<T, Failed>, Option<Duration>),
+) -> Result<T, Failed> {
     let server = server_of(address);
     GATE.pass(&server, gap_of(&server), |turn| {
         let left = turn
@@ -98,7 +107,7 @@ fn gated(
             Some(left) => wait(left),
             None => {}
         }
-        let (answer, asked) = read(request, most);
+        let (answer, asked) = ask();
         turn.until = asked.and_then(|asked| Instant::now().checked_add(asked));
         answer
     })
@@ -212,24 +221,35 @@ pub(crate) fn get_start(
     gated(address, request, most)
 }
 
+type Response = ureq::http::Response<ureq::Body>;
+
+/// The response to a request; else why there is none, and how long the server asks to be left
+/// alone.
+fn called(
+    request: ureq::RequestBuilder<ureq::typestate::WithoutBody>,
+) -> Result<Response, (Failed, Option<Duration>)> {
+    let response = request.call().map_err(|error| (unanswered(error), None))?;
+    let status = response.status().as_u16();
+    if status < 400 {
+        return Ok(response);
+    }
+    let asked = matches!(status, 429 | 503)
+        .then(|| response.headers().get("retry-after"))
+        .flatten()
+        .and_then(|value| value.to_str().ok()?.trim().parse().ok())
+        .map(Duration::from_secs);
+    Err((Failed::Status(status), asked))
+}
+
 /// The answer, and how long the server asks to be left alone.
 fn read(
     request: ureq::RequestBuilder<ureq::typestate::WithoutBody>,
     most: u64,
 ) -> (Result<Vec<u8>, Failed>, Option<Duration>) {
-    let mut response = match request.call() {
+    let mut response = match called(request) {
         Ok(response) => response,
-        Err(error) => return (Err(unanswered(error)), None),
+        Err((why, asked)) => return (Err(why), asked),
     };
-    let status = response.status().as_u16();
-    if status >= 400 {
-        let asked = matches!(status, 429 | 503)
-            .then(|| response.headers().get("retry-after"))
-            .flatten()
-            .and_then(|value| value.to_str().ok()?.trim().parse().ok())
-            .map(Duration::from_secs);
-        return (Err(Failed::Status(status)), asked);
-    }
     let body = response
         .body_mut()
         .with_config()
@@ -265,24 +285,32 @@ pub(crate) fn get_while(
         .config()
         .timeout_global(Some(within))
         .build();
-    let server = server_of(address);
-    GATE.pass(&server, gap_of(&server), || {
-        let mut response = request.call().map_err(unanswered)?;
-        let mut body = response.body_mut().with_config().limit(most).reader();
-        let mut bytes = Vec::new();
-        let mut part = vec![0; 64 << 10];
-        loop {
-            let read = std::io::Read::read(&mut body, &mut part)
-                .map_err(|error| Failed::CutOff(error.to_string()))?;
-            if read == 0 {
-                return Ok(bytes);
-            }
-            bytes.extend_from_slice(&part[..read]);
-            if !go_on() {
-                return Err(Failed::Stopped);
-            }
-        }
+    in_turn(address, || match called(request) {
+        Ok(response) => (as_it_comes(response, most, go_on), None),
+        Err((why, asked)) => (Err(why), asked),
     })
+}
+
+/// The body of a response, part by part.
+fn as_it_comes(
+    mut response: Response,
+    most: u64,
+    go_on: &mut dyn FnMut() -> bool,
+) -> Result<Vec<u8>, Failed> {
+    let mut body = response.body_mut().with_config().limit(most).reader();
+    let mut bytes = Vec::new();
+    let mut part = vec![0; 64 << 10];
+    loop {
+        let read = std::io::Read::read(&mut body, &mut part)
+            .map_err(|error| Failed::CutOff(error.to_string()))?;
+        if read == 0 {
+            return Ok(bytes);
+        }
+        bytes.extend_from_slice(&part[..read]);
+        if !go_on() {
+            return Err(Failed::Stopped);
+        }
+    }
 }
 
 /// The bytes at an address, at most `most` of them, tried again where a failure can pass.
@@ -544,5 +572,15 @@ mod tests {
         assert!(matches!(slow, Failed::Slow(_)) && !slow.may_pass());
         let unreached = unanswered(ureq::Error::Timeout(ureq::Timeout::Connect));
         assert!(matches!(unreached, Failed::Unreached(_)) && unreached.may_pass());
+    }
+
+    // SPEC-0262, criterion 1: a large file is asked for as a small one is.
+    #[test]
+    fn a_large_file_that_is_refused_is_not_taken_for_its_bytes() {
+        let (address, _asked) = super::serve("404 Not Found", b"not here".to_vec());
+        let agent = super::agent(false);
+        let within = Duration::from_secs(10);
+        let answer = super::get_while(&agent, &address, 100, within, &mut || true);
+        assert!(matches!(answer, Err(Failed::Status(404))), "{answer:?}");
     }
 }
