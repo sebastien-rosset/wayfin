@@ -39,6 +39,9 @@ const MOST_ONE: u64 = 1 << 20;
 const MOST_RELEASES: u64 = 8 << 20;
 const MOST_PACKAGE: u64 = 64 << 20;
 
+/// The longest the package may take: it is about 15 MB, and a marina's link slow.
+const PACKAGE_WITHIN: Duration = Duration::from_secs(30 * 60);
+
 /// Where stations are fetched from.
 #[derive(Debug, Clone)]
 pub(crate) struct Source {
@@ -282,7 +285,10 @@ impl Tides {
         if line.stopped {
             return Ok(stopped);
         }
-        let bytes = ask(&mut line, &address, MOST_PACKAGE)?;
+        let bytes = match line.get_large(&address, MOST_PACKAGE, PACKAGE_WITHIN) {
+            Err(Failed::Stopped) => return Ok(stopped),
+            bytes => bytes.map_err(|why| TideError::Unfetched(why.to_string()))?,
+        };
         let database = package::database(&bytes).map_err(TideError::Unfetched)?;
         let done = self.import(&database, area)?;
         line.told(1);

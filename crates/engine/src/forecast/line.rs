@@ -77,6 +77,25 @@ impl<'a> Line<'a> {
         self.ask(|agent| download::get_start(agent, address, offset, most))
     }
 
+    /// A large file, as [`download::get_while`]: the caller is heard while it comes, at most
+    /// once for each part.
+    pub fn get_large(
+        &mut self,
+        address: &str,
+        most: u64,
+        within: Duration,
+    ) -> Result<Vec<u8>, Failed> {
+        let (done, total) = (self.done, self.total);
+        let progress = &mut self.progress;
+        let mut stopped = false;
+        let answer = download::get_while(&self.agent, address, most, within, &mut || {
+            stopped = !progress(done, total);
+            !stopped
+        });
+        self.stopped |= stopped;
+        answer
+    }
+
     fn ask(
         &mut self,
         request: impl Fn(&ureq::Agent) -> Result<Vec<u8>, Failed>,

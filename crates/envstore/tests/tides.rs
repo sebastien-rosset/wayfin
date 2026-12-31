@@ -130,10 +130,10 @@ fn a_defined_line_is_predicted_as_the_one_it_names() {
         members: members.iter().map(|&(n, f)| (n.to_owned(), f)).collect(),
     };
     let height = |harmonics: &Harmonics| harmonics.at(1_700_000_000_000);
-    // N2 and M4 by their lines: Doodson numbers, or their members alone.
+    // N2 and M4 by their lines: Doodson numbers and the members whose corrections they take.
     for (name, defined) in [
-        ("N2", line(Some([2, -1, 0, 1, 0, 0, 0]), &[("M2", 1.0)])),
-        ("M4", line(None, &[("M2", 2.0)])),
+        ("N2", line([2, -1, 0, 1, 0, 0, 0], &[("M2", 1.0)])),
+        ("M4", line([4, 0, 0, 0, 0, 0, 0], &[("M2", 2.0)])),
     ] {
         let (mut named, mut own) = (
             Harmonics::new(0.0).expect("a mean"),
@@ -146,12 +146,10 @@ fn a_defined_line_is_predicted_as_the_one_it_names() {
     }
     let mut harmonics = Harmonics::new(0.0).expect("a mean");
     for refused in [
-        line(Some([2, 0, 0, 0, 1, 0, 0]), &[]),
-        line(Some([2, 0, 0, 0, 0, 0, 0]), &[("nothing", 1.0)]),
-        line(Some([2, 0, 0, 0, 0, 0, 0]), &[("M2", f64::NAN)]),
-        line(None, &[("M2", 0.3)]),
-        line(None, &[]),
-        line(Some([i8::MIN, i8::MAX, i8::MIN, 0, 0, 0, 0]), &[]),
+        line([2, 0, 0, 0, 1, 0, 0], &[]),
+        line([2, 0, 0, 0, 0, 0, 0], &[("nothing", 1.0)]),
+        line([2, 0, 0, 0, 0, 0, 0], &[("M2", f64::NAN)]),
+        line([i8::MIN, i8::MAX, i8::MIN, 0, 0, 0, 0], &[]),
     ] {
         assert!(!harmonics.add_line("X", &refused, 1.0, 0.0), "{refused:?}");
     }

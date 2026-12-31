@@ -22,7 +22,8 @@ subordinate stations and stations without constants.
 
 Each kept station says its datum (the database's chart datum for it, often LAT) and the credit its
 licence requires. Constituents beyond SPEC-0255's are predicted from the lines the file defines
-(Doodson numbers, a phase and the constituents whose nodal corrections they take).
+(Doodson numbers, a phase and the constituents whose nodal corrections they take). The nodal
+corrections are Schureman's for every station, though a source may name another set (#1145).
 
 ## Acceptance criteria
 
@@ -32,8 +33,8 @@ licence requires. Constituents beyond SPEC-0255's are predicted from the lines t
    the file's definition.
 3. **Given** the constants of the Seattle gauge from TICON-4, **then** heights agree with NOAA's
    predictions for Seattle within 10 cm.
-4. **Given** bytes that are not such a file, one that ends early, or one of a newer format, **then**
-   it is refused and nothing is kept. The reader never panics, and has a fuzz target.
+4. **Given** bytes that are not such a file, one that ends early, one with far more entries than a
+   database, or one of a newer format, **then** it is refused and nothing is kept. The reader never panics, and has a fuzz target.
 5. **Given** the download, **then** the current beta release is read from the npm registry, whose
    package holds the file; the caller is told and may stop it.
 6. **Given** the tool, **then** `tide download ... --source openwaters` and `tide import FILE` do the
@@ -50,8 +51,10 @@ licence requires. Constituents beyond SPEC-0255's are predicted from the lines t
 | 5 | `engine::tides::tests::the_database_is_downloaded_from_the_registry` | integration |
 | 6 | `cli/tests/tide.rs::a_database_file_is_imported_and_read` | integration |
 | 2 | `envstore/tests/tides.rs::a_defined_line_is_predicted_as_the_one_it_names` | integration |
+| 2, 4 | `engine::tides::openwaters::tests::a_line_made_of_lines_adds_their_arguments_and_takes_their_corrections` | unit |
 
 ## Out of scope
 
+- Foreman's and IHO's nodal corrections (Kartverket's 33 stations name Foreman's): #1145.
 - Non-commercial stations, CHS stations (they hold no constants) and subordinate stations: #1137.
 - Choosing the source by the area, without asking for it: #1139 stays for that.

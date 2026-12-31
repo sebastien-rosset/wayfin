@@ -191,9 +191,8 @@ const MOST: f64 = 100.0;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Line {
     /// Times of the lunar day and of the mean longitudes of the moon, the sun, the lunar perigee,
-    /// the moon's node backwards and the solar perigee, and quarter turns; `None` for a line that
-    /// is the sum of its members'.
-    pub doodson: Option<[i8; 7]>,
+    /// the moon's node backwards and the solar perigee, and quarter turns.
+    pub doodson: [i8; 7],
     /// The known constituents whose nodal corrections it takes, each how many times.
     pub members: Vec<(String, f64)>,
 }
@@ -207,7 +206,6 @@ fn defined(line: &Line) -> Option<(Argument, Vec<(Base, f64)>)> {
         return None;
     }
     let mut nodal = Vec::new();
-    let mut summed = [0.0; 6];
     for (name, times) in &line.members {
         let known = CONSTITUENTS.iter().find(|known| known.name == name)?;
         if times.is_nan() || times.abs() > 16.0 {
@@ -219,37 +217,28 @@ fn defined(line: &Line) -> Option<(Argument, Vec<(Base, f64)>)> {
                 .iter()
                 .map(|&(base, power)| (base, power * times)),
         );
-        for (sum, &of) in summed.iter_mut().zip(&known.argument) {
-            *sum += f64::from(of) * times;
-        }
     }
-    let argument = match line.doodson {
-        // The node is not among the angles; no tidal line turns with it alone.
-        Some([day, moon, sun, perigee, 0, solar, quarters]) => [
-            day,
-            moon.checked_sub(day)?,
-            sun.checked_add(day)?,
-            perigee,
-            solar,
-            quarters,
-        ],
-        Some(_) => return None,
-        None if !line.members.is_empty() => {
-            let mut argument = [0; 6];
-            for (whole, sum) in argument.iter_mut().zip(summed) {
-                // A sum that is not whole, or does not fit, is not a line.
-                #[allow(clippy::cast_possible_truncation)]
-                let rounded = sum as i8;
-                if f64::from(rounded) != sum {
-                    return None;
-                }
-                *whole = rounded;
-            }
-            argument
-        }
-        None => return None,
+    // The node is not among the angles; no tidal line turns with it alone.
+    let [day, moon, sun, perigee, 0, solar, quarters] = line.doodson else {
+        return None;
     };
+    let argument = [
+        day,
+        moon.checked_sub(day)?,
+        sun.checked_add(day)?,
+        perigee,
+        solar,
+        quarters,
+    ];
     Some((argument, nodal))
+}
+
+/// The line of one of the 37, as [`Line::doodson`] has it.
+#[must_use]
+pub fn doodson(name: &str) -> Option<[i8; 7]> {
+    let found = CONSTITUENTS.iter().find(|known| known.name == name)?;
+    let [day, moon, sun, perigee, solar, quarters] = found.argument;
+    Some([day, moon + day, sun - day, perigee, 0, solar, quarters])
 }
 
 #[derive(Debug, Clone, PartialEq)]

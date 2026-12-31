@@ -51,7 +51,11 @@ fn a_database_file_is_imported_and_read() {
         "/../engine/src/tides/testdata/stations.tcdb"
     );
     let (success, out, errors) = run(&["tide", "import", file]);
-    assert!(success && out.contains("2 stations kept"), "{out}{errors}");
+    // One station of the file has no credit, and the tool says so.
+    assert!(
+        !success && out.contains("2 stations kept") && out.contains("no credit"),
+        "{out}{errors}"
+    );
     let (_, out, _) = run(&["tide", "stations", "50", "-6", "51", "-5"]);
     assert!(out.contains("above LAT") && out.contains("CC BY"), "{out}");
     let (success, out, errors) = run(&[

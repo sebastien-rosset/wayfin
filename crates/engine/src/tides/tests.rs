@@ -300,7 +300,30 @@ const NORTH: Area = Area {
 fn stations_of_an_open_waters_file_are_kept_and_predicted() {
     let (mut tides, asked, data) = served(noaa);
     let done = tides.import(DATABASE, NORTH).expect("read");
-    assert_eq!((done.stations, done.failed.len()), (2, 0), "{done:?}");
+    assert_eq!((done.stations, done.failed.len()), (2, 1), "{done:?}");
+    assert_eq!(done.failed[0].0, "ticon/uncredited");
+    // Every constituent of the two is kept, those beyond the 37 with their lines.
+    let read = super::openwaters::stations(DATABASE, |_| true).expect("read");
+    let seattle = read
+        .iter()
+        .flatten()
+        .find(|kept| kept.station.id == "ticon/seattle")
+        .expect("Seattle");
+    assert_eq!(seattle.constituents.len(), 50);
+    let lined = |name: &str| {
+        let term = seattle.constituents.iter().find(|term| term.name == name);
+        term.expect(name).line.clone()
+    };
+    assert_eq!(lined("M2"), None);
+    assert_eq!(lined("LAM2"), None);
+    assert_eq!(
+        lined("MA2").expect("a line").doodson,
+        [2, 0, -1, 0, 0, 0, 0]
+    );
+    assert_eq!(
+        lined("MSQM").expect("a line").members,
+        [("M2".to_owned(), -1.0)]
+    );
     assert!(asked.lock().expect("log").is_empty());
     drop(tides);
 
@@ -347,10 +370,11 @@ fn a_file_that_is_not_the_database_is_refused() {
         );
     }
     assert!(tides.stations(NORTH).expect("read").is_empty());
-    // Every length of a cut file is refused or read, never a panic.
-    for end in 0..DATABASE.len() {
-        let _ = tides.import(&DATABASE[..end], NORTH);
+    // Cut anywhere before its last few bytes, it is refused whole.
+    for end in 0..DATABASE.len() - 8 {
+        assert!(tides.import(&DATABASE[..end], NORTH).is_err(), "{end}");
     }
+    assert!(tides.stations(NORTH).expect("read").is_empty());
 }
 
 /// The package the registry gives: a gzipped tar with the database in it.
@@ -406,11 +430,21 @@ fn the_database_is_downloaded_from_the_registry() {
     assert_eq!(done.stations, 2);
     assert_eq!(told.last(), Some(&(2, 2)));
     assert_eq!(asked.lock().expect("log").len(), 2);
+    // Stopped while the package comes.
+    let mut asked_to_go_on = 0;
+    let done = tides
+        .download(NORTH, TideSource::OpenWaters, &mut |done, _| {
+            asked_to_go_on += usize::from(done == 1);
+            asked_to_go_on < 2
+        })
+        .expect("stopped");
+    assert!(done.stopped && done.stations == 0, "{done:?}");
+    assert_eq!(asked.lock().expect("log").len(), 4);
     let done = tides
         .download(NORTH, TideSource::OpenWaters, &mut |_, _| false)
         .expect("stopped");
     assert!(done.stopped, "{done:?}");
-    assert_eq!(asked.lock().expect("log").len(), 2);
+    assert_eq!(asked.lock().expect("log").len(), 4);
 }
 
 /// `count` tide stations at one place, as NOAA lists them.

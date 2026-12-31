@@ -154,6 +154,7 @@ def main():
         {**newlyn, "id": "ticon/subordinate", "type": 1},
         {**newlyn, "id": "noaa/current", "kind": 1},
         {**newlyn, "id": "chs/none", "constituents": []},
+        {**newlyn, "id": "ticon/uncredited", "attribution": ""},
     ]
     (here / "stations.tcdb").write_bytes(database([newlyn, seattle, *skipped]))
     (here / "newer.tcdb").write_bytes(database([newlyn], version=2))

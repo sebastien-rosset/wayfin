@@ -1,7 +1,8 @@
 //! The commands on the tide stations of a data directory (SPEC-0256).
 
 use std::ffi::OsString;
-use std::io::{self, Write};
+use std::fs::File;
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 use engine_api::{
@@ -126,8 +127,7 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
             write_done(&mut out, &done)?
         }
         Request::Import(path, area) => {
-            let database =
-                std::fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
+            let database = read(path)?;
             let done = tides.import(&database, *area).map_err(failed)?;
             write_done(&mut out, &done)?
         }
@@ -154,6 +154,20 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
 /// there are.
 fn progress_line(said: &mut Option<usize>, done: usize, total: usize) -> Option<String> {
     (total > 0 && said.replace(done) != Some(done)).then(|| format!("{done} of {total}"))
+}
+
+/// The largest database file read; today's is about 10 MB.
+const MOST_FILE: u64 = 256 << 20;
+
+fn read(path: &Path) -> Result<Vec<u8>, String> {
+    let failed = |error: io::Error| format!("{}: {error}", path.display());
+    let mut bytes = Vec::new();
+    File::open(path)
+        .map_err(failed)?
+        .take(MOST_FILE)
+        .read_to_end(&mut bytes)
+        .map_err(failed)?;
+    Ok(bytes)
 }
 
 /// What a download or an import kept; an error when not every station was.

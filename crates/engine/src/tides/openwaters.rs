@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 
 use engine_api::{Position, TideKind, TideStation};
-use envstore::harmonic::{Line, speed};
+use envstore::harmonic::{Line, doodson, speed};
 
 use database::tides::{Kept, Term};
 
@@ -16,8 +16,23 @@ const VERSION: u16 = 1;
 /// The most entries of a list that are read; the database has about 12,000 stations.
 const MOST_ENTRIES: usize = 100_000;
 
-/// How deep a line may be made of other lines.
+/// The most lines of one list, names of one line, members of one line and constituents of one
+/// station; the database has about 200, 3, 8 and 100.
+const MOST_LINES: usize = 1_000;
+const MOST_ALIASES: usize = 16;
+const MOST_MEMBERS: usize = 16;
+const MOST_CONSTITUENTS: usize = 512;
+
+/// The most constituents and sources of a whole file: what bounds the work and the memory.
+const MOST_TERMS: usize = 2_000_000;
+const MOST_SOURCES: usize = 64;
+
+/// How deep a line may be made of other lines, and how many members are looked at for one.
 const DEPTH: u8 = 4;
+const MOST_VISITS: u16 = 256;
+
+#[cfg(test)]
+mod tests;
 
 type Read<T> = Result<T, String>;
 
@@ -132,6 +147,15 @@ impl<'a> File<'a> {
         }
     }
 
+    /// How many entries a list has, refused when more than `most`.
+    fn count(self, table: Table, number: usize, each: usize, most: usize) -> Read<usize> {
+        let length = self.list(table, number, each)?.count();
+        if length > most {
+            return Err("it has more entries than a tide database".to_owned());
+        }
+        Ok(length)
+    }
+
     /// Where each entry of a list is; none where the table has no such list.
     fn list(
         self,
@@ -157,14 +181,34 @@ impl<'a> File<'a> {
 }
 
 /// A line as the file defines it, its members by the file's names.
-#[derive(Clone)]
 struct Defined<'a> {
     doodson: Option<[i8; 7]>,
     members: Vec<(&'a str, f64)>,
     aliases: Vec<&'a str>,
 }
 
-type Lines<'a> = HashMap<&'a str, Defined<'a>>;
+/// The lines of a list, each found under its name and its other spellings.
+#[derive(Default)]
+struct Lines<'a> {
+    lines: Vec<Defined<'a>>,
+    names: HashMap<&'a str, usize>,
+}
+
+impl<'a> Lines<'a> {
+    fn get(&self, name: &str) -> Option<&Defined<'a>> {
+        self.names.get(name).and_then(|&at| self.lines.get(at))
+    }
+
+    fn add(&mut self, name: &'a str, line: Defined<'a>) {
+        let at = self.lines.len();
+        // A name of its own comes before another line's spelling of it.
+        for alias in &line.aliases {
+            self.names.entry(*alias).or_insert(at);
+        }
+        self.names.insert(name, at);
+        self.lines.push(line);
+    }
+}
 
 fn name_of<'a>(file: File<'a>, names: &[&'a str], at: usize) -> Read<&'a str> {
     names
@@ -174,7 +218,8 @@ fn name_of<'a>(file: File<'a>, names: &[&'a str], at: usize) -> Read<&'a str> {
 }
 
 fn lines<'a>(file: File<'a>, table: Table, number: usize, names: &[&'a str]) -> Read<Lines<'a>> {
-    let mut found = Vec::new();
+    let mut lines = Lines::default();
+    file.count(table, number, 4, MOST_LINES)?;
     for at in file.list(table, number, 4)? {
         let entry = file.table(file.target(at)?)?;
         let name = match file.field(entry, 0)? {
@@ -192,6 +237,8 @@ fn lines<'a>(file: File<'a>, table: Table, number: usize, names: &[&'a str]) -> 
             }
             None => None,
         };
+        file.count(entry, 3, 8, MOST_MEMBERS)?;
+        file.count(entry, 4, 2, MOST_ALIASES)?;
         let members = file
             .list(entry, 3, 8)?
             .map(|at| Ok((name_of(file, names, at)?, file.f32(at + 4)?)))
@@ -200,23 +247,15 @@ fn lines<'a>(file: File<'a>, table: Table, number: usize, names: &[&'a str]) -> 
             .list(entry, 4, 2)?
             .map(|at| name_of(file, names, at))
             .collect::<Read<_>>()?;
-        found.push((
+        lines.add(
             name,
             Defined {
                 doodson,
                 members,
                 aliases,
             },
-        ));
+        );
     }
-    // A line is found under its name and its other spellings; a name of its own comes first.
-    let mut lines = Lines::new();
-    for (_, line) in &found {
-        for alias in &line.aliases {
-            lines.insert(*alias, line.clone());
-        }
-    }
-    lines.extend(found);
     Ok(lines)
 }
 
@@ -232,61 +271,118 @@ fn known(name: &str, defined: Option<&Defined<'_>>) -> Option<String> {
         .find(|name| speed(name).is_some())
 }
 
-/// The members of a line in names of SPEC-0255, each how many times; members that are lines
-/// themselves are taken apart. One that is neither has no correction to give.
-fn members<'a>(
-    of: &[(&'a str, f64)],
-    times: f64,
-    lines: &dyn Fn(&str) -> Option<&'a Defined<'a>>,
-    depth: u8,
-    into: &mut Vec<(String, f64)>,
-) -> Option<()> {
-    for &(name, count) in of {
-        let defined = lines(name);
-        let count = count * times;
-        if let Some(name) = known(name, defined) {
-            into.push((name, count));
-        } else {
-            let line = defined?;
-            if depth == 0 || into.len() > 64 {
-                return None;
-            }
-            members(&line.members, count, lines, depth - 1, into)?;
-        }
-    }
-    Some(())
+/// What a line is made of: a source's own lines, then the file's.
+struct Catalogue<'l, 'a> {
+    own: &'l Lines<'a>,
+    common: &'l Lines<'a>,
+    visits: u16,
 }
 
-/// One constituent of a station as it is kept: by the name of SPEC-0255, or with its line.
-fn term<'a>(
-    name: &'a str,
-    amplitude: f64,
-    phase: f64,
-    lines: &dyn Fn(&str) -> Option<&'a Defined<'a>>,
-) -> Read<Term> {
-    let defined = lines(name);
-    let phase = phase.to_radians();
-    if let Some(name) = known(name, defined) {
-        return Ok(Term {
+impl<'l, 'a> Catalogue<'l, 'a> {
+    fn get(&self, name: &str) -> Option<&'l Defined<'a>> {
+        self.own.get(name).or_else(|| self.common.get(name))
+    }
+
+    fn visit(&mut self) -> Option<()> {
+        self.visits = self.visits.checked_sub(1)?;
+        Some(())
+    }
+
+    /// The Doodson numbers of a name: its own, or for a line that has none the sum of its
+    /// members'.
+    fn argument(&mut self, name: &str, depth: u8) -> Option<[f64; 7]> {
+        self.visit()?;
+        let defined = self.get(name);
+        if let Some(name) = known(name, defined) {
+            return doodson(&name).map(|numbers| numbers.map(f64::from));
+        }
+        let defined = defined?;
+        if let Some(numbers) = defined.doodson {
+            return Some(numbers.map(f64::from));
+        }
+        if defined.members.is_empty() {
+            return None;
+        }
+        let depth = depth.checked_sub(1)?;
+        let mut sum = [0.0; 7];
+        for &(member, times) in &defined.members {
+            let of = self.argument(member, depth)?;
+            for (sum, of) in sum.iter_mut().zip(of) {
+                *sum += of * times;
+            }
+        }
+        Some(sum)
+    }
+
+    /// The nodal corrections of members, as names of SPEC-0255 each how many times. A member
+    /// that is a line of its own gives its members'; one with none has no correction.
+    fn corrections(
+        &mut self,
+        members: &[(&'a str, f64)],
+        times: f64,
+        depth: u8,
+        into: &mut Vec<(String, f64)>,
+    ) -> Option<()> {
+        for &(name, count) in members {
+            self.visit()?;
+            let defined = self.get(name);
+            if let Some(name) = known(name, defined) {
+                into.push((name, count * times));
+            } else {
+                let depth = depth.checked_sub(1)?;
+                self.corrections(&defined?.members, count * times, depth, into)?;
+            }
+        }
+        Some(())
+    }
+
+    /// The line of a name that is not one of SPEC-0255's.
+    fn line(&mut self, name: &str) -> Option<Line> {
+        self.visits = MOST_VISITS;
+        let argument = self.argument(name, DEPTH)?;
+        let mut numbers = [0; 7];
+        for (number, of) in numbers.iter_mut().zip(argument) {
+            // A sum that is not whole, or does not fit, is not a line.
+            #[allow(clippy::cast_possible_truncation)]
+            let whole = of as i8;
+            if f64::from(whole) != of {
+                return None;
+            }
+            *number = whole;
+        }
+        let mut members = Vec::new();
+        self.corrections(&self.get(name)?.members, 1.0, DEPTH, &mut members)?;
+        Some(Line {
+            doodson: numbers,
+            members,
+        })
+    }
+
+    /// One constituent of a station as it is kept: by the name of SPEC-0255, or with its line.
+    fn term(&mut self, name: &str, amplitude: f64, phase: f64) -> Option<Term> {
+        let phase = phase.to_radians();
+        let (name, line) = match known(name, self.get(name)) {
+            Some(name) => (name, None),
+            None => (name.to_owned(), Some(self.line(name)?)),
+        };
+        Some(Term {
             name,
             amplitude,
             phase,
-            line: None,
-        });
+            line,
+        })
     }
-    let unknown = || format!("the constituent {name} cannot be used");
-    let defined = defined.ok_or_else(unknown)?;
-    let mut parts = Vec::new();
-    members(&defined.members, 1.0, lines, DEPTH, &mut parts).ok_or_else(unknown)?;
-    Ok(Term {
-        name: name.to_owned(),
-        amplitude,
-        phase,
-        line: Some(Line {
-            doodson: defined.doodson,
-            members: parts,
-        }),
-    })
+}
+
+/// The datums of a station, m above its zero.
+fn levels<'a>(file: File<'a>, station: Table, datums: &[&'a str]) -> Read<HashMap<&'a str, f64>> {
+    let mut levels = HashMap::new();
+    file.count(station, 14, 8, MOST_ALIASES * 4)?;
+    for at in file.list(station, 14, 8)? {
+        let datum = datums.get(usize::from(file.u16(at)?)).ok_or_else(short)?;
+        levels.insert(*datum, file.f32(at + 4)?);
+    }
+    Ok(levels)
 }
 
 /// The stations of a file that SPEC-0257 keeps and `wanted` takes by their place: each as it is
@@ -310,6 +406,7 @@ pub(crate) fn stations(
     // The lines of a source replace those of the same name for its stations.
     let mut of_source: HashMap<usize, Lines<'_>> = HashMap::new();
     let mut found = Vec::new();
+    let mut terms = 0;
     for at in file.list(root, 1, 4)? {
         let station = file.table(file.target(at)?)?;
         // A tide station, with constants of its own, that the database accepts.
@@ -327,7 +424,15 @@ pub(crate) fn stations(
         else {
             continue;
         };
-        if !wanted(position) || file.list(station, 13, 12)?.next().is_none() {
+        if !wanted(position) {
+            continue;
+        }
+        let count = file.count(station, 13, 12, MOST_CONSTITUENTS)?;
+        terms += count;
+        if terms > MOST_TERMS {
+            return Err("it has more entries than a tide database".to_owned());
+        }
+        if count == 0 {
             continue;
         }
         let (Some(source), Some(licence)) = (file.sub(station, 21)?, file.sub(station, 22)?) else {
@@ -340,32 +445,46 @@ pub(crate) fn stations(
         if noaa || file.byte(licence, 3)? == 0 {
             continue;
         }
+        if of_source.len() > MOST_SOURCES {
+            return Err("it has more entries than a tide database".to_owned());
+        }
         let own = match of_source.entry(source.at) {
             Entry::Occupied(read) => read.into_mut(),
             Entry::Vacant(new) => new.insert(lines(file, source, 4, &names)?),
         };
-        let line = |name: &str| own.get(name).or_else(|| common.get(name));
-        let kept = || -> Read<Kept> {
-            let chart = file.text(station, 16)?.ok_or("no chart datum")?;
-            let mut levels = HashMap::new();
-            for at in file.list(station, 14, 8)? {
-                let datum = datums.get(usize::from(file.u16(at)?)).ok_or_else(short)?;
-                levels.insert(*datum, file.f32(at + 4)?);
+        let mut catalogue = Catalogue {
+            own,
+            common: &common,
+            visits: 0,
+        };
+        let levels = levels(file, station, &datums)?;
+        let level = |name: &str| {
+            levels
+                .get(name)
+                .copied()
+                .ok_or_else(|| format!("no datum {name}"))
+        };
+        // Everything is read before anything about the station is judged: a file that is
+        // damaged is refused whole.
+        let chart = file.text(station, 16)?;
+        let attribution = file.text(station, 24)?;
+        let mut constituents = Vec::new();
+        let mut unusable = None;
+        for at in file.list(station, 13, 12)? {
+            let name = name_of(file, &names, at)?;
+            match catalogue.term(name, file.f32(at + 4)?, file.f32(at + 8)?) {
+                Some(term) => constituents.push(term),
+                None => unusable = Some(format!("the constituent {name} cannot be used")),
             }
-            let level = |name: &str| {
-                levels
-                    .get(name)
-                    .copied()
-                    .ok_or_else(|| format!("no datum {name}"))
-            };
-            let mean = level("MSL")? - level(chart)?;
-            let constituents = file
-                .list(station, 13, 12)?
-                .map(|at| {
-                    let name = name_of(file, &names, at)?;
-                    term(name, file.f32(at + 4)?, file.f32(at + 8)?, &line)
-                })
-                .collect::<Read<_>>()?;
+        }
+        let judged = || -> Read<Kept> {
+            if let Some(why) = unusable {
+                return Err(why);
+            }
+            let chart = chart.ok_or("no chart datum")?;
+            let attribution = attribution
+                .filter(|text| !text.is_empty())
+                .ok_or("no credit, which its licence requires")?;
             Ok(Kept {
                 station: TideStation {
                     id: id.to_owned(),
@@ -373,13 +492,13 @@ pub(crate) fn stations(
                     position,
                     kind: TideKind::Height,
                     datum: Some(chart.to_owned()),
-                    attribution: file.text(station, 24)?.map(str::to_owned),
+                    attribution: Some(attribution.to_owned()),
                 },
-                mean,
+                mean: level("MSL")? - level(chart)?,
                 constituents,
             })
         };
-        found.push(kept().map_err(|why| (id.to_owned(), why)));
+        found.push(judged().map_err(|why| (id.to_owned(), why)));
     }
     Ok(found)
 }
