@@ -128,6 +128,14 @@ fn currents_of_edition_2_0_are_those_libhdf5_reads() {
     );
 }
 
+/// Criteria 1 and 3. A file may hold its values in four or eight bytes, in either byte order.
+#[test]
+fn every_number_type_reads_the_same() {
+    for name in ["wide-little.h5", "wide-big.h5", "narrow-big.h5"] {
+        currents_match(name, "s111-2.0-s100py.expected");
+    }
+}
+
 /// Criteria 2 and 3.
 #[test]
 fn noaa_water_levels_are_those_libhdf5_reads() {

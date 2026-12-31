@@ -12,4 +12,4 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-hdf5-reader.workspace = true
+hdf5-pure.workspace = true

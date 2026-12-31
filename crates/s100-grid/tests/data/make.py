@@ -44,7 +44,7 @@ def expect(path, feature):
 data, out = sys.argv[1], sys.argv[2]
 cut(f'{data}/sf.h5', f'{out}/s111-1.0-noaa.h5', 'SurfaceCurrent', slice(106, 118), slice(150, 166), [1, 4, 7])
 cut(f'{data}/wl.h5', f'{out}/s104-2.0-noaa.h5', 'WaterLevel', slice(102, 114), slice(0, 16), [1, 7, 13])
-import shutil; shutil.copy(f'{data}/v2.h5', f'{out}/s111-2.0-s100py.h5')
+import os, shutil; shutil.copy(f'{data}/v2.h5', f'{out}/s111-2.0-s100py.h5')
 for name, feature in [('s111-1.0-noaa', 'SurfaceCurrent'), ('s104-2.0-noaa', 'WaterLevel'), ('s111-2.0-s100py', 'SurfaceCurrent')]:
     expect(f'{out}/{name}.h5', feature)
 
@@ -146,3 +146,17 @@ def own_datum(value, dtype):
 variant('own-datum-text', lvl, own_datum('twelve', None))
 # Read: an instance's own datum wins.
 variant('own-datum', lvl, own_datum(3, 'u2'))
+
+# The same values as other number types: a file may hold either width and either byte order.
+def retyped(kind):
+    def change(f):
+        for name, g in f['SurfaceCurrent/SurfaceCurrent.01'].items():
+            if name.startswith('Group_'):
+                v = g['values'][()]
+                new = numpy.dtype([(field, kind) for field in v.dtype.names])
+                del g['values']
+                g.create_dataset('values', data=v.astype(new), dtype=new)
+    return change
+for name, kind in [('wide-little', '<f8'), ('wide-big', '>f8'), ('narrow-big', '>f4')]:
+    variant(name, cur, retyped(kind))
+    os.rename(f'{out}/refused-{name}.h5', f'{out}/{name}.h5')

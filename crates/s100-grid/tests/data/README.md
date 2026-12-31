@@ -1,7 +1,7 @@
 # S-104 and S-111 test files (SPEC-0260)
 
 Made by `make.py`, with what libhdf5 reads in each (`*.expected`: time, row, column, then speed and
-direction, or height). `refused-*.h5` and `not-finite.h5` are copies with one thing changed.
+direction, or height). `refused-*.h5`, `not-finite.h5`, `own-datum.h5` and `wide-*.h5`, `narrow-big.h5` are copies with one thing changed.
 
 | Files | Source | Terms |
 | --- | --- | --- |
