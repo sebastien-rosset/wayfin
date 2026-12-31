@@ -290,7 +290,7 @@ pub const DOCUMENT: DocumentType = DocumentType {
                 check: course_sentence,
                 max: 16,
             },
-            "tcp, serial, udp, listen: what of the active course to write to it (sentences, or with format actisense-binary or ydraw on tcp and serial: xte, navigation, route); none when absent.",
+            "tcp, serial, udp, listen, socketcan: what of the active course to write to it (sentences, or on socketcan, and with format actisense-binary or ydraw on tcp and serial: xte, navigation, route); none when absent.",
         ),
         field(
             "course_bearings",
@@ -304,7 +304,7 @@ pub const DOCUMENT: DocumentType = DocumentType {
                 check: relay_kind,
                 max: 16,
             },
-            "tcp, serial, udp, listen: measured values of other connections to pass on to it; none when absent.",
+            "tcp, serial, udp, listen, socketcan: measured values of other connections to pass on to it; none when absent.",
         ),
         field(
             "alert_output",
@@ -645,6 +645,8 @@ fn unwritable(
     let messages = takes_messages(format);
     // What a UDP address or a server's clients are sent is sentences only (SPEC-0157).
     match kind {
+        // Frames go on the bus of a CAN interface (SPEC-0251).
+        Some(Kind::SocketCan(_)) => None,
         Some(Kind::Tcp(_) | Kind::Serial(..)) => (format.is_some() && !messages)
             .then_some("only for a connection that carries NMEA 0183, actisense-binary or ydraw"),
         Some(Kind::Udp(_)) if !document.fields.given().contains(&"send_to") => {
@@ -653,7 +655,7 @@ fn unwritable(
         Some(Kind::Udp(_) | Kind::Listen(..)) => format
             .is_some()
             .then_some("only NMEA 0183 is sent on udp and listen connections"),
-        _ => Some("only for a tcp, serial, udp or listen connection"),
+        _ => Some("only for a tcp, serial, udp, listen or socketcan connection"),
     }
 }
 
@@ -717,11 +719,16 @@ fn alert_output(
     };
     let frames = (format == Some(GatewayFormat::YachtDevicesRaw))
         .then_some("alerts are not written to a ydraw gateway");
-    let refused = unwritable(document, kind, format).or(frames).or_else(|| {
-        (!chosen.iter().all(|named| named.protocol() == protocol)).then_some(
-            "alr and alf are NMEA 0183; alert is for actisense-binary, which takes only it",
-        )
-    });
+    let can = matches!(kind, Some(Kind::SocketCan(_)))
+        .then_some("alerts are not written to a CAN interface");
+    let refused = unwritable(document, kind, format)
+        .or(frames)
+        .or(can)
+        .or_else(|| {
+            (!chosen.iter().all(|named| named.protocol() == protocol)).then_some(
+                "alr and alf are NMEA 0183; alert is for actisense-binary, which takes only it",
+            )
+        });
     if let Some(why) = refused.filter(|_| !chosen.is_empty()) {
         problems.push(format!("alert_output: {why}"));
     }
@@ -747,11 +754,11 @@ fn course_output(
             chosen.push(sentence);
         }
     }
-    let messages = takes_messages(format);
+    let messages = takes_messages(format) || matches!(kind, Some(Kind::SocketCan(_)));
     let refused = unwritable(document, kind, format);
     let refused = refused.or_else(|| {
         (!chosen.iter().all(|sentence| sentence.carried_by(messages))).then_some(
-            "navigation and route are for actisense-binary and ydraw, which take only them and xte",
+            "navigation and route are for actisense-binary, ydraw and socketcan, which take only them and xte",
         )
     });
     if let Some(why) = refused.filter(|_| !chosen.is_empty()) {
