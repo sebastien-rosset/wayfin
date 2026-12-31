@@ -6,7 +6,7 @@ use std::time::Duration;
 use geodesy::{Angle, Position};
 
 use super::{
-    Decision, Held, Outcome, OutputGuard, OutputKind, OutputMessage, Sentence, StopReason,
+    Decision, Held, Outcome, OutputGuard, OutputKind, OutputMessage, SLOW, Sentence, StopReason,
 };
 use crate::n2k::pgn::{self, FieldValue, Value, definitions, encode};
 use crate::nmea0183::checksum;
@@ -36,11 +36,13 @@ pub enum RelayKind {
     Ais,
     /// DSC calls that a radio received (SPEC-0164).
     Dsc,
+    /// An engine's values from its own bus (SPEC-0252).
+    Engine,
 }
 
 impl RelayKind {
     /// Every kind.
-    pub const ALL: [RelayKind; 10] = [
+    pub const ALL: [RelayKind; 11] = [
         RelayKind::Position,
         RelayKind::CogSog,
         RelayKind::Heading,
@@ -51,6 +53,7 @@ impl RelayKind {
         RelayKind::Rudder,
         RelayKind::Ais,
         RelayKind::Dsc,
+        RelayKind::Engine,
     ];
 
     /// The name a connection document uses.
@@ -66,6 +69,7 @@ impl RelayKind {
             RelayKind::Rudder => "rudder",
             RelayKind::Ais => "ais",
             RelayKind::Dsc => "dsc",
+            RelayKind::Engine => "engine",
         }
     }
 
@@ -129,6 +133,44 @@ pub enum RelayValue {
     WaterTemperature(f64),
     /// Rudder angle, positive to starboard.
     Rudder(Angle),
+    /// Speed, Hz, and boost pressure, Pa, of one engine.
+    EngineRapid {
+        /// Which engine, 0 or 1.
+        instance: u8,
+        /// Hz.
+        revolutions: Option<f64>,
+        /// Pa.
+        boost: Option<f64>,
+    },
+    /// What else is known of one engine.
+    EngineDynamic(EngineValues),
+}
+
+/// The slower values of one engine, SI units; `None` is written as not available.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub struct EngineValues {
+    /// Which engine, 0 or 1.
+    pub instance: u8,
+    /// Pa.
+    pub oil_pressure: Option<f64>,
+    /// K.
+    pub oil_temperature: Option<f64>,
+    /// Coolant, K.
+    pub temperature: Option<f64>,
+    /// Alternator, V.
+    pub voltage: Option<f64>,
+    /// m^3/s.
+    pub fuel_rate: Option<f64>,
+    /// Total hours run, s.
+    pub run_time: Option<f64>,
+    /// Pa.
+    pub coolant_pressure: Option<f64>,
+    /// Pa.
+    pub fuel_pressure: Option<f64>,
+    /// Ratio.
+    pub load: Option<f64>,
+    /// Ratio.
+    pub torque: Option<f64>,
 }
 
 impl RelayValue {
@@ -143,6 +185,7 @@ impl RelayValue {
             RelayValue::Wind { .. } => RelayKind::Wind,
             RelayValue::WaterTemperature(_) => RelayKind::WaterTemperature,
             RelayValue::Rudder(_) => RelayKind::Rudder,
+            RelayValue::EngineRapid { .. } | RelayValue::EngineDynamic(_) => RelayKind::Engine,
         }
     }
 }
@@ -159,8 +202,14 @@ impl OutputGuard {
     ) -> Outcome {
         let talker = self.policy.talker;
         let kind = OutputKind::Relay(value.kind());
-        let second = matches!(value, RelayValue::Heading { magnetic: true, .. });
-        self.judge(now, kind, super::Origin::Engine, age, second, |channel| {
+        // Values of one kind that are limited apart.
+        let slot = match value {
+            RelayValue::Heading { magnetic: true, .. } => 1,
+            RelayValue::EngineRapid { instance, .. } => usize::from(instance.min(1)),
+            RelayValue::EngineDynamic(engine) => SLOW + usize::from(engine.instance.min(1)),
+            _ => 0,
+        };
+        self.judge(now, kind, super::Origin::Engine, age, slot, |channel| {
             let written = match protocol {
                 Protocol::Nmea0183 => sentence(talker, value).map(|s| Decision::Send(Sentence(s))),
                 Protocol::Nmea2000 => message(value).map(Decision::Message),
@@ -264,10 +313,21 @@ fn sentence(talker: Talker, value: RelayValue) -> Option<String> {
         ),
         RelayValue::WaterTemperature(kelvin) => ("MTW", vec![fixed(kelvin - 273.15, 1)?, w("C")]),
         RelayValue::Rudder(angle) => ("RSA", vec![fixed(angle.degrees(), 1)?, w("A"), e(), e()]),
+        // No sentence carries these here.
+        RelayValue::EngineRapid { .. } | RelayValue::EngineDynamic(_) => return None,
     };
     let body = format!("{}{formatter},{}", talker.as_str(), fields.join(","));
     let text = format!("${body}*{:02X}", checksum(&body));
     (text.len() <= MAX_OUTPUT_LEN).then_some(text)
+}
+
+/// The fields that have a value.
+fn known<const N: usize>(
+    fields: [(&'static str, Option<f64>); N],
+) -> impl Iterator<Item = (&'static str, Value<'static>)> {
+    fields
+        .into_iter()
+        .filter_map(|(id, value)| Some((id, Value::Number(value?))))
 }
 
 fn message(value: RelayValue) -> Option<OutputMessage> {
@@ -327,6 +387,38 @@ fn message(value: RelayValue) -> Option<OutputMessage> {
                 ("temperature", number(kelvin)),
             ],
         ),
+        RelayValue::EngineRapid {
+            instance,
+            revolutions,
+            boost,
+        } => {
+            let mut values = vec![("instance", code(u64::from(instance)))];
+            // The store has revolutions a second, the message radians.
+            let speed = revolutions.map(|hertz| hertz * core::f64::consts::TAU);
+            values.extend(known([("speed", speed), ("boostPressure", boost)]));
+            (127_488, values)
+        }
+        RelayValue::EngineDynamic(engine) => {
+            let mut values = vec![
+                ("instance", code(u64::from(engine.instance))),
+                // Neither field can say "not available", and all ones raises every warning.
+                ("discreteStatus1", code(0)),
+                ("discreteStatus2", code(0)),
+            ];
+            values.extend(known([
+                ("oilPressure", engine.oil_pressure),
+                ("oilTemperature", engine.oil_temperature),
+                ("temperature", engine.temperature),
+                ("alternatorPotential", engine.voltage),
+                ("fuelRate", engine.fuel_rate),
+                ("totalEngineHours", engine.run_time),
+                ("coolantPressure", engine.coolant_pressure),
+                ("fuelPressure", engine.fuel_pressure),
+                ("engineLoad", engine.load),
+                ("engineTorque", engine.torque),
+            ]));
+            (127_489, values)
+        }
         RelayValue::Rudder(position) => (
             127_245,
             vec![
