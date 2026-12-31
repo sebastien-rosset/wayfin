@@ -52,7 +52,7 @@ fn what_cannot_be_planned_is_said() {
     let dir = Dir::new();
     dir.add(&cell("C1", 10.0, 50.0, 20.0, 0, None));
     let charts = open(&dir);
-    let far = problem(at(10.5, 50.5), at(10.5, 54.0));
+    let far = problem(at(10.5, 50.5), at(10.5, 61.0));
     let answer = charts.plan_route(&far, &Stop::default()).unwrap();
     assert_eq!(answer, RouteAnswer::NoRoute(NoRoute::TooFar));
     // The goal is off the chart, which is said of the goal before anything is searched.

@@ -386,3 +386,26 @@ fn closing_takes_the_squares_about_a_place_and_no_more() {
     }
     assert_eq!(grid.room(at(1_050.0, 1_050.0)), 16);
 }
+
+/// SPEC-0233, criterion 10: the squares are no smaller than lets the grid of a wide area be made.
+#[test]
+fn the_finest_squares_of_an_area_make_a_grid() {
+    for (south, high, wide) in [(0.0, 10.0, 10.0), (45.0, 3.3, 9.0), (60.0, 0.5, 0.5)] {
+        let area = Area {
+            south,
+            north: south + high,
+            west: 175.0,
+            east: if 175.0 + wide > 180.0 {
+                wide - 185.0
+            } else {
+                175.0 + wide
+            },
+        };
+        let finest = Coarse::finest(&area);
+        assert!(Coarse::new(&area, finest).is_some(), "{area:?} {finest}");
+        assert!(
+            Coarse::new(&area, finest * 0.9).is_none(),
+            "{area:?} {finest}"
+        );
+    }
+}
