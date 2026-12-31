@@ -38,7 +38,7 @@ impl Dataset {
         };
         let source = Source::Water(WaterRun {
             product,
-            area: self.name().to_owned(),
+            area: self.area(),
             issued: millis(issued.unwrap_or_default()),
         });
         Fields {
@@ -46,6 +46,19 @@ impl Dataset {
             source,
             step: 0,
             pending: None,
+        }
+    }
+}
+
+impl Dataset {
+    /// The name of its area; its south-western point for a file that names none, so that unnamed
+    /// forecasts of different waters are not taken for one.
+    fn area(&self) -> String {
+        if self.name().is_empty() {
+            let grid = self.grid();
+            format!("unnamed at {:.3} {:.3}", grid.south, grid.west)
+        } else {
+            self.name().to_owned()
         }
     }
 }

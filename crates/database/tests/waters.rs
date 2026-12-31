@@ -5,11 +5,13 @@
 mod common;
 
 use common::directory;
-use database::forecast::Forecasts;
+use database::forecast::{Field, Forecasts};
 use engine_api::{
     Amount, CurrentDepth, ForecastError, ForecastQuality, ForecastSample, Imported, Measure,
     Position, Source, WaterProduct, WaterRun,
 };
+use envstore::grid::Grid;
+use envstore::sample::Component;
 use s100_grid::{Dataset, Values};
 
 fn file(name: &str) -> Dataset {
@@ -81,8 +83,8 @@ fn currents_are_listed_and_sampled_after_reopening() {
             match (values[(row * 16 + column) as usize], value.amount) {
                 (Some(current), Some(Amount::Current { speed, towards })) => {
                     let (east, north) = (speed * towards.sin(), speed * towards.cos());
-                    assert!((east - f64::from(current.east)).abs() < 2e-3);
-                    assert!((north - f64::from(current.north)).abs() < 2e-3);
+                    assert!((east - f64::from(current.east)).abs() < 2e-4);
+                    assert!((north - f64::from(current.north)).abs() < 2e-4);
                     some += 1;
                 }
                 // Never zero where the file has nothing.
@@ -132,7 +134,7 @@ fn water_levels_keep_their_datum_and_end_with_their_steps() {
     let Some(Amount::Number(metres)) = sample.values[0].amount else {
         panic!("a height: {sample:?}");
     };
-    assert!((metres - f64::from(height)).abs() < 1e-3);
+    assert!((metres - f64::from(height)).abs() < 1e-4);
 
     let last = data.times()[data.times().len() - 1] * 1000;
     let after = at_point(&store, &data, at / columns, at % columns, last + 1);
@@ -140,7 +142,7 @@ fn water_levels_keep_their_datum_and_end_with_their_steps() {
     assert_eq!(after.values[0].amount, None);
 }
 
-/// Criteria 5 and 6.
+/// Criterion 6.
 #[test]
 fn a_file_again_adds_nothing_and_another_product_is_its_own_dataset() {
     let directory = directory("waters-again");
@@ -162,4 +164,76 @@ fn a_step_that_is_refused_keeps_nothing_of_the_file() {
     let refused = import(&mut store, "refused-speed-high.h5");
     assert!(matches!(refused, Err(ForecastError::Refused(_))));
     assert!(store.datasets().expect("list").is_empty());
+}
+
+/// A field of 2 by 2 points of a current at one depth, at time 0.
+fn field(run: &WaterRun, west: f64) -> Field {
+    Field {
+        source: Source::Water(run.clone()),
+        component: Component::CurrentEastward,
+        valid: 0,
+        interval_start: None,
+        grid: Grid {
+            south: 10.0,
+            west,
+            latitude_step: 1.0,
+            longitude_step: 1.0,
+            rows: 2,
+            columns: 2,
+        },
+        values: vec![Some(1.0); 4],
+    }
+}
+
+/// Criteria 5 and 6.
+#[test]
+fn issue_depth_and_datum_each_make_a_dataset_and_a_tile_does_not() {
+    let directory = directory("waters-identity");
+    let mut store = Forecasts::open(&directory).expect("open");
+    let run = |product, issued| WaterRun {
+        product,
+        area: "bay".to_owned(),
+        issued,
+    };
+    let current = |depth, kind| WaterProduct::Current { depth, kind };
+    let level = |datum, epsg| WaterProduct::Level { datum, epsg };
+    let runs = [
+        run(current(4.5, CurrentDepth::BelowSurface), 0),
+        run(current(4.5, CurrentDepth::BelowSurface), 1),
+        run(current(9.0, CurrentDepth::BelowSurface), 0),
+        run(current(4.5, CurrentDepth::LayerAverage), 0),
+        run(level(12, false), 0),
+        run(level(13, false), 0),
+        run(level(12, true), 0),
+    ];
+    for of in &runs {
+        store.add([Ok(field(of, 20.0))].into_iter()).expect("add");
+    }
+    let tile = store
+        .add([Ok(field(&runs[0], 30.0))].into_iter())
+        .expect("another tile");
+    assert_eq!(tile.added, 1);
+    let listed = store.datasets().expect("list");
+    assert_eq!(
+        listed.iter().map(|d| d.source.clone()).collect::<Vec<_>>(),
+        runs.map(Source::Water)
+    );
+    assert!((listed[0].area.east - 31.0).abs() < 1e-9);
+}
+
+/// Criterion 1: a file that names no area is known by where it is.
+#[test]
+fn a_file_without_an_area_name_is_named_by_its_corner() {
+    let directory = directory("waters-unnamed");
+    let mut store = Forecasts::open(&directory).expect("open");
+    import(&mut store, "unnamed.h5").expect("import");
+    let grid = file("unnamed.h5").grid();
+    let listed = store.datasets().expect("list");
+    let Source::Water(water) = &listed[0].source else {
+        panic!("water: {listed:?}");
+    };
+    assert_eq!(
+        water.area,
+        format!("unnamed at {:.3} {:.3}", grid.south, grid.west)
+    );
 }

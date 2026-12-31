@@ -79,9 +79,9 @@ const SCALARS: [Measure; 9] = [
     Measure::PeakWavePeriod,
     Measure::WaterLevel,
 ];
-/// The codes of the current's components, after those of [`SCALARS`].
-const CURRENT_EAST: i64 = 11;
-const CURRENT_NORTH: i64 = 12;
+/// The codes of the current's components, clear of those [`SCALARS`] grows into.
+const CURRENT_EAST: i64 = 100;
+const CURRENT_NORTH: i64 = 101;
 /// What the store writes for a model's forecast, for currents and for water levels.
 const MODEL_PRODUCT: i64 = 0;
 const CURRENTS: i64 = 1;
@@ -246,14 +246,20 @@ fn source(row: &Row<'_>) -> Result<Source, Failure> {
             }));
         }
         CURRENTS => WaterProduct::Current {
-            depth: row.get(7)?,
+            depth: Some(row.get::<_, f64>(7)?)
+                .filter(|depth| depth.is_finite() && *depth >= 0.0)
+                .ok_or_else(|| damaged("depth"))?,
             kind: usize::try_from(qualifier)
                 .ok()
                 .and_then(|n| DEPTHS.get(n).copied())
                 .ok_or_else(|| damaged("depth"))?,
         },
         LEVELS => WaterProduct::Level {
-            datum: u16::try_from(qualifier / 2).map_err(|_| damaged("datum"))?,
+            // Halved only when not negative: -1 would halve to a datum.
+            datum: u64::try_from(qualifier)
+                .ok()
+                .and_then(|q| u16::try_from(q / 2).ok())
+                .ok_or_else(|| damaged("datum"))?,
             epsg: qualifier % 2 == 1,
         },
         _ => return Err(damaged("product")),
