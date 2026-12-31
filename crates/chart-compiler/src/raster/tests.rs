@@ -182,3 +182,26 @@ fn a_chart_with_nothing_covered_is_refused() {
         RasterFailure::Refused("nothing of it is covered".into())
     );
 }
+
+/// SPEC-0240, criterion 2: placing is interpolated only where that is near enough.
+#[test]
+fn positions_are_interpolated_where_straight_and_exact_where_not() {
+    let calls = std::cell::Cell::new(0);
+    let straight = |column: usize, row: usize| {
+        calls.set(calls.get() + 1);
+        (
+            2.0 * column as f64 + 3.0 * row as f64,
+            column as f64 - row as f64,
+        )
+    };
+    let found = positions(straight);
+    assert_eq!(calls.get(), 5);
+    let curved = |column: usize, row: usize| ((column * column) as f64, (row * row) as f64);
+    let exact = positions(curved);
+    for n in 0..BLOCK * BLOCK {
+        let (column, row) = (n % BLOCK, n / BLOCK);
+        let wanted = straight(column, row);
+        assert!((found[n].0 - wanted.0).abs() < 1e-9 && (found[n].1 - wanted.1).abs() < 1e-9);
+        assert_eq!(exact[n], curved(column, row));
+    }
+}
