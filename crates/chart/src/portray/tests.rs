@@ -19,6 +19,7 @@ use crate::query::Stored;
 use crate::record::Record;
 
 mod edges;
+mod symbols;
 
 fn catalogue() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -171,7 +172,8 @@ fn instructions_are_read_and_the_rest_is_counted() {
          PointInstruction:BOYCAR01;TextInstruction:abc;FontColor:CHBLK;AreaFillReference:DIAMOND1;\
          SpatialReference:Curve/1;LineInstruction:_simple_;ClearGeometry;LineInstruction:NAMED01",
     );
-    assert_eq!(read.draws.len(), 2);
+    assert_eq!(read.draws.len(), 3);
+    assert!(matches!(&read.draws[2], Draw::Symbol(_, symbol) if symbol.name == "BOYCAR01"));
     let Draw::Fill(place, colour, transparency) = &read.draws[0] else {
         panic!("{read:?}");
     };
@@ -195,7 +197,6 @@ fn instructions_are_read_and_the_rest_is_counted() {
         [
             ("AreaFillReference", 1),
             ("LineInstruction", 2),
-            ("PointInstruction", 1),
             ("TextInstruction", 1)
         ]
     );
@@ -380,4 +381,41 @@ fn the_colours_and_parameters_are_read_from_the_catalogue() {
         (safety.kind.as_str(), safety.default.as_str()),
         ("Double", "30")
     );
+}
+
+/// SPEC-0273, criteria 3 to 5: what places a symbol is read, and cleared with the geometry.
+#[test]
+fn the_place_of_a_symbol_is_read() {
+    let read = instructions::read(
+        "AugmentedPoint:GeographicCRS,7,-3;LocalOffset:1,2;Rotation:LineCRS,90;\
+         ScaleFactor:2;LinePlacement:Relative,0.25;PointInstruction:A;ClearGeometry;\
+         Rotation:PortrayalCRS,45;ScaleFactor:0;LinePlacement:Absolute,3;PointInstruction:B;\
+         AugmentedPoint:PortrayalCRS,1,1;PointInstruction:C;ClearGeometry;\
+         AugmentedRay:GeographicCRS,1,PortrayalCRS,2;PointInstruction:D;ClearGeometry;\
+         ScaleFactor:101;PointInstruction:E;PointInstruction:",
+    );
+    let symbols: Vec<_> = read
+        .draws
+        .iter()
+        .filter_map(|draw| match draw {
+            Draw::Symbol(_, symbol) => Some(symbol),
+            _ => None,
+        })
+        .collect();
+    let names: Vec<&str> = symbols.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, ["A", "B", "E"]);
+    let [a, b, e] = symbols[..] else {
+        panic!("{read:?}");
+    };
+    assert_eq!((a.at, a.offset), (Some((7.0, -3.0)), (1.0, 2.0)));
+    assert_eq!(
+        (a.rotation, a.along, a.scale, a.place),
+        (90.0, true, 2.0, 0.25)
+    );
+    assert_eq!(
+        (b.at, b.rotation, b.along, b.scale, b.place),
+        (None, 45.0, false, 1.0, 0.5)
+    );
+    assert_eq!(e.scale, 1.0);
+    assert_eq!(read.left_out["PointInstruction"], 3);
 }

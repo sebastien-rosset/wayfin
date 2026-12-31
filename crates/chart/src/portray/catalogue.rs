@@ -30,6 +30,7 @@ pub(super) struct Parameter {
 #[derive(Debug)]
 pub(super) struct Catalogue {
     pub rules: PathBuf,
+    pub symbols: PathBuf,
     pub colours: Colours,
     pub parameters: Vec<Parameter>,
 }
@@ -44,6 +45,7 @@ impl Catalogue {
         let parameters = read_text(&directory.join("portrayal_catalogue.xml"))?;
         Ok(Self {
             rules,
+            symbols: directory.join("Symbols"),
             colours: colours_of(&colours, palette)?,
             parameters: parameters_of(&parameters)?,
         })
@@ -65,7 +67,7 @@ pub(super) fn read_text(path: &Path) -> Result<String, String> {
 }
 
 /// Each element with what it holds, as the names of the open elements and then the text.
-fn walk(
+pub(super) fn walk(
     xml: &str,
     mut start: impl FnMut(&str, &BytesStart<'_>) -> Result<(), String>,
     mut text: impl FnMut(&str, &str),
@@ -79,6 +81,8 @@ fn walk(
                 start(&name, &element)?;
                 open.push(name);
             }
+            // An element with nothing in it opens nothing.
+            Event::Empty(element) => start(element.local_name().as_ref(), &element)?,
             Event::End(_) => {
                 open.pop();
             }
@@ -94,7 +98,7 @@ fn walk(
     }
 }
 
-fn attribute(element: &BytesStart<'_>, name: &str) -> Result<Option<String>, String> {
+pub(super) fn attribute(element: &BytesStart<'_>, name: &str) -> Result<Option<String>, String> {
     let found = element
         .try_get_attribute(name)
         .map_err(|why| why.to_string())?;

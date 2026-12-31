@@ -1,15 +1,17 @@
 //! Portrayal by the IHO rules, and a picture of what they say (SPEC-0270, ADR-0052).
 //!
 //! The rules are Lua, read from a catalogue directory that the caller names. They give drawing
-//! instructions for each feature; [`instructions`] reads them and the picture draws the area fills
-//! and simple lines. Everything else is counted and left out, so a picture is **not for
-//! navigation**: it shows no symbol, sounding or text.
+//! instructions for each feature; [`instructions`] reads them and the picture draws the area
+//! fills, simple lines and point symbols. Everything else is counted and left out, so a picture is
+//! **not for navigation**: it shows no text, area pattern or complex line style.
 
 mod canvas;
 mod catalogue;
 mod host;
 pub mod instructions;
 mod picture;
+mod placement;
+mod symbols;
 mod types;
 
 #[cfg(test)]
@@ -36,6 +38,7 @@ pub fn fuzz_portray(bytes: &[u8]) {
     }
     let _ = catalogue::parameters_of(&text);
     let _ = crate::pieces::decode_runs(bytes);
+    let _ = symbols::read(&text);
 }
 
 /// Draws the features of one cell, as the store gives them, with the edges they share.
@@ -53,5 +56,5 @@ pub fn draw(
     let catalogue = catalogue::Catalogue::open(&request.catalogue, request.palette)
         .map_err(ChartPictureError::Catalogue)?;
     let portrayed = host::portray(features, topology, &catalogue, request)?;
-    picture::draw(features, topology, &frame, &portrayed, &catalogue.colours)
+    picture::draw(features, topology, &frame, &portrayed, &catalogue)
 }

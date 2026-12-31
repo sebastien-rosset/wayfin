@@ -5,8 +5,6 @@
 - **Decision records:** ADR-0011, ADR-0014, ADR-0052
 - **Issues:** #1174 (part of #712)
 
-Not implemented: #1174
-
 ## User story
 
 As a developer of the chart display, I want the picture of a cell (SPEC-0270) to draw the point

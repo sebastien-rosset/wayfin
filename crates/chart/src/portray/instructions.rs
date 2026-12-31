@@ -34,6 +34,47 @@ pub struct LineStyle {
     pub colour: String,
 }
 
+/// A point symbol and how it is placed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Symbol {
+    /// Its name in the catalogue.
+    pub name: String,
+    /// The position the rules give, as longitude and latitude; none is the feature's own.
+    pub at: Option<(f64, f64)>,
+    /// How far from there, in millimetres to the right and up.
+    pub offset: (f64, f64),
+    /// Degrees clockwise: from up, or from the direction of the line when `along`.
+    pub rotation: f64,
+    /// Whether the rotation is from the direction of the line the symbol is on.
+    pub along: bool,
+    /// How many times its size.
+    pub scale: f64,
+    /// Where on a line it goes, from 0 at its start to 1 at its end.
+    pub place: f64,
+}
+
+/// What the rules have set for the symbols that follow.
+#[derive(Debug, Clone, Copy)]
+struct Transform {
+    offset: (f64, f64),
+    rotation: f64,
+    along: bool,
+    scale: f64,
+    place: f64,
+}
+
+impl Default for Transform {
+    fn default() -> Self {
+        Self {
+            offset: (0.0, 0.0),
+            rotation: 0.0,
+            along: false,
+            scale: 1.0,
+            place: 0.5,
+        }
+    }
+}
+
 /// Something to draw on the geometry of a feature.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Draw {
@@ -43,6 +84,8 @@ pub enum Draw {
     Line(Place, LineStyle),
     /// Edges that the rules name, stroked.
     Edges(Place, LineStyle, Vec<u32>),
+    /// A point symbol.
+    Symbol(Place, Symbol),
 }
 
 /// What the instructions of one feature say.
@@ -69,6 +112,9 @@ pub fn read(text: &str) -> Read {
     // rules name, or something that cannot be drawn.
     let mut named = Vec::new();
     let mut elsewhere = false;
+    // The position that symbols are drawn at, when the rules give one.
+    let mut point = None;
+    let mut transform = Transform::default();
     for instruction in text.split(';').filter(|one| !one.is_empty()) {
         let (name, rest) = instruction.split_once(':').unwrap_or((instruction, ""));
         let mut parts = rest.split(',');
@@ -121,6 +167,48 @@ pub fn read(text: &str) -> Read {
                 }
                 true
             }
+            "AugmentedPoint" => {
+                let crs = parts.next();
+                match (parts.next().and_then(number), parts.next().and_then(number)) {
+                    (Some(x), Some(y)) if crs == Some("GeographicCRS") => point = Some((x, y)),
+                    _ => elsewhere = true,
+                }
+                true
+            }
+            "LocalOffset" => {
+                let mut part = || parts.next().and_then(number).unwrap_or(0.0);
+                transform.offset = (part(), part());
+                true
+            }
+            "Rotation" => {
+                transform.along = parts.next() == Some("LineCRS");
+                transform.rotation = parts.next().and_then(number).unwrap_or(0.0);
+                true
+            }
+            "ScaleFactor" => {
+                let scale = number(rest).filter(|&scale| scale > 0.0 && scale <= 100.0);
+                transform.scale = scale.unwrap_or(1.0);
+                true
+            }
+            "LinePlacement" => {
+                let relative = parts.next() == Some("Relative");
+                let place = parts.next().and_then(number).filter(|_| relative);
+                transform.place = place.unwrap_or(0.5).clamp(0.0, 1.0);
+                true
+            }
+            "PointInstruction" if !elsewhere && !rest.is_empty() => {
+                let symbol = Symbol {
+                    name: rest.to_owned(),
+                    at: point,
+                    offset: transform.offset,
+                    rotation: transform.rotation,
+                    along: transform.along,
+                    scale: transform.scale,
+                    place: transform.place,
+                };
+                read.draws.push(Draw::Symbol(place, symbol));
+                true
+            }
             "AugmentedRay" | "AugmentedPath" | "ArcByRadius" => {
                 elsewhere = true;
                 true
@@ -128,6 +216,7 @@ pub fn read(text: &str) -> Read {
             "ClearGeometry" => {
                 named.clear();
                 elsewhere = false;
+                point = None;
                 true
             }
             "PointInstruction" | "TextInstruction" | "AreaFillReference" | "PixmapFill"

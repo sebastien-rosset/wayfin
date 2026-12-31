@@ -51,7 +51,9 @@ fn a_noaa_harbour_cell_is_drawn() {
 
     assert!(picture.features_drawn > 100, "{}", picture.features_drawn);
     assert!(picture.rules_failed < 20, "{}", picture.rules_failed);
-    assert!(picture.left_out.contains_key("PointInstruction"));
+    // SPEC-0273, criterion 3: every symbol asked for is in the catalogue.
+    assert!(!picture.left_out.contains_key("PointInstruction"));
+    assert!(picture.left_out.contains_key("TextInstruction"));
     assert!(!picture.left_out.contains_key("AreaBoundary"));
     // Depth areas share edges.
     let mut uses = std::collections::HashMap::<u32, usize>::new();

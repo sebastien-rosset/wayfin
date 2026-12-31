@@ -1,11 +1,17 @@
 //! The picture: Web Mercator, north up, drawn on the CPU (ADR-0052).
 
 use std::collections::BTreeMap;
+use std::path::Path;
+
+use geodesy::Position;
 
 use super::Colours;
 use super::canvas::{At, Canvas};
+use super::catalogue::{Catalogue, read_text};
 use super::host::Portrayed;
-use super::instructions::{self, Draw, LineStyle, Place};
+use super::instructions::{self, Draw, LineStyle, Place, Symbol};
+use super::placement::{self, Anchor};
+use super::symbols::{self, Part};
 use crate::pieces::{EdgeRef, Point, Shape, Topology};
 use crate::query::Stored;
 use engine_api::{Area, ChartPicture, ChartPictureError, MAX_PICTURE_PIXELS, MIN_PICTURE_PIXELS};
@@ -154,6 +160,104 @@ fn edges<'a>(
     drawn
 }
 
+/// The symbols read so far; none is one that the catalogue does not have or cannot be read.
+struct Symbols<'a> {
+    directory: &'a Path,
+    read: BTreeMap<String, Option<Vec<Part>>>,
+}
+
+impl Symbols<'_> {
+    fn get(&mut self, name: &str) -> Option<&Vec<Part>> {
+        let directory = self.directory;
+        self.read
+            .entry(name.to_owned())
+            .or_insert_with(|| {
+                // A name, and not a path to somewhere else.
+                let named = name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+                let text = named.then(|| read_text(&directory.join(format!("{name}.svg"))));
+                text.and_then(|text| symbols::read(&text.ok()?).ok())
+            })
+            .as_ref()
+    }
+}
+
+/// Where on a feature its symbol goes.
+fn anchors(frame: &Frame, feature: &Stored<'_>, symbol: &Symbol) -> Vec<Anchor> {
+    let upright = |at| Anchor { at, heading: 0.0 };
+    if let Some((longitude, latitude)) = symbol.at {
+        let at = Position::from_degrees(latitude, longitude);
+        return at
+            .map(|at| upright(frame.pixel(Point::new(at))))
+            .into_iter()
+            .collect();
+    }
+    let mut anchors = Vec::new();
+    let mut line = Vec::new();
+    let mut area: Option<(f64, At)> = None;
+    for piece in feature.pieces {
+        match &piece.shape {
+            Shape::Point(at) => anchors.push(upright(frame.pixel(*at))),
+            Shape::Soundings(all) => {
+                anchors.extend(all.iter().map(|(at, _)| upright(frame.pixel(*at))));
+            }
+            // The pieces of one line follow one another.
+            Shape::Line(run) => line.extend(frame.line(run)),
+            // The largest piece stands for the area.
+            Shape::Area(rings) => {
+                let Some(size) = piece.shape.bounds() else {
+                    continue;
+                };
+                let size = f64::from(size.east - size.west) * f64::from(size.north - size.south);
+                if area.is_none_or(|(largest, _)| size > largest) {
+                    let rings: Vec<_> = rings.iter().map(|ring| frame.line(ring)).collect();
+                    area = placement::inside(&rings).map(|at| (size, at)).or(area);
+                }
+            }
+        }
+    }
+    anchors.extend(placement::along(&line, symbol.place));
+    anchors.extend(area.map(|(_, at)| upright(at)));
+    anchors
+}
+
+/// Draws a symbol wherever the feature has a place for it.
+fn stamp(
+    picture: &mut Canvas,
+    frame: &Frame,
+    feature: &Stored<'_>,
+    symbol: &Symbol,
+    parts: &[Part],
+    colours: &Colours,
+) -> bool {
+    let mut drawn = false;
+    for anchor in anchors(frame, feature, symbol) {
+        let to = placement::placed(symbol, anchor, PIXELS_A_MILLIMETRE);
+        for part in parts {
+            let runs: Vec<Vec<At>> = part
+                .runs
+                .iter()
+                .map(|run| run.iter().map(|&at| to(at)).collect())
+                .collect();
+            if let Some((token, cover)) = &part.fill
+                && let Some(&colour) = colours.0.get(token)
+            {
+                picture.fill_soft(&runs, colour, *cover);
+                drawn = true;
+            }
+            if let Some((token, width)) = &part.stroke
+                && let Some(&colour) = colours.0.get(token)
+            {
+                let width = width * symbol.scale * PIXELS_A_MILLIMETRE;
+                for run in &runs {
+                    picture.stroke(run, width, None, colour);
+                }
+                drawn = true;
+            }
+        }
+    }
+    drawn
+}
+
 /// Draws one instruction on one feature. Says whether there was anything to draw it on.
 fn draw_one(
     picture: &mut Canvas,
@@ -178,6 +282,8 @@ fn draw_one(
                 return edges(picture, frame, uses, style, topology, colours);
             }
         }
+        // Drawn by `stamp`, which needs the symbol.
+        Draw::Symbol(..) => return false,
         Draw::Fill(..) => {}
     }
     let mut drawn = false;
@@ -201,7 +307,10 @@ fn draw_one(
 
 fn place(draw: &Draw) -> Place {
     match draw {
-        Draw::Fill(place, ..) | Draw::Line(place, _) | Draw::Edges(place, ..) => *place,
+        Draw::Fill(place, ..)
+        | Draw::Line(place, _)
+        | Draw::Edges(place, ..)
+        | Draw::Symbol(place, _) => *place,
     }
 }
 
@@ -210,8 +319,13 @@ pub(super) fn draw(
     topology: &Topology,
     frame: &Frame,
     portrayed: &Portrayed,
-    colours: &Colours,
+    catalogue: &Catalogue,
 ) -> Result<ChartPicture, ChartPictureError> {
+    let colours = &catalogue.colours;
+    let mut symbols = Symbols {
+        directory: &catalogue.symbols,
+        read: BTreeMap::new(),
+    };
     let no_data = colours.0.get(NO_DATA).ok_or_else(|| {
         ChartPictureError::Catalogue("the palette has no colour for no data".to_owned())
     })?;
@@ -229,17 +343,32 @@ pub(super) fn draw(
         }
         draws.extend(read.draws.into_iter().map(|draw| (at, draw)));
     }
-    // By plane, then by priority; a line lies over a fill of the same priority.
+    // By plane, then by priority; at the same priority a line lies over a fill, and a symbol
+    // over both.
     draws.sort_by_key(|(_, draw)| {
         let place = place(draw);
-        (place.plane, place.priority, !matches!(draw, Draw::Fill(..)))
+        let kind = match draw {
+            Draw::Fill(..) => 0,
+            Draw::Line(..) | Draw::Edges(..) => 1,
+            Draw::Symbol(..) => 2,
+        };
+        (place.plane, place.priority, kind)
     });
     let mut drawn = vec![false; features.len()];
     for (at, draw) in &draws {
         let Some(feature) = features.get(*at) else {
             continue;
         };
-        if draw_one(&mut picture, frame, feature, draw, topology, colours) {
+        let done = if let Draw::Symbol(_, symbol) = draw {
+            let Some(parts) = symbols.get(&symbol.name) else {
+                *left_out.entry("PointInstruction".to_owned()).or_default() += 1;
+                continue;
+            };
+            stamp(&mut picture, frame, feature, symbol, parts, colours)
+        } else {
+            draw_one(&mut picture, frame, feature, draw, topology, colours)
+        };
+        if done {
             drawn[*at] = true;
         } else if matches!(draw, Draw::Line(..))
             && !topology.features.contains_key(&feature.place)
@@ -264,3 +393,6 @@ pub(super) fn draw(
         left_out,
     })
 }
+
+#[cfg(test)]
+mod tests;
