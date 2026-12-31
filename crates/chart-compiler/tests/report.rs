@@ -94,3 +94,69 @@ fn the_compiler_reports_each_cell_and_that_it_finished() {
         [Line::NotASet(_)]
     ));
 }
+
+/// A ZIP file of a folder, its files stored.
+fn zip(folder: &Path, to: &Path) {
+    fn gather(folder: &Path, under: &str, files: &mut Vec<(String, Vec<u8>)>) {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let entry = entry.unwrap();
+            let name = format!("{under}{}", entry.file_name().to_str().unwrap());
+            if entry.path().is_dir() {
+                gather(&entry.path(), &format!("{name}/"), files);
+            } else {
+                files.push((name, std::fs::read(entry.path()).unwrap()));
+            }
+        }
+    }
+    let mut files = Vec::new();
+    gather(folder, "", &mut files);
+    let (mut content, mut directory) = (Vec::new(), Vec::new());
+    for (name, bytes) in &files {
+        let mut crc = flate2::Crc::new();
+        crc.update(bytes);
+        // Flags, method, time and date; checksum and the two sizes; the lengths of the names.
+        let mut common = vec![0; 8];
+        for long in [crc.sum(), bytes.len() as u32, bytes.len() as u32] {
+            common.extend(long.to_le_bytes());
+        }
+        common.extend((name.len() as u16).to_le_bytes());
+        common.extend([0, 0]);
+        directory.extend(b"PK\x01\x02\x14\0\x14\0");
+        directory.extend(&common);
+        directory.extend([0; 10]);
+        directory.extend((content.len() as u32).to_le_bytes());
+        directory.extend(name.as_bytes());
+        content.extend(b"PK\x03\x04\x14\0");
+        content.extend(&common);
+        content.extend(name.as_bytes());
+        content.extend(bytes);
+    }
+    let count = (files.len() as u16).to_le_bytes();
+    let (size, offset) = (directory.len() as u32, content.len() as u32);
+    content.extend(directory);
+    content.extend(b"PK\x05\x06\0\0\0\0");
+    content.extend(count);
+    content.extend(count);
+    content.extend(size.to_le_bytes());
+    content.extend(offset.to_le_bytes());
+    content.extend([0, 0]);
+    std::fs::write(to, content).unwrap();
+}
+
+// SPEC-0269, criterion 1
+#[test]
+fn a_zip_of_a_set_compiles_as_the_folder_does() {
+    let dir = Dir(std::env::temp_dir().join(format!("zipped-set-{}", std::process::id())));
+    let noaa = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../third-party-data/noaa/enc-wa");
+    let (set, data, file) = (dir.0.join("set"), dir.0.join("data"), dir.0.join("set.zip"));
+    copy(&noaa.join("US2PACWY"), &set);
+    zip(&set, &file);
+    let lines = report(&file, &data);
+    assert_eq!(lines.last(), Some(&Line::Done));
+    assert_eq!(lines, report(&set, &dir.0.join("folder-data")));
+    let left = std::fs::read_dir(&data).unwrap().filter(|entry| {
+        let name = entry.as_ref().unwrap().file_name();
+        name.to_string_lossy().starts_with("unpacking")
+    });
+    assert_eq!(left.count(), 0);
+}

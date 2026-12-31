@@ -279,11 +279,18 @@ fn listed(zip: &[u8], most: Limits) -> Result<Vec<(String, Vec<u8>)>, Refused> {
 // SPEC-0269, criterion 2
 #[test]
 fn every_file_of_a_set_is_read() {
-    let zip = many(&[("ENC_ROOT/CATALOG.031", b"one"), ("ENC_ROOT/A/", b""), ("ENC_ROOT/A/b", b"two")]);
+    let zip = many(&[
+        ("ENC_ROOT/CATALOG.031", b"one"),
+        ("ENC_ROOT/A/", b""),
+        ("ENC_ROOT/A/b", b"two"),
+    ]);
     let got = listed(&zip, LIMITS).expect("read");
     assert_eq!(
         got,
-        [("ENC_ROOT/CATALOG.031".to_owned(), b"one".to_vec()), ("ENC_ROOT/A/b".to_owned(), b"two".to_vec())]
+        [
+            ("ENC_ROOT/CATALOG.031".to_owned(), b"one".to_vec()),
+            ("ENC_ROOT/A/b".to_owned(), b"two".to_vec())
+        ]
     );
 }
 

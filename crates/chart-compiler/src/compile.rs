@@ -4,6 +4,7 @@ mod protected;
 #[cfg(test)]
 mod tests;
 
+use crate::s100::archive::{LIMITS, Refused, each_file};
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::Read as _;
@@ -122,6 +123,8 @@ impl Report {
 /// Why nothing, or not all, of a set was compiled.
 #[derive(Debug)]
 pub enum CompileError {
+    /// The ZIP file of a set cannot be unpacked (SPEC-0269).
+    Archive(s100::archive::Refused),
     /// The folder has no catalogue that can be read.
     NoCatalogue,
     /// The catalogue is refused.
@@ -956,6 +959,14 @@ pub fn compile_each(
     data: &Path,
     then: &mut dyn FnMut(Entry),
 ) -> Result<(), CompileError> {
+    // A set as its publisher gives it, in one file (SPEC-0269).
+    let unpacked;
+    let folder = if folder.is_file() {
+        unpacked = Unpacked::of(folder, data)?;
+        unpacked.0.as_path()
+    } else {
+        folder
+    };
     let roots = roots_of(folder);
     if roots.is_empty() {
         return Err(CompileError::NoCatalogue);
@@ -970,6 +981,34 @@ pub fn compile_each(
         set.compile(&mut charts, data, then)?;
     }
     Ok(())
+}
+
+/// A set unpacked beside the store, and removed when the compiler is done with it.
+struct Unpacked(PathBuf);
+
+impl Unpacked {
+    fn of(archive: &Path, data: &Path) -> Result<Self, CompileError> {
+        let unreadable = |_| CompileError::Archive(Refused::NotKept);
+        let mut file = std::fs::File::open(archive).map_err(unreadable)?;
+        let folder = Self(data.join(format!("unpacking-{}", std::process::id())));
+        std::fs::create_dir_all(&folder.0).map_err(unreadable)?;
+        each_file(&mut file, LIMITS, &mut |name, bytes| {
+            let path = folder.0.join(name);
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            std::fs::write(path, bytes)
+        })
+        .map_err(CompileError::Archive)?;
+        Ok(folder)
+    }
+}
+
+impl Drop for Unpacked {
+    fn drop(&mut self) {
+        // What cannot be removed stays, and is written over another time.
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 /// One exchange set as its catalogue lists it.
