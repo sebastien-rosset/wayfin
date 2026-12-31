@@ -14,7 +14,7 @@ fn station(text: &str) -> Station {
     let mut lines = text.lines().map(|line| line.split(' ').collect::<Vec<_>>());
     let number = |word: &str| word.parse::<f64>().expect("a number");
     let mean = lines.next().expect("the mean");
-    let mut harmonics = Harmonics::new(number(mean[1]));
+    let mut harmonics = Harmonics::new(number(mean[1])).expect("a mean");
     let (mut speeds, mut predicted) = (Vec::new(), Vec::new());
     for words in lines {
         if words[0] == "at" {
@@ -66,7 +66,12 @@ fn each_constituent_has_noaas_speed() {
         }
     }
     // The stations between them use nearly all.
-    assert!(seen.len() >= 34, "{}", seen.len());
+    assert!(seen.len() >= 35, "{}", seen.len());
+    // The two no station here has.
+    for (name, noaa) in [("MM", 0.544_374_7), ("MSF", 1.015_895_8)] {
+        let ours = speed(name).expect("known");
+        assert!((ours - noaa).abs() < 1e-5, "{name}: {ours} not {noaa}");
+    }
     for name in "M2 S2 N2 K1 M4 O1 M6 MK3 S4 MN4 NU2 S6 MU2 2N2 OO1 LAM2 S1 M1 J1 MM SSA SA MSF \
                  MF RHO Q1 T2 R2 2Q1 P1 2SM2 M3 L2 2MK3 K2 M8 MS4"
         .split_whitespace()
@@ -94,15 +99,25 @@ fn streams_agree_with_noaas_predictions() {
 // SPEC-0255, criterion 4
 #[test]
 fn what_is_not_known_is_refused() {
-    let mut harmonics = Harmonics::new(1.5);
+    for mean in [f64::NAN, f64::INFINITY, 101.0] {
+        assert_eq!(Harmonics::new(mean), None, "{mean}");
+    }
+    let mut harmonics = Harmonics::new(1.5).expect("a mean");
     for (name, amplitude, phase) in [
         ("M7", 1.0, 0.0),
         ("", 1.0, 0.0),
         ("M2", f64::NAN, 0.0),
+        ("M2", f64::MAX, 0.0),
         ("M2", 1.0, f64::INFINITY),
     ] {
         assert!(!harmonics.add(name, amplitude, phase), "{name}");
     }
     assert!((harmonics.at(0) - 1.5).abs() < 1e-12);
     assert_eq!(speed("M7"), None);
+    // A constituent once, and any finite phase and any time give a height.
+    assert!(harmonics.add("M2", 1.0, 1e307));
+    assert!(!harmonics.add("M2", 1.0, 0.0));
+    for time in [i64::MIN, 0, i64::MAX] {
+        assert!(harmonics.at(time).is_finite(), "{time}");
+    }
 }

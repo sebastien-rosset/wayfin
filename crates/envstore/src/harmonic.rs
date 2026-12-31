@@ -1,6 +1,6 @@
 //! Tide heights and streams from harmonic constants (SPEC-0255): the constituents, astronomical
 //! arguments and nodal corrections of Schureman, *Manual of harmonic analysis and prediction of
-//! tides* (1958).
+//! tides* (1958), with the mean longitudes of Meeus, *Astronomical algorithms*.
 
 /// Angles that move with the sun and the moon, in turns of the argument of a constituent: the hour
 /// angle of the mean sun, the mean longitudes of the moon, the sun, the lunar perigee and the solar
@@ -105,7 +105,7 @@ struct Sky {
 impl Sky {
     #[allow(clippy::cast_precision_loss)]
     fn at(time: i64) -> Self {
-        let centuries = (time - EPOCH_MS) as f64 / DAY_MS as f64 / CENTURY_DAYS;
+        let centuries = time.saturating_sub(EPOCH_MS) as f64 / DAY_MS as f64 / CENTURY_DAYS;
         let of = |[start, rate]: [f64; 2]| (start + rate * centuries).rem_euclid(360.0);
         // The mean sun is opposite at midnight.
         let hour_angle = time.rem_euclid(DAY_MS) as f64 / DAY_MS as f64 * 360.0 + 180.0;
@@ -174,7 +174,7 @@ fn corrections(sky: &Sky) -> [(f64, f64); 10] {
     let m1 = (
         o1.0 * (2.31 + 1.435 * (2.0 * p).cos()).sqrt(),
         // The argument counts the perigee, so only what Q differs from it is left.
-        q - p - xi - nu,
+        q - p + xi - nu,
     );
     [m2, o1, k1, k2, j1, oo1, mm, mf, l2, m1].map(|(factor, angle)| {
         // Each angle is small, or a whole turn from being so.
@@ -183,6 +183,9 @@ fn corrections(sky: &Sky) -> [(f64, f64); 10] {
         (factor, angle.to_degrees())
     })
 }
+
+/// The furthest a mean or an amplitude is from nothing, m or m/s: no tide comes near it.
+const MOST: f64 = 100.0;
 
 /// The mean level or flow of a station and its constituents.
 #[derive(Debug, Clone, PartialEq)]
@@ -193,21 +196,28 @@ pub struct Harmonics {
 }
 
 impl Harmonics {
-    /// A station with this mean level or flow and no constituents yet.
+    /// A station with this mean level or flow and no constituents yet; `None` for a mean that
+    /// is not a level or a flow.
     #[must_use]
-    pub fn new(mean: f64) -> Self {
-        Self {
+    pub fn new(mean: f64) -> Option<Self> {
+        (mean.abs() <= MOST).then(|| Self {
             mean,
             terms: Vec::new(),
-        }
+        })
     }
 
     /// Adds a constituent by NOAA's name, with its Greenwich phase in radians; `false`, and
-    /// nothing added, for a name that is not known or a number that is not finite.
+    /// nothing added, for a name that is not known or is there already, or a number that is not
+    /// one of a tide.
     pub fn add(&mut self, name: &str, amplitude: f64, phase: f64) -> bool {
         let found = CONSTITUENTS.iter().position(|known| known.name == name);
         match found {
-            Some(at) if amplitude.is_finite() && phase.is_finite() => {
+            Some(at)
+                if amplitude.abs() <= MOST
+                    && phase.is_finite()
+                    && self.terms.iter().all(|term| term.0 != at) =>
+            {
+                let phase = phase.rem_euclid(std::f64::consts::TAU);
                 self.terms.push((at, amplitude, phase.to_degrees()));
                 true
             }

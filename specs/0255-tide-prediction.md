@@ -19,7 +19,8 @@ any instant, as a continuous function of time (ADR-0007). Where station data com
 
 The constituents are NOAA's 37, by NOAA's names, with the astronomical arguments and nodal
 corrections of Schureman, *Manual of harmonic analysis and prediction of tides* (1958), evaluated at
-the instant asked for. A constituent of another name is refused.
+the instant asked for. (NOAA holds the nodal corrections for a year, which is most of the difference
+from its predictions.) A constituent of another name is refused.
 
 ## Acceptance criteria
 
@@ -28,13 +29,14 @@ the instant asked for. A constituent of another name is refused.
    own predictions within 3 cm, in years across the 18.6-year nodal cycle.
 3. **Given** the constants of a current station, **then** the speed along the flood axis agrees with
    NOAA's prediction within 0.05 m/s.
-4. **Given** a constituent that is not known, or an amplitude or phase that is not a finite number,
-   **then** it is refused and the rest is as before.
+4. **Given** a constituent that is not known or is there already, a mean or an amplitude that is not
+   a number within 100 m or 100 m/s of nothing, or a phase that is not finite, **then** it is refused
+   and the rest is as before. Any time gives a finite value.
 
 ## Tests
 
 NOAA's constants and predictions for five stations, in `crates/envstore/tests/data/tides`, three days in
-each of 2016, 2025, 2026 and 2034. The furthest off are 2.7 cm and 0.012 m/s.
+each of 2016, 2025, 2026 and 2034. The furthest off are 2.5 cm and 0.012 m/s.
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
