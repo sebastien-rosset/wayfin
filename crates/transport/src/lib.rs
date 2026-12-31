@@ -5,6 +5,7 @@
 //! states as events on a channel the caller owns.
 
 pub mod bluetooth;
+pub mod clock;
 pub mod connection;
 pub mod file;
 pub mod serial;
@@ -12,6 +13,7 @@ pub mod socketcan;
 pub mod tcp;
 pub mod udp;
 
+pub use clock::{RunClock, Time};
 pub use connection::{
     BaudMode, Config, ConnectionId, Endpoint, Event, Handle, Kind, Reason, SendError, State, Stats,
     send_to_all, spawn,

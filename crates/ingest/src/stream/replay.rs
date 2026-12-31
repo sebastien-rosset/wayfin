@@ -1,17 +1,27 @@
 //! Plain-text logs and a scheduler that releases their lines at a speed ratio (SPEC-0020 criteria 24 to 30).
 
+use std::collections::VecDeque;
 use std::time::Duration;
 
 use crate::n2k::candump::{self, CandumpLine, parse_candump};
+use crate::n2k::fast::Limits;
 use crate::n2k::gateway::{
     ActisenseFrame, IkonvertLine, parse_actisense_ascii, parse_actisense_binary, parse_ikonvert,
     parse_yacht_devices_raw,
 };
+use crate::n2k::pgn::is_fast;
+use crate::n2k::stream::{GatewayFormat, GatewayReader};
+use crate::n2k::typed::{TimeSource, Typed, typed};
+use crate::nmea0183::checksum;
 use crate::nmea0183::tag::{self, TagTime};
 use crate::stream::frame::{Framing, LineFramer};
 
 /// The gap between lines that carry no time (SPEC-0020, Decision 8).
 pub const DEFAULT_GAP: Duration = Duration::from_millis(100);
+
+/// The most lines held for the next time a sentence says. After that the time is taken to be gone,
+/// and lines are a gap apart again (SPEC-0238).
+const MOST_HELD: usize = 1000;
 
 /// The longest step of a gateway's clock that is a pause; a longer one is a change of the clock
 /// (SPEC-0067).
@@ -311,17 +321,210 @@ impl Speed {
 /// than the line before is held there and counted.
 pub fn read_log(data: &[u8], default_gap: Duration) -> (Vec<Record>, LogStats) {
     let mut records: Vec<Record> = Vec::new();
-    let mut timeline = Timeline::new(default_gap);
+    let mut pacer = Pacer::new(default_gap);
+    let mut take = |pacer: &mut Pacer| {
+        for (at, bytes) in pacer.take() {
+            records.push(Record { at, bytes });
+        }
+    };
     for line in data.split(|b| matches!(b, b'\r' | b'\n')) {
         if line.is_empty() {
             continue;
         }
-        records.push(Record {
-            at: timeline.place(line),
-            bytes: line.to_vec(),
-        });
+        pacer.push(line.to_vec());
+        take(&mut pacer);
     }
-    (records, timeline.stats())
+    pacer.finish();
+    take(&mut pacer);
+    (records, pacer.stats())
+}
+
+/// Places the lines of a log, also one whose lines carry no time but whose RMC, ZDA or other
+/// sentences say one (SPEC-0238, criterion 11): the lines between two such times are spread evenly
+/// between them, and so are held until the second is read. Every other log is placed as
+/// [`Timeline`] places it, each line at once.
+#[derive(Debug)]
+pub struct Pacer {
+    timeline: Timeline,
+    /// The last time a sentence said, and where its line was placed.
+    said: Option<(Duration, Duration)>,
+    /// Lines after it, waiting for the next.
+    held: Vec<Vec<u8>>,
+    ready: VecDeque<(Duration, Vec<u8>)>,
+    /// Puts the NMEA 2000 messages together that say a time in several frames.
+    nmea2000: GatewayReader,
+    /// A line had a time of its own: the times in sentences are not looked at.
+    lines_are_timed: bool,
+}
+
+impl Pacer {
+    /// Lines that nothing places are `default_gap` apart.
+    pub fn new(default_gap: Duration) -> Self {
+        Self {
+            timeline: Timeline::new(default_gap),
+            said: None,
+            held: Vec::new(),
+            ready: VecDeque::new(),
+            nmea2000: GatewayReader::new(GatewayFormat::Candump, Limits::default(), is_fast),
+            lines_are_timed: false,
+        }
+    }
+
+    /// Takes the next line (non-empty, without its end).
+    pub fn push(&mut self, line: Vec<u8>) {
+        self.lines_are_timed |= line_time(&line).is_some();
+        if self.lines_are_timed {
+            self.push_now(line);
+            return;
+        }
+        let said = sentence_time(&line).or_else(|| self.message_time(&line));
+        match (said, self.said) {
+            (Some(time), Some((last, from))) => {
+                let step = (time + DAY - last).as_millis() % DAY.as_millis();
+                let step = Duration::from_millis(u64::try_from(step).unwrap_or(u64::MAX));
+                if step.is_zero() {
+                    self.hold(line);
+                } else if step <= MAX_STEP {
+                    let parts = u32::try_from(self.held.len() + 1).unwrap_or(u32::MAX);
+                    for (part, held) in (1..).zip(std::mem::take(&mut self.held)) {
+                        let at = from.saturating_add(step.saturating_mul(part) / parts);
+                        self.ready.push_back((at, held));
+                    }
+                    self.put(from.saturating_add(step), line);
+                    self.said = Some((time, from.saturating_add(step)));
+                } else {
+                    self.release();
+                    let at = self.next_at();
+                    self.put(at, line);
+                    self.said = Some((time, at));
+                }
+            }
+            (Some(time), None) => {
+                let at = self.next_at();
+                self.put(at, line);
+                self.said = Some((time, at));
+            }
+            (None, Some(_)) => self.hold(line),
+            (None, None) => {
+                let at = self.next_at();
+                self.put(at, line);
+            }
+        }
+    }
+
+    /// The time of day that an NMEA 2000 message completed by this line says: PGN 126992 or
+    /// 129029, from a `candump`, iKonvert or Actisense ASCII line.
+    fn message_time(&mut self, line: &[u8]) -> Option<Duration> {
+        let text = std::str::from_utf8(line).ok()?;
+        let message = match parse_ikonvert(text) {
+            Ok(IkonvertLine::Message(message)) => message,
+            _ => match parse_actisense_ascii(text) {
+                Ok(message) => message,
+                // A recording is read at no particular time, so no message is too old to finish.
+                Err(_) => self.nmea2000.line(Duration::ZERO, line)?,
+            },
+        };
+        if !matches!(message.pgn, 126_992 | 129_029) {
+            return None;
+        }
+        let utc = match typed(message.pgn, &message.data)? {
+            Typed::SystemTime(time) if time.source != Some(TimeSource::LocalCrystalClock) => {
+                time.utc
+            }
+            Typed::GnssPosition(position) => position.utc,
+            _ => return None,
+        };
+        let seconds = Duration::try_from_secs_f64(utc.seconds?).ok()?;
+        Some(Duration::from_millis(
+            u64::try_from(seconds.as_millis()).ok()?,
+        ))
+    }
+
+    /// Takes a line that nothing after it may move: what was held comes first, a gap apart.
+    pub fn push_now(&mut self, line: Vec<u8>) {
+        self.lines_are_timed |= line_time(&line).is_some();
+        self.release();
+        self.said = None;
+        let at = self.timeline.place(&line);
+        self.ready.push_back((at, line));
+    }
+
+    /// No more lines come: what is held is placed.
+    pub fn finish(&mut self) {
+        self.release();
+        self.said = None;
+    }
+
+    /// The lines placed since the last call, each with its offset, in the order they came. All at
+    /// once, so that a caller never loops until the pacer says there is nothing left.
+    pub fn take(&mut self) -> VecDeque<(Duration, Vec<u8>)> {
+        std::mem::take(&mut self.ready)
+    }
+
+    /// What has been found so far.
+    pub fn stats(&self) -> LogStats {
+        self.timeline.stats()
+    }
+
+    fn next_at(&self) -> Duration {
+        let gap = self.timeline.default_gap;
+        self.timeline
+            .previous
+            .map_or(Duration::ZERO, |previous| previous.saturating_add(gap))
+    }
+
+    fn put(&mut self, at: Duration, line: Vec<u8>) {
+        self.timeline.previous = Some(at);
+        self.ready.push_back((at, line));
+    }
+
+    fn hold(&mut self, line: Vec<u8>) {
+        self.held.push(line);
+        if self.held.len() > MOST_HELD {
+            self.release();
+            self.said = None;
+        }
+    }
+
+    fn release(&mut self) {
+        for line in std::mem::take(&mut self.held) {
+            let at = self.next_at();
+            self.put(at, line);
+        }
+    }
+}
+
+/// The time of day that an RMC or ZDA sentence with a good checksum says.
+fn sentence_time(line: &[u8]) -> Option<Duration> {
+    let text = std::str::from_utf8(line).ok()?.trim_ascii_end();
+    let (body, sum) = text.strip_prefix('$')?.split_once('*')?;
+    if u8::from_str_radix(sum, 16).ok()? != checksum(body) {
+        return None;
+    }
+    let mut fields = body.split(',');
+    let kind = fields.next()?;
+    if !(kind.len() == 5 && (kind.ends_with("RMC") || kind.ends_with("ZDA"))) {
+        return None;
+    }
+    let time = fields.next()?;
+    let (whole, part) = time.split_once('.').unwrap_or((time, ""));
+    if whole.len() != 6
+        || !whole
+            .bytes()
+            .chain(part.bytes())
+            .all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    let two = |at: usize| whole.get(at..at + 2)?.parse::<u64>().ok();
+    let (hours, minutes, seconds) = (two(0)?, two(2)?, two(4)?);
+    if hours > 23 || minutes > 59 || seconds > 59 {
+        return None;
+    }
+    let millis: u64 = format!("{part:0<3}").get(..3)?.parse().ok()?;
+    Some(Duration::from_millis(
+        (hours * 3600 + minutes * 60 + seconds) * 1000 + millis,
+    ))
 }
 
 /// The time of a line: of its tag block, or of the gateway that wrote it.

@@ -180,7 +180,7 @@ impl Read for Chunky {
 }
 
 fn unpaced<R: Read>(input: R) -> LogReader<R> {
-    LogReader::new(input, Timeline::new(DEFAULT_GAP), Speed::Unpaced)
+    LogReader::new(input, DEFAULT_GAP, Speed::Unpaced)
 }
 
 /// Reads `reader` to its end, and fails the test instead of hanging when it does not end. Gives what it
@@ -365,7 +365,7 @@ fn a_line_is_placed_from_its_first_1024_bytes_however_it_is_read() {
         });
         let (out, reader) = read_all_in_time(reader);
         assert_eq!(out.len(), data.len(), "{chunk}");
-        assert_eq!(reader.timeline.stats().timed, 1, "{chunk}");
+        assert_eq!(reader.pacer.stats().timed, 1, "{chunk}");
     }
 }
 
@@ -541,4 +541,27 @@ fn a_binary_log_survives_an_interrupted_read() {
         read(std::io::ErrorKind::BrokenPipe),
         Err(std::io::ErrorKind::BrokenPipe)
     );
+}
+
+// SPEC-0238, criteria 6 and 7.
+#[test]
+fn the_wait_for_a_line_follows_the_speed_of_the_clock() {
+    let ms = Duration::from_millis;
+    assert_eq!(wait_for(ms(40), 1.0, false), ms(40));
+    assert_eq!(wait_for(ms(40), 4.0, false), ms(10));
+    assert_eq!(wait_for(ms(40), 0.5, false), ms(80));
+    assert_eq!(wait_for(ms(5000), 1.0, false), READ_TIMEOUT);
+    assert_eq!(wait_for(ms(40), 4.0, true), READ_TIMEOUT);
+}
+
+// SPEC-0238, criterion 7.
+#[test]
+fn a_reader_stands_only_on_a_paused_clock() {
+    let mut reader = unpaced(&b""[..]);
+    assert!(!reader.stands());
+    let clock = std::sync::Arc::new(crate::clock::RunClock::new());
+    reader.time = Time::Run(clock.clone());
+    assert!(!reader.stands());
+    clock.set_paused(true);
+    assert!(reader.stands());
 }
