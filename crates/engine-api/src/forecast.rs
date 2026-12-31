@@ -315,7 +315,8 @@ pub trait ForecastChange {
     fn import(&mut self, grib: &[u8]) -> Result<Imported, ForecastError>;
 
     /// Downloads a forecast and imports it, one answer at a time. `progress` is told how many
-    /// answers are done of how many, and stops the download by returning `false`.
+    /// answers are done of how many, and stops the download by returning `false`. It is also told
+    /// with the count unchanged between the requests of an answer (SPEC-0254).
     ///
     /// # Errors
     ///

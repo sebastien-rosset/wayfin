@@ -14,6 +14,7 @@ use ingest::grib::{self, Quantity, Statistic};
 mod dwd;
 pub(crate) mod ecmwf;
 mod hrrr;
+mod line;
 mod meteofrance;
 mod nomads;
 mod saildocs;

@@ -216,8 +216,8 @@ fn a_failed_answer_ends_its_model_there() {
         .iter()
         .filter(|path| path.contains("filter_gfs_0p25") && path.contains("t12z"))
         .collect();
-    // Hour 6, hour 0 and hour 3, and hour 6 is not imported.
-    assert_eq!(wind.len(), 3);
+    // Hour 6, hour 0 and hour 3 three times (SPEC-0254), and hour 6 is not imported.
+    assert_eq!(wind.len(), 5);
 }
 
 /// SPEC-0221, criterion 4: cut off, not GRIB2, of another hour and too large.
@@ -401,7 +401,9 @@ fn a_failed_last_hour_keeps_nothing_of_its_model() {
         .expect("download");
     assert!(done.products[0].hours.is_empty());
     assert_eq!(done.products[1].hours, [0, 3, 6]);
-    assert_eq!(told.first(), Some(&(3, 6)));
+    // Told before each time the request is made again (SPEC-0254), then that the model is done with.
+    told.dedup();
+    assert_eq!(told[..2], [(0, 6), (3, 6)]);
     assert_eq!(told.last(), Some(&(6, 6)));
     assert_eq!(forecasts.datasets().expect("list").len(), 1);
 }

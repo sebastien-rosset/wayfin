@@ -26,8 +26,22 @@ pub(crate) enum Failed {
     CutOff(String),
     /// Nothing was answered.
     Unreached(String),
+    /// The whole time for a request ran out.
+    Slow(String),
     /// The answer cannot be used.
     Unusable(String),
+    /// The caller stopped before it was asked.
+    Stopped,
+}
+
+impl Failed {
+    /// Whether asking again may give another answer (SPEC-0254).
+    pub(crate) fn may_pass(&self) -> bool {
+        matches!(
+            self,
+            Self::Status(429 | 500 | 502 | 503 | 504) | Self::CutOff(_) | Self::Unreached(_)
+        )
+    }
 }
 
 impl std::fmt::Display for Failed {
@@ -36,7 +50,8 @@ impl std::fmt::Display for Failed {
             Self::Status(status) => write!(f, "the server answered with status {status}"),
             Self::TooLarge => write!(f, "the answer is too large"),
             Self::CutOff(why) => write!(f, "the answer was cut off: {why}"),
-            Self::Unreached(why) | Self::Unusable(why) => why.fmt(f),
+            Self::Unreached(why) | Self::Slow(why) | Self::Unusable(why) => why.fmt(f),
+            Self::Stopped => write!(f, "stopped"),
         }
     }
 }
@@ -105,10 +120,7 @@ fn read(
     request: ureq::RequestBuilder<ureq::typestate::WithoutBody>,
     most: u64,
 ) -> Result<Vec<u8>, Failed> {
-    let mut response = request.call().map_err(|error| match error {
-        ureq::Error::StatusCode(status) => Failed::Status(status),
-        error => Failed::Unreached(error.to_string()),
-    })?;
+    let mut response = request.call().map_err(unanswered)?;
     response
         .body_mut()
         .with_config()
@@ -116,8 +128,18 @@ fn read(
         .read_to_vec()
         .map_err(|error| match error {
             ureq::Error::BodyExceedsLimit(_) => Failed::TooLarge,
+            error @ ureq::Error::Timeout(ureq::Timeout::Global) => Failed::Slow(error.to_string()),
             error => Failed::CutOff(error.to_string()),
         })
+}
+
+/// Why a request had no answer to read.
+fn unanswered(error: ureq::Error) -> Failed {
+    match error {
+        ureq::Error::StatusCode(status) => Failed::Status(status),
+        error @ ureq::Error::Timeout(ureq::Timeout::Global) => Failed::Slow(error.to_string()),
+        error => Failed::Unreached(error.to_string()),
+    }
 }
 
 /// The bytes at an address, at most `most` of them.
@@ -166,4 +188,18 @@ pub(crate) fn serve(
         let _ = stream.write_all(&body);
     });
     (format!("http://{address}"), was_asked)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Failed, unanswered};
+
+    // SPEC-0254, criterion 3
+    #[test]
+    fn a_request_that_ran_out_its_time_is_not_tried_again() {
+        let slow = unanswered(ureq::Error::Timeout(ureq::Timeout::Global));
+        assert!(matches!(slow, Failed::Slow(_)) && !slow.may_pass());
+        let unreached = unanswered(ureq::Error::Timeout(ureq::Timeout::Connect));
+        assert!(matches!(unreached, Failed::Unreached(_)) && unreached.may_pass());
+    }
 }

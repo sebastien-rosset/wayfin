@@ -174,9 +174,13 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
             )
         }
         Request::Download(request) => {
+            // The caller is also told within an answer, with the count unchanged.
+            let mut said = None;
             let done = forecasts
                 .download(request, &mut |done, total| {
-                    say(&format!("{done} of {total}"));
+                    if said.replace(done) != Some(done) {
+                        say(&format!("{done} of {total}"));
+                    }
                     true
                 })
                 .map_err(failed)?;

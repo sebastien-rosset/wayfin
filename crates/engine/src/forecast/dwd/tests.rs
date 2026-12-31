@@ -7,6 +7,7 @@ use engine_api::{
 };
 
 use crate::forecast::dwd::Positions;
+use crate::forecast::line::Line;
 use crate::forecast::nomads::Source;
 use crate::forecast::testing::{Answer, Asked, Directory, paths, serve};
 
@@ -109,12 +110,18 @@ fn large(_: &str) -> Answer {
 #[test]
 fn the_positions_are_fetched_again_only_for_another_run() {
     let (source, asked) = serve(large);
-    let agent = ureq::Agent::new_with_defaults();
+    let mut go_on = |_, _| true;
+    let mut line = Line::new(
+        ureq::Agent::new_with_defaults(),
+        std::time::Duration::ZERO,
+        1,
+        &mut go_on,
+    );
     let run = utc_millis("2026-12-31T00:00:00Z").expect("a time");
     let mut positions = Positions::default();
     let mut answer = |run| {
         let (grib, received) = positions
-            .answer(&agent, &source.dwd, run, 0)
+            .answer(&mut line, &source.dwd, run, 0)
             .expect("an answer");
         (grib.len(), received >> 21)
     };
