@@ -412,7 +412,7 @@ fn at_end(
 }
 
 /// The box of the start and the goal, widened; none when they do not fit in [`SPAN`].
-fn area(start: Position, goal: Position, times: f64) -> Option<Area> {
+pub(crate) fn area(start: Position, goal: Position, times: f64) -> Option<Area> {
     let (one, other) = (start.latitude_degrees(), goal.latitude_degrees());
     let east = goal.longitude_degrees() - start.longitude_degrees();
     let east = east - 360.0 * (east / 360.0).round();
