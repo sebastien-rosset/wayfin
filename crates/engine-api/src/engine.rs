@@ -164,4 +164,9 @@ pub enum Event {
         /// The name of the connection.
         connection: String,
     },
+    /// A crew member's watch has begun to report (SPEC-0232); said once for each.
+    WatchReporting {
+        /// The watch's own number.
+        watch: u8,
+    },
 }

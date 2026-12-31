@@ -52,7 +52,8 @@ the core crates (ADR-0014).
 
 ## Acceptance criteria
 
-Not implemented: #915
+Not implemented: #915, criteria 1 and 10
+Not implemented: #914, criteria 8
 
 1. **Given** the app is started and the boat is in range, **then** a record arrives at least every
    second, with no button pressed after the start and no activity saved.
@@ -87,6 +88,7 @@ On a fēnix 8, with a Mac as the boat's computer, ashore. What needs the boat or
 | Writes a second without a response, three watches | not measured |
 | Confirmations reach the watch as notifications | yes, 71 in one run (2026-12-30) |
 | Range, computer below deck, wrist at the helm and at the bow | on land only: went silent about 15 m from the Mac with a wall between, resumed on return (2026-12-30) |
+| The app and the Mac, out of range and back | 90 records waited, all confirmed on return; 1298 records in 11 minutes, none missing from the file (2026-12-30) |
 | Battery used in one hour of sending | not measured |
 
 ## Budgets
@@ -96,7 +98,7 @@ None in `goals/budgets.toml` applies.
 ## Out of scope
 
 - Range, battery and three watches aboard: #1032.
-- Linux and Windows computers: #1021.
+- Windows computers, and trying a Linux computer with a watch: #1021.
 - Raw 100 Hz samples while sailing. They stay in the activity file, if the crew saves one.
 - Showing crew activity, or a result in `engine-api`: as in SPEC-0212, these follow from what the
   sessions show.
