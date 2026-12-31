@@ -1,0 +1,382 @@
+//! The queue of download jobs (SPEC-0263): what is due is run, what falls short is run later, and
+//! one process runs the jobs of a data directory.
+
+use std::fs::{File, TryLockError};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
+use std::time::Duration;
+
+use database::jobs::{self as store, Jobs, Stored};
+use engine_api::{
+    Area, Download, ForecastChange, ForecastError, ForecastModel, Job, JobChange, JobError, JobId,
+    JobRead, JobRequest, JobState, NewJob, SHORTEST_REPEAT_MS,
+};
+use serde_json::{Value, json};
+
+use crate::inputs::computer_clock;
+
+#[cfg(test)]
+mod tests;
+
+/// The jobs run at once. Requests to one server still take turns (SPEC-0262).
+const AT_ONCE: usize = 3;
+
+/// How long a job waits after each run in a row that fell short, in minutes; the last goes on.
+const LATER: [i64; 4] = [1, 5, 15, 60];
+
+/// How often a runner looks for a job that became due.
+const LOOK: Duration = Duration::from_secs(1);
+
+/// How a run of a job ended.
+#[derive(Debug, Clone)]
+enum Outcome {
+    /// Everything came.
+    Complete,
+    /// It was told to stop.
+    Stopped,
+    /// Not everything came; it may another time.
+    Short(String),
+    /// It cannot be run as asked.
+    Refused(String),
+}
+
+/// Runs a request, telling how far it is and hearing whether to go on.
+type Run<'a> = dyn Fn(&JobRequest, &mut dyn FnMut(usize, usize) -> bool) -> Outcome + Sync + 'a;
+
+/// The jobs of a data directory.
+#[derive(Debug)]
+pub(crate) struct Queue {
+    data: PathBuf,
+    store: Jobs,
+}
+
+impl Queue {
+    pub(crate) fn open(data: &Path) -> Result<Self, JobError> {
+        Ok(Self {
+            data: data.to_owned(),
+            store: Jobs::open(data).map_err(failed)?,
+        })
+    }
+
+    /// The lock of the directory's one runner; `None` when another has it.
+    fn alone(&self) -> Result<Option<File>, JobError> {
+        let unusable = |error: std::io::Error| JobError::Failed(error.to_string());
+        let lock = File::options()
+            .append(true)
+            .create(true)
+            .open(self.data.join("jobs.lock"))
+            .map_err(unusable)?;
+        match lock.try_lock() {
+            Ok(()) => Ok(Some(lock)),
+            Err(TryLockError::WouldBlock) => Ok(None),
+            Err(TryLockError::Error(error)) => Err(unusable(error)),
+        }
+    }
+
+    /// [`JobChange::run_due`], with the time and what runs a request given.
+    fn run_with(
+        &mut self,
+        now: &(dyn Fn() -> i64 + Sync),
+        run: &Run<'_>,
+        go_on: &(dyn Fn() -> bool + Sync),
+    ) -> Result<Option<usize>, JobError> {
+        let Some(_alone) = self.alone()? else {
+            return Ok(None);
+        };
+        // Nobody else runs them, so a job marked as running was left by a process that ended.
+        self.store.recover().map_err(failed)?;
+        let data = self.data.clone();
+        let (ended, has_ended) = mpsc::channel();
+        std::thread::scope(|threads| {
+            let (mut running, mut started) = (0, 0);
+            let mut result = Ok(());
+            loop {
+                while result.is_ok() && running < AT_ONCE && go_on() {
+                    match self.store.claim(now()) {
+                        Ok(Some(job)) => {
+                            let (data, ended) = (&data, ended.clone());
+                            threads.spawn(move || {
+                                let done = run_one(data, job, now, run, go_on);
+                                let _ = ended.send(done);
+                            });
+                            running += 1;
+                            started += 1;
+                        }
+                        Ok(None) => break,
+                        Err(error) => result = Err(failed(error)),
+                    }
+                }
+                if running == 0 {
+                    break;
+                }
+                // One that ends frees a place; meanwhile another job may have become due.
+                if let Ok(done) = has_ended.recv_timeout(LOOK) {
+                    running -= 1;
+                    result = result.and(done);
+                }
+            }
+            result.map(|()| Some(started))
+        })
+    }
+
+    fn change(&mut self, id: JobId, what: impl FnOnce(&mut Stored)) -> Result<(), JobError> {
+        self.store
+            .update(id.0, what)
+            .map_err(failed)?
+            .map(|_| ())
+            .ok_or(JobError::NotFound(id))
+    }
+}
+
+/// Runs a claimed job and writes how it ended, unless the job was taken from this run meanwhile.
+fn run_one(
+    data: &Path,
+    job: Stored,
+    now: &(dyn Fn() -> i64 + Sync),
+    run: &Run<'_>,
+    go_on: &(dyn Fn() -> bool + Sync),
+) -> Result<(), JobError> {
+    let mut queue = Queue::open(data)?;
+    let (id, turn) = (job.id, job.turn);
+    let mine = move |job: &Stored| job.state == store::RUNNING && job.turn == turn;
+    let outcome = match read_request(&job.request) {
+        Some(request) => run(&request, &mut |done, total| {
+            let kept = queue.store.update(id, |job| {
+                if mine(job) {
+                    job.done = i64::try_from(done).unwrap_or(i64::MAX);
+                    job.total = i64::try_from(total).unwrap_or(i64::MAX);
+                }
+            });
+            // A store that is busy just now does not end the download.
+            let still = !matches!(&kept, Ok(found) if !found.as_ref().is_some_and(mine));
+            still && go_on()
+        }),
+        None => Outcome::Refused("what it asks cannot be read".to_owned()),
+    };
+    queue
+        .store
+        .update(id, |job| {
+            if mine(job) {
+                end(job, outcome, now());
+            }
+        })
+        .map_err(failed)?;
+    Ok(())
+}
+
+/// What a job is after a run.
+fn end(job: &mut Stored, outcome: Outcome, now: i64) {
+    match outcome {
+        Outcome::Complete => {
+            job.attempts = 0;
+            job.problem = None;
+            job.not_before = job.every.map(|every| now.saturating_add(every));
+            job.state = if job.every.is_some() {
+                store::WAITING
+            } else {
+                store::DONE
+            };
+        }
+        Outcome::Stopped => job.state = store::WAITING,
+        Outcome::Short(why) => {
+            let at = usize::try_from(job.attempts).unwrap_or(usize::MAX);
+            let minutes = LATER[at.min(LATER.len() - 1)];
+            job.attempts = job.attempts.saturating_add(1);
+            job.problem = Some(why);
+            job.not_before = Some(now.saturating_add(minutes * 60_000));
+            job.state = store::WAITING;
+        }
+        Outcome::Refused(why) => {
+            job.problem = Some(why);
+            job.state = store::FAILED;
+        }
+    }
+}
+
+impl JobRead for Queue {
+    fn jobs(&self) -> Result<Vec<Job>, JobError> {
+        self.store
+            .all()
+            .map_err(failed)?
+            .into_iter()
+            .map(job)
+            .collect()
+    }
+}
+
+impl JobChange for Queue {
+    fn add(&mut self, new: &NewJob) -> Result<JobId, JobError> {
+        if new.every.is_some_and(|every| every < SHORTEST_REPEAT_MS) {
+            return Err(JobError::BadRequest(
+                "it repeats more often than every 15 minutes".to_owned(),
+            ));
+        }
+        self.store
+            .add(
+                &written(&new.request),
+                i64::from(new.priority),
+                new.not_before,
+                new.every,
+            )
+            .map(JobId)
+            .map_err(failed)
+    }
+
+    fn pause(&mut self, id: JobId) -> Result<(), JobError> {
+        self.change(id, |job| job.state = store::PAUSED)
+    }
+
+    fn resume(&mut self, id: JobId) -> Result<(), JobError> {
+        self.change(id, |job| {
+            job.not_before = None;
+            job.attempts = 0;
+            // One that runs goes on.
+            if job.state != store::RUNNING {
+                job.state = store::WAITING;
+            }
+        })
+    }
+
+    fn cancel(&mut self, id: JobId) -> Result<(), JobError> {
+        if self.store.remove(id.0).map_err(failed)? {
+            Ok(())
+        } else {
+            Err(JobError::NotFound(id))
+        }
+    }
+
+    fn run_due(&mut self, go_on: &(dyn Fn() -> bool + Sync)) -> Result<Option<usize>, JobError> {
+        let data = self.data.clone();
+        let download =
+            move |request: &JobRequest, progress: &mut dyn FnMut(usize, usize) -> bool| {
+                downloaded(&data, request, progress)
+            };
+        self.run_with(&computer_clock, &download, go_on)
+    }
+}
+
+/// Runs a request against its server.
+fn downloaded(
+    data: &Path,
+    request: &JobRequest,
+    progress: &mut dyn FnMut(usize, usize) -> bool,
+) -> Outcome {
+    let JobRequest::Forecast(wanted) = request;
+    let done = crate::forecast::Forecasts::open(data)
+        .and_then(|mut forecasts| forecasts.download(wanted, progress));
+    match done {
+        Ok(done) if done.stopped => Outcome::Stopped,
+        Ok(done) => done
+            .products
+            .iter()
+            .find_map(|product| product.failed.as_ref())
+            .map_or(Outcome::Complete, |(hour, why)| {
+                Outcome::Short(format!("hour {hour}: {why}"))
+            }),
+        Err(ForecastError::BadRequest(why)) => Outcome::Refused(why),
+        Err(error) => Outcome::Short(error.to_string()),
+    }
+}
+
+/// Runs the due jobs of a directory until `stop` is set, for a running engine. A directory with no
+/// jobs is not given a store.
+pub(crate) fn run_while(data: &Path, stop: &Arc<AtomicBool>) {
+    let go_on = || !stop.load(Ordering::Acquire);
+    while go_on() {
+        if data.join(store::FILE).exists() {
+            // A client that reads the jobs is told what is wrong with their store.
+            let _ = Queue::open(data).and_then(|mut queue| queue.run_due(&go_on));
+        }
+        wait(LOOK);
+    }
+}
+
+#[allow(clippy::disallowed_methods)]
+fn wait(length: Duration) {
+    std::thread::sleep(length);
+}
+
+fn failed(error: database::jobs::Unusable) -> JobError {
+    use database::jobs::Unusable;
+    match error {
+        Unusable::Unreadable(why) => JobError::Unreadable(why),
+        Unusable::Busy(why) | Unusable::Failed(why) => JobError::Failed(why),
+    }
+}
+
+/// A stored job as a client reads it.
+fn job(stored: Stored) -> Result<Job, JobError> {
+    let damaged = || JobError::Unreadable(format!("job {} is damaged", stored.id));
+    Ok(Job {
+        id: JobId(stored.id),
+        request: read_request(&stored.request).ok_or_else(damaged)?,
+        priority: i32::try_from(stored.priority).map_err(|_| damaged())?,
+        state: match stored.state {
+            store::WAITING => JobState::Waiting,
+            store::RUNNING => JobState::Running,
+            store::PAUSED => JobState::Paused,
+            store::DONE => JobState::Done,
+            store::FAILED => JobState::Failed,
+            _ => return Err(damaged()),
+        },
+        not_before: stored.not_before,
+        every: stored.every,
+        done: usize::try_from(stored.done).map_err(|_| damaged())?,
+        total: usize::try_from(stored.total).map_err(|_| damaged())?,
+        problem: stored.problem,
+    })
+}
+
+const MODELS: [(ForecastModel, &str); 6] = [
+    (ForecastModel::Gfs, "gfs"),
+    (ForecastModel::Ifs, "ifs"),
+    (ForecastModel::Aifs, "aifs"),
+    (ForecastModel::Arome, "arome"),
+    (ForecastModel::Hrrr, "hrrr"),
+    (ForecastModel::IconEu, "icon-eu"),
+];
+
+/// A request as the store keeps it.
+fn written(request: &JobRequest) -> String {
+    let JobRequest::Forecast(wanted) = request;
+    let model = MODELS
+        .iter()
+        .find(|(model, _)| *model == wanted.model)
+        .map_or("", |(_, name)| name);
+    let area = wanted.area;
+    json!({
+        "kind": "forecast",
+        "model": model,
+        "area": [area.south, area.west, area.north, area.east],
+        "wind": wanted.wind,
+        "waves": wanted.waves,
+        "hours": wanted.hours,
+        "step": wanted.step,
+    })
+    .to_string()
+}
+
+fn read_request(text: &str) -> Option<JobRequest> {
+    let value: Value = serde_json::from_str(text).ok()?;
+    if value.get("kind")?.as_str()? != "forecast" {
+        return None;
+    }
+    let name = value.get("model")?.as_str()?;
+    let (model, _) = MODELS.iter().find(|(_, known)| *known == name)?;
+    let edge = |at: usize| value.get("area")?.get(at)?.as_f64();
+    let number = |key: &str| u32::try_from(value.get(key)?.as_u64()?).ok();
+    Some(JobRequest::Forecast(Download {
+        model: *model,
+        area: Area {
+            south: edge(0)?,
+            west: edge(1)?,
+            north: edge(2)?,
+            east: edge(3)?,
+        },
+        wind: value.get("wind")?.as_bool()?,
+        waves: value.get("waves")?.as_bool()?,
+        hours: number("hours")?,
+        step: number("step")?,
+    }))
+}

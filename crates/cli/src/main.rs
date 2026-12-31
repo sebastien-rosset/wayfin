@@ -4,6 +4,7 @@
 mod chart;
 mod describe;
 mod forecast;
+mod job;
 mod library;
 mod report;
 mod tide;
@@ -48,6 +49,8 @@ commands: waypoints | routes | tracks | import FILE | delete ID
           tide download SOUTH WEST NORTH EAST [--source noaa|openwaters]  (stations there)
           tide import FILE [SOUTH WEST NORTH EAST]  (an Open Waters database file)
           tide stations [SOUTH WEST NORTH EAST] | tide at ID [TIME] [--hours N] [--step MINUTES]
+          jobs | job add [--every HOURS] [--priority N] forecast ... (as forecast download)
+          job pause ID | job resume ID | job cancel ID | job run  (run the due jobs, then end)
           replay FILE [--speed N]  (a recorded log beside the boat; nothing is saved, and only
           watches are sent to, marked as replayed, when the boat sends to them)
           describe [KIND [NAME]] | describe find WORD
@@ -87,6 +90,7 @@ fn main() -> ExitCode {
                 Command::Magnetic(request) => variation::run_model(&data, request),
                 Command::Forecast(request) => forecast::run(&data, request),
                 Command::Tide(request) => tide::run(&data, request),
+                Command::Job(request) => job::run(&data, request),
                 command => library::run(&data, command),
             };
             return match done {

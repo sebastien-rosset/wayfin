@@ -61,6 +61,18 @@ pub fn request(arguments: &[OsString]) -> Option<Request> {
     }
 }
 
+/// A model as the commands name it.
+pub fn model_word(model: ForecastModel) -> &'static str {
+    match model {
+        ForecastModel::Gfs => "gfs",
+        ForecastModel::Ifs => "ifs",
+        ForecastModel::Aifs => "aifs",
+        ForecastModel::Arome => "arome",
+        ForecastModel::Hrrr => "hrrr",
+        ForecastModel::IconEu => "icon-eu",
+    }
+}
+
 /// What to download, with the defaults of SPEC-0221, or to ask for by email, with those of
 /// SPEC-0253 and the grid spacing.
 fn wanted(arguments: &[OsString], email: bool) -> Option<(Download, f64)> {
