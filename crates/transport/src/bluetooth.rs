@@ -1,5 +1,5 @@
 //! This computer as a Bluetooth Low Energy peripheral (ADR-0047): one service, a characteristic
-//! that others write to and one that they are notified on. What the bytes mean is the caller's.
+//! that others write to and others that they are notified on. What the bytes mean is the caller's.
 //!
 //! macOS and Linux (BlueZ); Windows is not done (#1021). The computer's Bluetooth belongs to the process: after a
 //! [`Peripheral`] has been dropped, another cannot be offered until the program starts again.
@@ -20,8 +20,8 @@ pub struct Offer {
     pub service: u128,
     /// The characteristic that is written to, without a response.
     pub written: u128,
-    /// The characteristic that subscribers are notified on.
-    pub notified: u128,
+    /// The characteristics that subscribers are notified on.
+    pub notified: &'static [u128],
 }
 
 /// What is heard.
@@ -37,7 +37,7 @@ pub enum Heard {
 #[derive(Debug)]
 pub struct Peripheral {
     heard: Receiver<Heard>,
-    notify: SyncSender<Vec<u8>>,
+    notify: SyncSender<(u128, Vec<u8>)>,
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     _stop: radio::Stop,
 }
@@ -49,9 +49,10 @@ impl Peripheral {
         &self.heard
     }
 
-    /// Notifies the subscribers. A value is lost when the radio is far behind.
-    pub fn notify(&self, value: Vec<u8>) {
-        let _ = self.notify.try_send(value);
+    /// Notifies the subscribers of one of the offered characteristics. A value is lost when the
+    /// radio is far behind.
+    pub fn notify(&self, characteristic: u128, value: Vec<u8>) {
+        let _ = self.notify.try_send((characteristic, value));
     }
 }
 

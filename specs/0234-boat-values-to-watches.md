@@ -52,6 +52,7 @@ A message is at most 20 bytes, and its first byte says what it is. Numbers are l
 | 19 | time to go to it | 1 s |
 | 20 | distance to the end of the course | 1 m |
 | 21 | time to the end of the course | 1 s |
+| 22 | whether there is an active course: 1 or 0 | 1 |
 
 Each value goes once a second, so that all of them take at most six messages. A value is sent only
 while it is fresh and of good quality, and never one that a plugin, an AI feature or a replay said, as
@@ -61,16 +62,14 @@ arrival estimate (SPEC-0173).
 
 ## Acceptance criteria
 
-Not implemented: #1050
-
 1. **Given** no `watch.send`, **then** the characteristic is offered and nothing is notified on it.
 2. **Given** `send = true` and fresh values, **then** each is sent once a second under its number, in
    its step, rounded to the nearest.
 3. **Given** a value that is stale, suspect, void, missing, or from a plugin, an AI feature or a
-   replay, **then** it is not sent.
+   replay, **then** it is not sent; **given** a log being replayed, **then** nothing is.
 4. **Given** a value outside what 24 bits hold, **then** it is not sent.
 5. **Given** an active course, **then** its values and the next point's name are sent; **given** none,
-   **then** neither is.
+   **then** neither is, and number 22 says which.
 6. **Given** any values, **then** no message is longer than 20 bytes, and a name is cut between
    characters.
 7. **Given** `send` without `receive`, or `receive` without `send`, **then** each works alone.
