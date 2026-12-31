@@ -47,6 +47,8 @@ States and its territories.
    (SPEC-0254), and requests are 0.1 s apart.
 7. The parser of NOAA's answers never panics, has a fuzz target, and refuses a station id that is not
    letters, digits and `_`, or a place that is not on the earth.
+8. **Given** the tool, **then** `tide download`, `tide stations` and `tide at` do the above, and it
+   says what it cannot do.
 
 ## Tests
 
@@ -59,6 +61,7 @@ NOAA's answers for two stations, in `crates/engine/src/tides/testdata`, served b
 | 3, 5 | `engine::tides::tests::what_cannot_be_asked_is_refused` | integration |
 | 6 | `engine::tides::tests::a_download_can_be_stopped` | integration |
 | 7 | `engine::tides::noaa::tests::what_is_not_an_answer_is_refused`, fuzz `noaa_tides` | unit, fuzz |
+| 8 | `cli/tests/tide.rs::the_tool_reads_the_stations_and_says_what_it_cannot` | integration |
 
 ## Out of scope
 

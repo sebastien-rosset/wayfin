@@ -1,0 +1,154 @@
+//! The commands on the tide stations of a data directory (SPEC-0256).
+
+use std::ffi::OsString;
+use std::io::{self, Write};
+use std::path::Path;
+
+use engine_api::{
+    Area, TideChange, TideError, TideKind, TideRead, TideStation, utc_millis, utc_text,
+};
+
+use crate::say;
+
+const HOUR: i64 = 3_600_000;
+
+/// What is asked.
+pub enum Request {
+    Download(Area),
+    Stations(Area),
+    /// A station, from a time or now, for some hours, every so many minutes.
+    At(String, Option<i64>, i64, i64),
+}
+
+const EVERYWHERE: Area = Area {
+    south: -90.0,
+    north: 90.0,
+    west: -180.0,
+    east: 180.0,
+};
+
+/// `tide download SOUTH WEST NORTH EAST`, `tide stations [SOUTH WEST NORTH EAST]` or
+/// `tide at ID [TIME] [--hours N] [--step MINUTES]`.
+pub fn request(arguments: &[OsString]) -> Option<Request> {
+    let words: Vec<&str> = arguments
+        .iter()
+        .map(|a| a.to_str())
+        .collect::<Option<_>>()?;
+    match words.split_first()? {
+        (&"download", rest) => area(rest).map(Request::Download),
+        (&"stations", []) => Some(Request::Stations(EVERYWHERE)),
+        (&"stations", rest) => area(rest).map(Request::Stations),
+        (&"at", rest) => at(rest),
+        _ => None,
+    }
+}
+
+fn area(words: &[&str]) -> Option<Area> {
+    let [south, west, north, east] = words else {
+        return None;
+    };
+    let degrees = |word: &str| word.parse().ok();
+    Some(Area {
+        south: degrees(south)?,
+        north: degrees(north)?,
+        west: degrees(west)?,
+        east: degrees(east)?,
+    })
+}
+
+fn at(words: &[&str]) -> Option<Request> {
+    let mut words = words.iter();
+    let id = (*words.next()?).to_owned();
+    let (mut time, mut hours, mut step) = (None, 24, 60);
+    while let Some(&word) = words.next() {
+        match word {
+            "--hours" => hours = words.next()?.parse().ok().filter(|hours| *hours >= 0)?,
+            "--step" => step = words.next()?.parse().ok().filter(|step| *step > 0)?,
+            _ if time.is_none() => time = Some(utc_millis(word)?),
+            _ => return None,
+        }
+    }
+    Some(Request::At(id, time, hours, step))
+}
+
+/// The times from `from` for `hours` hours, every `step` minutes; one more than the engine takes
+/// at most, so that it refuses a longer list.
+fn times(from: i64, hours: i64, step: i64) -> Vec<i64> {
+    let count = hours.saturating_mul(60) / step;
+    (0..=count.min(100_000))
+        .map(|n| from.saturating_add(n.saturating_mul(step).saturating_mul(HOUR / 60)))
+        .collect()
+}
+
+pub fn run(data: &Path, request: &Request) -> Result<(), String> {
+    let mut tides = engine::tides(data).map_err(|error| error.to_string())?;
+    let failed = |error: TideError| error.to_string();
+    let mut out = io::stdout().lock();
+    let written = match request {
+        Request::Download(area) => {
+            let mut said = None;
+            let done = tides
+                .download(*area, &mut |done, total| {
+                    if said.replace(done) != Some(done) {
+                        say(&format!("{done} of {total}"));
+                    }
+                    true
+                })
+                .map_err(failed)?;
+            let written = writeln!(out, "{} stations kept", done.stations).and_then(|()| {
+                done.failed
+                    .iter()
+                    .try_for_each(|(id, why)| writeln!(out, "{id}: {why}"))
+            });
+            if !done.failed.is_empty() {
+                return Err("not every station was fetched".to_owned());
+            }
+            written
+        }
+        Request::Stations(area) => tides
+            .stations(*area)
+            .map_err(failed)?
+            .iter()
+            .try_for_each(|station| write_station(&mut out, station)),
+        Request::At(id, from, hours, step) => {
+            let from = match from {
+                Some(from) => *from,
+                None => crate::forecast::now()?,
+            };
+            let asked = times(from, *hours, *step);
+            let found = tides.predict(id, &asked).map_err(failed)?;
+            write_station(&mut out, &found.station).and_then(|()| {
+                asked
+                    .iter()
+                    .zip(&found.values)
+                    .try_for_each(|(time, value)| {
+                        let (value, unit) = match found.station.kind {
+                            TideKind::Height => (*value, "m"),
+                            TideKind::Stream { .. } if *value < 0.0 => (-value, "m/s ebb"),
+                            TideKind::Stream { .. } => (*value, "m/s flood"),
+                        };
+                        writeln!(out, "  {} {value:.2} {unit}", utc_text(*time))
+                    })
+            })
+        }
+    };
+    written.map_err(|error| format!("cannot write: {error}"))
+}
+
+fn write_station(out: &mut impl Write, station: &TideStation) -> io::Result<()> {
+    let kind = match station.kind {
+        TideKind::Height => "height above MLLW".to_owned(),
+        TideKind::Stream { flood, depth } => {
+            let depth = depth.map_or_else(String::new, |depth| format!(" at {depth:.0} m deep"));
+            format!("stream, flood {:.0} deg{depth}", flood.to_degrees())
+        }
+    };
+    writeln!(
+        out,
+        "{} {:.4} {:.4} {kind}: {}",
+        station.id,
+        station.position.latitude_degrees(),
+        station.position.longitude_degrees(),
+        station.name
+    )
+}
