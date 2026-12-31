@@ -1,6 +1,7 @@
 //! The chart store (SPEC-0187): the cells that `chart-compiler` writes, with the pieces of their
 //! features under an R*-tree.
 
+pub mod mbtiles;
 #[cfg(test)]
 mod tests;
 
@@ -174,7 +175,7 @@ fn unpack(packed: &[u8], most: u64) -> Result<Vec<u8>, ChartError> {
 }
 
 /// Why the chart store did not do what was asked.
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChartError {
     /// The file, or a value in it, cannot be read. Nothing is written to such a file.
     Unreadable(String),
@@ -701,6 +702,25 @@ fn delete_raster(change: &Connection, number: &str) -> Result<bool, ChartError> 
     Ok(change.execute("DELETE FROM raster WHERE number = ?1", [number])? > 0)
 }
 
+fn insert_raster(change: &Connection, chart: &RasterChart) -> Result<(), rusqlite::Error> {
+    let bounds = &chart.bounds;
+    change.execute(
+        "INSERT INTO raster VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![
+            chart.number,
+            chart.name,
+            chart.scale,
+            bounds.south,
+            bounds.north,
+            bounds.west,
+            bounds.east,
+            chart.min_zoom,
+            chart.max_zoom
+        ],
+    )?;
+    Ok(())
+}
+
 impl Charts {
     /// Opens the store of the data directory, making an empty one when there is none.
     ///
@@ -876,21 +896,7 @@ impl Charts {
     pub fn put_raster(&mut self, chart: &RasterChart, tiles: &Tiles) -> Result<(), ChartError> {
         store::change(&mut self.connection, |change| {
             delete_raster(change, &chart.number)?;
-            let bounds = &chart.bounds;
-            change.execute(
-                "INSERT INTO raster VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-                params![
-                    chart.number,
-                    chart.name,
-                    chart.scale,
-                    bounds.south,
-                    bounds.north,
-                    bounds.west,
-                    bounds.east,
-                    chart.min_zoom,
-                    chart.max_zoom
-                ],
-            )?;
+            insert_raster(change, chart)?;
             let mut insert = change.prepare("INSERT INTO tile VALUES (?1, ?2, ?3, ?4, ?5)")?;
             for (&(zoom, x, y), picture) in tiles {
                 insert.execute(params![chart.number, zoom, x, y, picture])?;
