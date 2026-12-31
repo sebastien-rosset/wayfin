@@ -27,8 +27,8 @@ description = "Lock files match the tool versions (offline)"
 run = ["mise lock --check", "MISE_ENV=fuzz mise lock --check", "MISE_ENV=garmin mise lock --check", "MISE_ENV=nightly mise lock --check", "MISE_ENV=coverage mise lock --check"]
 
 [tasks.outdated]
-description = "Tools in mise.toml and mise.fuzz.toml with a newer release (Dependabot cannot check them)"
-run = "mise outdated"
+description = "Tools with a newer release, in mise.toml and every mise.<env>.toml (Dependabot cannot check them)"
+run = "python3 tools/mise_outdated.py"
 
 # Names (CONTRIBUTING.md): `build`, `test` and `lint` are the everyday tasks; their parts are named
 # `build:<part>`, `test:<part>` and `lint:<part>`. `build` and `test` run every part that is loaded,
@@ -125,11 +125,16 @@ run = [
 description = "Report what a NOAA snapshot would keep, changing nothing"
 run = "python3 tools/fetch_third_party_data.py snapshot --dry-run"
 
-# The third-party-data workflow runs this on GitHub.
 [tasks."data:snapshot"]
 description = "Refresh NOAA snapshots (all, or the ids given)"
 usage = 'arg "[ids]..." var=#true'
 run = "python3 tools/fetch_third_party_data.py snapshot ${usage_ids:-}"
+
+# The third-party-data workflow runs this on a schedule.
+[tasks."data:refresh"]
+description = "Take what upstream changed in third-party data (all, or the ids given)"
+usage = 'arg "[ids]..." var=#true'
+run = "python3 tools/fetch_third_party_data.py refresh ${usage_ids:-}"
 
 [tasks.s57-status]
 description = "Which S-57 object classes (or --attributes) are supported"

@@ -119,6 +119,34 @@ class FetchTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             tpd.resolve_ref(self.upstream.as_uri(), "nope")
 
+    def commit(self, path: str, text: str) -> str:
+        (self.upstream / path).write_text(text)
+        git(self.upstream, "add", "-A")
+        git(self.upstream, "commit", "-q", "-m", path)
+        return git(self.upstream, "rev-parse", "HEAD")
+
+    def test_refresh_moves_a_branch_source_only_when_a_kept_file_changes(self):
+        self.entry["ref"] = "main"
+        tpd.fetch_entry(self.entry, root=self.root)
+        self.commit("other.txt", "outside the subdir\n")
+        self.assertFalse(tpd.refresh_entry(self.entry, self.root))
+        self.assertEqual(self.entry["commit"], self.v1)
+        head = self.commit("data/a.txt", "two\n")
+        self.assertTrue(tpd.refresh_entry(self.entry, self.root))
+        self.assertEqual(self.entry["commit"], head)
+        self.assertIsNone(tpd.check_entry(self.entry, root=self.root))
+
+    def test_refresh_leaves_a_release_where_it_is_and_reports_a_newer_one(self):
+        tpd.fetch_entry(self.entry, root=self.root)
+        self.entry["ref"] = "v1"
+        self.commit("data/a.txt", "two\n")
+        git(self.upstream, "tag", "v2")
+        git(self.upstream, "tag", "v3rc1")
+        self.assertFalse(tpd.refresh_entry(self.entry, self.root))
+        self.assertEqual(self.entry["commit"], self.v1)
+        self.assertEqual(tpd.newer_release(*tpd.pinned_release(self.entry)), "v2")
+        self.assertIsNone(tpd.newer_release(self.entry["url"], "v2"))
+
     def test_manifest_round_trips(self):
         path = self.tmp / "sources.json"
         tpd.save_manifest([self.entry], path)
@@ -279,6 +307,19 @@ class SnapshotTests(unittest.TestCase):
             self.assertNotIn("tree_sha256", tpd.load_manifest(manifest)[0])
         finally:
             tpd.ROOT, tpd.MANIFEST = saved, saved_manifest
+
+    def test_refresh_rewrites_a_snapshot_only_when_its_files_change(self):
+        (self.site / "v.json").write_text('{"v": 1}')
+        entry = {"id": "t", "dest": "third-party-data/noaa/t", "kind": "http", "mode": "snapshot",
+                 "files": [{"url": f"{self.base}/v.json", "filename": "v.json"}]}
+        self.assertTrue(tpd.refresh_entry(entry, self.root))
+        record = self.root / entry["dest"] / "FETCHED.json"
+        record.write_text("as committed")
+        self.assertFalse(tpd.refresh_entry(entry, self.root))
+        self.assertEqual(record.read_text(), "as committed")
+        (self.site / "v.json").write_text('{"v": 2}')
+        self.assertTrue(tpd.refresh_entry(entry, self.root))
+        self.assertIsNone(tpd.check_entry(entry, root=self.root))
 
     def test_fetch_leaves_snapshot_entries_alone(self):
         manifest = self.tmp / "sources.json"
