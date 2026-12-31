@@ -12,7 +12,7 @@ use chart::pieces::{Point, Shape, pieces, qualities};
 use geodesy::Position;
 
 use super::*;
-use engine_api::ChartSigning;
+use engine_api::{Area, ChartSigning, RasterChart};
 
 struct Dir(PathBuf);
 
@@ -909,4 +909,48 @@ fn files_kept_while_unverified_do_not_go_with_a_verified_cell() {
     // Becoming verified drops them; staying so keeps them.
     assert!(!add(ChartSigning::Verified));
     assert!(add(ChartSigning::Verified));
+}
+
+/// SPEC-0237, criteria 8 to 10 and 12.
+#[test]
+fn a_raster_chart_is_kept_replaced_and_removed_with_its_tiles() {
+    let dir = Dir::new();
+    let mut charts = dir.open();
+    let chart = |number: &str, name: &str| RasterChart {
+        number: number.into(),
+        name: name.into(),
+        scale: Some(25_000),
+        bounds: Area {
+            south: 47.9,
+            north: 48.1,
+            west: -123.1,
+            east: -122.9,
+        },
+        min_zoom: 10,
+        max_zoom: 11,
+    };
+    let tiles = Tiles::from([((10, 1, 2), vec![1]), ((11, 2, 4), vec![2])]);
+    assert_eq!(charts.rasters().unwrap(), []);
+    charts.put_raster(&chart("2", "Second"), &tiles).unwrap();
+    charts.put_raster(&chart("1", "First"), &tiles).unwrap();
+    assert_eq!(
+        charts.rasters().unwrap(),
+        [chart("1", "First"), chart("2", "Second")]
+    );
+    assert_eq!(charts.raster_tile("1", 11, 2, 4).unwrap(), Some(vec![2]));
+    assert_eq!(charts.raster_tile("1", 11, 2, 5).unwrap(), None);
+    assert_eq!(charts.raster_tile("3", 11, 2, 4).unwrap(), None);
+    // No raster chart is a cell, so nothing that checks a route reads it.
+    assert_eq!(charts.cells().unwrap(), []);
+
+    let new = Tiles::from([((10, 1, 2), vec![3])]);
+    charts.put_raster(&chart("1", "New"), &new).unwrap();
+    assert_eq!(charts.raster_tile("1", 10, 1, 2).unwrap(), Some(vec![3]));
+    assert_eq!(charts.raster_tile("1", 11, 2, 4).unwrap(), None);
+    assert_eq!(charts.raster_tile("2", 11, 2, 4).unwrap(), Some(vec![2]));
+
+    assert!(charts.remove_raster("1").unwrap());
+    assert!(!charts.remove_raster("1").unwrap());
+    assert_eq!(charts.raster_tile("1", 10, 1, 2).unwrap(), None);
+    assert_eq!(charts.rasters().unwrap(), [chart("2", "Second")]);
 }

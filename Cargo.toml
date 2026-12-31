@@ -57,6 +57,7 @@ toml_edit = { version = "0.25", default-features = false, features = ["parse", "
 serialport = { version = "4", default-features = false }
 # ADR-0031: gzip for recorded files (engine writes, transport reads). Rust back end.
 flate2 = "1.1"
+image-webp = "0.2.5"
 # ADR-0044: signatures of S-100 exchange sets (chart-compiler).
 aws-lc-rs = { version = "1.20", default-features = false, features = ["aws-lc-sys"] }
 x509-cert = { version = "0.3", default-features = false }
@@ -104,6 +105,8 @@ print_stderr = "warn"
 opt-level = 2
 [profile.dev.package.jiff]
 opt-level = 2
+[profile.dev.package.image-webp]
+opt-level = 3
 [profile.dev.package.flate2]
 opt-level = 2
 [profile.dev.package.miniz_oxide]
@@ -115,7 +118,7 @@ opt-level = 2
 lto = "thin"
 codegen-units = 1
 
-# For the nightly mutation run (mise.toml). Every mutant runs the package's tests, which optimised
+# For the mutation runs (mise.toml), nightly and of a pull request. Every mutant runs the package's tests, which optimised
 # take a quarter of the time; debug assertions and overflow checks stay on.
 [profile.mutants]
 inherits = "test"

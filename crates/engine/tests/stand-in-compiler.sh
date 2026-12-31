@@ -2,6 +2,17 @@
 # Stands in for chart-compiler in SPEC-0198's tests: `compile --report <folder> <data>`. The
 # folder's name says what it does. It also answers the commands about permits of SPEC-0218.
 case "$1" in
+    add-raster)
+        case "$(basename "$2")" in
+            good) printf 'raster\t7\tSound\t25000\t47\t48\t-123\t-122\t9\t12\n' ;;
+            notes) printf 'raster-file\tnot a chart\n' ;;
+            no-store) printf 'store\tdamaged\n' ;;
+            silent) ;;
+            junk) printf 'what is this\n' ;;
+            hangs) exec sleep 60 ;;
+        esac
+        exit
+        ;;
     user-permit)
         printf 'user-permit\tABC\ndone\n'
         exit

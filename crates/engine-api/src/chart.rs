@@ -35,6 +35,26 @@ pub trait ChartRead {
     /// The store cannot be read.
     fn installed(&self) -> Result<Vec<ChartCell>, ChartQueryError>;
 
+    /// The raster charts, in the order of their numbers (SPEC-0237).
+    ///
+    /// # Errors
+    ///
+    /// The store cannot be used.
+    fn rasters(&self) -> Result<Vec<RasterChart>, ChartQueryError>;
+
+    /// The WebP picture of one tile of a raster chart, or none where it has none.
+    ///
+    /// # Errors
+    ///
+    /// The store cannot be used.
+    fn raster_tile(
+        &self,
+        number: &str,
+        zoom: u8,
+        x: u32,
+        y: u32,
+    ) -> Result<Option<Vec<u8>>, ChartQueryError>;
+
     /// Every feature of those classes (or of any) with a piece whose box meets the area, in the
     /// order of cell name and place.
     ///
@@ -103,8 +123,70 @@ pub trait ChartRead {
     ) -> Result<Simplified, CheckedSimplifyError>;
 }
 
+/// A raster chart: a picture that is drawn, and that no route check or router reads (SPEC-0237).
+#[derive(Debug, Clone, PartialEq)]
+pub struct RasterChart {
+    /// The producer's number, by which it is replaced and removed.
+    pub number: String,
+    /// The chart's title.
+    pub name: String,
+    /// The scale's denominator, when the chart says it.
+    pub scale: Option<u32>,
+    /// What its picture lies within.
+    pub bounds: Area,
+    /// The coarsest and the finest zoom it has tiles of, as Web Mercator tiles (ADR-0049).
+    pub min_zoom: u8,
+    /// The finest.
+    pub max_zoom: u8,
+}
+
+/// Why a raster chart was not added.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RasterError {
+    /// The compiler cannot be run.
+    NoCompiler(String),
+    /// The file is not a raster chart that can be read and placed.
+    Refused(String),
+    /// The store cannot be used.
+    Store(String),
+    /// The compiler stopped before it had finished.
+    Stopped(String),
+    /// The client stopped it.
+    Cancelled,
+}
+
+impl fmt::Display for RasterError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoCompiler(why) => write!(f, "the compiler cannot be run: {why}"),
+            Self::Refused(why) => write!(f, "the chart is refused: {why}"),
+            Self::Store(why) => write!(f, "the chart store cannot be used: {why}"),
+            Self::Stopped(why) => write!(f, "the compiler stopped: {why}"),
+            Self::Cancelled => f.write_str("cancelled"),
+        }
+    }
+}
+
+impl std::error::Error for RasterError {}
+
 /// Adding and removing charts (SPEC-0198).
 pub trait ChartChange {
+    /// Compiles a BSB/KAP file into the store, with the compiler as its own process, in place of
+    /// the raster chart of its number (SPEC-0237).
+    ///
+    /// # Errors
+    ///
+    /// The compiler cannot be run or stops, the file is refused, the store cannot be used, or
+    /// `stop` was told. The store is then as before.
+    fn add_raster(&mut self, file: &Path, stop: &Stop) -> Result<RasterChart, RasterError>;
+
+    /// Removes a raster chart; whether there was one of the number.
+    ///
+    /// # Errors
+    ///
+    /// The store cannot be used.
+    fn remove_raster(&mut self, number: &str) -> Result<bool, ChartQueryError>;
+
     /// Compiles the exchange set in `folder` into the store, with the compiler as its own
     /// process, and answers for each cell in the order it was done. `progress` is given each cell
     /// as soon as it is done. It returns when the compiler has ended, or has been ended because
