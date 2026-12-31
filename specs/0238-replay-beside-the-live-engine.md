@@ -11,7 +11,7 @@
 As a skipper, I want to play a log of a cruise or a race while the boat goes on being watched and
 recorded, so that I can look at what happened without losing or confusing what is happening now.
 
-Not implemented: #123
+Not implemented: #123, criteria 6 to 8
 
 ## A replay instance
 
@@ -65,7 +65,8 @@ None in `goals/budgets.toml` applies.
 
 | Criterion | Test | Kind |
 | --- | --- | --- |
-| 1 to 9 | `engine` `tests/replay.rs` | replay |
+| 1 to 5 | `engine` `tests/replay.rs` | replay |
+| 9 | `cli` `tests/binary.rs` (sending to watches comes with SPEC-0234) | replay |
 | 10 | the `replay_log` fuzz target of SPEC-0020 | property |
 | 11 | `transport::file::tests` | unit |
 

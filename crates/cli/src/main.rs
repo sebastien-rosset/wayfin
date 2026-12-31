@@ -40,6 +40,7 @@ commands: waypoints | routes | tracks | import FILE | delete ID
           forecast at LAT LON [TIME]
           forecast download SOUTH WEST NORTH EAST [--wind] [--waves] [--hours N] [--step H]
           [--model gfs|ifs|aifs|arome|hrrr]
+          replay FILE  (a recorded log beside the boat; nothing is sent or saved)
 with no command, the engine runs and prints the live values
 with --interactive, it also reads commands about alerts, the anchor watch and the course from the input";
 
@@ -55,7 +56,7 @@ fn main() -> ExitCode {
         Ok(data) => data,
         Err(error) => return fail(&error),
     };
-    let interactive = match run {
+    let (interactive, log) = match run {
         Run::Command(command) => {
             let done = match &command {
                 Command::Values(request) => values::print(&data, request),
@@ -71,9 +72,14 @@ fn main() -> ExitCode {
                 Err(error) => fail(&error),
             };
         }
-        Run::Engine { interactive } => interactive,
+        Run::Engine { interactive } => (interactive, None),
+        Run::Replay(log) => (false, Some(log)),
     };
-    let engine = match engine::start(&data) {
+    let started = match &log {
+        Some(log) => engine::replay(&data, log),
+        None => engine::start(&data),
+    };
+    let engine = match started {
         Ok(engine) => engine,
         Err(error) => return fail(&error),
     };
@@ -191,6 +197,8 @@ fn words(event: &Event) -> String {
 enum Run {
     /// Run the engine, taking typed commands about alerts or not.
     Engine { interactive: bool },
+    /// Run a replay of this log beside the boat's directory.
+    Replay(PathBuf),
     /// One command on the library.
     Command(Command),
 }
@@ -210,6 +218,13 @@ fn arguments(
         None => Run::Engine { interactive: false },
         Some(name) if name == "--interactive" && arguments.next().is_none() => {
             Run::Engine { interactive: true }
+        }
+        Some(name) if name == "replay" => {
+            let log = arguments.next().ok_or("replay needs a log file")?;
+            if arguments.next().is_some() {
+                return Err("replay takes one log file".to_owned());
+            }
+            Run::Replay(log.into())
         }
         Some(name) => Run::Command(library::command(&name, arguments.collect())?),
     };
