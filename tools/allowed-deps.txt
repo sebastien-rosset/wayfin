@@ -30,4 +30,5 @@ blowfish           # ADR-0045: the encryption of S-63 cells and permits (chart-c
 dsa                # ADR-0045: the signatures of S-63 cell files (chart-compiler)
 libdbus-sys        # ADR-0047: builds the D-Bus library for BlueZ (transport crate, Linux)
 image-webp         # ADR-0049: the tiles of raster charts (chart-compiler)
+tiff               # ADR-0050: the pictures of GeoTIFF maps (chart-compiler)
 grib               # ADR-0046: unpacking GRIB2 values (ingest crate), Rust decompressors only
