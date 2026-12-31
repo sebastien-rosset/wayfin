@@ -197,6 +197,60 @@ fn as_numbers(bytes: &mut [u8]) -> bool {
     false
 }
 
+/// Whether the sizes that the first directory states are ones the decoder can be given. It
+/// multiplies and allocates from some of them outside its own limits.
+fn sizes_within(bytes: &[u8]) -> bool {
+    let little = bytes.starts_with(b"II");
+    // An unsigned number of `size` bytes.
+    let number = |at: usize, size: usize| {
+        let part = bytes.get(at..at.checked_add(size)?)?;
+        let add = |sum: u64, &byte: &u8| (sum << 8) | u64::from(byte);
+        Some(if little {
+            part.iter().rev().fold(0, add)
+        } else {
+            part.iter().fold(0, add)
+        })
+    };
+    // In BigTIFF offsets and counts are of 8 bytes and an entry of 20.
+    let (start, count, entry, wide) = match number(2, 2) {
+        Some(43) => (number(8, 8), 8, 20, 8),
+        _ => (number(4, 4), 2, 12, 4),
+    };
+    let Some(start) = start.and_then(|start| usize::try_from(start).ok()) else {
+        return false;
+    };
+    let entries = number(start, count).unwrap_or(0).min(u64::from(u16::MAX));
+    let mut tile = 1;
+    for n in 0..entries as usize {
+        let at = start.saturating_add(count + entry * n);
+        let tag = number(at, 2);
+        let most = match tag {
+            // ImageWidth, ImageLength, TileWidth and TileLength.
+            Some(256 | 257 | 322 | 323) => u64::from(MAX_SIDE),
+            // SamplesPerPixel.
+            Some(277) => 4,
+            _ => continue,
+        };
+        let size = match number(at + 2, 2) {
+            Some(3) => 2,
+            Some(4) => 4,
+            Some(16) => 8,
+            _ => return false,
+        };
+        let value = match number(at + 4, wide) {
+            Some(1) if size <= wide => number(at + 4 + wide, size),
+            _ => None,
+        };
+        let Some(value) = value.filter(|&value| value <= most) else {
+            return false;
+        };
+        if matches!(tag, Some(322 | 323)) {
+            tile *= value.max(1);
+        }
+    }
+    tile <= MAX_PIXELS
+}
+
 /// The pixels of a picture.
 struct Pixels {
     samples: Vec<u8>,
@@ -253,6 +307,9 @@ fn rgb(y: u8, cb: u8, cr: u8) -> [u8; 3] {
 ///
 /// The file is damaged, over a limit, of a kind that is not read or in another system.
 pub fn pyramid(mut bytes: Vec<u8>, number: &str) -> Result<(RasterChart, Tiles), RasterFailure> {
+    if !sizes_within(&bytes) {
+        return Err(refused("its sizes are over the limit, or cannot be read"));
+    }
     let palette = as_numbers(&mut bytes);
     let mut limits = Limits::default();
     limits.decoding_buffer_size = MAX_PIXELS as usize * 4;
@@ -302,8 +359,14 @@ pub fn pyramid(mut bytes: Vec<u8>, number: &str) -> Result<(RasterChart, Tiles),
         // All the reds, then all the greens, then all the blues, each of 16 bits.
         let map = decoder.get_tag_u16_vec(Tag::ColorMap).map_err(refused)?;
         let third = map.len() / 3;
+        // Some old writers give values of 8 bits.
+        let shift = if map.iter().any(|&value| value > 255) {
+            8
+        } else {
+            0
+        };
         let colour = |n: usize| {
-            let part = |at: usize| map.get(at).map_or(0, |&value| (value >> 8) as u8);
+            let part = |at: usize| map.get(at).map_or(0, |&value| (value >> shift) as u8);
             [part(n), part(n + third), part(n + 2 * third)]
         };
         Some((0..third.min(256)).map(colour).collect())
@@ -317,6 +380,13 @@ pub fn pyramid(mut bytes: Vec<u8>, number: &str) -> Result<(RasterChart, Tiles),
         ColorType::RGBA(8) => 4,
         other => return Err(refused(format!("its pixels, {other:?}, are not read"))),
     };
+    // The decoder does not lay out samples beside those of the colour, and converts `YCbCr` only
+    // as JPEG holds it.
+    let samples_each = decoder.get_tag_u32(Tag::SamplesPerPixel).unwrap_or(1);
+    let compression = decoder.get_tag_u32(Tag::Compression).unwrap_or(1);
+    if samples_each as usize != channels || (kind == ColorType::YCbCr(8) && compression != 7) {
+        return Err(refused("samples of its kind are not read"));
+    }
     let DecodingResult::U8(samples) = decoder.read_image().map_err(refused)? else {
         return Err(refused("its samples are not bytes"));
     };

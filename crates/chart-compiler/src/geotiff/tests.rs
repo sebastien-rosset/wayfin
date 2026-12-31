@@ -16,6 +16,7 @@ struct Tags<'a> {
     at: Option<((f64, f64), (f64, f64))>,
     no_data: Option<&'a str>,
     map: Option<&'a [u16]>,
+    extra: Option<u16>,
     compression: Compression,
 }
 
@@ -26,6 +27,7 @@ impl Default for Tags<'_> {
             at: Some(((-123.0, 48.0), (0.001, 0.001))),
             no_data: None,
             map: None,
+            extra: None,
             compression: Compression::Uncompressed,
         }
     }
@@ -56,6 +58,11 @@ fn file<C: colortype::ColorType<Inner = u8>>(width: u32, data: &[u8], tags: &Tag
     }
     if let Some(map) = tags.map {
         directory.write_tag(Tag::ColorMap, map).unwrap();
+    }
+    if let Some(extra) = tags.extra {
+        directory
+            .write_tag(Tag::ExtraSamples, &[extra][..])
+            .unwrap();
     }
     image.write_data(data).unwrap();
     bytes.into_inner()
@@ -500,9 +507,12 @@ fn a_picture_too_small_to_be_seen_does_not_panic() {
 /// Criterion 4: samples after the colour that are not alpha, and `YCbCr` that is not in JPEG.
 #[test]
 fn other_kinds_of_samples_are_refused() {
-    let mut rgba = file::<colortype::RGBA8>(8, &[1; 256], &Tags::default());
     // ExtraSamples: unspecified.
-    set_short(&mut rgba, 338, 0);
+    let tags = Tags {
+        extra: Some(0),
+        ..Tags::default()
+    };
+    let rgba = file::<colortype::RGBA8>(8, &[1; 256], &tags);
     assert!(why(rgba).contains("not read"));
     let mut ycbcr = file::<colortype::RGB8>(8, &[1; 192], &Tags::default());
     set_short(&mut ycbcr, 262, 6);
