@@ -2,9 +2,9 @@
 
 - **Date:** 2026-12-31 (first decided 2026-12-20)
 - **Decider:** product owner
-- **Open:** how much the files are checked before and around the reader, and so whether the import
-  runs in the engine or in a process of its own. Decided once the reading library exists and has
-  been fuzzed (#986).
+- **Open:** how much the files are checked before and around the reader, and whether the import
+  runs in the engine or in a process of its own. The import is designed as a library first; this is
+  decided later (#986).
 
 ## Context
 
@@ -38,29 +38,31 @@ Charleston.
 
 Option 2.
 
-- HDF5 is read by the [`hdf5-reader`](https://crates.io/crates/hdf5-reader) crate (MIT or
-  Apache-2.0), read only, with its default features off.
+- HDF5 is read by the [`hdf5-pure`](https://crates.io/crates/hdf5-pure) crate (MIT or
+  Apache-2.0), used for reading only, with deflate as its one optional part.
 - The S-100 profiles are read by a library crate of the project's own, a core crate (ADR-0014). It
   takes the bytes of a file and returns grids in SI units with their times, datum and provenance.
-  No type of `hdf5-reader` appears in its interface, and nothing else depends on `hdf5-reader`.
-- The reader is given limits on what one read may allocate. The library gets a fuzz target
-  (ADR-0023).
+  No type of `hdf5-pure` appears in its interface, and nothing else depends on `hdf5-pure`.
+- The library checks a dataset's record size, shape and chunk size against its limits before reading
+  it. The library gets a fuzz target (ADR-0023).
 - Editions and data coding formats that are read are listed by the library and checked. Anything
   else is refused with a clear message, never guessed.
 - GDAL and libhdf5 are not used for these files.
 
-## What was checked (2026-12-31, `hdf5-reader` 0.13.1)
+## What was checked (2026-12-31, `hdf5-pure` 0.49.0)
 
 - Two NOAA S-111 files of San Francisco Bay (edition 1.0) and one NOAA S-104 sample (edition 2.0):
-  the bytes of every values dataset are the same as libhdf5 reads, in 0.14 to 0.31 s a file on an
-  x86 machine. Not measured on a Pi 5.
-- 3,000 copies of the S-104 sample with 1 to 8 random bytes changed: no panic, no abort and no run
-  over 5 s, under a 2 GiB address space limit. This is a short test, not fuzzing.
+  the bytes of every values dataset are the same as libhdf5 reads. The library read the whole of one
+  S-111 file in 0.14 s and the S-104 sample in 0.07 s on an x86 machine. Not measured on a Pi 5.
+- Fuzzing: 360,000 runs on the crate alone and 650,000 on the library, about 7 minutes each, found
+  nothing. This is short.
 - It builds for `wasm32-unknown-unknown`.
+- [`hdf5-reader`](https://crates.io/crates/hdf5-reader) 0.13.1 was chosen first and dropped: fuzzing
+  found a file that overflows a multiplication in it.
 
 ## Consequences
 
-- `tools/allowed-deps.txt` gets `hdf5-reader` with the code that uses it. `deny.toml` checks its
+- `tools/allowed-deps.txt` gets `hdf5-pure` with the code that uses it. `deny.toml` checks its
   dependencies.
 - Devices without the chart compiler are no longer barred from importing forecasts.
 - A defect in the crate is a defect of the project: it is fixed upstream, or in a pinned fork as
