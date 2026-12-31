@@ -635,3 +635,99 @@ fn a_passage_job_is_checked_and_kept() {
     policy(&mut queue, |p| p.connection = ConnectionClass::Expensive);
     assert!(only(&queue).held.is_some());
 }
+
+/// A hand download that asks the queue about itself while it runs.
+fn by_hand(data: &Directory, ends: Outcome, meanwhile: impl FnOnce(&mut Queue, JobId)) {
+    let mut ends = Some(ends);
+    super::tracked(
+        &data.0,
+        &JobRequest::TimeZones,
+        |watch| {
+            let mut queue = data.open();
+            let id = only(&queue).id;
+            meanwhile(&mut queue, id);
+            watch(0, 1)
+        },
+        |_| ends.take().expect("once"),
+    );
+}
+
+// SPEC-0268, criteria 1 and 2
+#[test]
+fn a_hand_download_is_listed_while_it_runs() {
+    for ends in [Outcome::Complete, Outcome::Stopped, Outcome::Refused("no".to_owned())] {
+        let data = Directory::new();
+        by_hand(&data, ends, |queue, _| {
+            assert_eq!(only(queue).state, JobState::Running);
+            assert_eq!(queue.run_due(&|| true).expect("run"), Some(0));
+            assert_eq!(only(queue).state, JobState::Running);
+        });
+        assert!(data.open().jobs().expect("jobs").is_empty());
+    }
+}
+
+// SPEC-0268, criterion 3
+#[test]
+fn a_hand_download_that_falls_short_stays() {
+    let data = Directory::new();
+    by_hand(&data, Outcome::Short("no link".to_owned()), |_, _| {});
+    let kept = only(&data.open());
+    assert_eq!(kept.state, JobState::Waiting);
+    assert_eq!(kept.problem.as_deref(), Some("no link"));
+    assert!(kept.regardless && kept.held.is_none() && kept.not_before.is_some());
+}
+
+// SPEC-0268, criterion 4
+#[test]
+fn a_hand_download_left_behind_is_taken_up() {
+    let data = Directory::new();
+    let mut queue = data.open();
+    queue
+        .store
+        .add_running(&written(&JobRequest::TimeZones), |_| {})
+        .expect("added");
+    let (address, asked) = crate::download::serve("404 Not Found", Vec::new());
+    queue.from = Some(address);
+    assert_eq!(queue.run_due(&|| true).expect("run"), Some(1));
+    asked.recv().expect("asked");
+}
+
+// SPEC-0268, criterion 5
+#[test]
+fn a_hand_download_stops_when_cancelled() {
+    for pause in [false, true] {
+        let data = Directory::new();
+        let went_on = super::tracked(
+            &data.0,
+            &JobRequest::TimeZones,
+            |watch| {
+                let mut queue = data.open();
+                let id = only(&queue).id;
+                if pause {
+                    queue.pause(id).expect("paused");
+                } else {
+                    queue.cancel(id).expect("cancelled");
+                }
+                watch(0, 1)
+            },
+            |_| Outcome::Stopped,
+        );
+        assert!(!went_on);
+        let left = data.open().jobs().expect("jobs");
+        assert_eq!(left.len(), usize::from(pause));
+    }
+}
+
+// SPEC-0268, criterion 6
+#[test]
+fn a_hand_download_runs_without_a_store() {
+    let data = Directory::new();
+    std::fs::create_dir_all(data.0.join(database::jobs::FILE)).expect("in the way");
+    let ran = super::tracked(
+        &data.0,
+        &JobRequest::TimeZones,
+        |watch| watch(0, 1),
+        |_| Outcome::Complete,
+    );
+    assert!(ran);
+}
