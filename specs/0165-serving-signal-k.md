@@ -96,7 +96,8 @@ than 200 ms.
 7. **Given** a measured value whose kind is not in `signalk.relay`, **then** it is not served. A value
    the engine computed needs no kind.
 8. **Given** a value that is stale or suspect, or that a plugin, an AI feature or a replay said, **then**
-   it is not served.
+   it is not served. While a log is read, nothing of any vessel and no course is served: what is
+   measured, what the engine works out from it and what a live connection says beside it.
 9. **Given** a value that was sent to a client and is no longer served, **then** the client is sent `null`
    for it once.
 10. **Given** a report, **then** a client is sent it at most once: nothing is repeated on a timer.

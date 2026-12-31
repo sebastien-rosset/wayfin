@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -1618,6 +1618,8 @@ pub struct Inputs {
     alert_lost: u64,
     /// Where who the engine is on the buses is kept, and what was last written there.
     identity: Option<(PathBuf, Option<BusIdentity>)>,
+    /// Whether a log is among the connections, for who reads the store from another thread.
+    reading_log: Arc<AtomicBool>,
 }
 
 impl Inputs {
@@ -1626,6 +1628,7 @@ impl Inputs {
     pub fn start(connections: &[Connection]) -> Self {
         let (sender, events) = mpsc::sync_channel(QUEUE);
         let mut inputs = Self {
+            reading_log: Arc::default(),
             pipeline: Pipeline::new(&[]),
             running: Vec::new(),
             retiring: Vec::new(),
@@ -1675,6 +1678,10 @@ impl Inputs {
                 .any(|r| r.connection.id == connection.id)
             {
                 continue;
+            }
+            // Said before the log is opened, so that nothing of it is in the store unsaid.
+            if matches!(connection.kind, Kind::Log(_)) {
+                self.reading_log.store(true, Ordering::SeqCst);
             }
             match self.open(connection) {
                 Ok(running) => self.running.push(running),
@@ -2020,6 +2027,8 @@ impl Inputs {
             .any(|running| matches!(running.connection.kind, Kind::Log(_)));
         self.pipeline.set_replaying(replaying);
         self.pipeline.tick(now);
+        // After the tick, which is after what a log that was closed said has been withdrawn.
+        self.reading_log.store(replaying, Ordering::SeqCst);
         self.write_output(now);
         self.keep_identity();
         // Only the last tick's: whoever wants them takes them after each.
@@ -2112,6 +2121,11 @@ impl Inputs {
     /// The date, once it is one that the satellites have confirmed.
     pub fn satellite_date(&self) -> Option<i64> {
         satellite_date(&self.pipeline.date(self.now()))
+    }
+
+    /// [`Inputs::is_replaying`], as another thread reads it.
+    pub fn reading_log(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.reading_log)
     }
 
     /// Whether a log is being replayed, whose positions are not where the boat is now.

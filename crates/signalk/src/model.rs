@@ -28,6 +28,10 @@ pub(crate) struct Item {
 /// Everything that may be served now.
 pub(crate) fn items(view: &View, options: &Options) -> Vec<Item> {
     let mut items = Vec::new();
+    // Nothing of a played log is the boat now, and what the engine works out from it is not either.
+    if view.is_replayed() {
+        return items;
+    }
     own(view, options, &mut items);
     if options.course {
         course(view, options, &mut items);
