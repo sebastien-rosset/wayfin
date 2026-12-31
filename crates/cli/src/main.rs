@@ -40,7 +40,8 @@ commands: waypoints | routes | tracks | import FILE | delete ID
           forecast at LAT LON [TIME]
           forecast download SOUTH WEST NORTH EAST [--wind] [--waves] [--hours N] [--step H]
           [--model gfs|ifs|aifs|arome|hrrr]
-          replay FILE [--speed N]  (a recorded log beside the boat; nothing is sent or saved)
+          replay FILE [--speed N]  (a recorded log beside the boat; nothing is saved, and only
+          watches are sent to, marked as replayed, when the boat sends to them)
 with no command, the engine runs and prints the live values
 with --interactive, it also reads commands about alerts, the anchor watch and the course from the input";
 
