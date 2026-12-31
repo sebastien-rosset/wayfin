@@ -8,12 +8,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use chart::model::{Behind, Cell, Header, Staleness, Value};
 use database::chart::{Charts, Sources};
 #[cfg(unix)]
+use engine_api::RasterError;
+use engine_api::{
+    Area, ChartChange, ChartImportError, ChartImported, ChartOutcome, ChartQueryError, ChartRead,
+    ChartSigning, RasterChart, Stop,
+};
+#[cfg(unix)]
 use engine_api::{
     CertificateError, ChartCertificate, ChartPermit, PermitError, PermitImported, PermitState,
-};
-use engine_api::{
-    ChartChange, ChartImportError, ChartImported, ChartOutcome, ChartQueryError, ChartRead,
-    ChartSigning, Stop,
 };
 
 struct Dir(PathBuf);
@@ -78,6 +80,37 @@ fn installed_cells_are_listed_and_removed() {
     assert_eq!(cells.len(), 1);
 }
 
+/// Raster charts are read and removed (SPEC-0237, criteria 8 and 10).
+#[test]
+fn raster_charts_are_listed_read_and_removed() {
+    let dir = Dir::new();
+    let chart = RasterChart {
+        number: "7".into(),
+        name: "Sound".into(),
+        scale: None,
+        bounds: Area {
+            south: 47.0,
+            north: 48.0,
+            west: -123.0,
+            east: -122.0,
+        },
+        min_zoom: 9,
+        max_zoom: 9,
+    };
+    let tiles = database::chart::Tiles::from([((9, 1, 2), vec![5])]);
+    Charts::open(&dir.0)
+        .unwrap()
+        .put_raster(&chart, &tiles)
+        .unwrap();
+    let charts = engine::charts(&dir.0).unwrap();
+    assert_eq!(charts.rasters(), Ok(vec![chart]));
+    assert_eq!(charts.raster_tile("7", 9, 1, 2), Ok(Some(vec![5])));
+    assert_eq!(charts.raster_tile("7", 9, 2, 2), Ok(None));
+    let mut library = engine::chart_library(&dir.0, None);
+    assert_eq!(library.remove_raster("7"), Ok(true));
+    assert_eq!(library.remove_raster("7"), Ok(false));
+}
+
 #[test]
 fn a_store_that_cannot_be_used_is_said() {
     let dir = Dir::new();
@@ -119,6 +152,48 @@ mod with_a_stand_in {
             &mut |_| {},
             &Stop::default(),
         )
+    }
+
+    fn add_raster(file: &str, stop: &Stop) -> Result<RasterChart, RasterError> {
+        let dir = Dir::new();
+        let compiler = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/stand-in-compiler.sh");
+        engine::chart_library(&dir.0, Some(&compiler)).add_raster(&dir.0.join(file), stop)
+    }
+
+    /// SPEC-0237, criteria 8, 9 and 11: what the compiler says is answered.
+    #[test]
+    fn a_raster_chart_is_answered_or_refused() {
+        let stop = Stop::default();
+        let chart = add_raster("good", &stop).unwrap();
+        assert_eq!((chart.number.as_str(), chart.max_zoom), ("7", 12));
+        assert_eq!(
+            add_raster("notes", &stop),
+            Err(RasterError::Refused("not a chart".into()))
+        );
+        assert_eq!(
+            add_raster("no-store", &stop),
+            Err(RasterError::Store("damaged".into()))
+        );
+        for file in ["silent", "junk"] {
+            let failed = add_raster(file, &stop);
+            assert!(matches!(failed, Err(RasterError::Stopped(_))), "{failed:?}");
+        }
+    }
+
+    #[test]
+    fn a_raster_import_is_stopped() {
+        let stop = std::sync::Arc::new(Stop::default());
+        let told = std::sync::Arc::clone(&stop);
+        let teller = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            told.stop();
+        });
+        let started = std::time::Instant::now();
+        assert_eq!(add_raster("hangs", &stop), Err(RasterError::Cancelled));
+        assert!(started.elapsed().as_secs() < 30);
+        teller.join().unwrap();
+        // Told before the call, the compiler is not run.
+        assert_eq!(add_raster("good", &stop), Err(RasterError::Cancelled));
     }
 
     fn a() -> ChartImported {

@@ -11,7 +11,7 @@ use std::time::Duration;
 use chart::report::{Line, read};
 use engine_api::{
     CertificateError, ChartCertificate, ChartChange, ChartImportError, ChartImported, ChartPermit,
-    ChartQueryError, PermitError, PermitImported, Stop,
+    ChartQueryError, PermitError, PermitImported, RasterChart, RasterError, Stop,
 };
 
 /// The most bytes that one line of a report may have.
@@ -181,6 +181,62 @@ impl ChartChange for Library {
                 },
             }),
         }
+    }
+
+    fn add_raster(&mut self, file: &Path, stop: &Stop) -> Result<RasterChart, RasterError> {
+        if stop.stopped() {
+            return Err(RasterError::Cancelled);
+        }
+        let not_run = |error: std::io::Error| RasterError::NoCompiler(error.to_string());
+        let mut child = Command::new(self.compiler().map_err(not_run)?)
+            .arg("add-raster")
+            .args([file, &self.data])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(not_run)?;
+        let (send, lines) = mpsc::sync_channel(LINES_AHEAD);
+        if let Some(out) = child.stdout.take() {
+            std::thread::spawn(move || report(out, &send));
+        }
+        // It says one line, when it is done.
+        let said = loop {
+            if stop.stopped() {
+                // Neither can fail in a way that changes the answer.
+                let _ = child.kill();
+                let _ = child.wait();
+                // It may have finished first: then the chart is in the store.
+                return match lines.recv_timeout(LOOK_EVERY) {
+                    Ok(Line::Raster(chart)) => Ok(chart),
+                    _ => Err(RasterError::Cancelled),
+                };
+            }
+            match lines.recv_timeout(LOOK_EVERY) {
+                Ok(line) => break Some(line),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => break None,
+            }
+        };
+        if said.is_none() {
+            let _ = child.kill();
+        }
+        let status = child.wait();
+        match said {
+            Some(Line::Raster(chart)) => Ok(chart),
+            Some(Line::NotARaster(why)) => Err(RasterError::Refused(why)),
+            Some(Line::Store(why)) => Err(RasterError::Store(why)),
+            _ => Err(RasterError::Stopped(match status {
+                Ok(status) => status.to_string(),
+                Err(error) => error.to_string(),
+            })),
+        }
+    }
+
+    fn remove_raster(&mut self, number: &str) -> Result<bool, ChartQueryError> {
+        database::chart::Charts::open(&self.data)
+            .and_then(|mut charts| charts.remove_raster(number))
+            .map_err(super::told)
     }
 
     fn user_permit(&mut self) -> Result<Option<String>, PermitError> {

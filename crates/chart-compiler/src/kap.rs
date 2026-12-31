@@ -23,23 +23,34 @@ const MAX_TEXT: usize = 200;
 /// A pixel and the position it is at, as the header gives them (the chart's own datum).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Reference {
+    /// From the west edge of the picture.
     pub x: f64,
+    /// From the north edge.
     pub y: f64,
+    /// Degrees, north positive.
     pub latitude: f64,
+    /// Degrees, east positive.
     pub longitude: f64,
 }
 
 /// A raster chart as read from its file.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Kap {
+    /// The producer's number.
     pub number: String,
+    /// The chart's title.
     pub name: String,
+    /// The scale's denominator.
     pub scale: Option<u32>,
+    /// Whether its projection is Mercator.
     pub mercator: bool,
+    /// Pixels across.
     pub width: u32,
+    /// Pixels down.
     pub height: u32,
     /// The colour of palette number `n` is at `n`; number 0 is no colour.
     pub palette: Vec<Option<[u8; 3]>>,
+    /// The `REF` points.
     pub references: Vec<Reference>,
     /// The corners of the charted area, latitude and longitude; empty when the file has none.
     pub outline: Vec<(f64, f64)>,
@@ -52,13 +63,21 @@ pub struct Kap {
 /// Why a file is not read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KapError {
+    /// It is not a KAP chart.
     NotAChart,
+    /// It ends early or a row is damaged.
     CutShort,
+    /// Over a limit.
     TooLarge,
+    /// No name or number.
     NoName,
+    /// No size.
     NoSize,
+    /// No colours.
     NoPalette,
+    /// Too few or bad `REF` points.
     TooFewReferences,
+    /// A datum other than WGS84 without `DTM`.
     UnknownDatum,
 }
 
@@ -264,7 +283,9 @@ fn row(rest: &mut std::slice::Iter<'_, u8>, bits: u8, pixels: &mut [u8]) -> Opti
         }
         let number = (byte & 0x7f) >> shift;
         let more = continued(byte, u64::from(byte & ((1 << shift) - 1)), rest)?;
-        let length = usize::try_from(more).unwrap_or(usize::MAX).saturating_add(1);
+        let length = usize::try_from(more)
+            .unwrap_or(usize::MAX)
+            .saturating_add(1);
         let end = at.saturating_add(length).min(pixels.len());
         pixels.get_mut(at..end)?.fill(number);
         at = end;
