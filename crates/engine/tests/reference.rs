@@ -2,7 +2,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use engine_api::{Kind, Literal, ReferenceRead, Safer};
+use engine_api::{Literal, ReferenceRead, Safer, SettingKind};
 
 const KINDS: [&str; 7] = [
     "settings",
@@ -30,7 +30,9 @@ fn every_kind_is_listed_and_every_entry_is_whole() {
 // Criterion 4.
 #[test]
 fn the_tables_of_a_routing_profile_give_what_standard_has_there() {
-    let entries = engine::reference().entries("routing-profile").expect("kind");
+    let entries = engine::reference()
+        .entries("routing-profile")
+        .expect("kind");
     let default = |name: &str| {
         let entry = entries.iter().find(|e| e.name == name);
         entry.unwrap_or_else(|| panic!("{name}")).default
@@ -45,5 +47,5 @@ fn the_tables_of_a_routing_profile_give_what_standard_has_there() {
     assert_eq!(default("cable_margin"), None);
     let land = entries.iter().find(|e| e.name == "land").expect("land");
     assert_eq!(land.safer, Safer::Larger);
-    assert!(matches!(land.value, Kind::Number { unit: "m", min, .. } if min == 1.0));
+    assert!(matches!(land.value, SettingKind::Number { unit: "m", min, .. } if min == 1.0));
 }

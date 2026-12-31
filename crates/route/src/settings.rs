@@ -2,22 +2,14 @@
 //! what Standard says of it, by day, at night and in each set of margins. Each is declared here once;
 //! the profile document and its schema, the shipped profile and the route check read it from here.
 
+pub use config::reference::Safer;
+
 use config::document::Field;
+use config::reference::Doc;
 use config::{Kind, Literal};
 
 /// The furthest a passage clearance reaches: 2 NM.
 const FURTHEST: f64 = 3_704.0;
-
-/// Which way a setting is safer (ADR-0017). The limit on the unsafe side is its floor.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Safer {
-    /// More of it is safer, as of a clearance.
-    Larger,
-    /// Less of it is safer, as of the most wind.
-    Smaller,
-    /// No margin: neither way is safer.
-    Neither,
-}
 
 /// The least and the greatest, both taken.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -78,8 +70,12 @@ pub struct Parameter {
     pub minimum: Option<InSet>,
     /// Leaving and arriving, for a margin that differs then.
     pub close_quarters: Option<InSet>,
-    /// What it means.
+    /// What it means, in one line.
     pub description: &'static str,
+    /// What it is listed under.
+    pub topic: &'static str,
+    /// What it changes, when, and what a larger or smaller value does.
+    pub details: &'static str,
 }
 
 impl Parameter {
@@ -113,7 +109,12 @@ impl Parameter {
     }
 
     /// Its field in a document, which takes `limits` and is `default` when not stated.
-    const fn field_of(&self, limits: Limits, default: Option<f64>) -> Field {
+    const fn field_of(&self, limits: Limits, default: Option<f64>, usual: Option<f64>) -> Field {
+        let doc = Doc::new(self.topic, self.details).safer(self.safer);
+        let doc = match usual {
+            Some(value) => doc.usual(Literal::Number(value)),
+            None => doc.absent("such a cable is in the way"),
+        };
         Field {
             name: self.name,
             kind: Kind::Number {
@@ -127,35 +128,40 @@ impl Parameter {
                 None => None,
             },
             description: self.description,
+            doc,
         }
     }
 
     /// Its field among the wanted values.
     pub(crate) const fn field(&self) -> Field {
-        self.field_of(self.limits, self.standard)
+        self.field_of(self.limits, self.standard, self.standard)
     }
 
     /// Its field in the night table, where nothing stated is not one value.
     pub(crate) const fn night_field(&self) -> Field {
-        self.field_of(self.limits, None)
+        let usual = match self.night {
+            Some(value) => Some(value),
+            None => self.standard,
+        };
+        self.field_of(self.limits, None, usual)
     }
 
     /// Its field in the table of minima.
     pub(crate) const fn minimum_field(&self) -> Field {
-        let limits = match self.minimum {
-            Some(set) => set.limits,
-            None => self.limits,
+        let (limits, usual) = match self.minimum {
+            Some(set) => (set.limits, Some(set.standard)),
+            None => (self.limits, self.standard),
         };
-        self.field_of(limits, None)
+        self.field_of(limits, None, usual)
     }
 
     /// Its field in the table of close quarters.
     pub(crate) const fn close_field(&self) -> Field {
-        let limits = match self.close_quarters {
-            Some(set) => set.limits,
-            None => self.limits,
+        let (limits, usual) = match self.close_quarters {
+            Some(set) => (set.limits, Some(set.standard)),
+            None => (self.limits, self.standard),
         };
-        self.field_of(limits, None)
+        self.field_of(limits, None, usual)
     }
 }
 
@@ -170,6 +176,8 @@ pub const UNDER_KEEL: Parameter = Parameter {
     minimum: Some(InSet::new(0.1, 50.0, 0.3)),
     close_quarters: Some(InSet::new(0.1, 50.0, 0.2)),
     description: "The clearance under the keel.",
+    topic: "clearances",
+    details: "Water this much deeper than the draft is needed; shallower water is in the way. Larger keeps to deeper water and may find no way. The minimum is what is never passed, and may not exceed the wanted value.",
 };
 
 /// `overhead`.
@@ -183,6 +191,8 @@ pub const OVERHEAD: Parameter = Parameter {
     minimum: None,
     close_quarters: None,
     description: "The clearance above the mast.",
+    topic: "clearances",
+    details: "Bridges and cables must clear the mast by this much. Larger rejects lower ones.",
 };
 
 /// `land`.
@@ -196,6 +206,8 @@ pub const LAND: Parameter = Parameter {
     minimum: Some(InSet::new(1.0, FURTHEST, 25.0)),
     close_quarters: Some(InSet::new(0.0, FURTHEST, 0.5)),
     description: "The clearance from land and coastline.",
+    topic: "clearances",
+    details: "A route keeps this far from land. Larger keeps further off and may close narrow passages. A wanted value may not be under its minimum, and at night the safer of the day's and the night's value applies.",
 };
 
 /// `dangers`.
@@ -209,6 +221,8 @@ pub const DANGERS: Parameter = Parameter {
     minimum: Some(InSet::new(1.0, FURTHEST, 25.0)),
     close_quarters: Some(InSet::new(0.0, FURTHEST, 0.5)),
     description: "The clearance from shoals, dangers and unsurveyed water.",
+    topic: "clearances",
+    details: "A route keeps this far from shoals, rocks, wrecks and unsurveyed water. Larger keeps further off and may close narrow passages.",
 };
 
 /// `lit_marks`.
@@ -222,6 +236,8 @@ pub const LIT_MARKS: Parameter = Parameter {
     minimum: Some(InSet::new(1.0, FURTHEST, 10.0)),
     close_quarters: Some(InSet::new(0.0, FURTHEST, 0.5)),
     description: "The clearance from marks with a light.",
+    topic: "clearances",
+    details: "A route keeps this far from buoys and beacons that carry a light. Larger keeps further off.",
 };
 
 /// `unlit_marks`.
@@ -235,6 +251,8 @@ pub const UNLIT_MARKS: Parameter = Parameter {
     minimum: Some(InSet::new(1.0, FURTHEST, 15.0)),
     close_quarters: Some(InSet::new(0.0, FURTHEST, 0.5)),
     description: "The clearance from marks without a light.",
+    topic: "clearances",
+    details: "A route keeps this far from buoys and beacons without a light, which are hard to see at night. Larger keeps further off.",
 };
 
 /// `structures`.
@@ -248,6 +266,8 @@ pub const STRUCTURES: Parameter = Parameter {
     minimum: Some(InSet::new(1.0, FURTHEST, 10.0)),
     close_quarters: Some(InSet::new(0.0, FURTHEST, 0.5)),
     description: "The clearance from structures in the water.",
+    topic: "clearances",
+    details: "A route keeps this far from piers, platforms and other structures in the water. Larger keeps further off.",
 };
 
 /// `zone_margin`.
@@ -261,6 +281,8 @@ pub const ZONE_MARGIN: Parameter = Parameter {
     minimum: Some(InSet::new(50.0, 500.0, 50.0)),
     close_quarters: Some(InSet::new(0.0, 500.0, 0.0)),
     description: "The margin of position of zones of confidence C, D and U.",
+    topic: "clearances",
+    details: "Where the chart's zone of confidence is C, D or U, positions are taken to be this uncertain and the margin is added. Larger is more cautious and may close narrow passages or slow the search.",
 };
 
 /// `course_mark`.
@@ -274,6 +296,8 @@ pub const COURSE_MARK: Parameter = Parameter {
     minimum: None,
     close_quarters: None,
     description: "The least distance from a position of a race course that is rounded or passed between.",
+    topic: "clearances",
+    details: "The closest a race course is passed to a mark that is rounded or passed between. Larger keeps further off.",
 };
 
 /// `lane_angle`.
@@ -287,6 +311,8 @@ pub const LANE_ANGLE: Parameter = Parameter {
     minimum: None,
     close_quarters: None,
     description: "How far off a traffic lane's direction, or off square to it, a course is not noted.",
+    topic: "traffic",
+    details: "A course within this angle of a traffic lane's direction, or of square to it, is not noted. Smaller notes more courses. It applies when traffic_rules is on.",
 };
 
 /// Standard states none: such a cable is in the way (ADR-0020).
@@ -299,7 +325,9 @@ pub const CABLE_MARGIN: Parameter = Parameter {
     night: None,
     minimum: None,
     close_quarters: None,
-    description: "Pass under a cable that charts no safe clearance, keeping this far below its charted one. Not stated: such a cable is in the way.",
+    description: "The clearance kept under a cable that charts no safe clearance.",
+    topic: "cables",
+    details: "Lets a route pass under a cable that charts no safe clearance, keeping the mast this far below its charted height. Larger rejects more cables. Not stated, such a cable is in the way.",
 };
 
 /// SPEC-0204. A preference and no margin, so it has no safer side.
@@ -312,7 +340,9 @@ pub const CHANNEL_PREFERENCE: Parameter = Parameter {
     night: None,
     minimum: None,
     close_quarters: None,
-    description: "How much longer a way may be to stay in a dredged channel, as a part of its length: 0 for no preference.",
+    description: "How much longer a way may be to stay in a dredged channel.",
+    topic: "preferences",
+    details: "Lets a route be longer by up to this part of its length to stay in a dredged channel. The part is of the length of the way: 1 allows twice as long. Larger follows channels further out of the way; 0 takes no account of them.",
 };
 
 /// `turbulence_detour`.
@@ -325,7 +355,9 @@ pub const TURBULENCE_DETOUR: Parameter = Parameter {
     night: None,
     minimum: None,
     close_quarters: None,
-    description: "How much longer a way may be to keep clear of charted overfalls, tide rips, eddies and breakers, as a part of the length it would run through them: 0 to say nothing of them.",
+    description: "How much longer a way may be to keep clear of charted rough water.",
+    topic: "preferences",
+    details: "Lets a route be longer to keep clear of charted overfalls, tide rips, eddies and breakers. The part is of the length the way would run through them. Larger goes further round them; 0 says nothing of them.",
 };
 
 /// `scheme_distance`.
@@ -339,6 +371,8 @@ pub const SCHEME_DISTANCE: Parameter = Parameter {
     minimum: None,
     close_quarters: None,
     description: "How far to keep from a traffic scheme that is avoided.",
+    topic: "traffic",
+    details: "How far a route stays from a traffic scheme when avoid_schemes is on; without it, it does nothing.",
 };
 
 /// ADR-0020, SPEC-0206: a backstop, long so that it does not get in the way.
@@ -352,6 +386,8 @@ pub const SOLVE_TIME_LIMIT: Parameter = Parameter {
     minimum: None,
     close_quarters: None,
     description: "The longest a route may be searched for.",
+    topic: "search",
+    details: "The search for a route stops after this long and reports no way. Larger gives long passages a chance to be solved.",
 };
 
 /// Only of close quarters, so its limits and value are those of that set.
@@ -365,4 +401,6 @@ pub const CLOSE_QUARTERS_LENGTH: Parameter = Parameter {
     minimum: None,
     close_quarters: None,
     description: "The longest way out of a berth or into one.",
+    topic: "clearances",
+    details: "The margins of close_quarters apply for at most this far out of a berth or into one. Longer keeps the tight margins over more of the passage, so shorter is safer.",
 };

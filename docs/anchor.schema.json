@@ -6,9 +6,9 @@
   "required": ["schema", "latitude", "longitude", "radius"],
   "properties": {
     "schema": {"const": 1, "description": "The version of the layout."},
-    "latitude": {"type": "number", "minimum": -90, "maximum": 90, "x-unit": "deg", "description": "Of the anchor, north positive."},
-    "longitude": {"type": "number", "minimum": -180, "maximum": 180, "x-unit": "deg", "description": "Of the anchor, east positive."},
-    "radius": {"type": "number", "minimum": 10, "maximum": 500, "x-unit": "m", "description": "How far from the anchor the boat may be."},
-    "by": {"type": "string", "pattern": "^.{1,64}$", "description": "Who set it."}
+    "latitude": {"type": "number", "minimum": -90, "maximum": 90, "x-unit": "deg", "description": "Of the anchor, north positive.", "x-topic": "anchor watch", "x-details": "Where the anchor is, in degrees north of the equator. With longitude and radius it sets the circle the boat must stay in.", "x-related": ["longitude", "radius"]},
+    "longitude": {"type": "number", "minimum": -180, "maximum": 180, "x-unit": "deg", "description": "Of the anchor, east positive.", "x-topic": "anchor watch", "x-details": "Where the anchor is, in degrees east of Greenwich.", "x-related": ["latitude", "radius"]},
+    "radius": {"type": "number", "minimum": 10, "maximum": 500, "x-unit": "m", "description": "How far from the anchor the boat may be.", "x-topic": "anchor watch", "x-details": "The anchor alarm sounds when the boat is further from the anchor than this. Larger allows more swing and is later to warn of dragging.", "x-safer": "smaller", "x-related": ["latitude", "longitude"]},
+    "by": {"type": "string", "pattern": "^.{1,64}$", "description": "Who set it.", "x-topic": "anchor watch", "x-details": "The name of the person or program that set the watch. It is only shown.", "x-absent": "shown as unknown"}
   }
 }

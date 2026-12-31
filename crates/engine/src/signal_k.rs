@@ -3,6 +3,7 @@
 
 use std::net::SocketAddr;
 
+use config::reference::Doc;
 use config::{Applies, Definition, Kind, Literal, Settings, Value};
 use engine_api::{SignalKKind, SignalKServer};
 use transport::tcp::server::parse_allowlist;
@@ -27,6 +28,7 @@ pub const DEFINITIONS: &[Definition] = &[
         default: None,
         applies: Applies::AfterRestart,
         description: "The IP address and port to serve Signal K on. With no value nothing is served.",
+        doc: Doc::new("signal k", "The server listens here for Signal K clients. An address other than this computer's loopback also needs signalk.allow.").absent("no Signal K server runs").related(&["signalk.allow"]),
     },
     Definition {
         key: ALLOW,
@@ -37,7 +39,8 @@ pub const DEFINITIONS: &[Definition] = &[
         },
         default: None,
         applies: Applies::AfterRestart,
-        description: "The addresses and ranges that may connect to the Signal K server besides this computer. It is needed when the address is not this computer's own loopback.",
+        description: "Who may connect to the Signal K server besides this computer.",
+        doc: Doc::new("signal k", "Which other computers may connect, as addresses or ranges. This computer may always connect. It is required when signalk.address is not loopback.").absent("only this computer may connect").related(&["signalk.address"]),
     },
     Definition {
         key: COURSE,
@@ -45,6 +48,7 @@ pub const DEFINITIONS: &[Definition] = &[
         default: Some(Literal::Bool(false)),
         applies: Applies::AfterRestart,
         description: "Whether the Signal K server gives the active course.",
+        doc: Doc::new("signal k", "Turns on serving the active course to Signal K clients.").related(&["signalk.address"]),
     },
     Definition {
         key: RELAY,
@@ -56,6 +60,7 @@ pub const DEFINITIONS: &[Definition] = &[
         default: None,
         applies: Applies::AfterRestart,
         description: "The measured values that the Signal K server passes on; none when absent.",
+        doc: Doc::new("signal k", "The kinds of measured value that the server passes on to its clients. Each must be listed to be served.").absent("no measured value is passed on").related(&["signalk.address"]),
     },
 ];
 

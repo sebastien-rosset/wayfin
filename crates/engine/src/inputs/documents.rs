@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use config::document::{Document, DocumentType, Field, TableField};
+use config::reference::Doc;
 use config::{Kind as Holds, Literal};
 use engine_api::{Bearings, Carries, OutputChoice, OutputRefused};
 use ingest::mapping::assigned::{Assignment, MAX_ASSIGNED};
@@ -171,20 +172,31 @@ fn address(text: &str) -> bool {
 }
 
 /// A field that need not be there and has no default.
-pub(crate) const fn field(name: &'static str, kind: Holds, description: &'static str) -> Field {
+pub(crate) const fn field(
+    name: &'static str,
+    kind: Holds,
+    description: &'static str,
+    doc: Doc,
+) -> Field {
     Field {
         name,
         kind,
         required: false,
         default: None,
         description,
+        doc,
     }
 }
 
-pub(crate) const fn required(name: &'static str, kind: Holds, description: &'static str) -> Field {
+pub(crate) const fn required(
+    name: &'static str,
+    kind: Holds,
+    description: &'static str,
+    doc: Doc,
+) -> Field {
     Field {
         required: true,
-        ..field(name, kind, description)
+        ..field(name, kind, description, doc)
     }
 }
 
@@ -203,23 +215,21 @@ pub(crate) const fn text(pattern: &'static str, check: fn(&str) -> bool) -> Hold
 pub const DOCUMENT: DocumentType = DocumentType {
     title: "connection",
     fields: &[
-        field("name", text("^.{1,64}$", label), "What the crew calls it."),
+        field("name", text("^.{1,64}$", label), "What the crew calls it.", Doc::new("connection", "Shown for the connection; its sources are called by the file name, not by this.").absent("the name of the file")),
         required(
             "kind",
             Holds::Choice(&["tcp", "udp", "serial", "log", "listen", "socketcan"]),
-            "How it is reached.",
-        ),
+            "How it is reached.", Doc::new("connection", "Decides which of the other fields say where the bytes come from.").related(&["host", "port", "path", "file"])),
         or(
             Literal::Bool(true),
-            field("enabled", Holds::Bool, "Whether it is opened."),
+            field("enabled", Holds::Bool, "Whether it is opened.", Doc::new("connection", "A connection that is off is not opened.")),
         ),
         or(
             Literal::Integer(100),
             field(
                 "priority",
                 Holds::Integer { min: 1, max: 1000 },
-                "Lower is preferred.",
-            ),
+                "Lower is preferred.", Doc::new("connection", "When several connections give the same value, the one with the lowest number is used.")),
         ),
         or(
             Literal::Text("nmea0183"),
@@ -233,47 +243,40 @@ pub const DOCUMENT: DocumentType = DocumentType {
                     "candump",
                     "actisense-binary",
                 ]),
-                "What its lines are: sentences, the NMEA 2000 lines of a gateway, a candump log, or Actisense's binary frames.",
-            ),
+                "What the lines or frames that arrive are.", Doc::new("connection", "Says how the lines or frames that arrive are decoded, and so what can be written back. nmea0183 is sentences; ydraw, actisense and ikonvert are the NMEA 2000 lines of a gateway; candump is a log; actisense-binary is Actisense's binary frames.").related(&["course_output", "alert_output"])),
         ),
         field(
             "interface",
             text("^\\S{1,15}$", interface),
-            "candump: the one interface of the log to read; all of them when absent. socketcan: the CAN interface.",
-        ),
+            "The CAN interface of socketcan, or the one interface of a candump log to read.", Doc::new("address", "Names the CAN interface for socketcan, or picks one interface of a candump log. All interfaces of a log are read when it is not stated.").absent("every interface of a candump log").related(&["kind", "format"])),
         or(
             Literal::Integer(0),
             field(
                 "late",
                 Holds::Integer { min: 0, max: 600 },
-                "How many seconds late its data is known to be.",
-            ),
+                "How many seconds late its data is known to be.", Doc::new("connection", "Tells the engine that this data is old when it arrives, so that fresher data is preferred and its age is right. Larger counts it as older.")),
         ),
         field(
             "host",
             text("^\\S+$", host),
-            "tcp: the host to connect to; udp: the address to listen on.",
-        ),
+            "tcp: the host to connect to; udp: the address to listen on.", Doc::new("address", "Where tcp connects to, or the local address that udp listens on.").absent("needed for tcp and udp").related(&["kind", "port"])),
         field(
             "port",
             Holds::Integer { min: 1, max: 65535 },
-            "tcp, udp, listen: the port.",
-        ),
+            "tcp, udp, listen: the port.", Doc::new("address", "The port of tcp, udp and listen connections.").absent("needed for tcp, udp and listen").related(&["host"])),
         field(
             "send_to",
             text("^\\S+:[0-9]{1,5}$", destined),
-            "udp: the IP address and port that course_output, relay and alert_output are sent to: a host, or a broadcast or multicast address.",
-        ),
-        field("path", text("^.+$", filled), "serial: the port."),
+            "udp: the IP address and port that the outputs are sent to.", Doc::new("address", "Where a udp connection sends what course_output, relay and alert_output write. It may be a host, or a broadcast or multicast address.").absent("nothing is sent over udp").related(&["course_output", "relay", "alert_output"])),
+        field("path", text("^.+$", filled), "serial: the port.", Doc::new("address", "The serial port to open.").absent("needed for serial").related(&["speed"])),
         field(
             "speed",
             Holds::Integer {
                 min: 1,
                 max: u32::MAX as i64,
             },
-            "serial: bits per second; detected when absent.",
-        ),
-        field("file", text("^.+$", filled), "log: the file to replay."),
+            "serial: bits per second; detected when absent.", Doc::new("address", "The speed of the serial port.").absent("it is detected").related(&["path"])),
+        field("file", text("^.+$", filled), "log: the file to replay.", Doc::new("address", "The log that is replayed.").absent("needed for log")),
         field(
             "allow",
             Holds::List {
@@ -281,8 +284,7 @@ pub const DOCUMENT: DocumentType = DocumentType {
                 check: address,
                 max: 64,
             },
-            "listen: the addresses and ranges that may connect.",
-        ),
+            "listen: the addresses and ranges that may connect.", Doc::new("address", "Which computers may connect to a listen connection.").absent("needed for listen").related(&["port"])),
         field(
             "course_output",
             Holds::List {
@@ -290,13 +292,11 @@ pub const DOCUMENT: DocumentType = DocumentType {
                 check: course_sentence,
                 max: 16,
             },
-            "tcp, serial, udp, listen: what of the active course to write to it (sentences, or with format actisense-binary or ydraw on tcp and serial: xte, navigation, route); none when absent.",
-        ),
+            "What of the active course to write to it.", Doc::new("output", "Writes the active course to this connection, so that an autopilot or display can follow it. Off unless listed. It applies to tcp, serial, udp and listen. Sentences take sentence names; format actisense-binary or ydraw on tcp and serial takes xte, navigation and route.").absent("nothing of the course is written").related(&["course_bearings", "send_to"])),
         field(
             "course_bearings",
             text("^(magnetic|true)$", bearings_reference),
-            "with course_output: the reference of the bearings that can say only one; magnetic when absent.",
-        ),
+            "with course_output: the reference of the bearings that can say only one; magnetic when absent.", Doc::new("output", "Chooses magnetic or true for the written sentences that can carry only one reference.").usual(Literal::Text("magnetic")).related(&["course_output"])),
         field(
             "relay",
             Holds::List {
@@ -304,8 +304,7 @@ pub const DOCUMENT: DocumentType = DocumentType {
                 check: relay_kind,
                 max: 16,
             },
-            "tcp, serial, udp, listen: measured values of other connections to pass on to it; none when absent.",
-        ),
+            "tcp, serial, udp, listen: measured values of other connections to pass on to it; none when absent.", Doc::new("output", "Passes measured values of other connections on to this one. A value is never written back where it came from. It applies to tcp, serial, udp and listen.").absent("nothing is passed on").related(&["send_to"])),
         field(
             "alert_output",
             Holds::List {
@@ -313,23 +312,20 @@ pub const DOCUMENT: DocumentType = DocumentType {
                 check: alert_format,
                 max: 16,
             },
-            "tcp, serial, udp, listen: what to write alerts to it as (alr, alf, or with format actisense-binary on tcp and serial: alert); none when absent.",
-        ),
+            "What to write alerts to it as.", Doc::new("output", "Writes the engine's alerts to this connection in these forms. It applies to tcp, serial, udp and listen. alr and alf are sentences; alert needs format actisense-binary on tcp or serial.").absent("no alert is written").related(&["send_to"])),
     ],
     tables: &[TableField {
         name: "transducer",
         fields: &[
-            required("type", text("^.$", letter), "The type letter of the group."),
+            required("type", text("^.$", letter), "The type letter of the group.", Doc::new("transducers", "The type letter of the XDR group that names the transducer.").related(&["transducer.name", "transducer.path"])),
             required(
                 "name",
                 text("^.*$", any),
-                "Its name exactly; it may be empty.",
-            ),
+                "Its name exactly; it may be empty.", Doc::new("transducers", "The transducer's name as the sentence has it, which may be empty.").related(&["transducer.type", "transducer.path"])),
             required(
                 "path",
                 text("^.+$", filled),
-                "The path of what it measures.",
-            ),
+                "The path of what it measures.", Doc::new("transducers", "What the transducer measures, so that its value is used under that path.").related(&["transducer.type", "transducer.name"])),
         ],
         max: MAX_ASSIGNED,
         single: false,

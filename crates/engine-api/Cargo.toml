@@ -12,4 +12,5 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+config.workspace = true
 geodesy.workspace = true
