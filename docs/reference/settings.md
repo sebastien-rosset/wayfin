@@ -20,7 +20,7 @@ Raises the collision alarm when another vessel's closest point of approach is un
 
 A warning that nobody acknowledges for this long is an alarm.
 
-A warning that stays unacknowledged this long becomes an alarm. Longer leaves more time before it sounds as one.
+A warning of the engine itself that stays unacknowledged this long becomes an alarm; warnings from devices, and those about actions, keep their priority. Longer leaves more time before it sounds as one.
 
 - Type: number, 60 to 300 s
 - Default: 300
@@ -82,10 +82,10 @@ Only a closest point of approach reached within this time raises the collision a
 
 The boat's height above the water.
 
-The height of the mast and what is on it above the water. A route check that names no boat uses it for bridges and cables, and needs design.draft and design.beam too.
+The height of the mast and what is on it above the water. A route check or search that names no boat uses it for bridges and cables, and needs design.draft and design.beam too.
 
 - Type: number, 0.1 to 100 m
-- Not stated: a route check that names no boat cannot run
+- Not stated: a route check or search that names no boat cannot run
 - A change applies: at once
 - Related: design.draft, design.beam
 
@@ -93,10 +93,10 @@ The height of the mast and what is on it above the water. A route check that nam
 
 The boat's width.
 
-The width of the boat. A route check that names no boat keeps half of it, plus the clearance, from dangers.
+The width of the boat. A route check or search that names no boat keeps half of it, plus the clearance, from dangers.
 
 - Type: number, 0.1 to 40 m
-- Not stated: a route check that names no boat cannot run
+- Not stated: a route check or search that names no boat cannot run
 - A change applies: at once
 - Related: design.draft, design.length
 
@@ -104,10 +104,10 @@ The width of the boat. A route check that names no boat keeps half of it, plus t
 
 The boat's draft.
 
-How deep the boat reaches below the water. A route check that names no boat adds the under-keel clearance to it.
+How deep the boat reaches below the water. A route check or search that names no boat adds the under-keel clearance to it.
 
 - Type: number, 0.1 to 30 m
-- Not stated: a route check that names no boat cannot run
+- Not stated: a route check or search that names no boat cannot run
 - A change applies: at once
 - Related: design.beam
 
@@ -171,7 +171,7 @@ Which zone times are shown in: that of the computer, UTC, that where the course 
 
 How near a point of the course counts as arrived, where its leg says nothing.
 
-The course moves on to the next point within this distance of one, unless its leg sets another. Larger moves on earlier.
+The course moves on to the next point within this distance of one, unless its leg sets another, and also when the boat passes the end of the leg. Larger moves on earlier.
 
 - Type: number, 10 to 2000 m
 - Default: 185.2

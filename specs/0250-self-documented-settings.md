@@ -137,7 +137,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 | 1 to 3 | `config::reference::tests`, and a test over every declaration in `engine` | unit |
 | 4 | `route::profile::tests` | unit |
 | 5 | `crates/engine/tests/reference.rs` | integration |
-| 6 | `crates/engine/tests/binary.rs` | integration |
+| 6 | `crates/cli/tests/describe.rs` | integration |
 | 7 | `engine::config::tests` | unit |
 | 8 | `route::profile::tests`, `route::check::tests` | unit |
 

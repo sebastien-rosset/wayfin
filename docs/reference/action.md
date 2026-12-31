@@ -36,12 +36,12 @@ Limits the rule to alerts about these things.
 
 ### `on`
 
-The transitions it runs on; raised, returned, escalated and silence ended when absent.
+The transitions it runs on; raised, returned, escalated, worsened and silence ended when absent.
 
 Which changes of an alert run the rule.
 
-- Type: at most 64 texts, each matching `^(raised|updated|silenced|silence ended|escalated|acknowledged|unknown|ended|returned|removed)$`
-- Not stated: raised, returned, escalated and silence ended
+- Type: at most 64 texts, each matching `^(raised|updated|silenced|silence ended|escalated|acknowledged|unknown|ended|returned|worsened|removed)$`
+- Not stated: raised, returned, escalated, worsened and silence ended
 - Related: repeat
 
 ## rule

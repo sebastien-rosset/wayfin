@@ -229,7 +229,7 @@ pub const DOCUMENT: DocumentType = DocumentType {
             field(
                 "priority",
                 Holds::Integer { min: 1, max: 1000 },
-                "Lower is preferred.", Doc::new("connection", "When several connections give the same value, the one with the lowest number is used.")),
+                "Lower is preferred.", Doc::new("connection", "When several connections give the same value, one that is not late is used before a late one, then the one with the lowest number.")),
         ),
         or(
             Literal::Text("nmea0183"),
@@ -254,7 +254,7 @@ pub const DOCUMENT: DocumentType = DocumentType {
             field(
                 "late",
                 Holds::Integer { min: 0, max: 600 },
-                "How many seconds late its data is known to be.", Doc::new("connection", "Tells the engine that this data is old when it arrives, so that fresher data is preferred and its age is right. Larger counts it as older.")),
+                "How many seconds late its data is known to be.", Doc::new("connection", "Tells the engine that this data is old when it arrives, so that its age is right. A connection with any lateness ranks after every one with none, whatever the priority. Larger counts its data as older.")),
         ),
         field(
             "host",

@@ -130,3 +130,16 @@ fn the_markdown_holds_every_part_of_an_entry() {
         assert!(text.contains(part), "{part}: {text}");
     }
 }
+
+// Criterion 3: what the entry says is what reading takes.
+#[test]
+fn reading_takes_the_limits_and_default_of_the_entry() {
+    let read = |line: &str| THING.parse(&format!("schema = 1\n{line}"));
+    for good in ["keel = 0.5", "keel = 100.0"] {
+        assert!(read(good).is_ok(), "{good}");
+    }
+    for bad in ["keel = 0.4", "keel = 100.1"] {
+        assert!(read(bad).is_err(), "{bad}");
+    }
+    assert_eq!(read("").unwrap().fields.number("keel"), Some(2.0));
+}

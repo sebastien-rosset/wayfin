@@ -277,15 +277,21 @@ impl Entry {
         if self.required {
             facts.push("Required".to_owned());
         }
+        // Where words say what absence means, a value beside them is Standard's and no default.
+        let label = if self.absent.is_empty() {
+            "Default"
+        } else {
+            "In Standard"
+        };
         match self.default {
-            Some(Literal::Bool(value)) => facts.push(format!("Default: {value}")),
-            Some(Literal::Integer(value)) => facts.push(format!("Default: {value}")),
-            Some(Literal::Number(value)) => facts.push(format!("Default: {}", number(value))),
-            Some(Literal::Text(value)) => facts.push(format!("Default: {value}")),
-            None if !self.absent.is_empty() => {
-                facts.push(format!("Not stated: {}", self.absent));
-            }
+            Some(Literal::Bool(value)) => facts.push(format!("{label}: {value}")),
+            Some(Literal::Integer(value)) => facts.push(format!("{label}: {value}")),
+            Some(Literal::Number(value)) => facts.push(format!("{label}: {}", number(value))),
+            Some(Literal::Text(value)) => facts.push(format!("{label}: {value}")),
             None => {}
+        }
+        if !self.absent.is_empty() {
+            facts.push(format!("Not stated: {}", self.absent));
         }
         match self.safer {
             Safer::Larger => facts.push("Safer: larger".to_owned()),
