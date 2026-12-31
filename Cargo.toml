@@ -58,6 +58,7 @@ serialport = { version = "4", default-features = false }
 # ADR-0031: gzip for recorded files (engine writes, transport reads). Rust back end.
 flate2 = "1.1"
 image-webp = "0.2.5"
+tiff = { version = "0.11.3", default-features = false, features = ["deflate", "jpeg", "lzw"] }
 # ADR-0044: signatures of S-100 exchange sets (chart-compiler).
 aws-lc-rs = { version = "1.20", default-features = false, features = ["aws-lc-sys"] }
 x509-cert = { version = "0.3", default-features = false }
@@ -107,6 +108,8 @@ opt-level = 2
 opt-level = 2
 [profile.dev.package.image-webp]
 opt-level = 3
+[profile.dev.package.tiff]
+opt-level = 2
 [profile.dev.package.flate2]
 opt-level = 2
 [profile.dev.package.miniz_oxide]

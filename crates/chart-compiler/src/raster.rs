@@ -14,12 +14,17 @@ use database::chart::{Charts, Tiles};
 use engine_api::{Area, RasterChart};
 use image_webp::{ColorType, WebPDecoder, WebPEncoder};
 
+use crate::geotiff;
 use crate::kap::{self, Kap};
 
 /// The first bytes of an SQLite database.
 const SQLITE: &[u8] = b"SQLite format 3\0";
 /// The pixels of a tile's side.
 const SIDE: usize = 256;
+/// The pixels on a side of a block whose positions are interpolated.
+const BLOCK: usize = 16;
+/// How near, in pixels of the picture, interpolating must be.
+const CLOSE: f64 = 0.1;
 /// The bytes of a tile's pixels.
 const BYTES: usize = SIDE * SIDE * 4;
 /// The finest zoom there is a tile of.
@@ -38,7 +43,7 @@ pub enum RasterFailure {
     Store(String),
 }
 
-fn refused(why: impl ToString) -> RasterFailure {
+pub(crate) fn refused(why: impl ToString) -> RasterFailure {
     RasterFailure::Refused(why.to_string())
 }
 
@@ -149,6 +154,35 @@ impl Fit {
     }
 }
 
+/// Where a picture is.
+pub(crate) trait Placement {
+    /// The pixel of a place in Web Mercator.
+    fn pixel(&self, world: (f64, f64)) -> (f64, f64);
+    /// The place in Web Mercator of a pixel.
+    fn world(&self, pixel: (f64, f64)) -> (f64, f64);
+}
+
+impl Placement for Placed {
+    fn pixel(&self, world: (f64, f64)) -> (f64, f64) {
+        self.to_pixel.at(world)
+    }
+
+    fn world(&self, pixel: (f64, f64)) -> (f64, f64) {
+        self.to_world.at(pixel)
+    }
+}
+
+/// What a picture is, apart from where.
+pub(crate) struct Picture<'a> {
+    pub(crate) number: String,
+    pub(crate) name: String,
+    pub(crate) scale: Option<u32>,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    /// The colour of the pixel in the column and row, none where it covers nothing.
+    pub(crate) colour: &'a dyn Fn(usize, usize) -> Option<[u8; 3]>,
+}
+
 /// Where a chart is: from Web Mercator to its pixels and back.
 pub(crate) struct Placed {
     pub(crate) to_pixel: Fit,
@@ -245,7 +279,6 @@ fn range(from: f64, to: f64, zoom: u8) -> (u32, u32) {
 /// The tiles of the chart, and what it is.
 pub(crate) fn pyramid(mut kap: Kap) -> Result<(RasterChart, Tiles), RasterFailure> {
     let placed = place(&kap)?;
-    let (width, height) = (f64::from(kap.width), f64::from(kap.height));
     let outline: Vec<(f64, f64)> = kap
         .outline
         .iter()
@@ -256,6 +289,28 @@ pub(crate) fn pyramid(mut kap: Kap) -> Result<(RasterChart, Tiles), RasterFailur
         .collect();
     cut(&mut kap.pixels, kap.width as usize, &outline);
 
+    let across = kap.width as usize;
+    let colour = |x: usize, y: usize| {
+        let &n = kap.pixels.get(y * across + x)?;
+        kap.palette.get(usize::from(n)).copied().flatten()
+    };
+    let picture = Picture {
+        number: kap.number.clone(),
+        name: kap.name.clone(),
+        scale: kap.scale,
+        width: kap.width,
+        height: kap.height,
+        colour: &colour,
+    };
+    tiled(&picture, &placed)
+}
+
+/// The tiles of a picture that is placed.
+pub(crate) fn tiled(
+    picture: &Picture<'_>,
+    placed: &dyn Placement,
+) -> Result<(RasterChart, Tiles), RasterFailure> {
+    let (width, height) = (f64::from(picture.width), f64::from(picture.height));
     let border: Vec<(f64, f64)> = (0..=ALONG)
         .flat_map(|step| {
             let part = f64::from(step) / f64::from(ALONG);
@@ -266,7 +321,7 @@ pub(crate) fn pyramid(mut kap: Kap) -> Result<(RasterChart, Tiles), RasterFailur
                 (width, part * height),
             ]
         })
-        .map(|pixel| placed.to_world.at(pixel))
+        .map(|pixel| placed.world(pixel))
         .collect();
     let (mut west, mut north, mut east, mut south) = (1.0_f64, 1.0_f64, 0.0_f64, 0.0_f64);
     for (u, v) in border {
@@ -275,15 +330,15 @@ pub(crate) fn pyramid(mut kap: Kap) -> Result<(RasterChart, Tiles), RasterFailur
     }
     if !(0.0 <= west && west < east && east <= 1.0 && 0.0 <= north && north < south && south <= 1.0)
     {
-        return Err(refused("its reference points put it off the world"));
+        return Err(refused("its position is off the world"));
     }
 
     // The finest level is the first whose pixels are no larger than the chart's.
-    let middle = placed.to_world.at((width / 2.0, height / 2.0));
-    let beside = placed.to_world.at((width / 2.0 + 1.0, height / 2.0));
+    let middle = placed.world((width / 2.0, height / 2.0));
+    let beside = placed.world((width / 2.0 + 1.0, height / 2.0));
     let pixel = (beside.0 - middle.0).hypot(beside.1 - middle.1);
     if pixel.is_nan() || pixel <= 0.0 {
-        return Err(refused("its reference points do not place it"));
+        return Err(refused("its position does not place it"));
     }
     let max_zoom = ((1.0 / (SIDE as f64 * pixel)).log2() - 1e-6)
         .ceil()
@@ -302,16 +357,24 @@ pub(crate) fn pyramid(mut kap: Kap) -> Result<(RasterChart, Tiles), RasterFailur
     for x in first_x..=last_x {
         for y in first_y..=last_y {
             let mut covered = false;
-            for (at, out) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-                let u = (f64::from(x) * SIDE as f64 + (at % SIDE) as f64 + 0.5) / across;
-                let v = (f64::from(y) * SIDE as f64 + (at / SIDE) as f64 + 0.5) / across;
-                let (px, py) = placed.to_pixel.at((u, v));
-                let colour = (px >= 0.0 && py >= 0.0 && px < width && py < height)
-                    .then(|| py as usize * kap.width as usize + px as usize)
-                    .and_then(|place| kap.pixels.get(place))
-                    .and_then(|&n| kap.palette.get(usize::from(n)).copied().flatten());
-                *out = colour.map_or([0; 4], |[r, g, b]| [r, g, b, 255]);
-                covered |= colour.is_some();
+            let at = |column: usize, row: usize| {
+                let u = (f64::from(x) * SIDE as f64 + column as f64 + 0.5) / across;
+                let v = (f64::from(y) * SIDE as f64 + row as f64 + 0.5) / across;
+                placed.pixel((u, v))
+            };
+            for block in 0..(SIDE / BLOCK) * (SIDE / BLOCK) {
+                let left = block % (SIDE / BLOCK) * BLOCK;
+                let top = block / (SIDE / BLOCK) * BLOCK;
+                let positions = positions(|column, row| at(left + column, top + row));
+                for (n, (px, py)) in positions.into_iter().enumerate() {
+                    let colour = (px >= 0.0 && py >= 0.0 && px < width && py < height)
+                        .then(|| (picture.colour)(px as usize, py as usize))
+                        .flatten();
+                    let out = ((top + n / BLOCK) * SIDE + left + n % BLOCK) * 4;
+                    let value = colour.map_or([0; 4], |[r, g, b]| [r, g, b, 255]);
+                    rgba[out..out + 4].copy_from_slice(&value);
+                    covered |= colour.is_some();
+                }
             }
             if covered {
                 tiles.insert((max_zoom, x, y), encoded(&rgba)?);
@@ -333,9 +396,9 @@ pub(crate) fn pyramid(mut kap: Kap) -> Result<(RasterChart, Tiles), RasterFailur
     let (top, left) = position((west, north));
     let (bottom, right) = position((east, south));
     let chart = RasterChart {
-        number: kap.number,
-        name: kap.name,
-        scale: kap.scale,
+        number: picture.number.clone(),
+        name: picture.name.clone(),
+        scale: picture.scale,
         bounds: Area {
             south: bottom,
             north: top,
@@ -346,6 +409,33 @@ pub(crate) fn pyramid(mut kap: Kap) -> Result<(RasterChart, Tiles), RasterFailur
         max_zoom,
     };
     Ok((chart, tiles))
+}
+
+/// The picture's pixel of each pixel of a block of a tile, of which `exact` says the column and
+/// row. Placing is costly (a projection), so it is interpolated from the corners of the block where
+/// that is right at its middle, and done pixel by pixel where it is not.
+fn positions(exact: impl Fn(usize, usize) -> (f64, f64)) -> [(f64, f64); BLOCK * BLOCK] {
+    let last = BLOCK - 1;
+    let [nw, ne, sw, se] = [(0, 0), (last, 0), (0, last), (last, last)].map(|(x, y)| exact(x, y));
+    let between = |column: usize, row: usize| {
+        let (right, down) = (column as f64 / last as f64, row as f64 / last as f64);
+        let mix = |nw: f64, ne: f64, sw: f64, se: f64| {
+            let north = nw + (ne - nw) * right;
+            north + (sw + (se - sw) * right - north) * down
+        };
+        (mix(nw.0, ne.0, sw.0, se.0), mix(nw.1, ne.1, sw.1, se.1))
+    };
+    let middle = BLOCK / 2;
+    let (there, guess) = (exact(middle, middle), between(middle, middle));
+    let near = (there.0 - guess.0).hypot(there.1 - guess.1) < CLOSE;
+    std::array::from_fn(|n| {
+        let (column, row) = (n % BLOCK, n / BLOCK);
+        if near {
+            between(column, row)
+        } else {
+            exact(column, row)
+        }
+    })
 }
 
 /// The level above `zoom`: each pixel is the mean of the covered pixels of its four.
@@ -417,9 +507,20 @@ pub fn add_raster(file: &Path, data: &Path) -> Result<RasterChart, RasterFailure
         .take(kap::MAX_FILE as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(refused)?;
-    let kap = kap::read(&bytes).map_err(refused)?;
-    drop(bytes);
-    let (chart, tiles) = pyramid(kap)?;
+    let (chart, tiles) = if geotiff::is_tiff(&bytes) {
+        if bytes.len() > kap::MAX_FILE {
+            return Err(refused(kap::KapError::TooLarge));
+        }
+        let number = file.file_stem().and_then(|stem| stem.to_str());
+        geotiff::pyramid(
+            bytes,
+            number.ok_or_else(|| refused("its name cannot be read"))?,
+        )?
+    } else {
+        let kap = kap::read(&bytes).map_err(refused)?;
+        drop(bytes);
+        pyramid(kap)?
+    };
     Charts::open(data)
         .map_err(store)?
         .put_raster(&chart, &tiles)

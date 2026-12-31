@@ -17,7 +17,7 @@ const USAGE: &str =
        chart-compiler user-permit <data directory>
        chart-compiler add-permits <PERMIT.TXT> <data directory>
        chart-compiler permits <data directory>
-       chart-compiler add-raster <KAP file> <data directory>";
+       chart-compiler add-raster <KAP or GeoTIFF file> <data directory>";
 
 #[allow(clippy::print_stderr)]
 fn main() -> ExitCode {
