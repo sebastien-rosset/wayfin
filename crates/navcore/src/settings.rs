@@ -98,7 +98,7 @@ pub const DEFINITIONS: &[Definition] = &[
         default: Some(Literal::Number(300.0)),
         applies: Applies::AtOnce,
         description: "A warning that nobody acknowledges for this long is an alarm.",
-        doc: Doc::new("alarms", "A warning that stays unacknowledged this long becomes an alarm. Longer leaves more time before it sounds as one.").safer(Safer::Smaller).related(&["alarm.silence"]),
+        doc: Doc::new("alarms", "A warning of the engine itself that stays unacknowledged this long becomes an alarm; warnings from devices, and those about actions, keep their priority. Longer leaves more time before it sounds as one.").safer(Safer::Smaller).related(&["alarm.silence"]),
     },
     Definition {
         key: ALARM_GUARD_RADIUS,
@@ -158,7 +158,7 @@ pub const DEFINITIONS: &[Definition] = &[
         default: None,
         applies: Applies::AtOnce,
         description: "The boat's height above the water.",
-        doc: Doc::new("boat", "The height of the mast and what is on it above the water. A route check that names no boat uses it for bridges and cables, and needs design.draft and design.beam too.").absent("a route check that names no boat cannot run").related(&["design.draft", "design.beam"]),
+        doc: Doc::new("boat", "The height of the mast and what is on it above the water. A route check or search that names no boat uses it for bridges and cables, and needs design.draft and design.beam too.").absent("a route check or search that names no boat cannot run").related(&["design.draft", "design.beam"]),
     },
     Definition {
         key: DESIGN_BEAM,
@@ -170,7 +170,7 @@ pub const DEFINITIONS: &[Definition] = &[
         default: None,
         applies: Applies::AtOnce,
         description: "The boat's width.",
-        doc: Doc::new("boat", "The width of the boat. A route check that names no boat keeps half of it, plus the clearance, from dangers.").absent("a route check that names no boat cannot run").related(&["design.draft", "design.length"]),
+        doc: Doc::new("boat", "The width of the boat. A route check or search that names no boat keeps half of it, plus the clearance, from dangers.").absent("a route check or search that names no boat cannot run").related(&["design.draft", "design.length"]),
     },
     Definition {
         key: DESIGN_DRAFT,
@@ -182,7 +182,7 @@ pub const DEFINITIONS: &[Definition] = &[
         default: None,
         applies: Applies::AtOnce,
         description: "The boat's draft.",
-        doc: Doc::new("boat", "How deep the boat reaches below the water. A route check that names no boat adds the under-keel clearance to it.").absent("a route check that names no boat cannot run").related(&["design.beam"]),
+        doc: Doc::new("boat", "How deep the boat reaches below the water. A route check or search that names no boat adds the under-keel clearance to it.").absent("a route check or search that names no boat cannot run").related(&["design.beam"]),
     },
     Definition {
         key: DESIGN_LENGTH,
@@ -227,7 +227,7 @@ pub const DEFINITIONS: &[Definition] = &[
         )),
         applies: Applies::AfterRestart,
         description: "How near a point of the course counts as arrived, where its leg says nothing.",
-        doc: Doc::new("navigation", "The course moves on to the next point within this distance of one, unless its leg sets another. Larger moves on earlier."),
+        doc: Doc::new("navigation", "The course moves on to the next point within this distance of one, unless its leg sets another, and also when the boat passes the end of the leg. Larger moves on earlier."),
     },
     Definition {
         key: GNSS_FROM_BOW,

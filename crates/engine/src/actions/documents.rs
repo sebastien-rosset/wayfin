@@ -113,10 +113,10 @@ pub const DOCUMENT: DocumentType = DocumentType {
         field(
             "on",
             list(
-                "^(raised|updated|silenced|silence ended|escalated|acknowledged|unknown|ended|returned|removed)$",
+                "^(raised|updated|silenced|silence ended|escalated|acknowledged|unknown|ended|returned|worsened|removed)$",
                 change,
             ),
-            "The transitions it runs on; raised, returned, escalated and silence ended when absent.", Doc::new("alerts taken", "Which changes of an alert run the rule.").absent("raised, returned, escalated and silence ended").related(&["repeat"])),
+            "The transitions it runs on; raised, returned, escalated, worsened and silence ended when absent.", Doc::new("alerts taken", "Which changes of an alert run the rule.").absent("raised, returned, escalated, worsened and silence ended").related(&["repeat"])),
         required(
             "action",
             Holds::Choice(&["sound", "command"]),

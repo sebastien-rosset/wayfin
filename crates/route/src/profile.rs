@@ -181,7 +181,7 @@ const TRAFFIC_RULES: Field = Field {
                   nothing of them.",
     doc: Doc::new(
         "traffic",
-        "On, routes follow traffic lanes and keep out of separation zones, and checks note what breaks the rules.",
+        "On, routes follow traffic lanes and keep out of separation zones, and checks note what breaks the rules. Off is less safe than Standard.",
     ),
 };
 
@@ -211,7 +211,7 @@ const AVOID_SCHEMES: Field = Field {
     description: "Keep clear of traffic schemes where there is a way round.",
     doc: Doc::new(
         "traffic",
-        "On, a route goes round traffic separation schemes where it can, at scheme_distance.",
+        "On, a route goes round traffic separation schemes where it can, at scheme_distance. A route check notes nearness to one only when traffic_rules is also on.",
     ),
 };
 

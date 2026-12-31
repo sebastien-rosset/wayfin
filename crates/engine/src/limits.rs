@@ -98,7 +98,7 @@ pub const DOCUMENT: DocumentType = DocumentType {
             "margin",
             number(0.0),
             "How far back inside the limit the value must come to end the alert.",
-            Doc::new("alert", "The value must come back this far inside the limit before the alert ends. Larger stops an alert from ending and returning as the value wavers.").absent("0.3 m on a depth, 2 kn on a wind speed, 5 degrees on an angle, else 5% of the limit"),
+            Doc::new("alert", "The value must come back this far inside the limit before the alert ends. Larger stops an alert from ending and returning as the value wavers.").absent("0.3 m on a depth, 2 kn on a wind speed, 5 degrees on an angle (a quarter of the arc if less), 2 K on a temperature, 100 Pa on outside pressure, 5% of a fall or rise, else 5% of the limit"),
         ),
         or(
             Literal::Bool(false),

@@ -117,7 +117,7 @@ A connection that is off is not opened.
 
 Lower is preferred.
 
-When several connections give the same value, the one with the lowest number is used.
+When several connections give the same value, one that is not late is used before a late one, then the one with the lowest number.
 
 - Type: whole number, 1 to 1000
 - Default: 100
@@ -136,7 +136,7 @@ Says how the lines or frames that arrive are decoded, and so what can be written
 
 How many seconds late its data is known to be.
 
-Tells the engine that this data is old when it arrives, so that fresher data is preferred and its age is right. Larger counts it as older.
+Tells the engine that this data is old when it arrives, so that its age is right. A connection with any lateness ranks after every one with none, whatever the priority. Larger counts its data as older.
 
 - Type: whole number, 0 to 600
 - Default: 0

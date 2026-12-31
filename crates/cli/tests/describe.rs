@@ -37,7 +37,9 @@ fn each_form_prints_what_it_says() {
     ] {
         assert!(entry.contains(part), "{part}: {entry}");
     }
-    let found = said(&["find", "MMSI"]);
+    assert!(listed.lines().any(|line| line == "clearances:"), "{listed}");
+    // Without regard to case, and in the details too: "among" is in no name or summary.
+    let found = said(&["find", "AMONG"]);
     assert!(found.contains("settings vessel.mmsi"), "{found}");
 }
 
