@@ -189,7 +189,8 @@ impl Mesh {
         }
         let bins = Bins::new(&places, bounds)?;
         let spacing = spacing(&places, &bins)?;
-        if !(0.001..=5.0).contains(&spacing) {
+        // Up to a degree, so that no row of the grid is past a pole.
+        if !(0.001..=1.0).contains(&spacing) {
             return None;
         }
         let step = spacing.log2().round().exp2();

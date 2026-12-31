@@ -2,6 +2,7 @@
 //! allocate from are checked.
 
 use std::collections::hash_map::DefaultHasher;
+use std::f32::consts::TAU;
 use std::hash::{Hash, Hasher};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
@@ -192,12 +193,12 @@ impl Packed<'_> {
     pub fn decode(&self) -> Result<Field, Refusal> {
         let mut values = self.file_values()?;
         if let Some(mesh) = &self.mesh {
-            values = mesh.resample(&values);
+            values = self.resampled(&values, |values| mesh.resample(values));
         }
         if let Some(lambert) = self.raster.lambert {
             let grid = self.raster.grid;
             values = match &self.partner {
-                None => lambert.resample(&values, grid),
+                None => self.resampled(&values, |values| lambert.resample(values, grid)),
                 Some(partner) => {
                     let other = partner.file_values()?;
                     if self.quantity == Quantity::WindNorthward {
@@ -217,6 +218,30 @@ impl Packed<'_> {
             grid: self.raster.grid,
             values,
         })
+    }
+
+    /// The values resampled; a direction through its sine and cosine, so that the mean of two
+    /// directions either side of north is north.
+    fn resampled(
+        &self,
+        values: &[Option<f32>],
+        resample: impl Fn(&[Option<f32>]) -> Vec<Option<f32>>,
+    ) -> Vec<Option<f32>> {
+        if !matches!(
+            self.quantity,
+            Quantity::PrimaryWaveDirection | Quantity::MeanWaveDirection
+        ) {
+            return resample(values);
+        }
+        let part = |of: fn(f32) -> f32| {
+            let part: Vec<_> = values.iter().map(|value| value.map(of)).collect();
+            resample(&part)
+        };
+        part(f32::sin)
+            .into_iter()
+            .zip(part(f32::cos))
+            .map(|(sine, cosine)| Some(sine?.atan2(cosine?).rem_euclid(TAU)))
+            .collect()
     }
 
     /// The values at the points of the file's grid, rows from the south, west to east.

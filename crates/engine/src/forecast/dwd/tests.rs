@@ -3,7 +3,7 @@
 
 use engine_api::{
     Area, Download, Downloaded, ForecastChange, ForecastError, ForecastModel, ForecastRead,
-    Measure, Product, utc_millis,
+    Measure, Position, Product, utc_millis,
 };
 
 use crate::forecast::nomads::Source;
@@ -141,6 +141,26 @@ fn icon_eu_is_downloaded_with_its_positions_and_cut_to_the_area() {
     assert_eq!(
         dataset.measures,
         [Measure::Wind, Measure::Gust, Measure::Pressure]
+    );
+    assert_eq!(
+        dataset.first,
+        utc_millis("2026-12-31T00:00:00Z").expect("a time")
+    );
+    assert_eq!(
+        dataset.last,
+        utc_millis("2026-12-31T12:00:00Z").expect("a time")
+    );
+    let place = Position::from_degrees(48.0, -5.0).expect("a place");
+    let at = utc_millis("2026-12-31T06:00:00Z").expect("a time");
+    let samples = directory
+        .open(&source)
+        .sample(&[(place, at)])
+        .expect("sample");
+    let values = &samples[0][0].values;
+    assert_eq!(values.len(), 3);
+    assert!(
+        values.iter().all(|value| value.amount.is_some()),
+        "{values:?}"
     );
     assert_eq!(
         dataset.model.attribution(),

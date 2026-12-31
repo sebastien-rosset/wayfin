@@ -222,6 +222,10 @@ impl Forecast<'_> {
     }
 }
 
+/// The most unstructured grids placed in one file: a model's file has one, and each one costs time
+/// and memory far beyond its size in the file.
+const MOST_MESHES: usize = 4;
+
 /// Gives the fields of each unstructured grid the places of its cells, from the fields of their
 /// latitudes and longitudes; drops those of a grid without.
 fn place(
@@ -236,6 +240,8 @@ fn place(
         };
         let mesh = if let Some((_, mesh)) = meshes.iter().find(|(known, _)| *known == of) {
             mesh.clone()
+        } else if meshes.len() == MOST_MESHES {
+            None
         } else {
             let values = |latitude: bool| {
                 positions

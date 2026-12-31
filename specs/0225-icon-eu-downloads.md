@@ -29,14 +29,15 @@ two more GRIB2 fields, the latitude and the longitude of each cell's centre (dis
 191, numbers 1 and 2), naming the same grid. Where a file holds both, its fields on that grid are read
 on a grid of latitude and longitude: the step is the power of two of a degree nearest to the spacing
 of the cells, and each point takes the three nearest cells weighted by the inverse square of their
-distance. A point with no cell within 1.5 times the spacing is missing. Where a file has no positions,
+distance. A point with no cell within 1.5 times the spacing is missing. A direction is weighted through its sine
+and cosine. Where a file has no positions,
 those fields are skipped as a grid not read. So are grids of more than 6.5 million cells or points, of
-more than 8 points for each cell (and 10,000 beside), around the world, or with more than 64 cells in
-one place.
+more than 8 points for each cell (and 10,000 beside), around the world, with cells more than a degree
+apart, or with more than 64 cells in one place. At most 4 such grids are read from a file.
 
 The engine reads DWD's open data (`opendata.dwd.de/weather/nwp/v1`), which publishes each quantity and
 hour as a file of the whole domain, and the positions once for each run. It fetches them as they are,
-resamples them and keeps the area asked for.
+resamples them and keeps the area asked for. Each download fetches the positions again (1.5 MB).
 
 **The gust** is the maximum of the hour before a forecast hour. Hour 0 has none.
 
@@ -74,13 +75,12 @@ independently (`icon-cells.expected-resampled`), and served by a local server fo
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
-| 1 | `ingest/src/grib/tests/cells.rs::fields_of_cells_are_read_on_a_grid_of_latitude_and_longitude` | unit |
-| 2 | `ingest/src/grib/tests/cells.rs::fields_of_cells_without_their_positions_are_skipped`, `ingest/src/grib/tests/cells.rs::damaged_cell_messages_do_not_panic` | unit |
+| 1 | `ingest/src/grib/tests/cells.rs::fields_of_cells_are_read_on_a_grid_of_latitude_and_longitude`, `ingest/src/grib/tests/cells.rs::cells_across_the_antimeridian_are_one_grid`, `ingest/src/grib/tests/cells.rs::a_direction_is_resampled_around_north` | unit |
+| 2 | `ingest/src/grib/tests/cells.rs::fields_of_cells_without_their_positions_are_skipped`, `ingest/src/grib/tests/cells.rs::grids_of_cells_outside_the_limits_are_skipped`, `ingest/src/grib/tests/cells.rs::no_more_than_four_grids_of_cells_are_placed`, `ingest/src/grib/tests/cells.rs::damaged_cell_messages_do_not_panic` | unit |
 | 3, 4, 7 | `engine/src/forecast/dwd/tests.rs::icon_eu_is_downloaded_with_its_positions_and_cut_to_the_area` | integration |
 | 5 | `engine/src/forecast/dwd/tests.rs::a_long_icon_download_asks_only_the_runs_that_go_so_far`, `engine/src/forecast/dwd/tests.rs::a_bad_answer_ends_an_icon_download_there`, `engine/src/forecast/dwd/tests.rs::an_icon_download_stops_and_repeats_as_others_do` | integration |
 | 6 | `engine/src/forecast/dwd/tests.rs::what_icon_eu_cannot_do_asks_nothing`, `cli/src/forecast/tests.rs::icon_eu_is_asked_48_hours_in_steps_of_3_when_not_said` | integration |
 
 ## Out of scope
 
-- ICON global and ICON-D2. A screen: #987.
-- Keeping the positions between downloads: they are 1.5 MB of each.
+- ICON global and ICON-D2: #1122. A screen: #987.
