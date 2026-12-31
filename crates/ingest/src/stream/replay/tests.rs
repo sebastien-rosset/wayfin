@@ -893,3 +893,58 @@ fn the_times_of_a_binary_log_are_counted() {
     let stats = timeline.stats();
     assert_eq!((stats.timed, stats.time_regressions), (5, 2));
 }
+
+// --- SPEC-0238, criterion 11: pacing by the times that sentences say --------------------------------
+
+fn said(body: &str) -> String {
+    format!("{}\r\n", sentence(body).trim_end())
+}
+
+fn offsets(log: &str) -> Vec<Duration> {
+    let (records, _) = read_log(log.as_bytes(), DEFAULT_GAP);
+    records.iter().map(|record| record.at).collect()
+}
+
+#[test]
+fn the_lines_between_two_sentence_times_are_spread_evenly() {
+    let log = [
+        said("SDDPT,5.3,0.4,"),
+        said("GPRMC,094737,A,5251.0093,N,00518.8170,E,5.6,230.5,200818,1.4,E,A"),
+        said("SDDPT,5.4,0.4,"),
+        // The same second, so nothing to spread by yet.
+        said("GPZDA,094737.00,20,08,2018,00,00"),
+        said("GPRMC,094740,A,5251.0093,N,00518.8170,E,5.6,230.5,200818,1.4,E,A"),
+        said("SDDPT,5.6,0.4,"),
+        // A clock set back, or a long hole, is not waited for.
+        said("GPRMC,101500,A,5251.0093,N,00518.8170,E,5.6,230.5,200818,1.4,E,A"),
+    ]
+    .concat();
+    assert_eq!(
+        offsets(&log),
+        [ms(0), ms(100), ms(1100), ms(2100), ms(3100), ms(3200), ms(3300)]
+    );
+}
+
+#[test]
+fn a_bad_or_lost_sentence_time_keeps_the_default_gap() {
+    let bad = "$GPRMC,094737,A*00\r\n".to_owned() + &said("GPRMC,996099,A") + &said("GPRMC,,V");
+    assert_eq!(offsets(&bad), [ms(0), ms(100), ms(200)]);
+
+    let mut lost = said("GPRMC,094737,A");
+    for _ in 0..1001 {
+        lost.push_str(&said("SDDPT,5.3,0.4,"));
+    }
+    assert_eq!(offsets(&lost).last(), Some(&ms(100_100)));
+}
+
+#[test]
+fn a_log_with_times_on_its_lines_does_not_look_at_sentence_times() {
+    let log = format!(
+        "{}{}{}{}",
+        tag("c:10"),
+        said("GPRMC,094737,A"),
+        said("GPRMC,094750,A"),
+        said("GPRMC,094759,A"),
+    );
+    assert_eq!(offsets(&log), [ms(0), ms(100), ms(200)]);
+}
