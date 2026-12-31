@@ -17,7 +17,7 @@ a forecast download (SPEC-0221). A job has a priority, and optionally the time b
 start and how often it repeats (at least every 15 minutes). It is **waiting**, **running**, **paused**,
 **done** or **failed**, says how far it is, and keeps the last problem.
 
-`engine-api` lists the jobs, adds, pauses, resumes and cancels them, and runs those that are due. A
+`engine-api` lists the jobs, adds, replaces, pauses, resumes and cancels them, and runs those that are due. A
 running engine runs them by itself. Progress is followed by listing. `cli` has `jobs`, `job add
 forecast ...`, `job pause|resume|cancel ID` and `job run`.
 
@@ -42,6 +42,8 @@ forecast ...`, `job pause|resume|cancel ID` and `job run`.
 9. **Given** the runner is told to stop, **then** the running jobs stop at their next request and wait.
 10. **Given** a running engine, **then** a due job is run without being asked again.
 11. **Given** the `cli` commands, **then** they add, list, pause, resume and cancel jobs.
+12. **Given** a newer request in the place of a job, **then** the old one is gone and the new one
+    listed, in one change, and the old one stops at its next request if it runs.
 
 ## Budgets
 
