@@ -174,15 +174,23 @@ fn dataset(connection: &Connection, model: ModelRun) -> Result<i64, Failure> {
         model.run,
         model.member.map_or(NO_MEMBER, i64::from)
     ];
+    let found = connection
+        .query_row(
+            "SELECT id FROM dataset
+             WHERE centre = ?1 AND process = ?2 AND run = ?3 AND member = ?4",
+            key,
+            |row| row.get(0),
+        )
+        .optional()?;
+    if let Some(id) = found {
+        return Ok(id);
+    }
+    // Only now: an insert that is ignored would still use up an id.
     connection.execute(
-        "INSERT OR IGNORE INTO dataset (centre, process, run, member) VALUES (?1, ?2, ?3, ?4)",
+        "INSERT INTO dataset (centre, process, run, member) VALUES (?1, ?2, ?3, ?4)",
         key,
     )?;
-    Ok(connection.query_row(
-        "SELECT id FROM dataset WHERE centre = ?1 AND process = ?2 AND run = ?3 AND member = ?4",
-        key,
-        |row| row.get(0),
-    )?)
+    Ok(connection.last_insert_rowid())
 }
 
 /// The fields kept of one step, on whatever grid.
