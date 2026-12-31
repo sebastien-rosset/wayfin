@@ -16,3 +16,8 @@ function statusText(hasRecording as Boolean, isRecording as Boolean, failed as B
     }
     return failed ? "Recording failed" : "START to record";
 }
+
+// Whether the boat is connected, and how many records it has not confirmed.
+function linkText(state as String, waiting as Number) as String {
+    return state + ", " + waiting.format("%d") + " waiting";
+}

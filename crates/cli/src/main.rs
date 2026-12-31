@@ -178,6 +178,7 @@ fn words(event: &Event) -> String {
             format!("{connection}: outputs changed by {client}")
         }
         Event::LimitsChanged { limit, client } => format!("limit {limit}: changed by {client}"),
+        Event::WatchReporting { watch } => format!("watch {watch}: reporting"),
         Event::OverStandardLength { connection } => {
             format!("{connection}: sends sentences longer than the standard")
         }
