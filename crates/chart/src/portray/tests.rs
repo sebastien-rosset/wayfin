@@ -19,6 +19,7 @@ use crate::query::Stored;
 use crate::record::Record;
 
 mod edges;
+mod line_styles;
 mod symbols;
 
 fn catalogue() -> PathBuf {
@@ -172,7 +173,8 @@ fn instructions_are_read_and_the_rest_is_counted() {
          PointInstruction:BOYCAR01;TextInstruction:abc;FontColor:CHBLK;AreaFillReference:DIAMOND1;\
          SpatialReference:Curve/1;LineInstruction:_simple_;ClearGeometry;LineInstruction:NAMED01",
     );
-    assert_eq!(read.draws.len(), 3);
+    assert_eq!(read.draws.len(), 4);
+    assert!(matches!(&read.draws[3], Draw::Styled(_, name, _) if name == "NAMED01"));
     assert!(matches!(&read.draws[2], Draw::Symbol(_, symbol) if symbol.name == "BOYCAR01"));
     let Draw::Fill(place, colour, transparency) = &read.draws[0] else {
         panic!("{read:?}");
@@ -196,7 +198,7 @@ fn instructions_are_read_and_the_rest_is_counted() {
         left_out,
         [
             ("AreaFillReference", 1),
-            ("LineInstruction", 2),
+            ("LineInstruction", 1),
             ("TextInstruction", 1)
         ]
     );

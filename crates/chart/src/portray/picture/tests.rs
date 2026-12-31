@@ -2,9 +2,9 @@
 
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
-use super::{Frame, anchors, stamp};
+use super::{Frame, anchors, lines, stamp};
 use crate::model::{Class, Code, FeatureId, Quality, Values};
-use crate::pieces::{Piece, Point, Shape};
+use crate::pieces::{EdgeRef, Piece, Point, Shape, Topology};
 use crate::portray::Colours;
 use crate::portray::canvas::Canvas;
 use crate::portray::instructions::Symbol;
@@ -91,6 +91,75 @@ fn box_of(west: i32, north: i32, wide: i32, high: i32) -> Shape {
         point(west + wide, north + high),
         point(west, north + high),
     ]])
+}
+
+/// SPEC-0274, criterion 5.
+#[test]
+fn a_style_runs_along_edges_that_go_on_from_each_other() {
+    let used = |edge, reversed, masked| EdgeRef {
+        edge,
+        reversed,
+        data_limit: false,
+        masked,
+    };
+    let mut topology = Topology::default();
+    topology.edges.insert(1, vec![point(0, 0), point(1, 0)]);
+    // Runs towards the end of the first.
+    topology.edges.insert(2, vec![point(2, 0), point(1, 0)]);
+    topology.edges.insert(3, vec![point(2, 0), point(3, 0)]);
+    topology.edges.insert(4, vec![point(5, 0), point(6, 0)]);
+    let run = vec![
+        used(1, false, false),
+        used(2, true, false),
+        used(3, false, false),
+        used(4, false, false),
+    ];
+    topology.features.insert(0, vec![run]);
+    let (record, pieces) = (
+        record(),
+        pieces(vec![Shape::Line(vec![point(8, 8), point(9, 9)])]),
+    );
+    let mut stored = Stored {
+        cell: "T",
+        place: 0,
+        class: Class::Other,
+        record: &record,
+        pieces: &pieces,
+    };
+    let joined = vec![
+        vec![point(0, 0), point(1, 0), point(2, 0), point(3, 0)],
+        vec![point(5, 0), point(6, 0)],
+    ];
+    assert_eq!(lines(&stored, &topology, &[]), joined);
+    // Only the edges that the rules name.
+    assert_eq!(
+        lines(&stored, &topology, &[1, 3]),
+        [
+            vec![point(0, 0), point(1, 0)],
+            vec![point(2, 0), point(3, 0)]
+        ]
+    );
+    // A masked edge parts the line.
+    let parted = vec![
+        used(1, false, false),
+        used(2, true, true),
+        used(3, false, false),
+    ];
+    topology.features.insert(0, vec![parted]);
+    assert_eq!(
+        lines(&stored, &topology, &[]),
+        [
+            vec![point(0, 0), point(1, 0)],
+            vec![point(2, 0), point(3, 0)]
+        ]
+    );
+    // Without edges in the store, the lines of the pieces.
+    stored.place = 7;
+    assert_eq!(
+        lines(&stored, &topology, &[]),
+        [vec![point(8, 8), point(9, 9)]]
+    );
+    assert!(lines(&stored, &topology, &[1]).is_empty());
 }
 
 /// SPEC-0273, criteria 3 and 5.
