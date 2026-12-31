@@ -2,7 +2,8 @@
 
 - **Date:** 2026-12-26
 - **Decider:** product owner
-- **Amended by:** ADR-0044 (rustls is given `aws-lc-rs`, not `ring`)
+- **Amended by:** ADR-0044 (rustls is given `aws-lc-rs`, not `ring`); ADR-0051 (the
+  crew's configuration may ask for downloads)
 
 ## Context
 
@@ -33,7 +34,8 @@ Option 1, with the system's roots.
 - `ureq` with default features off and `rustls-no-provider`, `rustls` to give it the `ring` provider (its
   other provider brings a licence that `deny.toml` does not allow), and `rustls-native-certs` are added to
   `tools/allowed-deps.txt` with the code that uses them. Only `engine` may use them.
-- A download happens only on a request through `engine-api`. Every download has a size limit and a time
+- A download happens only on a request through `engine-api`, or as the crew's configuration asks
+  (ADR-0051). Every download has a size limit and a time
   limit, is checked whole before it replaces anything, and follows redirects to HTTPS only.
 
 ## Consequences
