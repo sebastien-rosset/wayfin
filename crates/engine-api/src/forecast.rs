@@ -152,11 +152,61 @@ pub struct Imported {
     pub skipped: usize,
 }
 
+/// What to download (SPEC-0221).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Download {
+    /// The area wanted.
+    pub area: Area,
+    /// Wind, gust and pressure.
+    pub wind: bool,
+    /// Wave height, direction and period.
+    pub waves: bool,
+    /// How far ahead of the run.
+    pub hours: u32,
+    /// Hours between forecast times.
+    pub step: u32,
+}
+
+/// A part of a download: one model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Product {
+    /// GFS: wind, gust and pressure.
+    Wind,
+    /// GFS-Wave.
+    Waves,
+}
+
+/// What one model gave.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProductDownload {
+    /// Which model.
+    pub product: Product,
+    /// The run's reference time; `None` when no run was found.
+    pub run: Option<i64>,
+    /// The forecast hours kept, in order.
+    pub hours: Vec<u32>,
+    /// The bytes received.
+    pub bytes: u64,
+    /// The forecast hour that failed and why.
+    pub failed: Option<(u32, String)>,
+}
+
+/// What a download did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Downloaded {
+    /// One for each model asked for, in the order wind, waves.
+    pub products: Vec<ProductDownload>,
+    /// Whether the caller stopped it.
+    pub stopped: bool,
+}
+
 /// Why an operation on forecasts failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ForecastError {
     /// The file is not imported; nothing of it is kept.
     Refused(String),
+    /// The download is out of range; nothing is asked.
+    BadRequest(String),
     /// There is no dataset with this id.
     NotFound(DatasetId),
     /// The store cannot be read; it is left as it is.
@@ -169,6 +219,7 @@ impl fmt::Display for ForecastError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Refused(why) => write!(f, "not imported: {why}"),
+            Self::BadRequest(why) => write!(f, "not downloaded: {why}"),
             Self::NotFound(id) => write!(f, "no forecast has the id {id}"),
             Self::Unreadable(why) => write!(f, "the forecasts cannot be read: {why}"),
             Self::Failed(why) => write!(f, "the forecasts failed: {why}"),
@@ -203,6 +254,19 @@ pub trait ForecastChange {
     ///
     /// When the file is refused or the store fails.
     fn import(&mut self, grib: &[u8]) -> Result<Imported, ForecastError>;
+
+    /// Downloads a forecast and imports it, one answer at a time. `progress` is told how many
+    /// answers are done of how many, and stops the download by returning `false`.
+    ///
+    /// # Errors
+    ///
+    /// When the request is out of range or the store fails. A model that cannot be downloaded is
+    /// said in the report.
+    fn download(
+        &mut self,
+        request: &Download,
+        progress: &mut dyn FnMut(usize, usize) -> bool,
+    ) -> Result<Downloaded, ForecastError>;
 
     /// Deletes a dataset.
     ///

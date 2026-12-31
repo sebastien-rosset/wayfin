@@ -1,72 +1,50 @@
 //! The sets of margins other than the wanted passage one (ADR-0020, SPEC-0203): the minimum on
 //! passage and close quarters.
 
-use config::Kind;
-use config::Literal;
-use config::document::{Field, Record, TableField};
+use config::document::{Record, TableField};
 use engine_api::{CloseQuarters, Margins, ProfileSettings};
 
-use super::FURTHEST;
+use crate::settings::{
+    CLOSE_QUARTERS_LENGTH, DANGERS, LAND, LIT_MARKS, STRUCTURES, UNDER_KEEL, UNLIT_MARKS,
+    ZONE_MARGIN,
+};
 
 /// What Standard never passes on passage.
 pub(super) const STANDARD_MINIMUM: Margins = Margins {
-    under_keel: 0.3,
-    land: 25.0,
-    dangers: 25.0,
-    lit_marks: 10.0,
-    unlit_marks: 15.0,
-    structures: 10.0,
-    zone_margin: 50.0,
+    under_keel: UNDER_KEEL.least(),
+    land: LAND.least(),
+    dangers: DANGERS.least(),
+    lit_marks: LIT_MARKS.least(),
+    unlit_marks: UNLIT_MARKS.least(),
+    structures: STRUCTURES.least(),
+    zone_margin: ZONE_MARGIN.least(),
 };
 
 /// What Standard leaves and arrives with.
 pub(super) const STANDARD_CLOSE_QUARTERS: CloseQuarters = CloseQuarters {
     margins: Margins {
-        under_keel: 0.2,
-        land: 0.5,
-        dangers: 0.5,
-        lit_marks: 0.5,
-        unlit_marks: 0.5,
-        structures: 0.5,
-        zone_margin: 0.0,
+        under_keel: UNDER_KEEL.close(),
+        land: LAND.close(),
+        dangers: DANGERS.close(),
+        lit_marks: LIT_MARKS.close(),
+        unlit_marks: UNLIT_MARKS.close(),
+        structures: STRUCTURES.close(),
+        zone_margin: ZONE_MARGIN.close(),
     },
-    length: 2_000.0,
+    length: CLOSE_QUARTERS_LENGTH.usual(),
 };
-
-/// A number of metres that a table may state.
-const fn metres(name: &'static str, min: f64, max: f64, description: &'static str) -> Field {
-    Field {
-        name,
-        kind: Kind::Number {
-            unit: "m",
-            min,
-            max,
-        },
-        required: false,
-        default: None::<Literal>,
-        description,
-    }
-}
-
-const UNDER_KEEL: &str = "The clearance under the keel.";
-const LAND: &str = "The clearance from land and coastline.";
-const DANGERS: &str = "The clearance from shoals, dangers and unsurveyed water.";
-const LIT_MARKS: &str = "The clearance from marks with a light.";
-const UNLIT_MARKS: &str = "The clearance from marks without a light.";
-const STRUCTURES: &str = "The clearance from structures in the water.";
-const ZONE_MARGIN: &str = "The margin of position of zones of confidence C, D and U.";
 
 /// The table of what is never passed on passage.
 pub(super) const MINIMUM: TableField = TableField {
     name: "minimum",
     fields: &[
-        metres("under_keel", 0.1, 50.0, UNDER_KEEL),
-        metres("land", 1.0, FURTHEST, LAND),
-        metres("dangers", 1.0, FURTHEST, DANGERS),
-        metres("lit_marks", 1.0, FURTHEST, LIT_MARKS),
-        metres("unlit_marks", 1.0, FURTHEST, UNLIT_MARKS),
-        metres("structures", 1.0, FURTHEST, STRUCTURES),
-        metres("zone_margin", 50.0, 500.0, ZONE_MARGIN),
+        UNDER_KEEL.minimum_field(),
+        LAND.minimum_field(),
+        DANGERS.minimum_field(),
+        LIT_MARKS.minimum_field(),
+        UNLIT_MARKS.minimum_field(),
+        STRUCTURES.minimum_field(),
+        ZONE_MARGIN.minimum_field(),
     ],
     max: 1,
     single: true,
@@ -77,19 +55,14 @@ pub(super) const MINIMUM: TableField = TableField {
 pub(super) const CLOSE_QUARTERS: TableField = TableField {
     name: "close_quarters",
     fields: &[
-        metres("under_keel", 0.1, 50.0, UNDER_KEEL),
-        metres("land", 0.0, FURTHEST, LAND),
-        metres("dangers", 0.0, FURTHEST, DANGERS),
-        metres("lit_marks", 0.0, FURTHEST, LIT_MARKS),
-        metres("unlit_marks", 0.0, FURTHEST, UNLIT_MARKS),
-        metres("structures", 0.0, FURTHEST, STRUCTURES),
-        metres("zone_margin", 0.0, 500.0, ZONE_MARGIN),
-        metres(
-            "length",
-            50.0,
-            5_000.0,
-            "The longest way out of a berth or into one.",
-        ),
+        UNDER_KEEL.close_field(),
+        LAND.close_field(),
+        DANGERS.close_field(),
+        LIT_MARKS.close_field(),
+        UNLIT_MARKS.close_field(),
+        STRUCTURES.close_field(),
+        ZONE_MARGIN.close_field(),
+        CLOSE_QUARTERS_LENGTH.close_field(),
     ],
     max: 1,
     single: true,
