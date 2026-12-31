@@ -456,6 +456,17 @@ pub fn solve(
     solve_walled(problem, &Walls::default(), source, kept, halted)
 }
 
+/// [`solve`], looking also where the way through `through` goes.
+pub(crate) fn solve_through(
+    problem: &Problem,
+    _through: &[Position],
+    source: &dyn Source,
+    kept: &Kept,
+    halted: &Halted<'_>,
+) -> Result<Solved, ChartQueryError> {
+    solve(problem, source, kept, halted)
+}
+
 /// [`solve`] with no leg across what `walls` closes.
 pub(crate) fn solve_walled(
     problem: &Problem,

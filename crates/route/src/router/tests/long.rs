@@ -234,3 +234,41 @@ fn a_wide_area_has_a_coarse_grid() {
     let found = crate::long::coarse(&departing(), &whole, 200.0, &with([]), &|| None).unwrap();
     assert!(found.is_ok(), "{found:?}");
 }
+
+/// Criterion 11: a long wall beside the start, open only at its far end, 13 km north, and an end
+/// just across it. The two ends alone have the router look 11 km north; the way between them,
+/// which a piece of a passage has from the coarse pass, is held by the area that is looked at.
+#[test]
+fn a_piece_that_goes_far_round_is_looked_for_along_its_way() {
+    let water = |w, s, e, n| thing("B", Class::DepthArea, square(w, s, e, n)).depth(20.0);
+    let all = || square(-25_000.0, -25_000.0, 27_000.0, 25_000.0);
+    let chart = Chart(vec![
+        thing("B", Class::Coverage, all()).values(|v| v.coverage_category = Value::Given(1)),
+        thing("B", Class::DataQuality, all()).values(|v| v.zone_of_confidence = Value::Given(1)),
+        water(-25_000.0, -25_000.0, 1_400.0, 25_000.0),
+        water(1_600.0, -25_000.0, 27_000.0, 25_000.0),
+        water(1_400.0, 13_000.0, 1_600.0, 25_000.0),
+        thing(
+            "B",
+            Class::Land,
+            square(1_400.0, -25_000.0, 1_600.0, 13_000.0),
+        ),
+    ]);
+    let problem = Problem {
+        goal: at(3_000.0, -5_000.0),
+        ..departing()
+    };
+    let kept = Kept::holding(0);
+    let straight = super::super::solve(&problem, &chart, &kept, &|| None).unwrap();
+    assert!(
+        matches!(straight, Solved::NoRoute(NoRoute::NoWay(_))),
+        "{straight:?}"
+    );
+    let way = [at(0.0, 13_500.0), at(3_000.0, 13_500.0)];
+    let solved = super::super::solve_through(&problem, &way, &chart, &kept, &|| None).unwrap();
+    let Solved::Route { check, length, .. } = solved else {
+        panic!("{solved:?}");
+    };
+    assert!(check.clear, "{check:?}");
+    assert!(length.metres() > 30_000.0, "{length:?}");
+}

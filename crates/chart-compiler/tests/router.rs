@@ -13,7 +13,7 @@ use route::long::solve_long;
 use route::router::{Kept, Problem, Solved};
 
 mod routes;
-use routes::{Place, at, compiled, solved, standard};
+use routes::{Place, at, compiled, compiled_together, solved, standard};
 
 /// The route of each pair of places, which must be clear.
 fn run(region: &str, pairs: &[(Place, Place)]) -> Vec<Vec<Position>> {
@@ -194,5 +194,45 @@ fn a_passage_too_long_to_index_whole_is_found() {
         panic!("{solved:?}, {:?}", began.elapsed());
     };
     println!("{:.1} NM, {:?}", length.metres() / 1852.0, began.elapsed());
+    assert!(check.clear);
+}
+
+/// SPEC-0233, criterion 10: down the coast of California, wider than 3°: out of Brisbane Marina,
+/// under the Bay Bridge and the Golden Gate Bridge with the air draft checked, to Santa Barbara.
+#[test]
+#[ignore = "compiles the NOAA cells of California and takes many minutes; run in release"]
+fn a_passage_from_san_francisco_bay_to_santa_barbara_is_found() {
+    let (_dir, store) = compiled_together(&["enc-ca", "enc-ca-coast"]);
+    let limits = standard();
+    let problem = Problem {
+        channel_preference: 1.0,
+        night_begins: engine_api::NightBegins::Sunset,
+        start: at((37.6716, -122.3846)),
+        goal: at((34.4040, -119.6880)),
+        day: limits,
+        night: limits,
+        minimum: routes::minimum(),
+        close: routes::close(),
+        timing: engine_api::RouteTiming::Any,
+    };
+    let began = Instant::now();
+    let solved = solve_long(&problem, &store, &Kept::default(), &|| None).unwrap();
+    let Solved::Route {
+        length,
+        check,
+        points,
+        ..
+    } = solved
+    else {
+        panic!("{solved:?}, {:?}", began.elapsed());
+    };
+    println!("{:.1} NM, {:?}", length.metres() / 1852.0, began.elapsed());
+    for point in &points {
+        println!(
+            "{:.4} {:.4}",
+            point.position.latitude_degrees(),
+            point.position.longitude_degrees()
+        );
+    }
     assert!(check.clear);
 }

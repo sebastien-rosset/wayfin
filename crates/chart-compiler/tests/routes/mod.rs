@@ -53,15 +53,25 @@ pub type Place = (f64, f64);
 
 /// The charts of every exchange set of a region, compiled.
 pub fn compiled(region: &str) -> (Dir, Store) {
-    let dir =
-        Dir(std::env::temp_dir().join(format!("noaa-router-{region}-{}", std::process::id())));
+    compiled_together(&[region])
+}
+
+/// The charts of several regions, compiled into one store.
+pub fn compiled_together(regions: &[&str]) -> (Dir, Store) {
+    let dir = Dir(std::env::temp_dir().join(format!(
+        "noaa-router-{}-{}",
+        regions.join("-"),
+        std::process::id()
+    )));
     std::fs::create_dir_all(&dir.0).unwrap();
-    let noaa =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../third-party-data/noaa/{region}"));
-    for set in std::fs::read_dir(noaa).unwrap() {
-        let set = set.unwrap().path();
-        if set.is_dir() {
-            compile(&set, &dir.0).unwrap();
+    for region in regions {
+        let noaa = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../third-party-data/noaa/{region}"));
+        for set in std::fs::read_dir(noaa).unwrap() {
+            let set = set.unwrap().path();
+            if set.is_dir() {
+                compile(&set, &dir.0).unwrap();
+            }
         }
     }
     let store = Store(Charts::open(&dir.0).unwrap());
