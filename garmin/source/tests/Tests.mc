@@ -172,7 +172,7 @@ function aTrendHasAPointEveryHalfMinuteAndGaps(logger as Test.Logger) as Boolean
     for (var i = 2; i < 130; i++) {
         trends.sample(data, [TWS], i * 30000);
     }
-    return two && trends.line(TWS, 60).size() == 120 && trends.line(TWS, 10).size() == 20;
+    return (two && trends.line(TWS, 60).size() == 120 && trends.line(TWS, 10).size() == 20) as Boolean;
 }
 
 // SPEC-0235, criterion 8.
@@ -206,7 +206,7 @@ function savedPagesAreReadBack(logger as Test.Logger) as Boolean {
     pages.save();
     var read = validPages(Storage.getValue("pages"));
     Storage.setValue("pages", before);
-    return read.size() == 2 && read[1]["k"] == KIND_NEXT;
+    return (read.size() == 2 && read[1]["k"] == KIND_NEXT) as Boolean;
 }
 
 // SPEC-0235, criterion 10: a value from a replayed log is marked, until a live one takes its place
