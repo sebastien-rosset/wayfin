@@ -115,6 +115,21 @@ fn write(change: &Transaction<'_>, job: &Stored) -> rusqlite::Result<usize> {
     )
 }
 
+fn insert(
+    change: &Transaction<'_>,
+    request: &str,
+    priority: i64,
+    not_before: Option<i64>,
+    every: Option<i64>,
+) -> rusqlite::Result<i64> {
+    change.execute(
+        "INSERT INTO job (request, priority, state, not_before, every, attempts, done, total,
+             turn) VALUES (?1, ?2, ?3, ?4, ?5, 0, 0, 0, 0)",
+        params![request, priority, WAITING, not_before, every],
+    )?;
+    Ok(change.last_insert_rowid())
+}
+
 /// The open store.
 #[derive(Debug)]
 pub struct Jobs {
@@ -156,12 +171,29 @@ impl Jobs {
         every: Option<i64>,
     ) -> Result<i64, Unusable> {
         store::change(&mut self.connection, |change| {
-            change.execute(
-                "INSERT INTO job (request, priority, state, not_before, every, attempts, done,
-                     total, turn) VALUES (?1, ?2, ?3, ?4, ?5, 0, 0, 0, 0)",
-                params![request, priority, WAITING, not_before, every],
-            )?;
-            Ok(change.last_insert_rowid())
+            Ok(insert(change, request, priority, not_before, every)?)
+        })
+    }
+
+    /// [`Jobs::add`] in the place of a job, in one change; `None`, and nothing changed, when
+    /// there is no such job.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be written.
+    pub fn replace(
+        &mut self,
+        id: i64,
+        request: &str,
+        priority: i64,
+        not_before: Option<i64>,
+        every: Option<i64>,
+    ) -> Result<Option<i64>, Unusable> {
+        store::change(&mut self.connection, |change| {
+            if change.execute("DELETE FROM job WHERE id = ?1", [id])? == 0 {
+                return Ok(None);
+            }
+            Ok(Some(insert(change, request, priority, not_before, every)?))
         })
     }
 

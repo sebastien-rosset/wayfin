@@ -13,8 +13,8 @@ const HOUR_MS: i64 = 60 * 60 * 1_000;
 pub enum Request {
     /// Every job.
     List,
-    /// A job to add.
-    Add(NewJob),
+    /// A job to add, in the place of another when one is named.
+    Add(NewJob, Option<JobId>),
     /// Keep a job from running.
     Pause(JobId),
     /// Make a job due at once.
@@ -25,13 +25,13 @@ pub enum Request {
     Run,
 }
 
-/// `job add [--every HOURS] [--priority N] forecast SOUTH WEST NORTH EAST ...` (as `forecast
+/// `job add [--every HOURS] [--priority N] [--replace ID] forecast SOUTH WEST NORTH EAST ...` (as `forecast
 /// download`), `job pause ID`, `job resume ID`, `job cancel ID` or `job run`.
 pub fn request(arguments: &[OsString]) -> Option<Request> {
     let word = |at: usize| arguments.get(at).and_then(|a| a.to_str());
     let id = || (arguments.len() == 2).then(|| word(1)?.parse().ok().map(JobId))?;
     match word(0)? {
-        "add" => added(arguments.get(1..)?).map(Request::Add),
+        "add" => added(arguments.get(1..)?).map(|(job, old)| Request::Add(job, old)),
         "pause" => id().map(Request::Pause),
         "resume" => id().map(Request::Resume),
         "cancel" => id().map(Request::Cancel),
@@ -40,8 +40,8 @@ pub fn request(arguments: &[OsString]) -> Option<Request> {
     }
 }
 
-fn added(mut arguments: &[OsString]) -> Option<NewJob> {
-    let (mut every, mut priority) = (None, 0);
+fn added(mut arguments: &[OsString]) -> Option<(NewJob, Option<JobId>)> {
+    let (mut every, mut priority, mut old) = (None, 0, None);
     loop {
         let (option, rest) = arguments.split_first()?;
         match option.to_str()? {
@@ -50,6 +50,7 @@ fn added(mut arguments: &[OsString]) -> Option<NewJob> {
                 every = Some(hours.checked_mul(HOUR_MS)?);
             }
             "--priority" => priority = rest.first()?.to_str()?.parse().ok()?,
+            "--replace" => old = Some(JobId(rest.first()?.to_str()?.parse().ok()?)),
             "forecast" => break,
             _ => return None,
         }
@@ -60,12 +61,13 @@ fn added(mut arguments: &[OsString]) -> Option<NewJob> {
     let crate::forecast::Request::Download(wanted) = crate::forecast::request(&download)? else {
         return None;
     };
-    Some(NewJob {
+    let job = NewJob {
         request: JobRequest::Forecast(wanted),
         priority,
         not_before: None,
         every,
-    })
+    };
+    Some((job, old))
 }
 
 pub fn run(data: &Path, request: &Request) -> Result<(), String> {
@@ -78,8 +80,12 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
             .map_err(failed)?
             .iter()
             .try_for_each(|job| write_job(&mut out, job)),
-        Request::Add(new) => {
-            let id = jobs.add(new).map_err(failed)?;
+        Request::Add(new, old) => {
+            let id = match old {
+                Some(old) => jobs.replace(*old, new),
+                None => jobs.add(new),
+            }
+            .map_err(failed)?;
             writeln!(out, "job {id} added")
         }
         Request::Pause(id) => {
