@@ -198,7 +198,7 @@ hide = true
 description = "The run of `mutants:diff` without the gate, for CI's shards"
 run = [
   "git diff -U0 ${BASE:-origin/main}...HEAD -- crates > mutants.diff",
-  "rc=0; cargo mutants --in-diff mutants.diff --no-shuffle -j 2 ${SHARD:+--shard $SHARD} --exclude 'crates/chart-render/**' --exclude 'crates/head/**' || rc=$?; [ $rc -eq 0 ] || [ $rc -eq 2 ] || [ $rc -eq 3 ] || exit $rc",
+  "rc=0; cargo mutants --in-diff mutants.diff --no-shuffle -j 2 --profile mutants ${SHARD:+--shard $SHARD} --exclude 'crates/chart-render/**' --exclude 'crates/head/**' || rc=$?; [ $rc -eq 0 ] || [ $rc -eq 2 ] || [ $rc -eq 3 ] || exit $rc",
 ]
 
 # As CI does for a pull request (ADR-0025): against BASE (default origin/main), failing below a
