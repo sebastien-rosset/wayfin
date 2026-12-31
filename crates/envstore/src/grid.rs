@@ -96,6 +96,72 @@ impl Grid {
         fine && latitudes && longitudes
     }
 
+    /// The part of a field on this grid that holds an area and the points around it, with its
+    /// grid; `None` when the area is nowhere on it. `values` are row by row from the south.
+    // Indexes are from 0 to the grid's size, far below 2^52.
+    #[allow(
+        clippy::cast_precision_loss,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss
+    )]
+    #[must_use]
+    pub fn crop(
+        &self,
+        values: &[Option<f32>],
+        (south, north): (f64, f64),
+        (west, east): (f64, f64),
+    ) -> Option<(Grid, Vec<Option<f32>>)> {
+        let below = |degrees: f64, step: f64| (degrees / step + 1e-6).floor() as i64;
+        let above = |degrees: f64, step: f64| (degrees / step - 1e-6).ceil() as i64;
+        let top = i64::try_from(self.rows).ok()? - 1;
+        let first_row = below(south - self.south, self.latitude_step).max(0);
+        let last_row = above(north - self.south, self.latitude_step).min(top);
+
+        let columns = i64::try_from(self.columns).ok()?;
+        let mut width = (east - west).rem_euclid(360.0);
+        if width <= 0.0 && east > west {
+            width = 360.0;
+        }
+        let mut offset = (west - self.west).rem_euclid(360.0);
+        let global = self.is_global();
+        // West of a grid that does not go round: the area may still reach into it.
+        if !global && offset > (columns - 1) as f64 * self.longitude_step && offset + width >= 360.0
+        {
+            offset -= 360.0;
+        }
+        let mut first = below(offset, self.longitude_step);
+        let mut last = above(offset + width, self.longitude_step);
+        if !global {
+            (first, last) = (first.max(0), last.min(columns - 1));
+        } else if last - first + 1 >= columns {
+            (first, last) = (0, columns - 1);
+        }
+        if first_row > last_row || first > last {
+            return None;
+        }
+        let wrapped = self.west + first as f64 * self.longitude_step;
+        let grid = Grid {
+            south: self.south + first_row as f64 * self.latitude_step,
+            // Left as it is when in range, so that no rounding creeps in.
+            west: if (-180.0..180.0).contains(&wrapped) {
+                wrapped
+            } else {
+                (wrapped + 180.0).rem_euclid(360.0) - 180.0
+            },
+            rows: (last_row - first_row + 1) as usize,
+            columns: (last - first + 1) as usize,
+            ..*self
+        };
+        let mut kept = Vec::with_capacity(grid.rows * grid.columns);
+        for row in first_row..=last_row {
+            for column in first..=last {
+                let at = row as usize * self.columns + column.rem_euclid(columns) as usize;
+                kept.push(*values.get(at)?);
+            }
+        }
+        Some((grid, kept))
+    }
+
     /// The points around a place, or `None` outside the grid. A grid that covers every longitude
     /// has no edge between its last and first columns.
     #[must_use]

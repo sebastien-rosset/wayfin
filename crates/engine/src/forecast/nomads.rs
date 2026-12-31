@@ -1,13 +1,14 @@
-//! GFS and GFS-Wave from NOAA's GRIB filter, on request (SPEC-0221, ADR-0038).
+//! Downloads of a model's run, on request: GFS from NOAA's GRIB filter (SPEC-0221, ADR-0038), and
+//! ECMWF's models through `ecmwf` (SPEC-0222).
 
 use std::time::Duration;
 
 use engine_api::{
-    Area, Download, Downloaded, ForecastChange, ForecastError, Product, ProductDownload, utc_text,
+    Area, Download, Downloaded, ForecastError, ForecastModel, Product, ProductDownload, utc_text,
 };
 use ingest::grib::{self, Quantity};
 
-use super::Forecasts;
+use super::{Forecasts, ecmwf};
 use crate::download;
 
 #[cfg(test)]
@@ -47,7 +48,10 @@ const MOST_HOURLY: u32 = 120;
 /// Between one GFS run and the next.
 const RUN_MS: i64 = 6 * 3_600_000;
 /// How many runs are tried, the newest first.
-const RUNS: i64 = 4;
+const RUNS: usize = 4;
+/// The furthest ECMWF goes, and the furthest its IFS runs of 06 and 18 UTC go.
+const ECMWF_HOURS: u32 = 360;
+const IFS_SHORT: u32 = 144;
 
 pub(super) fn download(
     forecasts: &mut Forecasts,
@@ -56,17 +60,17 @@ pub(super) fn download(
     progress: &mut dyn FnMut(usize, usize) -> bool,
 ) -> Result<Downloaded, ForecastError> {
     check(request)?;
-    let products: Vec<Product> = [
-        (request.wind, Product::Wind),
-        (request.waves, Product::Waves),
-    ]
-    .into_iter()
-    .filter_map(|(wanted, product)| wanted.then_some(product))
-    .collect();
+    // AIFS has no waves.
+    let waves = request.waves && request.model != ForecastModel::Aifs;
+    let products: Vec<Product> = [(request.wind, Product::Wind), (waves, Product::Waves)]
+        .into_iter()
+        .filter_map(|(wanted, product)| wanted.then_some(product))
+        .collect();
     let each = (request.hours / request.step) as usize + 1;
     let mut session = Session {
         source,
         agent: download::agent(source.https_only),
+        model: request.model,
         area: request.area,
         asked: false,
         done: 0,
@@ -101,7 +105,7 @@ pub(super) fn download(
 
 fn check(request: &Download) -> Result<(), ForecastError> {
     let Download {
-        model: _,
+        model,
         area,
         wind,
         waves,
@@ -119,22 +123,39 @@ fn check(request: &Download) -> Result<(), ForecastError> {
         "the area has no width"
     } else if !(wind || waves) {
         "neither wind nor waves are asked for"
-    } else if !matches!(step, 1 | 3 | 6 | 12) {
-        "the step is 1, 3, 6 or 12 hours"
-    } else if hours > MOST_HOURS || hours % step != 0 {
-        "the hours are at most 384 and a multiple of the step"
-    } else if step == 1 && hours > MOST_HOURLY {
-        "hour by hour goes 120 hours"
+    } else if model == ForecastModel::Aifs && !wind {
+        "AIFS has no waves"
+    } else if let Some(why) = times(model, hours, step) {
+        why
     } else {
         return Ok(());
     };
     Err(ForecastError::BadRequest(why.to_owned()))
 }
 
+/// Why a model does not have these hours at this step.
+fn times(model: ForecastModel, hours: u32, step: u32) -> Option<&'static str> {
+    let (steps, most, fine, fine_most): (&[u32], u32, u32, u32) = match model {
+        ForecastModel::Gfs => (&[1, 3, 6, 12], MOST_HOURS, 1, MOST_HOURLY),
+        ForecastModel::Ifs => (&[3, 6, 12], ECMWF_HOURS, 3, IFS_SHORT),
+        ForecastModel::Aifs => (&[6, 12], ECMWF_HOURS, 6, ECMWF_HOURS),
+    };
+    if !steps.contains(&step) {
+        Some("the step is 1, 3, 6 or 12 hours for GFS, 3, 6 or 12 for IFS, 6 or 12 for AIFS")
+    } else if hours > most || !hours.is_multiple_of(step) {
+        Some("the hours are a multiple of the step, at most 384 for GFS and 360 for ECMWF")
+    } else if step == fine && hours > fine_most {
+        Some("hour by hour goes 120 hours for GFS, and 3 hours at a time 144 for IFS")
+    } else {
+        None
+    }
+}
+
 /// One download as it goes.
 struct Session<'a> {
     source: &'a Source,
     agent: ureq::Agent,
+    model: ForecastModel,
     area: Area,
     /// Whether anything has been asked, so that the next request waits.
     asked: bool,
@@ -157,17 +178,21 @@ impl Session<'_> {
         let newest = (self.source.now)().div_euclid(RUN_MS) * RUN_MS;
         let mut found = None;
         let mut status = 0;
-        for back in 0..RUNS {
-            if back > 0 {
+        let long = self.model == ForecastModel::Ifs && last > IFS_SHORT;
+        let runs = (0..)
+            .map(|back| newest - back * RUN_MS)
+            // The runs that go that far: those of 00 and 12 UTC.
+            .filter(|run| !long || run.rem_euclid(2 * RUN_MS) == 0);
+        for (tried, run) in runs.take(RUNS).enumerate() {
+            if tried > 0 {
                 self.told(0);
                 if self.stopped {
                     return Ok(());
                 }
             }
-            let run = newest - back * RUN_MS;
             match self.answer(got.product, run, last) {
-                Ok(bytes) => {
-                    found = Some((run, bytes));
+                Ok(answered) => {
+                    found = Some((run, answered));
                     break;
                 }
                 // What NOMADS answers for a file it does not have.
@@ -178,14 +203,14 @@ impl Session<'_> {
                 }
             }
         }
-        let Some((run, held)) = found else {
+        let Some((run, (held, received))) = found else {
             let why = format!("no run of the last four has this hour (status {status})");
             got.failed = Some((last, why));
             return Ok(());
         };
         got.run = Some(run);
-        got.bytes += held.len() as u64;
-        if let Err(why) = verify(&held, got.product, run, last) {
+        got.bytes += received;
+        if let Err(why) = verify(&held, self.model, got.product, run, last) {
             got.failed = Some((last, why));
             return Ok(());
         }
@@ -197,10 +222,12 @@ impl Session<'_> {
             let answer = self
                 .answer(got.product, run, hour)
                 .map_err(|why| why.to_string())
-                .inspect(|bytes| got.bytes += bytes.len() as u64)
-                .and_then(|bytes| verify(&bytes, got.product, run, hour).map(|()| bytes));
+                .inspect(|(_, received)| got.bytes += received)
+                .and_then(|(bytes, _)| {
+                    verify(&bytes, self.model, got.product, run, hour).map(|()| bytes)
+                });
             let why = match answer {
-                Ok(bytes) => keep(forecasts, &bytes)?,
+                Ok(bytes) => keep(forecasts, &bytes, self.cut())?,
                 Err(why) => Some(why),
             };
             if let Some(why) = why {
@@ -211,7 +238,7 @@ impl Session<'_> {
             self.told(1);
         }
         // All the hours before it are in, so it is kept even when the caller has just said stop.
-        match keep(forecasts, &held)? {
+        match keep(forecasts, &held, self.cut())? {
             Some(why) => got.failed = Some((last, why)),
             None => got.hours.push(last),
         }
@@ -227,12 +254,17 @@ impl Session<'_> {
         }
     }
 
+    /// The answer for one forecast hour, and the bytes received for it.
     fn answer(
         &mut self,
         product: Product,
         run: i64,
         hour: u32,
-    ) -> Result<Vec<u8>, download::Failed> {
+    ) -> Result<(Vec<u8>, u64), download::Failed> {
+        if self.model != ForecastModel::Gfs {
+            let address = &self.source.ecmwf;
+            return ecmwf::answer(&self.agent, address, self.model, product, run, hour);
+        }
         if self.asked {
             pause(self.source.pause);
         }
@@ -242,7 +274,14 @@ impl Session<'_> {
             self.source.address,
             query(product, run, hour, self.area)
         );
-        download::get(&self.agent, &address, MOST_BYTES)
+        let bytes = download::get(&self.agent, &address, MOST_BYTES)?;
+        let received = bytes.len() as u64;
+        Ok((bytes, received))
+    }
+
+    /// The area to cut an answer to: NOMADS has cut its own.
+    fn cut(&self) -> Option<Area> {
+        (self.model != ForecastModel::Gfs).then_some(self.area)
     }
 }
 
@@ -287,21 +326,31 @@ fn query(product: Product, run: i64, hour: u32, area: Area) -> String {
 }
 
 /// Whether an answer is what was asked for: every quantity, of this run and hour.
-fn verify(bytes: &[u8], product: Product, run: i64, hour: u32) -> Result<(), String> {
+fn verify(
+    bytes: &[u8],
+    model: ForecastModel,
+    product: Product,
+    run: i64,
+    hour: u32,
+) -> Result<(), String> {
     let refused = |why: grib::Refusal| super::refused(why).to_string();
     let file = grib::read(bytes).map_err(refused)?;
-    let wanted: &[Quantity] = match product {
-        Product::Wind => &[
+    let wanted: Vec<Quantity> = match (model, product) {
+        (ForecastModel::Gfs, Product::Wind) => vec![
             Quantity::WindEastward,
             Quantity::WindNorthward,
             Quantity::Gust,
             Quantity::Pressure,
         ],
-        Product::Waves => &[
+        (ForecastModel::Gfs, Product::Waves) => vec![
             Quantity::WaveHeight,
             Quantity::PrimaryWaveDirection,
             Quantity::PrimaryWavePeriod,
         ],
+        _ => ecmwf::wanted(model, product)
+            .iter()
+            .map(|(_, quantity)| *quantity)
+            .collect(),
     };
     let run = run / 1_000;
     let valid = run + i64::from(hour) * 3_600;
@@ -321,8 +370,12 @@ fn verify(bytes: &[u8], product: Product, run: i64, hour: u32) -> Result<(), Str
 }
 
 /// Imports an answer; why it was not, if the file is at fault and not the store.
-fn keep(forecasts: &mut Forecasts, bytes: &[u8]) -> Result<Option<String>, ForecastError> {
-    match forecasts.import(bytes) {
+fn keep(
+    forecasts: &mut Forecasts,
+    bytes: &[u8],
+    area: Option<Area>,
+) -> Result<Option<String>, ForecastError> {
+    match forecasts.import_area(bytes, area) {
         Ok(_) => Ok(None),
         Err(why @ ForecastError::Refused(_)) => Ok(Some(why.to_string())),
         Err(error) => Err(error),

@@ -160,10 +160,15 @@ fn ifs_is_downloaded_by_byte_range_and_cut_to_the_area() {
     assert_eq!(datasets.len(), 2);
     for dataset in &datasets {
         let area = dataset.area;
-        assert_eq!(
-            (area.south, area.north, area.west, area.east),
-            (47.0, 49.0, -125.25, -122.75)
-        );
+        // The file's angles pass through radians.
+        for (got, want) in [
+            (area.south, 47.0),
+            (area.north, 49.0),
+            (area.west, -125.25),
+            (area.east, -122.75),
+        ] {
+            assert!((got - want).abs() < 1e-9, "{area:?}");
+        }
         assert_eq!(dataset.first, twelve());
         assert_eq!(
             dataset.model.attribution(),
@@ -178,7 +183,11 @@ fn ifs_is_downloaded_by_byte_range_and_cut_to_the_area() {
         .flat_map(|s| &s.values)
         .find(|v| v.measure == Measure::Pressure)
         .expect("pressure");
-    assert_eq!(pressure.amount, Some(Amount::Number(101_048.0)));
+    // Within the store's precision (SPEC-0220, criterion 2).
+    let Some(Amount::Number(got)) = pressure.amount else {
+        panic!("{pressure:?}");
+    };
+    assert!((got - 101_048.0).abs() < 0.1, "{got}");
 }
 
 /// SPEC-0222, criterion 4: AIFS has wind and pressure, and no waves.
