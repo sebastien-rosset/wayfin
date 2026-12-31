@@ -64,6 +64,7 @@ fn asked_in_a_replay_of(name: &str, watch: &str) -> Asked {
     std::fs::write(boat.join("watch.toml"), watch).unwrap();
     let scratch = Scratch::new().unwrap();
     copy(&boat, &scratch.0).unwrap();
+    send_to_watches(&boat, &scratch.0).unwrap();
     let registry = crate::config::registry().unwrap();
     let asked = crate::watches::asked(&crate::config::load(&registry, &scratch.0).unwrap());
     let _ = std::fs::remove_dir_all(&boat);
