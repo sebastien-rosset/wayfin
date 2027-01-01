@@ -6,7 +6,7 @@ use envstore::harmonic::Line;
 
 use super::{Kept, Term, Tides};
 
-// SPEC-0256, criterion 2
+// SPEC-0256, criterion 2; SPEC-0283, criterion 8
 #[test]
 fn what_is_kept_is_read_back() {
     let data = std::env::temp_dir().join(format!("tide-store-{}", std::process::id()));
@@ -39,6 +39,7 @@ fn what_is_kept_is_read_back() {
                 }),
             },
         ],
+        high_water: Some(1.5),
     };
     Tides::open(&data)
         .expect("made")
@@ -48,6 +49,10 @@ fn what_is_kept_is_read_back() {
     assert_eq!(
         store.stations().expect("read"),
         std::slice::from_ref(&kept.station)
+    );
+    assert_eq!(
+        store.heights().expect("read"),
+        [(kept.station.clone(), Some(1.5))]
     );
     assert_eq!(store.station("A").expect("read"), Some(kept));
     assert_eq!(store.station("B").expect("read"), None);

@@ -19,7 +19,7 @@ use chart::query::turbulence_category;
 use chart::query::{MARKS, STRUCTURES, Stored, deciding_usage, marks, search_box, usage_of};
 use engine_api::{
     Area, ChartCell, ChartQueryError, ChartValue, CheckLimits, CheckPoint, Finding, FindingKind,
-    LegMethod, MAX_CHECK_METRES, MAX_CHECK_POINTS, MAX_FINDINGS, RouteCheck,
+    LegMethod, LegWater, MAX_CHECK_METRES, MAX_CHECK_POINTS, MAX_FINDINGS, RouteCheck,
 };
 use geodesy::{Distance, Position, geodesic, rhumb_line};
 use navcore::settings::{MAX_AIR_DRAFT, MAX_BEAM, MAX_DRAFT};
@@ -32,6 +32,7 @@ use crate::settings::{
     UNDER_KEEL, UNLIT_MARKS, ZONE_MARGIN,
 };
 use crate::turbulence;
+use crate::water::{self, Tides, Water};
 
 /// A state of the features of a [`Source`]; only whether two are equal means anything.
 pub type Revision = (i64, i64);
@@ -61,6 +62,9 @@ pub trait Source {
 
 /// How much farther than the distance to keep a scheme is still noted, as a part of it.
 const NOTED_BEYOND: f64 = 0.1;
+
+/// The `VERDAT` code of mean high water.
+const MEAN_HIGH_WATER: u8 = 16;
 
 /// The longest piece of a leg that is looked at in one box: 2 NM.
 const PIECE: f64 = 3_704.0;
@@ -324,6 +328,12 @@ struct Around<'a, 'b> {
     quality: Vec<&'a Stored<'b>>,
     /// The usage that decides what is not a danger.
     level: u8,
+    /// The predicted water here (SPEC-0283).
+    water: Option<Water>,
+    /// The cells with an area here that sounds from another datum than the heights'.
+    sounded_otherwise: Vec<&'b str>,
+    /// The cells with an area here that measures height from something but mean high water.
+    measured_otherwise: Vec<&'b str>,
     /// The zone of confidence of each cell near the piece.
     zones: HashMap<&'b str, u8>,
 }
@@ -410,6 +420,24 @@ impl<'b> Around<'_, 'b> {
                 && distance <= clear_by + self.position_margin(feature, at, distance))
     }
 
+    /// The level of the water to count for the depth of the cell: a fall always, a rise only
+    /// where the cell sounds from the datum of the heights (SPEC-0283).
+    fn water_level(&self, cell: &str) -> f64 {
+        let Some(water) = self.water else {
+            return 0.0;
+        };
+        let sounded_from = water.datum.is_some_and(|datum| {
+            self.cells.iter().any(|header| {
+                header.name == cell && header.sounding_datum == ChartValue::Given(datum)
+            })
+        });
+        if water.level <= 0.0 || (sounded_from && !self.sounded_otherwise.contains(&cell)) {
+            water.level
+        } else {
+            0.0
+        }
+    }
+
     /// Whether the depth is too little, and whether only the margin of depth makes it so.
     fn too_shallow(
         &self,
@@ -417,13 +445,13 @@ impl<'b> Around<'_, 'b> {
         depth: f64,
         (distance, at): (f64, f64),
     ) -> Option<bool> {
-        let needed = self.limits.draft + self.limits.under_keel;
+        let needed = self.limits.draft + self.limits.under_keel - self.water_level(feature.cell);
         if depth < needed {
             return Some(false);
         }
         let required = |zone| {
             let (_, fixed, part) = zone_margins(zone, self.limits);
-            needed + fixed + part * needed
+            needed + fixed + part * needed.max(0.0)
         };
         // The zone is looked up only where it decides.
         (depth < required(UNASSESSED) && depth < required(self.zone_of(feature, at, distance)))
@@ -620,6 +648,20 @@ fn under(around: &Around<'_, '_>, feature: &Stored<'_>, course: f64) -> Option<F
             .map_or(ChartValue::Absent, |cell| cell.vertical_datum.clone()),
         own => own.clone(),
     };
+    // The water that rises takes from the height there is (SPEC-0283).
+    let rise = around.water.map_or(0.0, |water| {
+        if datum() == ChartValue::Given(MEAN_HIGH_WATER)
+            && !around.measured_otherwise.contains(&feature.cell)
+        {
+            water.rise_above_high_water
+        } else {
+            water.rise
+        }
+    });
+    let limits = &CheckLimits {
+        overhead: limits.overhead + rise,
+        ..*limits
+    };
     let overhead = |clearance: &Value<f64>| {
         let needed = limits.air_draft + limits.overhead;
         match given(clearance) {
@@ -715,6 +757,7 @@ fn look(
     limits: &CheckLimits,
     features: &[Stored<'_>],
     cells: &[Header],
+    water: Option<Water>,
     found: &mut Found,
 ) -> bool {
     let plane = Plane::at(piece.from);
@@ -755,8 +798,32 @@ fn look(
                 .or_insert(zone);
         }
     }
+    // An area states a datum of its own for its part of a cell.
+    let otherwise = |class: Class, datum: Option<u8>| -> Vec<&str> {
+        let Some(datum) = datum else {
+            return Vec::new();
+        };
+        features
+            .iter()
+            .filter(|f| {
+                f.class == class
+                    && f.record.values.vertical_datum != Value::Given(datum)
+                    && f.pieces
+                        .iter()
+                        .any(|p| nearest(&plane, &p.shape, a, b).0 <= reach + WIDEST)
+            })
+            .map(|f| f.cell)
+            .collect()
+    };
+    let sounded_otherwise = otherwise(
+        Class::SoundingDatumArea,
+        water.and_then(|water| water.datum),
+    );
+    let measured_otherwise = otherwise(Class::VerticalDatumArea, water.map(|_| MEAN_HIGH_WATER));
     let around = Around {
         limits,
+        sounded_otherwise,
+        measured_otherwise,
         plane,
         a,
         b,
@@ -766,6 +833,7 @@ fn look(
             .filter(|f| f.class == Class::DataQuality)
             .collect(),
         level,
+        water,
         zones,
     };
     let lit: Vec<Position> = features
@@ -1071,12 +1139,21 @@ pub fn check_legs(
     limits_of: &dyn Fn(usize) -> CheckLimits,
     source: &dyn Source,
 ) -> Result<RouteCheck, ChartQueryError> {
+    allowed(points, limits_of)?;
+    check_legs_within(points, limits_of, source)
+}
+
+/// Refuses a line or limits that a client may not state.
+pub(crate) fn allowed(
+    points: &[CheckPoint],
+    limits_of: &dyn Fn(usize) -> CheckLimits,
+) -> Result<(), ChartQueryError> {
     if !(2..=MAX_CHECK_POINTS).contains(&points.len())
         || !(0..points.len() - 1).all(|leg| valid(&limits_of(leg)))
     {
         return Err(ChartQueryError::BadRequest);
     }
-    check_legs_within(points, limits_of, source)
+    Ok(())
 }
 
 /// [`check_legs`] with limits that the router has lowered below what a client may state, as to
@@ -1085,6 +1162,30 @@ pub(crate) fn check_legs_within(
     points: &[CheckPoint],
     limits_of: &dyn Fn(usize) -> CheckLimits,
     source: &dyn Source,
+) -> Result<RouteCheck, ChartQueryError> {
+    check_sea(points, limits_of, source, None)
+}
+
+/// The predicted water of a check: the tides, when each leg is sailed, and what each leg met.
+pub(crate) struct Sea<'a> {
+    pub(crate) tides: &'a dyn Tides,
+    pub(crate) windows: Vec<Option<(i64, i64)>>,
+    pub(crate) told: Vec<Option<LegWater>>,
+}
+
+impl Sea<'_> {
+    fn piece(&mut self, leg: usize, from: Position, to: Position) -> Option<Water> {
+        let window = self.windows.get(leg).copied().flatten();
+        water::at(self.tides, window, from, to, self.told.get_mut(leg)?)
+    }
+}
+
+/// [`check_legs_within`] with the predicted water (SPEC-0283).
+pub(crate) fn check_sea(
+    points: &[CheckPoint],
+    limits_of: &dyn Fn(usize) -> CheckLimits,
+    source: &dyn Source,
+    mut sea: Option<&mut Sea<'_>>,
 ) -> Result<RouteCheck, ChartQueryError> {
     let legs: Vec<_> = points
         .windows(2)
@@ -1139,10 +1240,13 @@ pub(crate) fn check_legs_within(
                 halved: 0,
             }];
             while let Some(piece) = waiting.pop() {
+                let water = sea
+                    .as_mut()
+                    .and_then(|sea| sea.piece(index, piece.from, piece.to));
                 let area = around(piece.from, piece.to, looked);
                 let mut split = false;
                 source.near(&area, &mut |features, cells| {
-                    split = look(&piece, limits, features, cells, &mut found);
+                    split = look(&piece, limits, features, cells, water, &mut found);
                 })?;
                 if split && piece.halved < HALVINGS {
                     let half = piece.length / 2.0;

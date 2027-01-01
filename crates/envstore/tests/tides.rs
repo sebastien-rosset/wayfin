@@ -178,3 +178,28 @@ fn a_line_has_the_numbers_and_the_limits_it_says() {
     assert!(!harmonics.add_line("B", &line(17, 1.0), 1.0, 0.0));
     assert!(!harmonics.add_line("C", &line(1, -16.5), 1.0, 0.0));
 }
+
+// SPEC-0283, criteria 2 and 5
+#[test]
+fn the_bounds_are_the_mean_and_the_largest_that_each_constituent_gets() {
+    // Over the 18.6 years of the node, M2 is from 0.963 to 1.038 of its amplitude and K2 from
+    // 0.748 to 1.317 (Schureman, table 14).
+    let mut one = Harmonics::new(2.0).expect("a mean");
+    assert!(one.add("M2", 1.0, 0.0));
+    let (low, high) = one.bounds();
+    assert!((1.036..1.039).contains(&(high - 2.0)), "{high}");
+    assert!((low + high - 4.0).abs() < 1e-9, "{low} {high}");
+
+    let mut two = Harmonics::new(-1.0).expect("a mean");
+    assert!(two.add("M2", -1.0, 0.0));
+    assert!(two.add("K2", 0.5, 1.0));
+    let (low, high) = two.bounds();
+    assert!((1.69..1.70).contains(&(high + 1.0)), "{high}");
+    assert!((low + high + 2.0).abs() < 1e-9, "{low} {high}");
+    // Every height of 19 years is within them, and the highest comes near.
+    let start = 1_767_225_600_000_i64;
+    let highest = (0..19 * 365 * 24)
+        .map(|hour| two.at(start + hour * 3_600_000))
+        .fold(f64::NEG_INFINITY, f64::max);
+    assert!(highest <= high && highest > high - 0.1, "{highest} {high}");
+}

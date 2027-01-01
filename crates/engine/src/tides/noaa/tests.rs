@@ -1,4 +1,4 @@
-use super::{current_constants, current_stations, mean_level, tide_constants, tide_stations};
+use super::{current_constants, current_stations, levels, tide_constants, tide_stations};
 
 // SPEC-0256, criterion 7
 #[test]
@@ -8,7 +8,7 @@ fn what_is_not_an_answer_is_refused() {
         assert!(current_stations(bytes).is_err());
         assert!(tide_constants(bytes).is_err());
         assert!(current_constants(bytes, 1).is_err());
-        assert!(mean_level(bytes).is_err());
+        assert!(levels(bytes).is_err());
     }
     // An id that would change the address, and a place off the earth.
     let listed = br#"{"stations":[

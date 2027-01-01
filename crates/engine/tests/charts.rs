@@ -11,10 +11,12 @@ use chart::model::{
     Node, Quality, Sounding, SoundingGroup, Staleness, Value, Values,
 };
 use database::chart::{Charts, Sources};
+use database::tides::{Kept, Term};
 use engine_api::{
     Area, BoatDimensions, ChartQueryError, ChartRead, ChartShape, ChartedDepth, CheckPoint,
     CheckedSimplifyError, Distance, FindingKind, Fit, Id, Leg, LegMethod, MAX_CHART_FEATURES,
-    Position, Route, RoutePoint, RouteTiming, Saved, Simplify, Stop,
+    Position, Route, RouteAnswer, RoutePoint, RouteTiming, RoutingProblem, Saved, Simplify, Stop,
+    TideKind, TideStation,
 };
 
 #[path = "charts/picture.rs"]
@@ -639,4 +641,96 @@ fn a_simplified_route_is_checked_against_the_chart() {
         simplified(Fit::Within(5000.0), &stop),
         Err(CheckedSimplifyError::Chart(ChartQueryError::Stopped))
     );
+}
+
+/// Keeps a tide station at the place, whose height is the metres of M2 about the mean.
+fn tide_station(dir: &Dir, position: Position, mean: f64, amplitude: f64) {
+    let station = TideStation {
+        id: "T1".into(),
+        name: "Test".into(),
+        position,
+        kind: TideKind::Height,
+        datum: Some("MLLW".into()),
+        attribution: None,
+    };
+    let term = Term {
+        name: "M2".into(),
+        amplitude,
+        phase: 0.0,
+        line: None,
+    };
+    database::tides::Tides::open(&dir.0)
+        .unwrap()
+        .put(&[Kept {
+            station,
+            mean,
+            constituents: vec![term],
+            high_water: None,
+        }])
+        .unwrap();
+}
+
+#[test]
+fn a_route_is_checked_and_planned_with_the_tides() {
+    // SPEC-0283, criteria 7 and 9. Water of 3 m, which the boat's 2 m and the margins do not
+    // leave enough of, and a tide of a metre about it.
+    let boat = BoatDimensions {
+        draft: 2.0,
+        air_draft: 15.0,
+        beam: 4.0,
+    };
+    let leg = [at(10.5, 50.5), at(10.51, 50.5)].map(|position| CheckPoint {
+        position,
+        method: LegMethod::Rhumb,
+        set: None,
+    });
+    let dir = Dir::new();
+    dir.add(&cell("C1", 10.0, 50.0, 3.0, 0, None));
+    let check = |timing: &RouteTiming| open(&dir).check_route(&leg, Some(&boat), None, timing);
+    let charted = check(&RouteTiming::Any).unwrap();
+    assert!(!charted.check.clear);
+    assert_eq!(charted.water, vec![None]);
+
+    tide_station(&dir, at(10.5, 50.5), 0.0, 1.0);
+    let departing = |at| RouteTiming::Departing { at, speed: 5.0 };
+    // A day looked through by the hour has a high water and a low one.
+    let hours: Vec<i64> = (0..24).map(|hour| hour * 3_600_000).collect();
+    let checked: Vec<_> = hours
+        .iter()
+        .map(|&hour| check(&departing(hour)).unwrap())
+        .collect();
+    assert!(checked.iter().any(|route| route.check.clear));
+    assert!(checked.iter().any(|route| !route.check.clear));
+    let water = checked[0].water[0].as_ref().unwrap();
+    assert_eq!(water.stations, ["T1"]);
+
+    // A mean high enough is clear at any time, and a planned route is said the same of.
+    tide_station(&dir, at(10.5, 50.5), 3.0, 1.0);
+    let high = check(&RouteTiming::Any).unwrap();
+    assert!(high.check.clear, "{:?}", high.check.findings);
+    tide_station(&dir, at(10.5, 50.5), 1.5, 0.2);
+    let asked = RoutingProblem {
+        start: at(10.5, 50.5),
+        goal: at(10.51, 50.5),
+        boat: Some(boat),
+        profile: None,
+        timing: departing(0),
+        course: None,
+    };
+    let planned = open(&dir).plan_route(&asked, &Stop::default()).unwrap();
+    if let RouteAnswer::Route(route) = planned {
+        let again = open(&dir)
+            .check_route(&route.points, Some(&boat), None, &asked.timing)
+            .unwrap();
+        assert_eq!(route.checked, again);
+        assert!(route.checked.water[0].is_some());
+    } else {
+        panic!("{planned:?}");
+    }
+
+    std::fs::write(dir.0.join("tides.sqlite"), "not a database").unwrap();
+    assert!(matches!(
+        check(&RouteTiming::Any),
+        Err(ChartQueryError::Unreadable(_))
+    ));
 }
