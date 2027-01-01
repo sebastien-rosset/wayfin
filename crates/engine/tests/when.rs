@@ -177,4 +177,12 @@ fn the_local_time_of_an_instant_is_answered_for_any_zone() {
         );
     }
     assert!(times.time_in(&Zone::Display, &When::Utc(i64::MAX)).is_err());
+    let wrong = Zone::NamedOffset {
+        name: named(),
+        offset: -8 * 3600,
+    };
+    assert_eq!(
+        times.time_in(&wrong, &When::Utc(instant)),
+        Err(WhenError::WrongOffset)
+    );
 }

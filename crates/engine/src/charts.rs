@@ -134,6 +134,13 @@ impl ChartPictures for Charts {
         if !(1..=MAX_PICTURE_CELLS).contains(&names.len()) {
             return Err(ChartPictureError::Size);
         }
+        // Before any chart is read: a time that names no instant refuses the whole request.
+        let currents_at = request
+            .currents
+            .as_ref()
+            .map(|asked| crate::local_time::resolver(&self.data)("currents", asked.at.clone()))
+            .transpose()
+            .map_err(ChartPictureError::Time)?;
         let failed = |error| ChartPictureError::Store(told(error));
         let installed = self.store.cells().map_err(failed)?;
         let mut cells = Vec::new();
@@ -164,13 +171,11 @@ impl ChartPictures for Charts {
                 topology: &whole.topology,
             })
             .collect();
-        let Some(asked) = &request.currents else {
+        let Some(time) = currents_at else {
             return chart::portray::draw_cells(&sheets, request, None);
         };
         let store = database::forecast::Forecasts::open(&self.data)
             .map_err(|error| ChartPictureError::Forecast(error.to_string()))?;
-        let time = crate::local_time::resolver(&self.data)("currents", asked.at.clone())
-            .map_err(ChartPictureError::Time)?;
         let issued = RefCell::new(BTreeSet::new());
         let flow = |at: &[Position]| {
             let times: Vec<_> = at.iter().map(|&at| (at, time)).collect();

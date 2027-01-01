@@ -105,11 +105,11 @@ brackets is refused, as it names no instant. The position and `display` brackets
 11. **Given** any text, **then** the reader accepts or refuses it without panicking (fuzz target).
 12. **Given** a request of the table with several times (a list, or from and to), **then** each may have
     its own form, and one that cannot be resolved refuses the whole request, naming it.
-13. **Given** a job added with a local start, or an alert or track kept, **when** the display zone then
-    changes, **then** the kept instant does not.
+13. **Given** a job added with a local start, **when** the display zone then changes, **then** the kept
+    instant does not.
 14. **Given** any time argument of `cli`, **then** it takes the text forms and prints answers in UTC.
 15. **Given** a zone of the table and an instant, **then** `engine-api` answers the offset and local
-    time there.
+    time there; **given** a name with an offset that the zone does not have then, it refuses.
 16. **Given** a position and a time in any form, **then** the magnetic variation is that of the instant
     it means.
 
@@ -118,8 +118,9 @@ brackets is refused, as it names no instant. The position and `display` brackets
 No screen: a head gets its picker once it has a design.
 
 `When` and the reading of its text are in `engine-api`, which has no zone rules. Resolving needs the
-zone file, so `engine` does it, at its boundary, for each request: core crates such as `route`,
-`envstore` and `database` go on taking UTC milliseconds and never see a local time. A read that works
+zone file, so `engine` does it, at its boundary, for each request: core crates such as `route` and
+`envstore` go on taking UTC milliseconds. `database` writes the export of the library itself, so
+`engine` gives it the resolver when it opens the library; `database` has no zone rules of its own. A read that works
 with no running engine takes the computer's clock as now, and knows no own position, so a display zone
 of `position` falls back there as SPEC-0155 says. A client with an engine running can resolve such a
 time with it first. `cli` also takes a bare date for `--from`, `--to` and `variation`, meaning the start
@@ -128,7 +129,10 @@ time with it first. `cli` also takes a bare date for `--from`, `--to` and `varia
 ## Budgets
 
 No entry of `goals/budgets.toml` changes. A tide prediction of 100,000 local times resolves each by a
-binary search of one zone's changes.
+binary search of one zone's changes. The settings, the
+zone file and now are read once a request. Measured on the build machine (release, not a Pi): 100,000
+times in UTC 70 ms, in a named zone 167 ms, in the display zone 187 ms, the prediction's refusal of an
+unknown station included.
 
 ## Tests
 
@@ -165,6 +169,12 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
    `LocalTimes`. Cost if wrong: fields added later; nothing breaks.
 4. **Chart dates keep their own rule.** `When` only says which instant is asked; which day a chart
    feature is in is still the local day at the chart. Alternative: judge by the day of the zone given,
-   which shows a different chart for the same instant on two screens.
+   which shows a different chart for the same instant on two screens. Recommendation: keep the chart's
+   own day. Cost if wrong: one rule.
 5. **`display` is a zone a request may name.** Alternative: a client reads the setting and sends a name
    or offset, which cannot express its fallbacks. Recommendation: keep it. Cost if wrong: one variant.
+6. **Where `database` meets a time.** The track export is a method of the library, which `database`
+   implements, so `engine` hands it a function that resolves a `When`; opened without one, it takes UTC
+   alone. Alternative: `engine` wraps the whole library interface to resolve one method, some thirty
+   methods passed through. Recommendation: the function. Cost if wrong: a wrapper, with no change for a
+   client.

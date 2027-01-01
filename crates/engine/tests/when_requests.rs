@@ -6,11 +6,16 @@
 use std::path::PathBuf;
 
 use engine_api::{
-    AlertHistory, AlertHistoryError, AlertHistoryRequest, ForecastError, ForecastRead, JobChange,
-    JobError, JobRead, JobRequest, KeptValues, LibraryError, LibraryRead, Magnetic, MagneticError,
-    NewJob, Position, TideError, TideRead, TimeRefused, Times, ValuesError, ValuesRequest, When,
-    WhenError, utc_millis,
+    AlertHistory, AlertHistoryError, AlertHistoryRequest, ArrivalTimes, ArrivalsRefused,
+    ChartCurrents, ChartPictureError, ChartPictureRequest, ChartPictures, ChartQueryError,
+    ChartRead, ForecastError, ForecastRead, Id, JobChange, JobError, JobRead, JobRequest,
+    KeptValues, LibraryError, LibraryRead, Magnetic, MagneticError, NewJob, Position, RouteTiming,
+    TideError, TideRead, TimeRefused, Times, ValuesError, ValuesRequest, When, WhenError,
+    utc_millis,
 };
+
+/// Any well formed id: no route is saved.
+const ROUTE: &str = "00000000000040008000000000000000";
 
 fn data(name: &str) -> PathBuf {
     let directory = std::env::temp_dir().join(format!("requests-{}-{name}", std::process::id()));
@@ -162,4 +167,39 @@ fn the_variation_is_that_of_the_instant_however_it_is_given() {
         of(&when("2027-01-01T00:30+01:00")),
         of(&when("2028-01-01T00:30+01:00"))
     );
+}
+
+/// Criterion 12, for the requests about routes and chart pictures.
+#[test]
+fn a_route_or_a_picture_with_such_a_time_is_refused_and_it_is_named() {
+    let data = data("routes");
+    let charts = engine::charts(&data).expect("charts");
+    let departing = RouteTiming::Departing {
+        at: skipped(),
+        speed: 3.0,
+    };
+    let Err(ChartQueryError::Time(refused)) = charts.check_route(&[], None, None, &departing)
+    else {
+        panic!("not refused");
+    };
+    assert_eq!(named(refused), "departure");
+
+    let mut picture = ChartPictureRequest::new("none", "none");
+    picture.currents = Some(ChartCurrents {
+        catalogue: data.clone(),
+        at: skipped(),
+    });
+    let Err(ChartPictureError::Time(refused)) = charts.draw_chart(&picture) else {
+        panic!("not refused");
+    };
+    assert_eq!(named(refused), "currents");
+
+    let engine = engine::start(&data).expect("it starts");
+    let route = Id::parse(ROUTE).expect("an id");
+    let Err(ArrivalsRefused::Time(refused)) =
+        engine.route_arrivals(&route, false, Some(&skipped()), 3.0)
+    else {
+        panic!("not refused");
+    };
+    assert_eq!(named(refused), "departure");
 }

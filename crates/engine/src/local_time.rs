@@ -155,84 +155,121 @@ fn by_rules(file: &ZoneFile, zone: &str, clock: i64) -> Result<i64, WhenError> {
     }
 }
 
-/// The instant a time means (SPEC-0293). `facts` says when now is and what the display zone is.
-pub fn instant(file: &ZoneFile, facts: &Facts, when: &When) -> Result<i64, WhenError> {
-    let (clock, zone) = match when {
-        When::Now => return in_calendar(facts.millis.ok_or(WhenError::UnknownDate)?),
-        When::Utc(millis) => return in_calendar(*millis),
-        When::Local { clock, zone } => (in_calendar(*clock)?, zone),
-    };
-    let found = match zone {
-        Zone::Named(name) => by_rules(file, name, clock)?,
-        Zone::At(position) => by_rules(file, file.zone_at(*position), clock)?,
-        Zone::Offset(offset) => {
-            if !OFFSETS.contains(offset) {
-                return Err(WhenError::Offset);
-            }
-            by_offset(clock, *offset)
-        }
-        Zone::NamedOffset { name, offset } => {
-            if !OFFSETS.contains(offset) {
-                return Err(WhenError::Offset);
-            }
-            let found = by_offset(clock, *offset);
-            match file.offset(name, found.div_euclid(1000)) {
-                Some(there) if there == *offset => found,
-                _ if file.offset(name, 0).is_none() => {
-                    return Err(WhenError::UnknownZone(name.clone()));
-                }
-                _ => return Err(WhenError::WrongOffset),
-            }
-        }
-        Zone::Display => {
-            let shown = display(file, file, facts);
-            match (shown.zone, shown.offset) {
-                (Some(name), _) => by_rules(file, &name, clock)?,
-                (None, offset) => by_offset(clock, offset.ok_or(WhenError::Offset)?),
-            }
-        }
-    };
-    in_calendar(found)
+/// What the times of one request are resolved with. Now and what decides the display zone are
+/// read only for a time that needs them, and once: every "now" of a request is the same instant.
+pub struct Asking<N, F> {
+    now: OnceCell<Option<i64>>,
+    facts: OnceCell<Facts>,
+    read_now: N,
+    read_facts: F,
 }
 
-/// The local time of a zone at an instant.
-pub fn time_in(
-    file: &ZoneFile,
-    facts: &Facts,
-    zone: &Zone,
-    unix_millis: i64,
-) -> Result<LocalTime, WhenError> {
-    let seconds = in_calendar(unix_millis)?.div_euclid(1000);
-    let named = |name: &str| {
-        file.offset(name, seconds)
-            .map(|offset| (name.to_owned(), offset))
-            .ok_or_else(|| WhenError::UnknownZone(name.to_owned()))
-    };
-    let fixed = |offset: i32| (offset_label(offset), offset);
-    let (zone, offset) = match zone {
-        Zone::Named(name) | Zone::NamedOffset { name, .. } => named(name)?,
-        Zone::At(position) => named(file.zone_at(*position))?,
-        Zone::Offset(offset) if OFFSETS.contains(offset) => fixed(*offset),
-        Zone::Offset(_) => return Err(WhenError::Offset),
-        Zone::Display => {
-            let shown = display(file, file, facts);
-            match (shown.zone, shown.offset) {
-                (Some(name), _) => named(&name)?,
-                (None, offset) => fixed(offset.ok_or(WhenError::Offset)?),
-            }
+impl<N: Fn() -> Option<i64>, F: Fn(Option<i64>) -> Facts> Asking<N, F> {
+    pub fn new(read_now: N, read_facts: F) -> Self {
+        Self {
+            now: OnceCell::new(),
+            facts: OnceCell::new(),
+            read_now,
+            read_facts,
         }
-    };
-    Ok(LocalTime {
-        zone,
-        offset,
-        local_millis: unix_millis.saturating_add(i64::from(offset) * 1000),
-    })
+    }
+
+    fn now(&self) -> Option<i64> {
+        *self.now.get_or_init(&self.read_now)
+    }
+
+    fn facts(&self) -> &Facts {
+        self.facts.get_or_init(|| (self.read_facts)(self.now()))
+    }
+
+    /// The instant a time means (SPEC-0293).
+    pub fn instant(&self, file: &ZoneFile, when: &When) -> Result<i64, WhenError> {
+        let (clock, zone) = match when {
+            When::Now => return in_calendar(self.now().ok_or(WhenError::UnknownDate)?),
+            When::Utc(millis) => return in_calendar(*millis),
+            When::Local { clock, zone } => (in_calendar(*clock)?, zone),
+        };
+        let found = match zone {
+            Zone::Named(name) => by_rules(file, name, clock)?,
+            Zone::At(position) => by_rules(file, file.zone_at(*position), clock)?,
+            Zone::Offset(offset) => {
+                if !OFFSETS.contains(offset) {
+                    return Err(WhenError::Offset);
+                }
+                by_offset(clock, *offset)
+            }
+            Zone::NamedOffset { name, offset } => {
+                if !OFFSETS.contains(offset) {
+                    return Err(WhenError::Offset);
+                }
+                let found = by_offset(clock, *offset);
+                match file.offset(name, found.div_euclid(1000)) {
+                    Some(there) if there == *offset => found,
+                    _ if file.offset(name, 0).is_none() => {
+                        return Err(WhenError::UnknownZone(name.clone()));
+                    }
+                    _ => return Err(WhenError::WrongOffset),
+                }
+            }
+            Zone::Display => {
+                let shown = display(file, file, self.facts());
+                match (shown.zone, shown.offset) {
+                    (Some(name), _) => by_rules(file, &name, clock)?,
+                    (None, offset) => by_offset(clock, offset.ok_or(WhenError::Offset)?),
+                }
+            }
+        };
+        in_calendar(found)
+    }
+
+    /// The local time of a zone at an instant.
+    pub fn time_in(
+        &self,
+        file: &ZoneFile,
+        zone: &Zone,
+        unix_millis: i64,
+    ) -> Result<LocalTime, WhenError> {
+        let seconds = in_calendar(unix_millis)?.div_euclid(1000);
+        let named = |name: &str| {
+            file.offset(name, seconds)
+                .map(|offset| (name.to_owned(), offset))
+                .ok_or_else(|| WhenError::UnknownZone(name.to_owned()))
+        };
+        let fixed = |offset: i32| (offset_label(offset), offset);
+        let (zone, offset) = match zone {
+            Zone::Named(name) => named(name)?,
+            Zone::NamedOffset { name, offset } => {
+                let found = named(name)?;
+                if found.1 != *offset {
+                    return Err(WhenError::WrongOffset);
+                }
+                found
+            }
+            Zone::At(position) => named(file.zone_at(*position))?,
+            Zone::Offset(offset) if OFFSETS.contains(offset) => fixed(*offset),
+            Zone::Offset(_) => return Err(WhenError::Offset),
+            Zone::Display => {
+                let shown = display(file, file, self.facts());
+                match (shown.zone, shown.offset) {
+                    (Some(name), _) => named(&name)?,
+                    (None, offset) => fixed(offset.ok_or(WhenError::Offset)?),
+                }
+            }
+        };
+        Ok(LocalTime {
+            zone,
+            offset,
+            local_millis: unix_millis.saturating_add(i64::from(offset) * 1000),
+        })
+    }
 }
 
 /// Resolves the times of a request with no running engine. The settings and the zone file are
 /// read only for a time that needs them, and once.
 pub fn resolver(data: &Path) -> impl Fn(&str, When) -> Result<i64, TimeRefused> + '_ {
     let open = OnceCell::new();
+    let now = OnceCell::new();
+    let facts = OnceCell::new();
     move |what, when| {
         let found = match when {
             When::Utc(millis) => in_calendar(millis),
@@ -240,7 +277,13 @@ pub fn resolver(data: &Path) -> impl Fn(&str, When) -> Result<i64, TimeRefused> 
                 .get_or_init(|| Standalone::open(data))
                 .as_ref()
                 .map_err(|why| WhenError::Unavailable(why.clone()))
-                .and_then(|times| times.instant(&when)),
+                .and_then(|times| {
+                    let file = times.zones.file();
+                    let read_now = || *now.get_or_init(|| times.now());
+                    let read_facts =
+                        |millis| facts.get_or_init(|| times.facts(&file, millis)).clone();
+                    Asking::new(read_now, read_facts).instant(&file, &when)
+                }),
         };
         found.map_err(|why| TimeRefused {
             what: what.to_owned(),
@@ -503,14 +546,22 @@ impl Standalone {
         })
     }
 
-    fn facts(&self, file: &ZoneFile) -> Facts {
+    /// One request's clocks.
+    fn asking<'a>(
+        &'a self,
+        file: &'a ZoneFile,
+    ) -> Asking<impl Fn() -> Option<i64> + 'a, impl Fn(Option<i64>) -> Facts + 'a> {
+        Asking::new(|| self.now(), |millis| self.facts(file, millis))
+    }
+
+    fn facts(&self, file: &ZoneFile, millis: Option<i64>) -> Facts {
         Facts {
             choice: self.display.choice,
             offset_minutes: self.display.offset_minutes,
             computer: this_computer(file),
             position: None,
             arrival: self.arrival(),
-            millis: self.now(),
+            millis,
         }
     }
 
@@ -527,18 +578,18 @@ impl Standalone {
 impl LocalTimes for Standalone {
     fn display_zone(&self) -> DisplayZone {
         let file = self.zones.file();
-        display(&file, &file, &self.facts(&file))
+        display(&file, &file, &self.facts(&file, self.now()))
     }
 
     fn instant(&self, when: &When) -> Result<i64, WhenError> {
         let file = self.zones.file();
-        instant(&file, &self.facts(&file), when)
+        self.asking(&file).instant(&file, when)
     }
 
     fn time_in(&self, zone: &Zone, when: &When) -> Result<LocalTime, WhenError> {
         let file = self.zones.file();
-        let facts = self.facts(&file);
-        time_in(&file, &facts, zone, instant(&file, &facts, when)?)
+        let asking = self.asking(&file);
+        asking.time_in(&file, zone, asking.instant(&file, when)?)
     }
 
     fn now(&self) -> Option<i64> {

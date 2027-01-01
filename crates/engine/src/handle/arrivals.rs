@@ -30,10 +30,6 @@ impl ArrivalTimes for Handle {
         if !usable(speed) {
             return Err(ArrivalsRefused::Speed);
         }
-        let saved = self
-            .question(|reply| Ask::Route(route.clone(), reply))
-            .unwrap_or(Err(ArrivalsRefused::EngineStopped))?;
-        let points = in_order(&saved.data, reversed);
         let start = match departure {
             Some(when) => Some(self.instant(when).map_err(|why| {
                 ArrivalsRefused::Time(TimeRefused {
@@ -43,6 +39,10 @@ impl ArrivalTimes for Handle {
             })?),
             None => Engine::read(self).date().millis,
         };
+        let saved = self
+            .question(|reply| Ask::Route(route.clone(), reply))
+            .unwrap_or(Err(ArrivalsRefused::EngineStopped))?;
+        let points = in_order(&saved.data, reversed);
         let pace = Pace::Given(speed);
         Ok(self.with_local_times(Arrivals {
             pace,

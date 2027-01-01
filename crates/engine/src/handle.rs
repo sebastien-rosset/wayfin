@@ -548,6 +548,23 @@ fn answer<T: Send + 'static>(to: SyncSender<T>, result: T) -> Answer {
 mod arrivals;
 
 impl Handle {
+    /// One request's clocks.
+    fn asking<'a>(
+        &'a self,
+        file: &'a timezones::ZoneFile,
+    ) -> local_time::Asking<
+        impl Fn() -> Option<i64> + 'a,
+        impl Fn(Option<i64>) -> local_time::Facts + 'a,
+    > {
+        local_time::Asking::new(
+            || self.now(),
+            |millis| local_time::Facts {
+                millis,
+                ..self.facts(file)
+            },
+        )
+    }
+
     /// What decides the display zone and when now is.
     fn facts(&self, file: &timezones::ZoneFile) -> local_time::Facts {
         // Read first: an engine that stopped has no fresh position.
@@ -578,14 +595,13 @@ impl LocalTimes for Handle {
 
     fn instant(&self, when: &When) -> Result<i64, WhenError> {
         let file = self.zones.file();
-        local_time::instant(&file, &self.facts(&file), when)
+        self.asking(&file).instant(&file, when)
     }
 
     fn time_in(&self, zone: &Zone, when: &When) -> Result<LocalTime, WhenError> {
         let file = self.zones.file();
-        let facts = self.facts(&file);
-        let at = local_time::instant(&file, &facts, when)?;
-        local_time::time_in(&file, &facts, zone, at)
+        let asking = self.asking(&file);
+        asking.time_in(&file, zone, asking.instant(&file, when)?)
     }
 
     fn now(&self) -> Option<i64> {

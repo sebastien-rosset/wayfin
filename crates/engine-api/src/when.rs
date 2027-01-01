@@ -90,9 +90,9 @@ pub enum WhenError {
     WrongOffset,
     /// The clock goes forward past this time and never shows it.
     Skipped {
-        /// The instant it would be had the clock not yet gone forward, with the offset of before.
+        /// An instant before the change, whose clock shows the time less what is skipped.
         before: ZoneReading,
-        /// The instant it would be by the offset of after.
+        /// An instant after the change, whose clock shows the time plus what is skipped.
         after: ZoneReading,
     },
     /// The clock goes back and shows this time twice.
