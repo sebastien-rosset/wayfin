@@ -142,11 +142,12 @@ fn the_stream_of_the_forecasts_is_drawn_at_the_time_asked_for() {
 /// SPEC-0297, criterion 7: a range that names only its end starts now.
 #[test]
 fn a_range_with_no_start_runs_from_now() {
-    let now = std::time::SystemTime::UNIX_EPOCH
-        .elapsed()
-        .unwrap()
-        .as_millis();
-    let now = i64::try_from(now).unwrap();
+    // The test reads the clock that the engine takes "now" from.
+    #[allow(clippy::disallowed_methods)]
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap();
+    let now = i64::try_from(now.as_millis()).unwrap();
     let after = |days: i64| now + days * 86_400_000;
     let starts = engine_api::utc_text(after(30))[..10].replace('-', "");
 
