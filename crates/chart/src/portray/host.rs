@@ -94,6 +94,32 @@ fn attributes(
     all
 }
 
+/// Whether S-101 charts the feature. An S-57 object that it does not chart keeps its S-57 name:
+/// the collections, the meta objects and a control point that is no landmark (SPEC-0291).
+fn charted(stored: &Stored<'_>) -> bool {
+    let name = stored.record.name.as_ref();
+    let uncharted =
+        matches!(name, "C_AGGR" | "C_ASSO" | "C_STAC" | "CTRPNT") || name.starts_with("M_");
+    !uncharted && !stored.pieces.is_empty()
+}
+
+/// The clearance depth of a hazard whose depth is not known around it, in metres (S-101 encoding
+/// guide, table 30.1).
+const UNKNOWN_CLEARANCE: &str = "-15";
+
+/// Gives a hazard with no depth the one that the rules need: the guide gives none to one that is
+/// always dry or floating, where the depths around are charted (SPEC-0291).
+fn give_depth(name: &str, attributes: &mut HashMap<String, Vec<String>>) {
+    let hazard = matches!(name, "Obstruction" | "Wreck" | "UnderwaterAwashRock");
+    let depth = |key| attributes.get(key).is_some_and(|v| v.iter().any(|v| !v.is_empty()));
+    if hazard && !depth("valueOfSounding") && !depth("defaultClearanceDepth") {
+        attributes.insert(
+            "defaultClearanceDepth".to_owned(),
+            vec![UNKNOWN_CLEARANCE.to_owned()],
+        );
+    }
+}
+
 fn feature(stored: &Stored<'_>, topology: &Topology) -> Feature {
     let mut shape = "None";
     let mut points = Vec::new();
@@ -115,10 +141,12 @@ fn feature(stored: &Stored<'_>, topology: &Topology) -> Feature {
             Shape::Area(_) => shape = "Surface",
         }
     }
+    let mut attributes = attributes(&stored.record.values, &stored.record.attributes);
+    give_depth(&stored.record.name, &mut attributes);
     Feature {
         name: stored.record.name.clone(),
         shape,
-        attributes: attributes(&stored.record.values, &stored.record.attributes),
+        attributes,
         points,
         runs: topology.features.get(&stored.place).cloned(),
     }
@@ -511,15 +539,26 @@ pub(super) fn portray(
     catalogue: &Catalogue,
     request: &ChartPictureRequest,
 ) -> Result<Portrayed, ChartPictureError> {
-    let count = u64::try_from(features.len()).unwrap_or(u64::MAX);
+    // The rules see only what S-101 charts, and their answers go back to the places here.
+    let (places, asked): (Vec<usize>, Vec<Feature>) = features
+        .iter()
+        .enumerate()
+        .filter(|(_, one)| charted(one))
+        .map(|(at, one)| (at, feature(one, topology)))
+        .unzip();
+    let count = u64::try_from(asked.len()).unwrap_or(u64::MAX);
     let budget = INSTRUCTIONS.saturating_add(INSTRUCTIONS_A_FEATURE.saturating_mul(count));
-    run(
-        features.iter().map(|one| feature(one, topology)).collect(),
-        catalogue,
-        request,
-        budget,
-    )
-    .map_err(ChartPictureError::Rules)
+    let said = run(asked, catalogue, request, budget).map_err(ChartPictureError::Rules)?;
+    let mut instructions = vec![None; features.len()];
+    for (at, one) in places.into_iter().zip(said.instructions) {
+        if let Some(slot) = instructions.get_mut(at) {
+            *slot = one;
+        }
+    }
+    Ok(Portrayed {
+        instructions,
+        failed: said.failed,
+    })
 }
 
 fn run(
