@@ -37,7 +37,7 @@ the data directory gains is the job.
 
 ## Out of scope
 
-- Tide and current station downloads: #1169.
+- Tide and current station downloads: SPEC-0271.
 
 ## Tests
 

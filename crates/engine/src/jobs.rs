@@ -13,7 +13,7 @@ use engine_api::{
     Area, Category, ChartChange, ChartImportError, ChartSet, Download, DownloadPolicy, Downloaded,
     ForecastError, ForecastModel, Held, Job, JobChange, JobError, JobId, JobRead, JobRequest,
     JobState, ModelKind, ModelUpdateError, ModelUpdated, NewJob, Passage, Position,
-    SHORTEST_REPEAT_MS, Stop, UpdateError, Updated,
+    SHORTEST_REPEAT_MS, Stop, TideError, TideSource, TidesDownloaded, UpdateError, Updated,
 };
 use serde_json::{Value, json};
 
@@ -292,6 +292,7 @@ fn category(request: &JobRequest) -> Category {
     match request {
         JobRequest::Forecast(_) | JobRequest::Passage(_) => Category::Weather,
         JobRequest::ChartSet(_) => Category::Charts,
+        JobRequest::Tides { .. } => Category::CurrentsAndTides,
         JobRequest::TimeZones | JobRequest::MagneticModel(_) => Category::Reference,
     }
 }
@@ -376,6 +377,9 @@ fn checked_passage(of: &Passage) -> Result<(), JobError> {
 fn checked(new: &NewJob) -> Result<(), JobError> {
     if let JobRequest::Passage(of) = &new.request {
         checked_passage(of)?;
+    }
+    if let JobRequest::Tides { area, .. } = new.request {
+        crate::tides::checked(area).map_err(|error| JobError::BadRequest(error.to_string()))?;
     }
     if new.every.is_some_and(|every| every < SHORTEST_REPEAT_MS) {
         return Err(JobError::BadRequest(
@@ -518,7 +522,43 @@ impl Files<'_> {
                 model_ended(&models.update_and(*kind, today, |_| {}))
             }
             JobRequest::ChartSet(set) => self.chart_set(*set, progress),
+            JobRequest::Tides { area, source } => self.tides(*area, *source, progress),
         }
+    }
+}
+
+impl Files<'_> {
+    /// Fetches the tide stations of an area (SPEC-0271).
+    fn tides(
+        &self,
+        area: Area,
+        source: TideSource,
+        progress: &mut dyn FnMut(usize, usize) -> bool,
+    ) -> Outcome {
+        let done = crate::tides::Tides::open(&self.data).and_then(|mut tides| {
+            #[cfg(test)]
+            if let Some(from) = &self.from {
+                tides.fetching_from(from.clone());
+            }
+            tides.fetch(area, source, progress)
+        });
+        tides_ended(&done)
+    }
+}
+
+/// What a tide download came to.
+pub(crate) fn tides_ended(done: &Result<TidesDownloaded, TideError>) -> Outcome {
+    match done {
+        Ok(done) if done.stopped => Outcome::Stopped,
+        Ok(done) if done.unanswered || (done.stations == 0 && !done.failed.is_empty()) => {
+            Outcome::Short(done.failed.first().map_or_else(
+                || "the server stopped answering".to_owned(),
+                |(id, why)| format!("station {id}: {why}"),
+            ))
+        }
+        Ok(_) => Outcome::Complete,
+        Err(TideError::BadRequest(why)) => Outcome::Refused(why.clone()),
+        Err(error) => Outcome::Short(error.to_string()),
     }
 }
 
@@ -744,6 +784,18 @@ fn written(request: &JobRequest) -> String {
     let wanted = match request {
         JobRequest::Forecast(wanted) => wanted,
         JobRequest::TimeZones => return json!({ "kind": "time zones" }).to_string(),
+        JobRequest::Tides { area, source } => {
+            let from = match source {
+                TideSource::Noaa => "noaa",
+                TideSource::OpenWaters => "openwaters",
+            };
+            return json!({
+                "kind": "tides",
+                "area": [area.south, area.west, area.north, area.east],
+                "from": from,
+            })
+            .to_string();
+        }
         JobRequest::ChartSet(set) => {
             return json!({ "kind": "chart set", "set": set.to_string() }).to_string();
         }
@@ -797,6 +849,21 @@ fn read_request(text: &str) -> Option<JobRequest> {
                 ModelKind::Standard
             };
             return Some(JobRequest::MagneticModel(kind));
+        }
+        "tides" => {
+            let edge = |at: usize| value.get("area")?.get(at)?.as_f64();
+            let area = Area {
+                south: edge(0)?,
+                west: edge(1)?,
+                north: edge(2)?,
+                east: edge(3)?,
+            };
+            let source = match value.get("from")?.as_str()? {
+                "noaa" => TideSource::Noaa,
+                "openwaters" => TideSource::OpenWaters,
+                _ => return None,
+            };
+            return Some(JobRequest::Tides { area, source });
         }
         "chart set" => {
             let set = value.get("set")?.as_str()?.parse().ok()?;

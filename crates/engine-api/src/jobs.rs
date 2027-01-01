@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use crate::{Download, ForecastModel, ModelKind, Position};
+use crate::{Area, Download, ForecastModel, ModelKind, Position, TideSource};
 
 /// The shortest interval at which a job repeats.
 pub const SHORTEST_REPEAT_MS: i64 = 15 * 60 * 1_000;
@@ -30,6 +30,13 @@ pub enum JobRequest {
     Passage(Passage),
     /// A set of charts that NOAA publishes (SPEC-0269).
     ChartSet(ChartSet),
+    /// The tide stations of an area (SPEC-0271).
+    Tides {
+        /// Where.
+        area: Area,
+        /// From whom.
+        source: TideSource,
+    },
 }
 
 /// One of the sets of charts that NOAA publishes as a file.

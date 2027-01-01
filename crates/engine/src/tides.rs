@@ -1,12 +1,12 @@
 //! The tide stations of a data directory (SPEC-0256): fetched from NOAA, kept, and predicted.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use database::tides::{Kept, Term, Tides as Store};
 use engine_api::{
-    Area, TideChange, TideError, TideKind, TidePrediction, TideRead, TideSource, TideStation,
-    TidesDownloaded,
+    Area, JobRequest, TideChange, TideError, TideKind, TidePrediction, TideRead, TideSource,
+    TideStation, TidesDownloaded,
 };
 use envstore::harmonic::Harmonics;
 
@@ -72,11 +72,13 @@ impl Default for Source {
 pub(crate) struct Tides {
     store: Store,
     source: Source,
+    data: PathBuf,
 }
 
 impl Tides {
     pub(crate) fn open(data: &Path) -> Result<Self, TideError> {
         Store::open(data).map(|store| Self {
+            data: data.to_owned(),
             store,
             source: Source::default(),
         })
@@ -84,7 +86,7 @@ impl Tides {
 }
 
 /// An area that can be asked about, or why it is not one.
-fn checked(area: Area) -> Result<Area, TideError> {
+pub(crate) fn checked(area: Area) -> Result<Area, TideError> {
     let latitude = |value: f64| (-90.0..=90.0).contains(&value);
     let longitude = |value: f64| (-180.0..=180.0).contains(&value);
     if latitude(area.south)
@@ -168,6 +170,49 @@ impl TideChange for Tides {
         from: TideSource,
         progress: &mut dyn FnMut(usize, usize) -> bool,
     ) -> Result<TidesDownloaded, TideError> {
+        let data = self.data.clone();
+        crate::jobs::tracked(
+            &data,
+            &JobRequest::Tides { area, source: from },
+            |watch| {
+                self.fetch(area, from, &mut |done, total| {
+                    let wanted = watch(done, total);
+                    progress(done, total) && wanted
+                })
+            },
+            crate::jobs::tides_ended,
+        )
+    }
+    fn import(&mut self, database: &[u8], area: Area) -> Result<TidesDownloaded, TideError> {
+        let area = checked(area)?;
+        let found = openwaters::stations(database, |place| inside(area, place))
+            .map_err(TideError::BadRequest)?;
+        let mut done = TidesDownloaded::default();
+        let mut kept = Vec::new();
+        for station in found {
+            match station.and_then(|station| {
+                harmonics(station.mean, &station.constituents)
+                    .map(|_| station.clone())
+                    .map_err(|why| (station.station.id.clone(), why))
+            }) {
+                Ok(station) => kept.push(station),
+                Err(failed) => done.failed.push(failed),
+            }
+        }
+        self.store.put(&kept)?;
+        done.stations = kept.len();
+        Ok(done)
+    }
+}
+
+impl Tides {
+    /// [`TideChange::download`], without keeping it as a job.
+    pub(crate) fn fetch(
+        &mut self,
+        area: Area,
+        from: TideSource,
+        progress: &mut dyn FnMut(usize, usize) -> bool,
+    ) -> Result<TidesDownloaded, TideError> {
         let area = checked(area)?;
         let source = self.source.clone();
         if from == TideSource::OpenWaters {
@@ -232,29 +277,18 @@ impl TideChange for Tides {
         Ok(done)
     }
 
-    fn import(&mut self, database: &[u8], area: Area) -> Result<TidesDownloaded, TideError> {
-        let area = checked(area)?;
-        let found = openwaters::stations(database, |place| inside(area, place))
-            .map_err(TideError::BadRequest)?;
-        let mut done = TidesDownloaded::default();
-        let mut kept = Vec::new();
-        for station in found {
-            match station.and_then(|station| {
-                harmonics(station.mean, &station.constituents)
-                    .map(|_| station.clone())
-                    .map_err(|why| (station.station.id.clone(), why))
-            }) {
-                Ok(station) => kept.push(station),
-                Err(failed) => done.failed.push(failed),
-            }
-        }
-        self.store.put(&kept)?;
-        done.stations = kept.len();
-        Ok(done)
+    /// Fetches from a test's server instead, without waiting between requests.
+    #[cfg(test)]
+    pub(crate) fn fetching_from(&mut self, address: String) {
+        self.source = Source {
+            address: address.clone(),
+            registry: address,
+            https_only: false,
+            pause: Duration::ZERO,
+            retry: Duration::ZERO,
+        };
     }
-}
 
-impl Tides {
     /// The database's current release from the registry, and of it the stations of an area.
     fn fetch_database(
         &mut self,

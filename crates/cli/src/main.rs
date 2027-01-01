@@ -53,6 +53,7 @@ commands: waypoints | routes | tracks | import FILE | delete ID
           job add [...] chart-set all|STATE|cgdN
           job add [...] timezones | job add [...] magnetic [--high]
           job add [...] passage gfs|ifs|aifs LATITUDE LONGITUDE KNOTS [--wind] [--waves]
+          job add [...] tides SOUTH WEST NORTH EAST [--source noaa|openwaters]
           job pause ID | job resume ID | job cancel ID | job run  (run the due jobs, then end)
           policy | connection unmarked|free|metered|expensive | allow CLASS CATEGORIES
           situation NAME on|off | situation NAME pause CATEGORIES  (charts,weather,currents,reference)
