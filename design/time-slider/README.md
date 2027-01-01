@@ -2,7 +2,7 @@
 
 A control at the bottom of the screen that picks the time used for what is drawn. This folder is a
 snapshot of the design on 2027-01-01, still being iterated. It is not a spec and holds no code for
-the app. It lives on a branch that is not meant to be merged.
+the app. Issue #1275 tracks building it.
 
 ## Behaviour
 
