@@ -74,6 +74,7 @@ brackets is refused, as it names no instant. The position and `display` brackets
 | route check and routing | departure, or arrival |
 | arrival estimates of a route | departure |
 | tide prediction | each time asked |
+| tide and current events (SPEC-0300) | from, to |
 | forecast sampling | each time asked |
 | chart picture | the time of the currents, and the time that chart dates are judged by (SPEC-0297) |
 | recorded values, track export, alert history | from, to |

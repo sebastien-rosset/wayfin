@@ -6,8 +6,8 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 use engine_api::{
-    Area, TideChange, TideError, TideKind, TideRead, TideSource, TideStation, TidesDownloaded,
-    When, utc_text,
+    Area, TideChange, TideError, TideEvent, TideEventKind, TideKind, TideRead, TideSource,
+    TideStation, TidesDownloaded, When, utc_text,
 };
 
 use crate::library::shown;
@@ -25,6 +25,8 @@ pub enum Request {
     Stations(Area),
     /// A station, from a time or now, for some hours, every so many minutes.
     At(String, Option<When>, i64, i64),
+    /// The events of a station, from a time or now, for some hours.
+    Events(String, Option<When>, i64),
 }
 
 const EVERYWHERE: Area = Area {
@@ -35,8 +37,8 @@ const EVERYWHERE: Area = Area {
 };
 
 /// `tide download SOUTH WEST NORTH EAST [--source noaa|openwaters]`,
-/// `tide import FILE [SOUTH WEST NORTH EAST]`, `tide stations [SOUTH WEST NORTH EAST]` or
-/// `tide at ID [TIME] [--hours N] [--step MINUTES]`.
+/// `tide import FILE [SOUTH WEST NORTH EAST]`, `tide stations [SOUTH WEST NORTH EAST]`,
+/// `tide at ID [TIME] [--hours N] [--step MINUTES]` or `tide events ID [TIME] [--hours N]`.
 pub fn request(arguments: &[OsString]) -> Option<Request> {
     let words: Vec<&str> = arguments
         .iter()
@@ -68,6 +70,11 @@ pub fn request(arguments: &[OsString]) -> Option<Request> {
         (&"stations", []) => Some(Request::Stations(EVERYWHERE)),
         (&"stations", rest) => area(rest).map(Request::Stations),
         (&"at", rest) => at(rest),
+        // The same words, without a step.
+        (&"events", rest) if !rest.contains(&"--step") => match at(rest)? {
+            Request::At(id, from, hours, _) => Some(Request::Events(id, from, hours)),
+            _ => None,
+        },
         _ => None,
     }
 }
@@ -136,6 +143,18 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
             .map_err(failed)?
             .iter()
             .try_for_each(|station| write_station(&mut out, station)),
+        Request::Events(id, from, hours) => {
+            let from = match from {
+                Some(from) => crate::time::instant(data, from)?,
+                None => crate::forecast::now()?,
+            };
+            let to = from.saturating_add(hours.saturating_mul(HOUR));
+            let found = tides
+                .events(id, &When::Utc(from), &When::Utc(to))
+                .map_err(failed)?;
+            write_station(&mut out, &found.station)
+                .and_then(|()| write_events(&mut out, &found.events))
+        }
         Request::At(id, from, hours, step) => {
             let from = match from {
                 Some(from) => crate::time::instant(data, from)?,
@@ -201,6 +220,20 @@ fn write_values(
             TideKind::Stream { .. } => (*value, "m/s flood"),
         };
         writeln!(out, "  {} {value:.2} {unit}", utc_text(*time))
+    })
+}
+
+/// A line for each event: when, what, and the height or the speed.
+fn write_events(out: &mut impl Write, events: &[TideEvent]) -> io::Result<()> {
+    events.iter().try_for_each(|event| {
+        let what = match event.kind {
+            TideEventKind::High => format!("high water {:.2} m", event.value),
+            TideEventKind::Low => format!("low water {:.2} m", event.value),
+            TideEventKind::Slack => "slack water".to_owned(),
+            TideEventKind::MaxFlood => format!("maximum flood {:.2} m/s", event.value.abs()),
+            TideEventKind::MaxEbb => format!("maximum ebb {:.2} m/s", event.value.abs()),
+        };
+        writeln!(out, "  {} {what}", utc_text(event.time))
     })
 }
 

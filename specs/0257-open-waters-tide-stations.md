@@ -56,5 +56,5 @@ corrections are Schureman's for every station, though a source may name another 
 ## Out of scope
 
 - Foreman's and IHO's nodal corrections (Kartverket's 33 stations name Foreman's): #1145.
-- Non-commercial stations, CHS stations (they hold no constants) and subordinate stations: #1137.
+- Non-commercial stations, CHS stations (they hold no constants) and subordinate stations: #1271.
 - Choosing the source by the area, without asking for it: #1139 stays for that.

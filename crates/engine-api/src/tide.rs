@@ -56,6 +56,41 @@ pub struct TidePrediction {
     pub values: Vec<f64>,
 }
 
+/// What happens at a [`TideEvent`] (SPEC-0300).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TideEventKind {
+    /// The water stops rising.
+    High,
+    /// The water stops falling.
+    Low,
+    /// The stream passes zero along its flood axis.
+    Slack,
+    /// The flood is strongest.
+    MaxFlood,
+    /// The ebb is strongest.
+    MaxEbb,
+}
+
+/// One turn of a tide or of a stream.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TideEvent {
+    /// When, ms since 1970 UTC.
+    pub time: i64,
+    /// What happens.
+    pub kind: TideEventKind,
+    /// The height, m, or the speed, m/s (negative ebbs), then.
+    pub value: f64,
+}
+
+/// The events of a station between two instants.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TideEvents {
+    /// The station.
+    pub station: TideStation,
+    /// In order of time.
+    pub events: Vec<TideEvent>,
+}
+
 /// What a download of stations did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TidesDownloaded {
@@ -116,6 +151,15 @@ pub trait TideRead {
     ///
     /// When there is no such station, there are more than 100,000 times, or the store fails.
     fn predict(&self, id: &str, times: &[When]) -> Result<TidePrediction, TideError>;
+
+    /// A station's high and low waters, or slacks and maxima, from one instant to another, both
+    /// included (SPEC-0300).
+    ///
+    /// # Errors
+    ///
+    /// When there is no such station, the span is backwards or longer than 366 days, or the store
+    /// fails, or a time is refused (SPEC-0293).
+    fn events(&self, id: &str, from: &When, to: &When) -> Result<TideEvents, TideError>;
 }
 
 /// The operations that change the tide stations (ADR-0003, the change group).

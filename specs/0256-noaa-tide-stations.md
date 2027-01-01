@@ -22,7 +22,7 @@ States and its territories.
 - A current station gives the speed along the flood axis, positive flood, of its shallowest depth,
   and the direction of that axis.
 - Only stations with constants of their own are fetched (not subordinate or weak and variable ones,
-  #1137, and not the Great Lakes).
+  #1271, and not the Great Lakes).
 
 `engine-api` reads the stations in an area and the predictions of one (`TideRead`), and fetches
 (`TideChange`). The tool has `tide download`, `tide stations` and `tide at`.
@@ -70,6 +70,6 @@ NOAA's answers for two stations, in `crates/engine/src/tides/testdata`, served b
 ## Out of scope
 
 - Stations outside the United States (Open Waters' database, built from TICON-4): #1139.
-- High and low water, slack water, maximum stream and subordinate stations: #1137.
+- High and low water, slack water and maximum stream: SPEC-0300. Subordinate stations: #1271.
 - Deleting stations: a download replaces them; #1140.
 - A screen: #987.

@@ -62,6 +62,11 @@ fn one_time_that_cannot_be_resolved_refuses_the_request_and_is_named() {
         Err(TideError::NotFound("none".to_owned()))
     );
 
+    let Err(TideError::Time(refused)) = tides.events("none", &fine(), &skipped()) else {
+        panic!("not refused");
+    };
+    assert_eq!(named(refused), "to");
+
     let forecasts = engine::forecasts(&data).expect("forecasts");
     let Err(ForecastError::Time(refused)) = forecasts.sample(&[(there, skipped())]) else {
         panic!("not refused");

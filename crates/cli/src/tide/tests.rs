@@ -2,10 +2,13 @@
 
 use std::ffi::OsString;
 
-use engine_api::{Position, TideKind, TideStation, TidesDownloaded, utc_millis};
+use engine_api::{
+    Position, TideEvent, TideEventKind, TideKind, TideStation, TidesDownloaded, When, utc_millis,
+};
 
 use super::{
-    EVERYWHERE, Request, progress_line, request, times, write_done, write_station, write_values,
+    EVERYWHERE, Request, progress_line, request, times, write_done, write_events, write_station,
+    write_values,
 };
 
 fn asked(words: &[&str]) -> Option<Request> {
@@ -145,4 +148,57 @@ fn a_station_is_said() {
     let stream = said(&station);
     assert!(stream.contains("stream, flood 180 deg at 5 m deep: "));
     assert!(stream.ends_with("\n  by someone\n"), "{stream}");
+}
+
+// SPEC-0300, criterion 6
+#[test]
+fn events_are_asked_and_said() {
+    let of = |words: &[&str]| match asked(words) {
+        Some(Request::Events(id, from, hours)) => Some((id, from, hours)),
+        _ => None,
+    };
+    let time = utc_millis("2026-03-01T00:00:00Z");
+    assert_eq!(of(&["events", "a"]), Some(("a".to_owned(), None, 24)));
+    assert_eq!(
+        of(&["events", "a", "2026-03-01T00:00:00Z", "--hours", "48"]),
+        Some(("a".to_owned(), time.map(When::Utc), 48))
+    );
+    for refused in [
+        &["events"][..],
+        &["events", "a", "--hours", "-1"],
+        &["events", "a", "--step", "5"],
+    ] {
+        assert!(asked(refused).is_none(), "{refused:?}");
+    }
+
+    let events: Vec<TideEvent> = [
+        (TideEventKind::High, 1.5),
+        (TideEventKind::Low, -0.25),
+        (TideEventKind::Slack, 0.0),
+        (TideEventKind::MaxFlood, 1.0),
+        (TideEventKind::MaxEbb, -0.75),
+    ]
+    .map(|(kind, value)| TideEvent {
+        time: 0,
+        kind,
+        value,
+    })
+    .into();
+    let mut out = Vec::new();
+    write_events(&mut out, &events).expect("written");
+    let text = String::from_utf8(out).expect("text");
+    let said: Vec<_> = text
+        .lines()
+        .map(|line| line.split_once("Z ").expect("a time").1)
+        .collect();
+    assert_eq!(
+        said,
+        [
+            "high water 1.50 m",
+            "low water -0.25 m",
+            "slack water",
+            "maximum flood 1.00 m/s",
+            "maximum ebb 0.75 m/s"
+        ]
+    );
 }
