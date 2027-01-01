@@ -153,7 +153,7 @@ pub enum PictureShape {
         /// Where the repeats are.
         places: Vec<(f64, f64)>,
     },
-    /// A line of text, not rotated (SPEC-0289).
+    /// A line of text (SPEC-0289).
     Text {
         /// The place it is aligned to.
         at: (f64, f64),
@@ -169,6 +169,8 @@ pub enum PictureShape {
         down: TextDown,
         /// Its face (SPEC-0298).
         face: TextFace,
+        /// How far it is turned about `at`, in degrees clockwise (SPEC-0298).
+        turn: f64,
     },
 }
 

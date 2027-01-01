@@ -70,6 +70,7 @@ fn a_text_is_at_the_point_of_its_feature() {
         across,
         down,
         face,
+        turn,
     }) = found
     else {
         panic!("no text: {:?}", picture.picture.shapes);
@@ -80,6 +81,7 @@ fn a_text_is_at_the_point_of_its_feature() {
     assert_eq!(*colour, colours(Palette::Day).0["CHBLK"]);
     assert_eq!((*across, *down), (TextAcross::Start, TextDown::Bottom));
     assert_eq!(*face, TextFace::Regular);
+    assert!(turn.abs() < 1e-9);
     assert!(!picture.picture.left_out.contains_key("TextInstruction"));
     assert_eq!(picture.features_drawn, 1);
 }
@@ -247,10 +249,20 @@ fn a_text_has_the_face_that_the_rules_set() {
 
 /// SPEC-0298, criterion 3.
 #[test]
-fn a_rotated_text_is_drawn_upright_and_counted() {
-    let turned = at_point("Rotation:GeographicCRS,45;TextInstruction:x");
-    assert_eq!(turned.left_out.get("TextRotation"), Some(&1));
-    assert_eq!(texts(&turned).len(), 1);
-    let upright = at_point("Rotation:PortrayalCRS,0;TextInstruction:x");
-    assert_eq!(upright.left_out.get("TextRotation"), None);
+fn a_text_that_the_rules_rotate_says_how_far() {
+    let turn_of = |instructions: &str| {
+        let picture = at_point(instructions);
+        picture.picture.shapes.iter().find_map(|shape| match shape {
+            PictureShape::Text { turn, .. } => Some(*turn),
+            _ => None,
+        })
+    };
+    assert_eq!(
+        turn_of("Rotation:GeographicCRS,45;TextInstruction:x"),
+        Some(45.0)
+    );
+    assert_eq!(
+        turn_of("Rotation:PortrayalCRS,0;TextInstruction:x"),
+        Some(0.0)
+    );
 }

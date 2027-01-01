@@ -8,6 +8,7 @@ use engine_api::{ChartPicture, MAX_PICTURE_PIXELS};
 
 use crate::mesh::{Mesh, Step, Vertex};
 use crate::text::{Gpu, Writer};
+use crate::turned::outlined;
 
 /// The samples of each pixel, for softened edges.
 const SAMPLES: u32 = 4;
@@ -228,6 +229,8 @@ impl Renderer {
         if !(sides.contains(&picture.width) && sides.contains(&picture.height)) {
             return Err(RenderError::Size);
         }
+        let picture = outlined(picture);
+        let picture = picture.as_ref();
         let scope = self.device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
         let size = wgpu::Extent3d {
             width: picture.width,

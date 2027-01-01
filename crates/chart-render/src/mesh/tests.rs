@@ -152,6 +152,7 @@ fn texts_are_written_in_runs_between_the_shapes() {
         across: engine_api::TextAcross::Start,
         down: engine_api::TextDown::Top,
         face: engine_api::TextFace::Regular,
+        turn: 0.0,
     };
     let line = stroke((1.0, 1.0), (9.0, 1.0), 2.0);
     let mesh = Mesh::of(&ChartPicture {

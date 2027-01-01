@@ -520,6 +520,7 @@ fn write(
             across: label.across,
             down: label.down,
             face: label.face,
+            turn: label.turn,
         });
     }
     !places.is_empty()
