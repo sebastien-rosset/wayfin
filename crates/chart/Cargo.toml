@@ -16,11 +16,12 @@ engine-api.workspace = true
 geodesy.workspace = true
 navcore.workspace = true
 spade.workspace = true
-flate2.workspace = true
 mlua.workspace = true
 quick-xml.workspace = true
 
 [dev-dependencies]
+# The PNG of the tests' own painter.
+flate2.workspace = true
 criterion.workspace = true
 proptest.workspace = true
 

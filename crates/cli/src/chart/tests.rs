@@ -104,6 +104,8 @@ fn layers_are_hidden_by_name() {
     assert_eq!(
         read.picture.hidden,
         vec![
+            ChartLayer::ShallowPattern,
+            ChartLayer::DataQuality,
             ChartLayer::Soundings,
             ChartLayer::Lights,
             ChartLayer::Information,
@@ -112,13 +114,35 @@ fn layers_are_hidden_by_name() {
             ChartLayer::LightSectors,
         ]
     );
-    assert!(
-        of("draw US5 rules out.png")
-            .unwrap()
-            .picture
-            .hidden
-            .is_empty()
+    // SPEC-0278, criterion 7: the two overlays are left out until they are asked for.
+    let hidden = |text: &str| of(text).unwrap().picture.hidden;
+    assert_eq!(
+        hidden("draw US5 rules out.png"),
+        [ChartLayer::ShallowPattern, ChartLayer::DataQuality]
     );
+    assert_eq!(
+        hidden("draw US5 rules out.png --show data-quality"),
+        [ChartLayer::ShallowPattern]
+    );
+    assert!(hidden("draw US5 rules out.png --show shallow-pattern,data-quality").is_empty());
+    assert!(of("draw US5 rules out.png --show").is_none());
+    assert!(of("draw US5 rules out.png --show lights").is_none());
     assert!(of("draw US5 rules out.png --hide").is_none());
     assert!(of("draw US5 rules out.png --hide buoys").is_none());
+}
+
+/// SPEC-0282, criterion 9: what is written is the renderer's picture. Needs a graphics adapter.
+#[cfg(feature = "graphics")]
+#[test]
+fn the_picture_is_drawn_by_the_renderer() {
+    let picture = engine_api::ChartPicture {
+        width: 16,
+        height: 16,
+        ..engine_api::ChartPicture::default()
+    };
+    let drawn = chart_render::Renderer::new()
+        .unwrap()
+        .png(&picture)
+        .unwrap();
+    assert_eq!(super::png(&picture).unwrap(), drawn);
 }

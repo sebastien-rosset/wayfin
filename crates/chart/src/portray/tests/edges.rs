@@ -63,7 +63,9 @@ fn picture(features: &[Made], topology: &Topology) -> Drawn {
             pieces: &one.pieces,
         })
         .collect();
-    let picture = draw(&stored, topology, &request()).unwrap();
+    let picture = draw(&stored, topology, &request())
+        .map(super::Painted::of)
+        .unwrap();
     assert!(!picture.left_out.contains_key("AreaBoundary"));
     // Each row starts with its filter byte.
     let pixels = super::rows(&picture)

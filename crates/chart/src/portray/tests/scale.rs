@@ -4,7 +4,7 @@ use super::{drawn, land, request, rules_of};
 use crate::model::{Class, Value, Values};
 
 /// A picture of one square of land, taken as the class, with a scale minimum.
-fn picture(class: Class, minimum: &str) -> engine_api::ChartPicture {
+fn picture(class: Class, minimum: &str) -> super::Painted {
     let body = format!(
         "for _, id in ipairs(HostGetFeatureIDs()) do \
          HostPortrayalEmit(id, '{minimum}ColorFill:LANDA', '') end"
