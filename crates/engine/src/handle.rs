@@ -16,8 +16,8 @@ use engine_api::{
     MagneticError, MagneticModel, MagneticUpdate, ModelKind, ModelUpdateError, ModelUpdated,
     Monotonic, NotAcknowledged, NotEnded, NotRaised, NotSilenced, Notice, Output, OutputChoice,
     OutputControl, OutputRefused, Placed, ReplayControl, ReplayPace, ReplayRefused, Route, Safety,
-    Sample, SignalKServer, TrackPoint, Tracked, Transition, UpdateError, Updated, View,
-    ZoneFileStatus, ZoneUpdate,
+    Sample, SignalKServer, TrackPoint, Tracked, Transition, UpdateError, Updated, View, When,
+    WhenError, Zone, ZoneFileStatus, ZoneUpdate,
 };
 use geodesy::magnetic::{Date, LegCourse, Variation};
 use geodesy::{Distance, Leg, Position};
@@ -547,29 +547,33 @@ fn answer<T: Send + 'static>(to: SyncSender<T>, result: T) -> Answer {
 
 mod arrivals;
 
-impl LocalTimes for Handle {
-    fn display_zone(&self) -> DisplayZone {
+impl Handle {
+    /// What decides the display zone and when now is.
+    fn facts(&self, file: &timezones::ZoneFile) -> local_time::Facts {
         // Read first: an engine that stopped has no fresh position.
         let failed = self.has_failed();
         let now = crate::inputs::monotonic(self.base + self.origin.elapsed());
         let computer = computer_clock();
         // Before the lock, which the engine's thread waits for.
+        let computer_zone = local_time::this_computer(file);
+        let shared = lock(&self.shared);
+        local_time::Facts {
+            choice: shared.display.choice,
+            offset_minutes: shared.display.offset_minutes,
+            computer: computer_zone,
+            position: shared
+                .position
+                .map(|(position, fresh)| (position, fresh && !failed)),
+            arrival: shared.arrival,
+            millis: shared.dates.date(now, Some(computer)).millis,
+        }
+    }
+}
+
+impl LocalTimes for Handle {
+    fn display_zone(&self) -> DisplayZone {
         let file = self.zones.file();
-        let computer_zone = local_time::this_computer(&file);
-        let facts = {
-            let shared = lock(&self.shared);
-            local_time::Facts {
-                choice: shared.display.choice,
-                offset_minutes: shared.display.offset_minutes,
-                computer: computer_zone,
-                position: shared
-                    .position
-                    .map(|(position, fresh)| (position, fresh && !failed)),
-                arrival: shared.arrival,
-                millis: shared.dates.date(now, Some(computer)).millis,
-            }
-        };
-        local_time::display(&file, &file, &facts)
+        local_time::display(&file, &file, &self.facts(&file))
     }
 
     fn local_time(
@@ -578,6 +582,16 @@ impl LocalTimes for Handle {
         unix_millis: i64,
     ) -> Result<LocalTime, LocalTimeError> {
         local_time::at(&self.zones.file(), position, unix_millis)
+    }
+
+    fn instant(&self, when: &When) -> Result<i64, WhenError> {
+        let file = self.zones.file();
+        local_time::instant(&file, &self.facts(&file), when)
+    }
+
+    fn time_in(&self, zone: &Zone, unix_millis: i64) -> Result<LocalTime, WhenError> {
+        let file = self.zones.file();
+        local_time::time_in(&file, &self.facts(&file), zone, unix_millis)
     }
 
     fn now(&self) -> Option<i64> {

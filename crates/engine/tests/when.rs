@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use engine_api::{LocalTimes, Position, Reading, When, WhenError, Zone, utc_millis};
+use engine_api::{LocalTimes, Position, When, WhenError, Zone, ZoneReading, utc_millis};
 
 fn data(name: &str, display: &str) -> PathBuf {
     let directory = std::env::temp_dir().join(format!("when-{}-{name}", std::process::id()));
@@ -77,7 +77,7 @@ fn the_display_zone_resolves_with_the_offset_of_the_date_asked() {
 #[test]
 fn a_skipped_or_repeated_time_is_refused_unless_an_offset_says_which() {
     let times = engine::local_times(&data("change", "")).expect("it opens");
-    let reading = |at: &str, hours: i32| Reading {
+    let reading = |at: &str, hours: i32| ZoneReading {
         at: utc(at),
         offset: hours * 3600,
     };

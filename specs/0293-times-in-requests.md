@@ -83,7 +83,7 @@ brackets is refused, as it names no instant. The position and `display` brackets
 
 ## Acceptance criteria
 
-Not implemented: #1258
+Not implemented: #1258, criteria 1, 12 to 14 and 16
 
 1. **Given** a UTC instant, **then** every request of the table answers as it did before.
 2. **Given** now and a known date, **then** the instant is the engine's date when the request is made;

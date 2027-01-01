@@ -12,8 +12,9 @@ use engine_api::{
     DisplayZone, LocalTime, LocalTimeError, LocalTimes, Position, UpdateError, Updated, ZoneChoice,
     ZoneFileOrigin, ZoneFileStatus, ZoneRule, ZoneUpdate,
 };
+use engine_api::{OFFSETS, When, WhenError, Zone, ZoneReading, offset_label, utc_millis};
 use navcore::date::DateKeeper;
-use timezones::{BUILT_IN, MOST_BYTES, ZoneFile};
+use timezones::{BUILT_IN, MOST_BYTES, Shown, ZoneFile};
 
 use crate::download;
 
@@ -127,6 +128,118 @@ pub fn at(
         .ok_or(LocalTimeError::OutOfRange)?;
     Ok(LocalTime {
         zone: zone.to_owned(),
+        offset,
+        local_millis: unix_millis.saturating_add(i64::from(offset) * 1000),
+    })
+}
+
+/// `millis` where a calendar of four-digit years has it.
+fn in_calendar(millis: i64) -> Result<i64, WhenError> {
+    let first = utc_millis("0000-01-01T00:00:00Z");
+    let last = utc_millis("9999-12-31T23:59:59.999Z");
+    (first.is_some_and(|first| millis >= first) && last.is_some_and(|last| millis <= last))
+        .then_some(millis)
+        .ok_or(WhenError::OutOfRange)
+}
+
+/// The instant at which a clock of this offset shows `clock`.
+fn by_offset(clock: i64, offset: i32) -> i64 {
+    clock.saturating_sub(i64::from(offset) * 1000)
+}
+
+/// The instant at which a clock of a named zone shows `clock`.
+fn by_rules(file: &ZoneFile, zone: &str, clock: i64) -> Result<i64, WhenError> {
+    if file.offset(zone, 0).is_none() {
+        return Err(WhenError::UnknownZone(zone.to_owned()));
+    }
+    let reading = |by: i32, offset: i32| ZoneReading {
+        at: by_offset(clock, by),
+        offset,
+    };
+    match file.shown(zone, clock.div_euclid(1000)) {
+        None => Err(WhenError::OutOfRange),
+        Some(Shown::Once(offset)) => Ok(by_offset(clock, offset)),
+        // By the other side's offset the clock of each side shows the time it is moved to.
+        Some(Shown::Never { before, after }) => Err(WhenError::Skipped {
+            before: reading(after, before),
+            after: reading(before, after),
+        }),
+        Some(Shown::Twice { before, after }) => Err(WhenError::Repeated {
+            earlier: reading(before, before),
+            later: reading(after, after),
+        }),
+    }
+}
+
+/// The instant a time means (SPEC-0293). `facts` says when now is and what the display zone is.
+pub fn instant(file: &ZoneFile, facts: &Facts, when: &When) -> Result<i64, WhenError> {
+    let (clock, zone) = match when {
+        When::Now => return in_calendar(facts.millis.ok_or(WhenError::UnknownDate)?),
+        When::Utc(millis) => return in_calendar(*millis),
+        When::Local { clock, zone } => (in_calendar(*clock)?, zone),
+    };
+    let found = match zone {
+        Zone::Named(name) => by_rules(file, name, clock)?,
+        Zone::At(position) => by_rules(file, file.zone_at(*position), clock)?,
+        Zone::Offset(offset) => {
+            if !OFFSETS.contains(offset) {
+                return Err(WhenError::Offset);
+            }
+            by_offset(clock, *offset)
+        }
+        Zone::NamedOffset { name, offset } => {
+            if !OFFSETS.contains(offset) {
+                return Err(WhenError::Offset);
+            }
+            let found = by_offset(clock, *offset);
+            match file.offset(name, found.div_euclid(1000)) {
+                Some(there) if there == *offset => found,
+                _ if file.offset(name, 0).is_none() => {
+                    return Err(WhenError::UnknownZone(name.clone()));
+                }
+                _ => return Err(WhenError::WrongOffset),
+            }
+        }
+        Zone::Display => {
+            let shown = display(file, file, facts);
+            match (shown.zone, shown.offset) {
+                (Some(name), _) => by_rules(file, &name, clock)?,
+                (None, offset) => by_offset(clock, offset.ok_or(WhenError::Offset)?),
+            }
+        }
+    };
+    in_calendar(found)
+}
+
+/// The local time of a zone at an instant.
+pub fn time_in(
+    file: &ZoneFile,
+    facts: &Facts,
+    zone: &Zone,
+    unix_millis: i64,
+) -> Result<LocalTime, WhenError> {
+    let seconds = in_calendar(unix_millis)?.div_euclid(1000);
+    let named = |name: &str| {
+        file.offset(name, seconds)
+            .map(|offset| (name.to_owned(), offset))
+            .ok_or_else(|| WhenError::UnknownZone(name.to_owned()))
+    };
+    let fixed = |offset: i32| (offset_label(offset), offset);
+    let (zone, offset) = match zone {
+        Zone::Named(name) | Zone::NamedOffset { name, .. } => named(name)?,
+        Zone::At(position) => named(file.zone_at(*position))?,
+        Zone::Offset(offset) if OFFSETS.contains(offset) => fixed(*offset),
+        Zone::Offset(_) => return Err(WhenError::Offset),
+        Zone::Display => {
+            let shown = display(file, file, facts);
+            match (shown.zone, shown.offset) {
+                (Some(name), _) => named(&name)?,
+                (None, offset) => fixed(offset.ok_or(WhenError::Offset)?),
+            }
+        }
+    };
+    Ok(LocalTime {
+        zone,
         offset,
         local_millis: unix_millis.saturating_add(i64::from(offset) * 1000),
     })
@@ -381,6 +494,17 @@ impl Standalone {
         })
     }
 
+    fn facts(&self, file: &ZoneFile) -> Facts {
+        Facts {
+            choice: self.display.choice,
+            offset_minutes: self.display.offset_minutes,
+            computer: this_computer(file),
+            position: None,
+            arrival: self.arrival(),
+            millis: self.now(),
+        }
+    }
+
     /// The last point of the course saved in the library, if there is a library.
     fn arrival(&self) -> Option<Position> {
         if !self.data.join(FILE).exists() {
@@ -393,16 +517,8 @@ impl Standalone {
 
 impl LocalTimes for Standalone {
     fn display_zone(&self) -> DisplayZone {
-        let facts = Facts {
-            choice: self.display.choice,
-            offset_minutes: self.display.offset_minutes,
-            computer: this_computer(&self.zones.file()),
-            position: None,
-            arrival: self.arrival(),
-            millis: self.now(),
-        };
         let file = self.zones.file();
-        display(&file, &file, &facts)
+        display(&file, &file, &self.facts(&file))
     }
 
     fn local_time(
@@ -411,6 +527,16 @@ impl LocalTimes for Standalone {
         unix_millis: i64,
     ) -> Result<LocalTime, LocalTimeError> {
         at(&self.zones.file(), position, unix_millis)
+    }
+
+    fn instant(&self, when: &When) -> Result<i64, WhenError> {
+        let file = self.zones.file();
+        instant(&file, &self.facts(&file), when)
+    }
+
+    fn time_in(&self, zone: &Zone, unix_millis: i64) -> Result<LocalTime, WhenError> {
+        let file = self.zones.file();
+        time_in(&file, &self.facts(&file), zone, unix_millis)
     }
 
     fn now(&self) -> Option<i64> {

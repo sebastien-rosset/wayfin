@@ -26,7 +26,10 @@ fn each_text_form_reads_as_it_says() {
     let two = "2027-06-01T14:00:00Z";
     for (text, when) in [
         ("now", When::Now),
-        ("2027-06-01T21:00Z", When::Utc(clock("2027-06-01T21:00:00Z"))),
+        (
+            "2027-06-01T21:00Z",
+            When::Utc(clock("2027-06-01T21:00:00Z")),
+        ),
         (
             "2027-06-01T21:00:05.250Z",
             When::Utc(clock("2027-06-01T21:00:05.250Z")),
@@ -47,7 +50,10 @@ fn each_text_form_reads_as_it_says() {
                 },
             ),
         ),
-        ("2027-06-01T14:00[@47.6,-122.3]", local(two, Zone::At(brest))),
+        (
+            "2027-06-01T14:00[@47.6,-122.3]",
+            local(two, Zone::At(brest)),
+        ),
         ("2027-06-01T14:00:00[display]", local(two, Zone::Display)),
     ] {
         assert_eq!(text.parse::<When>(), Ok(when), "{text}");

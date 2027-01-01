@@ -5,6 +5,8 @@ use std::fmt;
 
 use geodesy::Position;
 
+use crate::{When, WhenError, Zone};
+
 /// The value of the setting `display.time_zone`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ZoneChoice {
@@ -57,7 +59,7 @@ pub struct DisplayZone {
 /// The time at a place.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LocalTime {
-    /// The name of the zone there.
+    /// The name of the zone there; for a fixed offset, its label.
     pub zone: String,
     /// Seconds ahead of UTC at the instant.
     pub offset: i32,
@@ -116,6 +118,20 @@ pub trait LocalTimes {
     /// When no calendar has the instant.
     fn local_time(&self, position: Position, unix_millis: i64)
     -> Result<LocalTime, LocalTimeError>;
+
+    /// The instant a time means, in milliseconds since 1970 UTC (SPEC-0293).
+    ///
+    /// # Errors
+    ///
+    /// When it means none, or two: see [`WhenError`].
+    fn instant(&self, when: &When) -> Result<i64, WhenError>;
+
+    /// The local time of a zone at an instant (milliseconds since 1970 UTC).
+    ///
+    /// # Errors
+    ///
+    /// When there is no such zone or offset, or no calendar has the instant.
+    fn time_in(&self, zone: &Zone, unix_millis: i64) -> Result<LocalTime, WhenError>;
 
     /// The engine's date now, in milliseconds since 1970 UTC (SPEC-0153); `None` while it is
     /// unknown.
