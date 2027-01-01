@@ -109,6 +109,8 @@ pub(super) fn places(
     }
     let found: Vec<At> = (0..ones)
         .flat_map(|one| (0..twos).map(move |two| (one, two)))
+        // Bounded here too, whatever the count above lets through.
+        .take(usize::try_from(limit).unwrap_or(usize::MAX))
         .map(|(one, two)| {
             #[allow(clippy::cast_precision_loss)]
             let (one, two) = (first_one + one as f64, first_two + two as f64);
