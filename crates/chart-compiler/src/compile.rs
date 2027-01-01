@@ -4,6 +4,7 @@ mod protected;
 #[cfg(test)]
 mod tests;
 
+use crate::s100::archive::{LIMITS, each_file};
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::Read as _;
@@ -122,6 +123,10 @@ impl Report {
 /// Why nothing, or not all, of a set was compiled.
 #[derive(Debug)]
 pub enum CompileError {
+    /// The ZIP file of a set cannot be unpacked (SPEC-0269).
+    Archive(s100::archive::Refused),
+    /// A set could not be unpacked here; the file of it may be sound.
+    Unpack(String),
     /// The folder has no catalogue that can be read.
     NoCatalogue,
     /// The catalogue is refused.
@@ -956,6 +961,14 @@ pub fn compile_each(
     data: &Path,
     then: &mut dyn FnMut(Entry),
 ) -> Result<(), CompileError> {
+    // A set as its publisher gives it, in one file (SPEC-0269).
+    let unpacked;
+    let folder = if folder.is_file() {
+        unpacked = Unpacked::of(folder, data)?;
+        unpacked.folder.as_path()
+    } else {
+        folder
+    };
     let roots = roots_of(folder);
     if roots.is_empty() {
         return Err(CompileError::NoCatalogue);
@@ -970,6 +983,73 @@ pub fn compile_each(
         set.compile(&mut charts, data, then)?;
     }
     Ok(())
+}
+
+/// What the folders that sets are unpacked into begin with.
+const UNPACKING: &str = "unpacking-";
+
+/// A set unpacked beside the store, and removed when the compiler is done with it. A lock beside
+/// the folder is held meanwhile, so that what a compiler that was killed left is told apart.
+struct Unpacked {
+    folder: PathBuf,
+    _held: std::fs::File,
+}
+
+impl Unpacked {
+    fn of(archive: &Path, data: &Path) -> Result<Self, CompileError> {
+        let unwritten = |error: std::io::Error| CompileError::Unpack(error.to_string());
+        sweep(data);
+        let mut file = std::fs::File::open(archive).map_err(unwritten)?;
+        let name = format!("{UNPACKING}{}", std::process::id());
+        let lock = std::fs::File::create(data.join(format!("{name}.lock"))).map_err(unwritten)?;
+        lock.lock().map_err(unwritten)?;
+        let unpacked = Self {
+            folder: data.join(name),
+            _held: lock,
+        };
+        let folder = &unpacked.folder;
+        std::fs::create_dir_all(folder).map_err(unwritten)?;
+        let mut failed = None;
+        let read = each_file(&mut file, LIMITS, &mut |name, bytes| {
+            let path = folder.join(name);
+            path.parent()
+                .map_or(Ok(()), std::fs::create_dir_all)
+                .and_then(|()| std::fs::write(&path, bytes))
+                .inspect_err(|error| failed = Some(error.to_string()))
+        });
+        match (read, failed) {
+            (_, Some(why)) => Err(CompileError::Unpack(why)),
+            (Err(refused), None) => Err(CompileError::Archive(refused)),
+            (Ok(()), None) => Ok(unpacked),
+        }
+    }
+}
+
+impl Drop for Unpacked {
+    fn drop(&mut self) {
+        // What cannot be removed stays, and is removed another time.
+        let _ = std::fs::remove_dir_all(&self.folder);
+        let _ = std::fs::remove_file(self.folder.with_extension("lock"));
+    }
+}
+
+/// Removes what compilers that were killed left unpacked.
+fn sweep(data: &Path) {
+    let Ok(entries) = std::fs::read_dir(data) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let folder = entry.path();
+        let ours = entry.file_name().to_string_lossy().starts_with(UNPACKING);
+        if !(ours && folder.is_dir()) {
+            continue;
+        }
+        let lock = folder.with_extension("lock");
+        if std::fs::File::create(&lock).is_ok_and(|file| file.try_lock().is_ok()) {
+            let _ = std::fs::remove_dir_all(&folder);
+            let _ = std::fs::remove_file(&lock);
+        }
+    }
 }
 
 /// One exchange set as its catalogue lists it.

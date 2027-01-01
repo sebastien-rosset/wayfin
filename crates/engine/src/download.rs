@@ -45,19 +45,51 @@ impl Gate {
     /// Asks when no other request to the server is in flight, at least `gap` after the last one
     /// started.
     fn pass<T>(&self, server: &str, gap: Duration, ask: impl FnOnce(&mut Turn) -> T) -> T {
-        let turn = Arc::clone(
+        let turn = self.turn_of(server);
+        let mut turn = turn.lock().unwrap_or_else(PoisonError::into_inner);
+        turn.begin(gap);
+        ask(&mut turn)
+    }
+
+    fn turn_of(&self, server: &str) -> Arc<Mutex<Turn>> {
+        Arc::clone(
             self.servers
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .entry(server.to_owned())
                 .or_default(),
-        );
-        let mut turn = turn.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(left) = turn.last.and_then(|start| gap.checked_sub(start.elapsed())) {
+        )
+    }
+}
+
+impl Turn {
+    /// Starts a request, at least `gap` after the last one started.
+    fn begin(&mut self, gap: Duration) {
+        if let Some(left) = self.last.and_then(|start| gap.checked_sub(start.elapsed())) {
             wait(left);
         }
-        turn.last = Some(Instant::now());
-        ask(&mut turn)
+        self.last = Some(Instant::now());
+    }
+
+    /// Waits as long as the server asked to be left alone, and refuses in its place where that
+    /// is too long to wait.
+    fn heed(&self) -> Result<(), Failed> {
+        let left = self
+            .until
+            .map(|until| until.saturating_duration_since(Instant::now()));
+        match left {
+            Some(left) if left > LONGEST_WAIT => Err(Failed::Status(503)),
+            Some(left) => {
+                wait(left);
+                Ok(())
+            }
+            None => Ok(()),
+        }
+    }
+
+    /// Keeps how long the server now asks to be left alone.
+    fn asked(&mut self, asked: Option<Duration>) {
+        self.until = asked.and_then(|asked| Instant::now().checked_add(asked));
     }
 }
 
@@ -82,6 +114,8 @@ fn gap_of(server: &str) -> Duration {
     }
 }
 
+pub(crate) mod file;
+
 /// [`read`], in the server's turn and after the wait it asked for.
 fn gated(
     address: &str,
@@ -99,16 +133,9 @@ fn in_turn<T>(
 ) -> Result<T, Failed> {
     let server = server_of(address);
     GATE.pass(&server, gap_of(&server), |turn| {
-        let left = turn
-            .until
-            .map(|until| until.saturating_duration_since(Instant::now()));
-        match left {
-            Some(left) if left > LONGEST_WAIT => return Err(Failed::Status(503)),
-            Some(left) => wait(left),
-            None => {}
-        }
+        turn.heed()?;
         let (answer, asked) = ask();
-        turn.until = asked.and_then(|asked| Instant::now().checked_add(asked));
+        turn.asked(asked);
         answer
     })
 }
@@ -233,12 +260,16 @@ fn called(
     if status < 400 {
         return Ok(response);
     }
-    let asked = matches!(status, 429 | 503)
+    Err((Failed::Status(status), asked_for(&response)))
+}
+
+/// How long a refusal asks to be left alone.
+fn asked_for(response: &Response) -> Option<Duration> {
+    matches!(response.status().as_u16(), 429 | 503)
         .then(|| response.headers().get("retry-after"))
         .flatten()
         .and_then(|value| value.to_str().ok()?.trim().parse().ok())
-        .map(Duration::from_secs);
-    Err((Failed::Status(status), asked))
+        .map(Duration::from_secs)
 }
 
 /// The answer, and how long the server asks to be left alone.

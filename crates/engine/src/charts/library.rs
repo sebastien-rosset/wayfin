@@ -147,6 +147,10 @@ impl ChartChange for Library {
                 // Neither can fail in a way that changes the answer.
                 let _ = child.kill();
                 let _ = child.wait();
+                // A compiler that was killed leaves what it was unpacking.
+                let unpacking = format!("unpacking-{}", child.id());
+                let _ = std::fs::remove_dir_all(self.data.join(&unpacking));
+                let _ = std::fs::remove_file(self.data.join(format!("{unpacking}.lock")));
                 // What it had said by then is done, and in the store.
                 while let Ok(Line::Cell(cell)) = lines.recv_timeout(LOOK_EVERY) {
                     progress(&cell);

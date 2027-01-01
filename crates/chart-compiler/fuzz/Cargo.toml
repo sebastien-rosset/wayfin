@@ -14,6 +14,13 @@ libfuzzer-sys = "0.4"
 chart-compiler = { path = ".." }
 
 [[bin]]
+name = "chart_set_archive"
+path = "fuzz_targets/chart_set_archive.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "s100_catalogue"
 path = "fuzz_targets/s100_catalogue.rs"
 test = false

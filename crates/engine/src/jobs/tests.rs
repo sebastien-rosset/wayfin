@@ -6,9 +6,9 @@ use std::sync::{Mutex, mpsc};
 use std::time::Duration;
 
 use engine_api::{
-    Area, Category, ConnectionClass, Download, DownloadPolicy, ForecastModel, Held, Job, JobChange,
-    JobError, JobId, JobRead, JobRequest, JobState, ModelKind, NewJob, Passage, Position,
-    Situation,
+    Area, Category, ChartSet, ConnectionClass, Download, DownloadPolicy, ForecastModel, Held, Job,
+    JobChange, JobError, JobId, JobRead, JobRequest, JobState, ModelKind, NewJob, Passage,
+    Position, Situation,
 };
 
 use super::{Outcome, Queue, written};
@@ -827,4 +827,132 @@ fn a_passage_job_asks_where_the_boat_is_when_it_runs() {
     assert_eq!(queue.run_from(&here, &|| true).expect("run"), Some(1));
     assert_eq!(asked.load(SeqCst), 1);
     assert!(only(&queue).problem.expect("why").contains("position"));
+}
+
+fn washington() -> JobRequest {
+    JobRequest::ChartSet("WA".parse().expect("a set"))
+}
+
+// SPEC-0269, criterion 5
+#[test]
+fn a_chart_set_job_is_kept_and_held_as_charts() {
+    let data = Directory::new();
+    let mut queue = data.open();
+    queue.add(&of(washington())).expect("added");
+    assert_eq!(only(&data.open()).request, washington());
+    policy(&mut queue, |p| p.connection = ConnectionClass::Metered);
+    assert!(only(&queue).held.is_some());
+    for bad in ["", "wa", "W1", "cgd", "cgd0", "cgd100", "../x"] {
+        assert!(bad.parse::<ChartSet>().is_err(), "{bad}");
+    }
+    for good in ["all", "WA", "cgd13"] {
+        assert_eq!(good.parse::<ChartSet>().expect("a set").to_string(), good);
+    }
+}
+
+// SPEC-0269, criterion 6
+#[test]
+fn a_set_the_server_does_not_have_fails() {
+    let data = Directory::new();
+    let mut queue = data.open();
+    let (address, asked) = crate::download::serve("404 Not Found", Vec::new());
+    queue.from = Some(address);
+    queue.add(&of(washington())).expect("added");
+    assert_eq!(queue.run_due(&|| true).expect("run"), Some(1));
+    let got = asked.recv_timeout(Duration::from_secs(10)).expect("asked");
+    assert!(got.contains("/WA_ENCs.zip"));
+    assert_eq!(only(&queue).state, JobState::Failed);
+}
+
+// SPEC-0269, criteria 3 and 6: a set fetched and not compiled is kept, and told a mebibyte at a
+// time.
+#[test]
+fn a_set_that_could_not_be_compiled_is_not_fetched_again() {
+    let data = Directory::new();
+    let (address, asked) = crate::download::serve("200 OK", vec![0; 3 << 20]);
+    let files = super::Files {
+        data: data.0.clone(),
+        here: &|| None,
+        from: Some(address),
+    };
+    let mut told = Vec::new();
+    let mut progress = |done, total| {
+        if total > 0 && told.last() != Some(&(done, total)) {
+            told.push((done, total));
+        }
+        true
+    };
+    let set = ChartSet::State(*b"WA");
+    let first = files.chart_set(set, &mut progress);
+    assert!(matches!(first, Outcome::Short(_)), "no compiler is there");
+    assert_eq!(told, [(0, 3), (1, 3), (2, 3), (3, 3)]);
+    assert!(data.0.join("charts-incoming/WA_ENCs.zip").exists());
+    let _ = asked.recv_timeout(Duration::from_secs(10)).expect("asked");
+    // The server answers once: asking again would fail otherwise than for want of a compiler.
+    let second = files.chart_set(set, &mut |_, _| true);
+    let (Outcome::Short(first), Outcome::Short(second)) = (first, second) else {
+        panic!("tried again later");
+    };
+    assert_eq!(first, second);
+}
+
+// SPEC-0269, criteria 7 and 8: a set fetched long ago is asked about, a refused one is not fetched.
+#[test]
+fn an_old_or_refused_set_is_asked_about() {
+    let set = ChartSet::State(*b"WA");
+    for refused in [false, true] {
+        let data = Directory::new();
+        let folder = data.0.join("charts-incoming");
+        std::fs::create_dir_all(&folder).expect("folder");
+        if refused {
+            std::fs::write(folder.join("WA_ENCs.zip.refused"), "\"one\"").expect("a tag");
+        } else {
+            let zip = folder.join("WA_ENCs.zip");
+            std::fs::write(&zip, b"zip").expect("a set");
+            std::fs::write(folder.join("WA_ENCs.zip.tag"), "\"one\"").expect("a tag");
+            let old = std::time::UNIX_EPOCH + Duration::from_secs(1_000);
+            let file = std::fs::File::options()
+                .write(true)
+                .open(&zip)
+                .expect("open");
+            file.set_modified(old).expect("aged");
+        }
+        let (address, asked) = crate::download::serve("304 Not Modified", Vec::new());
+        let files = super::Files {
+            data: data.0.clone(),
+            here: &|| None,
+            from: Some(address),
+        };
+        let outcome = files.chart_set(set, &mut |_, _| true);
+        let Outcome::Short(why) = outcome else {
+            panic!("{refused}: tried again later");
+        };
+        assert_eq!(why.contains("could not be read"), refused, "{why}");
+        let _ = asked.recv_timeout(Duration::from_secs(10)).expect("asked");
+    }
+}
+
+// SPEC-0269, criterion 9: chart sets run one at a time and leave room for the rest.
+#[test]
+fn one_chart_set_runs_at_a_time() {
+    let data = Directory::new();
+    let mut queue = data.open();
+    for request in [washington(), washington(), washington()] {
+        queue.add(&of(request)).expect("added");
+    }
+    let (now, most) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    let ran = queue
+        .run_with(
+            &|| 0,
+            &|_, _| {
+                most.fetch_max(now.fetch_add(1, SeqCst) + 1, SeqCst);
+                std::thread::park_timeout(Duration::from_millis(50));
+                now.fetch_sub(1, SeqCst);
+                Outcome::Complete
+            },
+            &|| true,
+        )
+        .expect("run");
+    assert_eq!(ran, Some(3));
+    assert_eq!(most.load(SeqCst), 1);
 }

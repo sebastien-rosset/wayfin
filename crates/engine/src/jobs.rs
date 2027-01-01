@@ -6,18 +6,21 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
+use std::time::UNIX_EPOCH;
 
 use database::jobs::{self as store, Jobs, Stored};
 use engine_api::{
-    Area, Category, Download, DownloadPolicy, Downloaded, ForecastError, ForecastModel, Held, Job,
-    JobChange, JobError, JobId, JobRead, JobRequest, JobState, ModelKind, ModelUpdateError,
-    ModelUpdated, NewJob, Passage, Position, SHORTEST_REPEAT_MS, UpdateError, Updated,
+    Area, Category, ChartChange, ChartImportError, ChartSet, Download, DownloadPolicy, Downloaded,
+    ForecastError, ForecastModel, Held, Job, JobChange, JobError, JobId, JobRead, JobRequest,
+    JobState, ModelKind, ModelUpdateError, ModelUpdated, NewJob, Passage, Position,
+    SHORTEST_REPEAT_MS, Stop, UpdateError, Updated,
 };
 use serde_json::{Value, json};
 
 use crate::inputs::computer_clock;
 
 mod passage;
+use crate::download::{Failed, file};
 mod policy;
 #[cfg(test)]
 mod tests;
@@ -108,7 +111,20 @@ impl Queue {
             loop {
                 while result.is_ok() && running < AT_ONCE && go_on() {
                     let claimed = self.policy().and_then(|policy| {
-                        let may = |job: &Stored| held(&policy, job).is_none();
+                        let is_chart = |job: &Stored| {
+                            matches!(read_request(&job.request), Some(JobRequest::ChartSet(_)))
+                        };
+                        // One chart set at a time: they come from one server, and each that
+                        // waited for it would keep another job from starting.
+                        let charting = self
+                            .store
+                            .all()
+                            .map_err(failed)?
+                            .iter()
+                            .any(|job| job.state == store::RUNNING && is_chart(job));
+                        let may = |job: &Stored| {
+                            held(&policy, job).is_none() && !(charting && is_chart(job))
+                        };
                         self.store.claim(now(), may).map_err(failed)
                     });
                     match claimed {
@@ -275,6 +291,7 @@ pub(crate) fn tracked<T>(
 fn category(request: &JobRequest) -> Category {
     match request {
         JobRequest::Forecast(_) | JobRequest::Passage(_) => Category::Weather,
+        JobRequest::ChartSet(_) => Category::Charts,
         JobRequest::TimeZones | JobRequest::MagneticModel(_) => Category::Reference,
     }
 }
@@ -500,6 +517,118 @@ impl Files<'_> {
                 let today = crate::magnetic::date_of(computer_clock());
                 model_ended(&models.update_and(*kind, today, |_| {}))
             }
+            JobRequest::ChartSet(set) => self.chart_set(*set, progress),
+        }
+    }
+}
+
+/// Where NOAA publishes its sets.
+const CHART_SETS: &str = "https://charts.noaa.gov/ENCs";
+/// The most a set may be, well over the whole of NOAA's.
+const MOST_SET: u64 = 2 << 30;
+/// How long a fetched set is compiled without asking the server again.
+const FRESH: Duration = Duration::from_secs(24 * 60 * 60);
+
+impl Files<'_> {
+    /// Fetches a chart set and compiles it (SPEC-0269).
+    fn chart_set(&self, set: ChartSet, progress: &mut dyn FnMut(usize, usize) -> bool) -> Outcome {
+        let name = match set {
+            ChartSet::All => "All_ENCs.zip".to_owned(),
+            ChartSet::State(_) => format!("{set}_ENCs.zip"),
+            ChartSet::District(number) => format!("{number:02}CGD_ENCs.zip"),
+        };
+        let (from, https) = (CHART_SETS, true);
+        #[cfg(test)]
+        let (from, https) = self
+            .from
+            .as_deref()
+            .map_or((from, https), |from| (from, false));
+        let folder = self.data.join("charts-incoming");
+        if let Err(error) = std::fs::create_dir_all(&folder) {
+            return Outcome::Short(format!("{}: {error}", folder.display()));
+        }
+        let into = folder.join(&name);
+        let (compiled, tag) = (
+            file::beside(&into, ".compiled"),
+            file::beside(&into, ".tag"),
+        );
+        // A file fetched a while ago and not yet compiled may not be the server's any more.
+        let refused = file::beside(&into, ".refused");
+        let age = std::fs::metadata(&into)
+            .and_then(|file| file.modified())
+            .map(|written| {
+                let written = written.duration_since(UNIX_EPOCH).unwrap_or_default();
+                let now = Duration::from_millis(u64::try_from(computer_clock()).unwrap_or(0));
+                now.saturating_sub(written)
+            })
+            .ok();
+        if age.is_none_or(|age| age >= FRESH) {
+            let tag_of = match age {
+                Some(_) => &tag,
+                None if refused.exists() => &refused,
+                None => &compiled,
+            };
+            let known = std::fs::read_to_string(tag_of).ok();
+            let mut said = None;
+            let got = file::get_file(
+                &crate::download::agent(https),
+                &format!("{from}/{name}"),
+                &into,
+                known.as_deref(),
+                MOST_SET,
+                &mut |there, total| {
+                    let mebibytes = |bytes: u64| usize::try_from(bytes >> 20).unwrap_or(usize::MAX);
+                    // Told once a mebibyte: each telling is a write. With nothing there yet, as
+                    // while waiting for the server, each asking is a telling.
+                    there > 0 && said.replace(mebibytes(there)) == Some(mebibytes(there))
+                        || progress(mebibytes(there), mebibytes(total))
+                },
+            );
+            match got {
+                Ok(file::Got::Unchanged) if age.is_some() => {}
+                Ok(file::Got::Unchanged) if refused.exists() => {
+                    return Outcome::Short(
+                        "the server still has the set that could not be read".to_owned(),
+                    );
+                }
+                Ok(file::Got::Unchanged) => return Outcome::Complete,
+                Ok(file::Got::File(_)) => {}
+                Err(Failed::Stopped) => return Outcome::Stopped,
+                Err(why @ Failed::Status(404)) => return Outcome::Refused(why.to_string()),
+                Err(why) => return Outcome::Short(why.to_string()),
+            }
+        }
+        let stop = Stop::default();
+        let added = crate::chart_library(&self.data, None).add_set(
+            &into,
+            &mut |_| {
+                if !progress(0, 0) {
+                    stop.stop();
+                }
+            },
+            &stop,
+        );
+        match added {
+            Ok(_) => {
+                // What cannot be written here means the file is fetched again another time.
+                if std::fs::rename(&tag, &compiled).is_err() {
+                    let _ = std::fs::remove_file(&compiled);
+                }
+                let _ = std::fs::remove_file(&into);
+                let _ = std::fs::remove_file(&refused);
+                Outcome::Complete
+            }
+            Err(ChartImportError::Cancelled { .. }) => Outcome::Stopped,
+            Err(error) => {
+                // A file that is no set is not fetched again until the server's is another; one
+                // the compiler never read is kept.
+                if matches!(error, ChartImportError::NotAnExchangeSet(_)) {
+                    // Without a tag the next run fetches it again, which only costs the data.
+                    let _ = std::fs::rename(&tag, &refused);
+                    let _ = std::fs::remove_file(&into);
+                }
+                Outcome::Short(error.to_string())
+            }
         }
     }
 }
@@ -615,6 +744,9 @@ fn written(request: &JobRequest) -> String {
     let wanted = match request {
         JobRequest::Forecast(wanted) => wanted,
         JobRequest::TimeZones => return json!({ "kind": "time zones" }).to_string(),
+        JobRequest::ChartSet(set) => {
+            return json!({ "kind": "chart set", "set": set.to_string() }).to_string();
+        }
         JobRequest::MagneticModel(kind) => {
             let high = *kind == ModelKind::High;
             return json!({ "kind": "magnetic model", "high": high }).to_string();
@@ -665,6 +797,10 @@ fn read_request(text: &str) -> Option<JobRequest> {
                 ModelKind::Standard
             };
             return Some(JobRequest::MagneticModel(kind));
+        }
+        "chart set" => {
+            let set = value.get("set")?.as_str()?.parse().ok()?;
+            return Some(JobRequest::ChartSet(set));
         }
         "passage" => {
             let name = value.get("model")?.as_str()?;
