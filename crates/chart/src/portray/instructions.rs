@@ -42,6 +42,8 @@ fn layer_of(group: &str) -> u8 {
         "90020" | "90021" | "90022" => bit(ChartLayer::Information),
         "26010" | "26040" => bit(ChartLayer::RestrictedAreas),
         "26150" => bit(ChartLayer::CautionAreas),
+        "90000" => bit(ChartLayer::ShallowPattern),
+        "90010" => bit(ChartLayer::DataQuality),
         _ => 0,
     }
 }

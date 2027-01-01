@@ -41,6 +41,10 @@ pub enum ChartLayer {
     RestrictedAreas,
     /// Caution areas.
     CautionAreas,
+    /// The pattern over water shallower than the safety contour; left out unless asked.
+    ShallowPattern,
+    /// How well the depths are surveyed; left out unless asked.
+    DataQuality,
 }
 
 /// The most cells in one picture.
@@ -73,7 +77,8 @@ pub struct ChartPictureRequest {
     pub four_shades: Option<bool>,
     /// The stream to draw over the chart; none when not given.
     pub currents: Option<ChartCurrents>,
-    /// What is left out of the chart; nothing unless asked.
+    /// What is left out of the chart. A new request leaves out the two overlays that the
+    /// catalogue has off until a navigator selects them.
     pub hidden: Vec<ChartLayer>,
 }
 
@@ -103,7 +108,7 @@ impl ChartPictureRequest {
             deep_contour: None,
             four_shades: None,
             currents: None,
-            hidden: Vec::new(),
+            hidden: vec![ChartLayer::ShallowPattern, ChartLayer::DataQuality],
         }
     }
 }
@@ -181,8 +186,7 @@ pub enum TextDown {
     Bottom,
 }
 
-/// A picture as what is to be drawn, and what it leaves out. It is not for navigation: area
-/// patterns are not drawn.
+/// A picture as what is to be drawn, and what it leaves out. It is not for navigation.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ChartPicture {
     /// The colour where nothing is drawn.

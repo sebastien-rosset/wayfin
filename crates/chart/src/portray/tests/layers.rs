@@ -40,10 +40,12 @@ fn a_hidden_layer_is_not_drawn() {
         (ChartLayer::RestrictedAreas, "26010"),
         (ChartLayer::RestrictedAreas, "26040"),
         (ChartLayer::CautionAreas, "26150"),
+        (ChartLayer::ShallowPattern, "90000"),
+        (ChartLayer::DataQuality, "90010"),
     ];
     for (layer, groups) in layers {
         let body = format!("'ViewingGroup:{groups};ColorFill:LANDA'");
-        let shown = picture(&[land(0.0)], &body, |_| {});
+        let shown = picture(&[land(0.0)], &body, |request| request.hidden.clear());
         assert_eq!(shown.features_drawn, 1, "{groups}");
         let hidden = picture(&[land(0.0)], &body, |request| request.hidden = vec![layer]);
         assert_eq!(hidden.features_drawn, 0, "{groups}");

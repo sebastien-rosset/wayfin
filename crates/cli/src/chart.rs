@@ -71,6 +71,16 @@ pub fn request(rest: &[OsString]) -> Option<Request> {
                     });
                 }
             }
+            "--show" => {
+                for name in options.next()??.split(',') {
+                    let layer = match name {
+                        "shallow-pattern" => ChartLayer::ShallowPattern,
+                        "data-quality" => ChartLayer::DataQuality,
+                        _ => return None,
+                    };
+                    picture.hidden.retain(|&one| one != layer);
+                }
+            }
             "--currents" => {
                 picture.currents = Some(ChartCurrents {
                     catalogue: options.next()??.into(),
@@ -118,7 +128,7 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
             },
         ));
     }
-    say("NOT FOR NAVIGATION: no area patterns are drawn");
+    say("NOT FOR NAVIGATION");
     Ok(())
 }
 

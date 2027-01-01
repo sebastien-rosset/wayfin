@@ -62,7 +62,7 @@ commands: waypoints | routes | tracks | import FILE | delete ID
           describe [KIND [NAME]] | describe find WORD
           chart draw CELL CATALOGUE OUT.png [--area SOUTH WEST NORTH EAST] [--width N]
           [--palette day|dusk|night] [--safety-contour M] [--four-shades]
-          [--shallow-contour M] [--deep-contour M] [--hide LAYER,LAYER]
+          [--shallow-contour M] [--deep-contour M] [--hide LAYER,LAYER] [--show LAYER,LAYER]
           [--currents S111_CATALOGUE TIME]
 with no command, the engine runs and prints the live values
 with --interactive, it also reads commands about alerts, the anchor watch and the course from the input";
