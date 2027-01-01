@@ -220,6 +220,7 @@ fn word(text: &str, across: TextAcross, down: TextDown, colour: [u8; 3]) -> Pict
         across,
         down,
         face: TextFace::Regular,
+        turn: 0.0,
     }
 }
 
@@ -359,6 +360,33 @@ fn a_pattern_is_drawn_inside_its_rings_alone() {
     assert_eq!(at(34, 14), WHITE);
     assert_eq!(at(56, 56), WHITE);
     assert_eq!(at(44, 4), RED);
+}
+
+/// SPEC-0298, criterion 4.
+#[test]
+fn a_turned_text_runs_the_way_it_is_turned() {
+    // The box of what is drawn: west, north, east, south.
+    let turned = |turn| {
+        let text = PictureShape::Text {
+            at: (32.0, 32.0),
+            text: "HHHH".to_owned(),
+            size: 10.0,
+            colour: BLACK,
+            across: TextAcross::Start,
+            down: TextDown::Centre,
+            face: TextFace::Regular,
+            turn,
+        };
+        inked(text)
+    };
+    let [west, north, east, south] = turned(0.0);
+    assert!(east - west > 2 * (south - north) && west >= 31);
+    // A quarter turn clockwise runs down from the place.
+    let [west, north, east, south] = turned(90.0);
+    assert!(south - north > 2 * (east - west) && north >= 31, "{north}");
+    // Half a turn runs to the left.
+    let [west, north, east, south] = turned(180.0);
+    assert!(east - west > 2 * (south - north) && east <= 33, "{east}");
 }
 
 /// SPEC-0290, criterion 7.

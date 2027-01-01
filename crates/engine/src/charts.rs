@@ -71,6 +71,13 @@ fn local_millis(file: &ZoneFile, position: Option<Position>, unix_millis: i64) -
         .map_or(unix_millis, |local| local.local_millis)
 }
 
+/// Whether a picture of the days from `at` to `until` is of something other than today, all
+/// three as the clocks at the chart show them.
+fn other_day(at: i64, until: Option<i64>, today: i64) -> bool {
+    let day = |time: i64| time.div_euclid(86_400_000);
+    day(at) != day(today) || until.is_some_and(|until| day(until) > day(at))
+}
+
 impl Charts {
     pub(crate) fn open(data: &Path) -> Result<Self, ChartQueryError> {
         Ok(Self {
@@ -207,9 +214,14 @@ impl ChartPictures for Charts {
             request.area.as_ref(),
             cells.iter().flat_map(|(_, _, whole)| &whole.features),
         );
-        let local = Some(local_millis(&zones.file(), middle, at));
+        let clock = |time| local_millis(&zones.file(), middle, time);
+        let local = Some(clock(at));
+        let now = crate::inputs::computer_clock();
+        let other_day = other_day(clock(at), request.until.map(clock), clock(now));
         let Some(asked) = &request.currents else {
-            return chart::portray::draw_cells(&sheets, request, local, None);
+            let mut picture = chart::portray::draw_cells(&sheets, request, local, None)?;
+            picture.other_day = other_day;
+            return Ok(picture);
         };
         let store = database::forecast::Forecasts::open(&self.data)
             .map_err(|error| ChartPictureError::Forecast(error.to_string()))?;
@@ -230,6 +242,7 @@ impl ChartPictures for Charts {
         };
         let mut picture = chart::portray::draw_cells(&sheets, request, local, Some(&flow))?;
         picture.issued = issued.into_inner().into_iter().collect();
+        picture.other_day = other_day;
         Ok(picture)
     }
 }

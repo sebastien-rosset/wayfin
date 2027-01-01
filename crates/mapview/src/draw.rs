@@ -100,6 +100,7 @@ fn names(places: &[PlaceName], camera: &Camera, colour: [u8; 3], scale: f64) -> 
                 across: TextAcross::Centre,
                 down: TextDown::Centre,
                 face: TextFace::Regular,
+                turn: 0.0,
             });
         }
     }

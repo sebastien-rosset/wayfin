@@ -82,6 +82,7 @@ pub fn request(rest: &[OsString]) -> Option<Request> {
                 }
             }
             "--at" => picture.at = Some(utc_millis(options.next()??)?),
+            "--until" => picture.until = Some(utc_millis(options.next()??)?),
             "--currents" => {
                 picture.currents = Some(ChartCurrents {
                     catalogue: options.next()??.into(),
@@ -113,6 +114,12 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
         picture.features_drawn,
         picture.rules_failed,
     ));
+    if let Some(factor) = picture.overscale {
+        say(&format!("overscale X{factor:.1} at the middle"));
+    }
+    if picture.other_day {
+        say("not of today: the features are those of the days asked for");
+    }
     for (name, count) in &picture.left_out {
         say(&format!("not drawn: {count} {name}"));
     }

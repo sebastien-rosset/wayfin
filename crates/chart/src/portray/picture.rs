@@ -13,10 +13,11 @@ use super::instructions::{self, Draw, Label, LineStyle, Place, Symbol};
 use super::linestyles::{self, Style};
 use super::patterns::{self, Pattern};
 use super::placement::{self, Anchor};
+use super::scales;
 use super::symbols::{self, Part};
 use super::thin;
 use super::{Colours, Sheet};
-use crate::model::{Class, Group, Value};
+use crate::model::Group;
 use crate::pieces::{EdgeRef, Point, Shape, Topology};
 use crate::query::Stored;
 use engine_api::{
@@ -30,6 +31,11 @@ const METRES_A_DEGREE: f64 = 111_319.49;
 pub(super) const PIXELS_A_MILLIMETRE: f64 = 96.0 / 25.4;
 /// The token of the colour where nothing is charted.
 const NO_DATA: &str = "NODTA";
+/// The pattern over a coarser chart that fills in, enlarged (S-98 C-12.1.3).
+const OVERSCALE: &str = "OVERSC01";
+/// The line between data of very different scales, in millimetres and colour (S-98 C-12.1.4).
+const BOUNDARY_WIDTH: f64 = 0.32;
+const BOUNDARY_COLOUR: &str = "CHGRD";
 /// The latitude at which Web Mercator ends.
 const EDGE: f64 = 85.05;
 
@@ -119,7 +125,7 @@ impl Frame {
 
     /// The denominator of the scale at the middle of the picture, on a screen of 96 pixels an
     /// inch.
-    fn denominator(&self) -> f64 {
+    pub(super) fn denominator(&self) -> f64 {
         let middle = self.top - f64::from(self.height) / 2.0 / self.scale;
         // The cosine of the latitude of a Mercator northing.
         let shrunk = middle.to_radians().cosh().recip();
@@ -322,6 +328,16 @@ fn styled(
 }
 
 /// Where on a feature its symbol goes.
+/// The area of the box about rings; nothing for none.
+fn box_size(rings: &[Vec<At>]) -> f64 {
+    let (mut low, mut high) = ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN));
+    for &(x, y) in rings.iter().flatten() {
+        low = (low.0.min(x), low.1.min(y));
+        high = (high.0.max(x), high.1.max(y));
+    }
+    (high.0 - low.0).max(0.0) * (high.1 - low.1).max(0.0)
+}
+
 fn anchors(frame: &Frame, feature: &Stored<'_>, symbol: &Symbol) -> Vec<Anchor> {
     let upright = |at| Anchor { at, heading: 0.0 };
     if let Some((longitude, latitude)) = symbol.at {
@@ -342,14 +358,15 @@ fn anchors(frame: &Frame, feature: &Stored<'_>, symbol: &Symbol) -> Vec<Anchor> 
             }
             // The pieces of one line follow one another.
             Shape::Line(run) => line.extend(frame.line(run)),
-            // The largest piece stands for the area.
+            // The piece of which most is seen stands for the area, by the box of what is seen.
             Shape::Area(rings) => {
-                let Some(size) = piece.shape.bounds() else {
-                    continue;
-                };
-                let size = f64::from(size.east - size.west) * f64::from(size.north - size.south);
-                if area.is_none_or(|(largest, _)| size > largest) {
-                    let rings: Vec<_> = rings.iter().map(|ring| frame.line(ring)).collect();
+                let picture = (f64::from(frame.width), f64::from(frame.height));
+                let rings: Vec<_> = rings
+                    .iter()
+                    .map(|ring| placement::visible(&frame.line(ring), picture))
+                    .collect();
+                let size = box_size(&rings);
+                if size > 0.0 && area.is_none_or(|(largest, _)| size > largest) {
                     area = placement::inside(&rings).map(|at| (size, at)).or(area);
                 }
             }
@@ -514,6 +531,7 @@ fn write(
             across: label.across,
             down: label.down,
             face: label.face,
+            turn: label.turn,
         });
     }
     !places.is_empty()
@@ -558,8 +576,8 @@ pub(super) fn paint(
 struct Catalogued {
     /// The layers left out, a bit each.
     hidden: u8,
-    /// The day the picture is of: year, month and day (SPEC-0297).
-    on: Option<(u16, u8, u8)>,
+    /// The days the picture is of, each as year, month and day (SPEC-0297).
+    on: Option<Vec<(u16, u8, u8)>>,
     symbols: Files<Vec<Part>>,
     styles: Files<Style>,
     patterns: Files<Pattern>,
@@ -647,7 +665,7 @@ pub(super) fn draw(
     catalogue: &Catalogue,
     currents: Option<Currents>,
     hidden: u8,
-    on: Option<(u16, u8, u8)>,
+    on: Option<Vec<(u16, u8, u8)>>,
 ) -> Result<ChartPicture, ChartPictureError> {
     let colours = &catalogue.colours;
     let mut files = Catalogued {
@@ -665,11 +683,18 @@ pub(super) fn draw(
 
     let mut left_out = BTreeMap::<String, usize>::new();
     let (mut features_drawn, mut rules_failed) = (0, 0);
+    let display = frame.denominator();
+    let finest = scales::finest_in(frame, sheets);
     for (at, (sheet, portrayed)) in sheets.iter().zip(portrayed).enumerate() {
         // Nothing of a less detailed cell is left where this one covers.
         if at > 0 {
             clear(&mut picture, frame, sheet.features, no_data);
         }
+        let bounded = at > 0
+            && sheets
+                .iter()
+                .take(at)
+                .any(|under| scales::great_jump(frame, under, sheet));
         features_drawn += draw_sheet(
             &mut picture,
             frame,
@@ -679,6 +704,16 @@ pub(super) fn draw(
             colours,
             &mut left_out,
         );
+        if bounded {
+            bound(&mut picture, frame, sheet, colours);
+        }
+        if scales::fills_in(sheet.scale, finest, display) {
+            for feature in scales::coverage(sheet.features) {
+                if repeat(&mut picture, frame, feature, OVERSCALE, &mut files, colours).is_none() {
+                    *left_out.entry("AreaFillReference".to_owned()).or_default() += 1;
+                }
+            }
+        }
         rules_failed += portrayed.failed;
     }
 
@@ -694,6 +729,8 @@ pub(super) fn draw(
         height: frame.height,
         features_drawn,
         rules_failed,
+        overscale: scales::enlarged(frame, sheets),
+        other_day: false,
         arrows,
         issued: Vec::new(),
         left_out,
@@ -702,14 +739,40 @@ pub(super) fn draw(
 
 /// Clears the places that a cell says it covers.
 fn clear(picture: &mut Canvas, frame: &Frame, features: &[Stored<'_>], colour: [u8; 3]) {
-    let covered = features.iter().filter(|feature| {
-        feature.class == Class::Coverage
-            && feature.record.values.coverage_category == Value::Given(1)
-    });
+    let covered = scales::coverage(features);
     for piece in covered.flat_map(|feature| feature.pieces) {
         if let Shape::Area(rings) = &piece.shape {
             let rings: Vec<_> = rings.iter().map(|ring| frame.line(ring)).collect();
             picture.fill(&rings, colour, 1.0);
+        }
+    }
+}
+
+/// Draws the line around what a cell covers (S-98 C-12.1.4). The outline follows the edges where
+/// the store has them: the pieces of an area have the cuts between them.
+fn bound(picture: &mut Canvas, frame: &Frame, sheet: &Sheet<'_>, colours: &Colours) {
+    let style = LineStyle {
+        dash: None,
+        width: BOUNDARY_WIDTH,
+        colour: BOUNDARY_COLOUR.to_owned(),
+    };
+    for feature in scales::coverage(sheet.features) {
+        if let Some(runs) = sheet.topology.features.get(&feature.place) {
+            for used in runs.iter().flatten() {
+                if let Some(line) = sheet.topology.edges.get(&used.edge) {
+                    stroke(picture, frame, line, &style, colours);
+                }
+            }
+            continue;
+        }
+        for piece in feature.pieces {
+            let Shape::Area(rings) = &piece.shape else {
+                continue;
+            };
+            for ring in rings {
+                let closed: Vec<_> = ring.iter().chain(ring.first()).copied().collect();
+                stroke(picture, frame, &closed, &style, colours);
+            }
         }
     }
 }
@@ -732,10 +795,11 @@ fn draw_sheet(
             continue;
         };
         let read = instructions::read(instructions);
-        if files
-            .on
-            .is_some_and(|(year, month, day)| !read.in_date(year, month, day))
-        {
+        let on_a_day = |days: &[(u16, u8, u8)]| {
+            let mut days = days.iter();
+            days.any(|&(year, month, day)| read.in_date(year, month, day))
+        };
+        if !read.dates.is_empty() && files.on.as_deref().is_some_and(|days| !on_a_day(days)) {
             *left_out.entry("Date".to_owned()).or_default() += 1;
             continue;
         }
