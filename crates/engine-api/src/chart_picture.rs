@@ -26,6 +26,21 @@ pub enum Palette {
     Night,
 }
 
+/// A part of a chart picture that can be left out (SPEC-0278).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChartLayer {
+    /// Depth figures.
+    Soundings,
+    /// Light flares and sectors.
+    Lights,
+    /// The boxes that say there is more to read.
+    Information,
+    /// Restricted areas and submarine transit lanes.
+    RestrictedAreas,
+    /// Caution areas.
+    CautionAreas,
+}
+
 /// The most cells in one picture.
 pub const MAX_PICTURE_CELLS: usize = 16;
 
@@ -56,6 +71,8 @@ pub struct ChartPictureRequest {
     pub four_shades: Option<bool>,
     /// The stream to draw over the chart; none when not given.
     pub currents: Option<ChartCurrents>,
+    /// What is left out of the chart; nothing unless asked.
+    pub hidden: Vec<ChartLayer>,
 }
 
 /// The stream of one time, drawn as arrows (SPEC-0277).
@@ -84,6 +101,7 @@ impl ChartPictureRequest {
             deep_contour: None,
             four_shades: None,
             currents: None,
+            hidden: Vec::new(),
         }
     }
 }

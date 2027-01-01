@@ -56,7 +56,7 @@ pub use arrivals::*;
 pub use beacons::*;
 pub use chart::*;
 pub use chart_picture::{
-    ChartCurrents, ChartPicture, ChartPictureError, ChartPictureRequest, ChartPictures,
+    ChartCurrents, ChartLayer, ChartPicture, ChartPictureError, ChartPictureRequest, ChartPictures,
     MAX_PICTURE_CELLS, MAX_PICTURE_PIXELS, MIN_PICTURE_PIXELS, Palette,
 };
 pub use course::*;

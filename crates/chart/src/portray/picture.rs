@@ -13,6 +13,7 @@ use super::instructions::{self, Draw, LineStyle, Place, Symbol};
 use super::linestyles::{self, Style};
 use super::placement::{self, Anchor};
 use super::symbols::{self, Part};
+use super::thin;
 use super::{Colours, Sheet};
 use crate::model::{Class, Group, Value};
 use crate::pieces::{EdgeRef, Point, Shape, Topology};
@@ -461,6 +462,7 @@ pub(super) fn draw(
     portrayed: &[Portrayed],
     catalogue: &Catalogue,
     currents: Option<Currents>,
+    hidden: u8,
 ) -> Result<ChartPicture, ChartPictureError> {
     let colours = &catalogue.colours;
     let mut files = Catalogued {
@@ -486,6 +488,7 @@ pub(super) fn draw(
             portrayed,
             &mut files,
             colours,
+            hidden,
             &mut left_out,
         );
         rules_failed += portrayed.failed;
@@ -533,6 +536,7 @@ fn draw_sheet(
     portrayed: &Portrayed,
     files: &mut Catalogued,
     colours: &Colours,
+    hidden: u8,
     left_out: &mut BTreeMap<String, usize>,
 ) -> usize {
     let (features, topology) = (sheet.features, sheet.topology);
@@ -553,7 +557,16 @@ fn draw_sheet(
         for (name, count) in read.left_out {
             *left_out.entry(name).or_default() += count;
         }
-        draws.extend(read.draws.into_iter().map(|draw| (at, draw)));
+        let shown = read
+            .draws
+            .into_iter()
+            .filter(|draw| place(draw).layers & hidden == 0);
+        draws.extend(shown.map(|draw| (at, draw)));
+    }
+    let crowded = thin::crowded(frame, features, &draws);
+    if !crowded.is_empty() {
+        *left_out.entry("SoundingOverlap".to_owned()).or_default() += crowded.len();
+        draws.retain(|(_, draw)| thin::figure(draw).is_none_or(|at| !crowded.contains(&at)));
     }
     // By plane, then by priority; at the same priority a line lies over a fill, and a symbol
     // over both.

@@ -14,6 +14,7 @@ mod linestyles;
 mod picture;
 mod placement;
 mod symbols;
+mod thin;
 mod types;
 
 #[cfg(test)]
@@ -109,5 +110,9 @@ pub fn draw_cells(
     let currents = currents
         .map(|(asked, flow)| arrows::Currents::open(asked, request.palette, flow, &frame))
         .transpose()?;
-    picture::draw(&sheets, &frame, &portrayed, &catalogue, currents)
+    let hidden = request
+        .hidden
+        .iter()
+        .fold(0, |all, &layer| all | instructions::bit(layer));
+    picture::draw(&sheets, &frame, &portrayed, &catalogue, currents, hidden)
 }

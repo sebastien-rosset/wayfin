@@ -1,5 +1,6 @@
 //! The drawing instructions of S-100 Part 9a: `Name:parameters;Name:parameters`.
 
+use engine_api::ChartLayer;
 use std::collections::BTreeMap;
 
 /// The plane a drawing is in: under or over a radar picture.
@@ -19,8 +20,28 @@ pub struct Place {
     pub plane: Plane,
     /// The drawing priority: higher lies over lower.
     pub priority: i32,
-    /// The viewing group.
+    /// The viewing group, the first when it names several.
     pub viewing_group: i32,
+    /// The layers its viewing groups are of, a bit each (SPEC-0278).
+    pub layers: u8,
+}
+
+/// The bit of a layer in [`Place::layers`].
+#[must_use]
+pub fn bit(layer: ChartLayer) -> u8 {
+    1 << layer as u8
+}
+
+/// The bit of the layer that a viewing group is of; none for most.
+fn layer_of(group: &str) -> u8 {
+    match group {
+        "33010" => bit(ChartLayer::Soundings),
+        "27070" => bit(ChartLayer::Lights),
+        "90020" | "90021" | "90022" => bit(ChartLayer::Information),
+        "26010" | "26040" => bit(ChartLayer::RestrictedAreas),
+        "26150" => bit(ChartLayer::CautionAreas),
+        _ => 0,
+    }
 }
 
 /// How a simple line is stroked.
@@ -123,7 +144,10 @@ pub fn read(text: &str) -> Read {
         let (name, rest) = instruction.split_once(':').unwrap_or((instruction, ""));
         let mut parts = rest.split(',');
         let done = match name {
-            "ViewingGroup" => set(&mut place.viewing_group, parts.next()),
+            "ViewingGroup" => {
+                place.layers = rest.split(',').map(layer_of).fold(0, |all, one| all | one);
+                set(&mut place.viewing_group, parts.next())
+            }
             "DrawingPriority" => set(&mut place.priority, parts.next()),
             "ScaleMinimum" => {
                 read.scale_minimum = number(rest).filter(|&scale| scale > 0.0);

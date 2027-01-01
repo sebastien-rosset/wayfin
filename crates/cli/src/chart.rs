@@ -4,8 +4,8 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use engine_api::{
-    Area, ChartCurrents, ChartPictureRequest, ChartPictures, Distance, Palette, utc_millis,
-    utc_text,
+    Area, ChartCurrents, ChartLayer, ChartPictureRequest, ChartPictures, Distance, Palette,
+    utc_millis, utc_text,
 };
 
 use crate::say;
@@ -58,6 +58,18 @@ pub fn request(rest: &[OsString]) -> Option<Request> {
             "--shallow-contour" => picture.shallow_contour = Some(metres(options.next())?),
             "--deep-contour" => picture.deep_contour = Some(metres(options.next())?),
             "--four-shades" => picture.four_shades = Some(true),
+            "--hide" => {
+                for name in options.next()??.split(',') {
+                    picture.hidden.push(match name {
+                        "soundings" => ChartLayer::Soundings,
+                        "lights" => ChartLayer::Lights,
+                        "information" => ChartLayer::Information,
+                        "restricted-areas" => ChartLayer::RestrictedAreas,
+                        "caution-areas" => ChartLayer::CautionAreas,
+                        _ => return None,
+                    });
+                }
+            }
             "--currents" => {
                 picture.currents = Some(ChartCurrents {
                     catalogue: options.next()??.into(),
