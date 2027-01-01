@@ -57,7 +57,8 @@ pub use beacons::*;
 pub use chart::*;
 pub use chart_picture::{
     ChartCurrents, ChartLayer, ChartPicture, ChartPictureError, ChartPictureRequest, ChartPictures,
-    MAX_PICTURE_CELLS, MAX_PICTURE_PIXELS, MIN_PICTURE_PIXELS, Palette, PictureShape,
+    MAX_PICTURE_CELLS, MAX_PICTURE_PIXELS, MIN_PICTURE_PIXELS, Palette, PictureShape, TextAcross,
+    TextDown,
 };
 pub use course::*;
 pub use date::*;

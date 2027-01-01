@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use chart_render::{RenderError, Renderer};
-use engine_api::{ChartPicture, PictureShape};
+use engine_api::{ChartPicture, PictureShape, TextAcross, TextDown};
 
 const WHITE: [u8; 3] = [255, 255, 255];
 const BLACK: [u8; 3] = [0, 0, 0];
@@ -209,4 +209,103 @@ fn a_picture_of_nothing_is_its_background() {
     empty.background = [10, 120, 230];
     let rgb = Renderer::new().unwrap().pixels(&empty).unwrap();
     assert!(rgb.iter().all(|at| *at == [10, 120, 230]));
+}
+
+fn word(text: &str, across: TextAcross, down: TextDown, colour: [u8; 3]) -> PictureShape {
+    PictureShape::Text {
+        at: (32.0, 32.0),
+        text: text.to_owned(),
+        size: 20.0,
+        colour,
+        across,
+        down,
+    }
+}
+
+/// The box of the pixels that are not white: west, north, east and south.
+fn inked(shape: PictureShape) -> [usize; 4] {
+    let at = pixels(vec![shape]);
+    let mut found = [64, 64, 0, 0];
+    for y in 0..64 {
+        for x in (0..64).filter(|&x| at(x, y) != WHITE) {
+            let [west, north, east, south] = found;
+            found = [west.min(x), north.min(y), east.max(x), south.max(y)];
+        }
+    }
+    found
+}
+
+/// SPEC-0283, criteria 7 and 8.
+#[test]
+fn a_text_lies_on_the_side_of_its_place_that_it_is_aligned_to() {
+    let [west, north, east, south] = inked(word("HH", TextAcross::Start, TextDown::Bottom, BLACK));
+    assert!(
+        west >= 31 && east > 45 && north < 25 && south <= 32,
+        "{west} {north} {east} {south}"
+    );
+    let [west, north, east, south] = inked(word("HH", TextAcross::End, TextDown::Top, BLACK));
+    assert!(
+        east <= 32 && west < 19 && north >= 31 && south > 39,
+        "{west} {north} {east} {south}"
+    );
+    let [west, north, east, south] = inked(word("HH", TextAcross::Centre, TextDown::Centre, BLACK));
+    assert!(west < 25 && east > 39, "{west} {east}");
+    assert!(
+        north < 30 && south > 34 && north > 20 && south < 44,
+        "{north} {south}"
+    );
+}
+
+/// SPEC-0283, criterion 7.
+#[test]
+fn a_text_has_its_colour_and_its_turn() {
+    let text = || word("HHHH", TextAcross::Centre, TextDown::Centre, RED);
+    let dark = pixels(vec![fill(vec![square(0.0, 0.0, 64.0)], BLACK, 1.0), text()]);
+    assert!((0..64).any(|x| (0..64).any(|y| dark(x, y) == RED)));
+    let covered = inked_over(vec![text(), fill(vec![square(0.0, 0.0, 64.0)], BLACK, 1.0)]);
+    assert!(covered);
+    // Between two texts, a shape hides the first alone.
+    let second = word("H", TextAcross::Start, TextDown::Top, BLACK);
+    let at = pixels(vec![
+        text(),
+        fill(vec![square(0.0, 0.0, 64.0)], WHITE, 1.0),
+        second,
+    ]);
+    assert!((0..64).all(|x| (0..64).all(|y| at(x, y) != RED)));
+    assert!((32..64).any(|x| (32..64).any(|y| at(x, y) == BLACK)));
+}
+
+/// Whether the whole picture is black.
+fn inked_over(shapes: Vec<PictureShape>) -> bool {
+    let at = pixels(shapes);
+    (0..64).all(|x| (0..64).all(|y| at(x, y) == BLACK))
+}
+
+/// SPEC-0283, criterion 9.
+#[test]
+fn no_number_of_a_text_panics() {
+    for (at, size) in [
+        ((f64::NAN, 1.0), 12.0),
+        ((1e300, -1e300), 12.0),
+        ((1.0, 1.0), f64::INFINITY),
+        ((1.0, 1.0), -4.0),
+        ((1.0, 1.0), 1e12),
+        ((1.0, 1.0), 0.0),
+    ] {
+        let mut shape = word(
+            "a\nb\u{0}\u{10ffff}",
+            TextAcross::Start,
+            TextDown::Top,
+            BLACK,
+        );
+        if let PictureShape::Text {
+            at: place,
+            size: big,
+            ..
+        } = &mut shape
+        {
+            (*place, *big) = (at, size);
+        }
+        let _ = pixels(vec![shape]);
+    }
 }

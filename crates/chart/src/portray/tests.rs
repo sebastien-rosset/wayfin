@@ -27,6 +27,7 @@ mod scale;
 mod sectors;
 mod several;
 mod symbols;
+mod text;
 
 fn catalogue() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -195,7 +196,7 @@ fn instructions_are_read_and_the_rest_is_counted() {
     let read = instructions::read(
         "ViewingGroup:13030;DrawingPriority:3;DisplayPlane:OverRadar;ColorFill:DEPVS;\
          Dash:0,3.6;LineStyle:_simple_,5.4,0.32,CSTLN;LineInstruction:_simple_;\
-         PointInstruction:BOYCAR01;TextInstruction:abc;FontColor:CHBLK;AreaFillReference:DIAMOND1;\
+         PointInstruction:BOYCAR01;CoverageFill:abc;FontColor:CHBLK;AreaFillReference:DIAMOND1;\
          SpatialReference:Curve/1;LineInstruction:_simple_;ClearGeometry;LineInstruction:NAMED01",
     );
     assert_eq!(read.draws.len(), 4);
@@ -223,8 +224,8 @@ fn instructions_are_read_and_the_rest_is_counted() {
         left_out,
         [
             ("AreaFillReference", 1),
-            ("LineInstruction", 1),
-            ("TextInstruction", 1)
+            ("CoverageFill", 1),
+            ("LineInstruction", 1)
         ]
     );
 }

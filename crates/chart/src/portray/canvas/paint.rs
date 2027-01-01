@@ -48,6 +48,8 @@ impl Painter {
 
     pub(crate) fn shape(&mut self, shape: &PictureShape) {
         match shape {
+            // Text needs a font: tests read what it says from the shapes.
+            PictureShape::Text { .. } => {}
             PictureShape::Fill {
                 rings,
                 colour,

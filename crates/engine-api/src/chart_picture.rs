@@ -131,6 +131,45 @@ pub enum PictureShape {
         /// Red, green and blue.
         colour: [u8; 3],
     },
+    /// A line of text, upright (SPEC-0283).
+    Text {
+        /// The place it is aligned to.
+        at: (f64, f64),
+        /// What it says.
+        text: String,
+        /// The size of its font, in pixels.
+        size: f64,
+        /// Red, green and blue.
+        colour: [u8; 3],
+        /// How it lies across its place.
+        across: TextAcross,
+        /// How it lies down from its place.
+        down: TextDown,
+    },
+}
+
+/// Which part of a text is at its place, across.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum TextAcross {
+    /// Its start: the text runs to the right.
+    #[default]
+    Start,
+    /// Its middle.
+    Centre,
+    /// Its end.
+    End,
+}
+
+/// Which part of a text is at its place, down.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum TextDown {
+    /// Its top: the text hangs below.
+    Top,
+    /// Its middle.
+    Centre,
+    /// Its foot: the text stands on the place.
+    #[default]
+    Bottom,
 }
 
 /// A picture as what is to be drawn, and what it leaves out. It is not for navigation: text and

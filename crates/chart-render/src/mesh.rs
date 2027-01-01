@@ -58,6 +58,7 @@ impl Mesh {
                     width,
                     colour,
                 } => mesh.stroke(segments, *width, *colour),
+                PictureShape::Text { .. } => {}
             }
         }
         mesh
