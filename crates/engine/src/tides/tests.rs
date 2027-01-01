@@ -71,7 +71,7 @@ const SEATTLE: Area = Area {
     east: -122.0,
 };
 
-// SPEC-0256, criteria 1, 2 and 3
+// SPEC-0256, criteria 1, 2 and 3; SPEC-0283, criterion 8
 #[test]
 fn stations_of_an_area_are_fetched_and_predicted() {
     let (mut tides, asked, data) = served(noaa);
@@ -94,6 +94,13 @@ fn stations_of_an_area_are_fetched_and_predicted() {
     let ids: Vec<_> = stations.iter().map(|station| station.id.as_str()).collect();
     assert_eq!(ids, ["9447130", "PUG1515"]);
     assert_eq!(stations[0].kind, TideKind::Height);
+    // Seattle's mean high water above MLLW, and none for a current.
+    let heights = database::tides::Tides::open(&data)
+        .expect("the store")
+        .heights()
+        .expect("read");
+    assert_eq!(heights.len(), 1);
+    assert!(heights[0].1.is_some_and(|high| (2.8..3.5).contains(&high)));
     let TideKind::Stream { flood, depth } = stations[1].kind else {
         panic!("a current station");
     };
@@ -295,7 +302,7 @@ const NORTH: Area = Area {
     east: 0.0,
 };
 
-// SPEC-0257, criteria 1, 2 and 3
+// SPEC-0257, criteria 1, 2 and 3; SPEC-0283, criterion 8
 #[test]
 fn stations_of_an_open_waters_file_are_kept_and_predicted() {
     let (mut tides, asked, data) = served(noaa);
@@ -335,6 +342,15 @@ fn stations_of_an_open_waters_file_are_kept_and_predicted() {
     assert_eq!(
         stations[0].attribution.as_deref(),
         Some("TICON-4, CC BY 4.0, modified")
+    );
+    let heights = database::tides::Tides::open(&data)
+        .expect("the store")
+        .heights()
+        .expect("read");
+    assert!(
+        heights
+            .iter()
+            .all(|(_, high)| high.is_some_and(|high| high > 2.0))
     );
     // Newlyn's range is large: heights above LAT stay between it and HAT.
     let day: Vec<_> = (0..48)

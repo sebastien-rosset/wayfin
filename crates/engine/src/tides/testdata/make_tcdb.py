@@ -61,7 +61,7 @@ def write(out, node):
 
 def database(stations, version=1):
     names = []
-    datums = ["MSL", "LAT", "MLLW"]
+    datums = ["MSL", "LAT", "MLLW", "MHW"]
 
     def name(text):
         if text not in names:
@@ -133,7 +133,7 @@ def real(checkout, path, identifier, **over):
         "latitude": data["latitude"],
         "longitude": data["longitude"],
         "constituents": data["harmonic_constituents"],
-        "datums": {k: v for k, v in data["datums"].items() if k in ("MSL", "LAT", "MLLW")},
+        "datums": {k: v for k, v in data["datums"].items() if k in ("MSL", "LAT", "MLLW", "MHW")},
         "chart_datum": data["chart_datum"],
         "source": data["source"]["name"],
         "attribution": f"{data['source']['name']}, CC BY 4.0, modified",
