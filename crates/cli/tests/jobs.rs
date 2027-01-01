@@ -288,3 +288,17 @@ fn a_passage_along_the_course_is_added_and_the_budget_changed() {
     }
     let _ = std::fs::remove_dir_all(&data);
 }
+
+/// SPEC-0281, criterion 8.
+#[test]
+fn a_current_job_is_added_and_listed() {
+    let data = std::env::temp_dir().join(format!("cli-jobs-currents-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(&data).expect("directory");
+    done(
+        &data,
+        &["job", "add", "currents", "37.7", "-122.6", "37.9", "-122.3"],
+    );
+    let list = done(&data, &["jobs"]);
+    assert!(list.contains("currents 37.7 -122.6 37.9 -122.3"), "{list}");
+}

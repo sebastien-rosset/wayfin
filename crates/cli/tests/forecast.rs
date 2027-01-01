@@ -170,3 +170,11 @@ fn a_current_file_is_imported_listed_sampled_and_deleted() {
     }
     assert_eq!(done(&data, &["forecasts"]), "");
 }
+
+/// SPEC-0281, criteria 3 and 8: asked for where NOAA has no model, so that no server is asked.
+#[test]
+fn currents_where_no_model_is_are_refused() {
+    let data = directory("currents-nowhere");
+    let errors = failed(&data, &["forecast", "currents", "0", "0", "1", "1"]);
+    assert!(errors.contains("no NOAA current model"), "{errors}");
+}
