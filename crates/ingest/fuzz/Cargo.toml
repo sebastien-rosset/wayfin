@@ -200,3 +200,10 @@ path = "fuzz_targets/grib.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "noaa_s111"
+path = "fuzz_targets/noaa_s111.rs"
+test = false
+doc = false
+bench = false

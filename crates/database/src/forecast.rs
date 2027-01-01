@@ -23,7 +23,7 @@ pub use envstore::field::Field;
 const STORE: Store = Store {
     file: FILE,
     backup: "forecasts.backup.sqlite",
-    version: 3,
+    version: 4,
     shrinks: true,
     // It holds gigabytes, and is opened for each question.
     checked: false,
@@ -41,6 +41,8 @@ const STORE: Store = Store {
             area TEXT NOT NULL,
             depth REAL NOT NULL,
             qualifier INTEGER NOT NULL,
+            -- The earliest issue time of its files; run is a water run's first time step.
+            issued INTEGER NOT NULL,
             UNIQUE (centre, process, run, member, product, area, depth, qualifier));
         CREATE TABLE field (
             id INTEGER PRIMARY KEY,
@@ -223,7 +225,7 @@ impl<'a> Key<'a> {
                 Self {
                     centre: 0,
                     process: 0,
-                    run: water.issued,
+                    run: water.start,
                     member: NO_MEMBER,
                     product,
                     area: &water.area,
@@ -271,7 +273,8 @@ fn source(row: &Row<'_>) -> Result<Source, Failure> {
     Ok(Source::Water(WaterRun {
         product,
         area: row.get(6)?,
-        issued: run,
+        start: run,
+        issued: row.get(9)?,
     }))
 }
 
@@ -297,14 +300,33 @@ fn dataset(connection: &Connection, source: &Source) -> Result<i64, Failure> {
             |row| row.get(0),
         )
         .optional()?;
+    let issued = match source {
+        Source::Water(water) => water.issued,
+        Source::Model(model) => model.run,
+    };
     if let Some(id) = found {
+        connection.execute(
+            "UPDATE dataset SET issued = ?2 WHERE id = ?1 AND issued > ?2",
+            params![id, issued],
+        )?;
         return Ok(id);
     }
     // Only now: an insert that is ignored would still use up an id.
     connection.execute(
-        "INSERT INTO dataset (centre, process, run, member, product, area, depth, qualifier)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-        key,
+        "INSERT INTO dataset (centre, process, run, member, product, area, depth, qualifier,
+             issued)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![
+            of.centre,
+            of.process,
+            of.run,
+            of.member,
+            of.product,
+            of.area,
+            of.depth,
+            of.qualifier,
+            issued
+        ],
     )?;
     Ok(connection.last_insert_rowid())
 }
@@ -455,7 +477,7 @@ struct Loaded {
 fn load(connection: &Connection) -> Result<Vec<Loaded>, Failure> {
     let mut datasets = Vec::new();
     let mut query = connection.prepare(
-        "SELECT id, centre, process, run, member, product, area, depth, qualifier
+        "SELECT id, centre, process, run, member, product, area, depth, qualifier, issued
          FROM dataset ORDER BY id",
     )?;
     let mut rows = query.query([])?;

@@ -28,6 +28,11 @@ pub enum JobRequest {
     MagneticModel(ModelKind),
     /// The forecast for the way to a destination (SPEC-0267).
     Passage(Passage),
+    /// NOAA's current forecasts of an area (SPEC-0281).
+    Currents {
+        /// Where.
+        area: Area,
+    },
     /// A set of charts that NOAA publishes (SPEC-0269).
     ChartSet(ChartSet),
     /// The tide stations of an area (SPEC-0271).

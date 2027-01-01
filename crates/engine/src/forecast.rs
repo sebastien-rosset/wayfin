@@ -7,8 +7,9 @@ use std::path::{Path, PathBuf};
 use database::forecast::{Field, Forecasts as Store};
 use engine_api::JobRequest;
 use engine_api::{
-    Area, DatasetId, DatasetSummary, Download, Downloaded, EmailRequest, ForecastChange,
-    ForecastError, ForecastRead, ForecastSample, Imported, Measure, ModelRun, Position, Source,
+    Area, CurrentsDownloaded, DatasetId, DatasetSummary, Download, Downloaded, EmailRequest,
+    ForecastChange, ForecastError, ForecastRead, ForecastSample, Imported, Measure, ModelRun,
+    Position, Source,
 };
 use envstore::grid::Grid;
 use envstore::sample::Component;
@@ -20,6 +21,7 @@ pub(crate) mod ecmwf;
 mod hrrr;
 pub(crate) mod line;
 mod meteofrance;
+pub(crate) mod noaa;
 mod nomads;
 mod saildocs;
 #[cfg(test)]
@@ -34,6 +36,13 @@ pub(crate) struct Forecasts {
 }
 
 impl Forecasts {
+    #[cfg(test)]
+    pub(crate) fn fetching_currents_from(&mut self, address: String) {
+        self.source.currents = address;
+        self.source.https_only = false;
+        self.source.pause = std::time::Duration::ZERO;
+    }
+
     pub(crate) fn open(data: &Path) -> Result<Self, ForecastError> {
         Store::open(data).map(|store| Self {
             store,
@@ -62,6 +71,15 @@ impl ForecastRead for Forecasts {
 }
 
 impl Forecasts {
+    /// The download itself, which [`ForecastChange::download_currents`] keeps as a job.
+    pub(crate) fn fetch_currents(
+        &mut self,
+        area: Area,
+        progress: &mut dyn FnMut(usize, usize) -> bool,
+    ) -> Result<CurrentsDownloaded, ForecastError> {
+        noaa::download(self, &self.source.clone(), area, progress)
+    }
+
     /// The download itself, which [`ForecastChange::download`] keeps as a job.
     pub(crate) fn fetch(
         &mut self,
@@ -76,7 +94,7 @@ impl ForecastChange for Forecasts {
     fn import(&mut self, file: &[u8]) -> Result<Imported, ForecastError> {
         // Told apart by the first bytes; anything else is taken for GRIB, whose reader says no.
         if s100_grid::is_hdf5(file) {
-            contained(|| self.import_water(file))
+            contained(|| self.import_water(file, None, None))
         } else {
             self.import_area(file, None, None)
         }
@@ -101,22 +119,72 @@ impl ForecastChange for Forecasts {
         )
     }
 
+    fn download_currents(
+        &mut self,
+        area: Area,
+        progress: &mut dyn FnMut(usize, usize) -> bool,
+    ) -> Result<CurrentsDownloaded, ForecastError> {
+        let data = self.data.clone();
+        crate::jobs::tracked(
+            &data,
+            &JobRequest::Currents { area },
+            |watch| {
+                self.fetch_currents(area, &mut |done, total| {
+                    let wanted = watch(done, total);
+                    progress(done, total) && wanted
+                })
+            },
+            crate::jobs::currents_ended,
+        )
+    }
+
     fn delete(&mut self, id: DatasetId) -> Result<(), ForecastError> {
         self.store.delete(id)
     }
 }
 
 impl Forecasts {
-    /// Imports an S-104 or S-111 file, all of it or none.
-    fn import_water(&mut self, file: &[u8]) -> Result<Imported, ForecastError> {
+    /// Whether what a download `asked` for is kept. A store that cannot say is asked again.
+    fn holds(&self, asked: &str) -> bool {
+        self.store.has_answer(asked).unwrap_or(false)
+    }
+
+    /// Imports a downloaded current file, or the part of it around an area.
+    fn keep_currents(
+        &mut self,
+        file: &[u8],
+        area: Option<Area>,
+        asked: &str,
+    ) -> Result<(), ForecastError> {
+        contained(|| self.import_water(file, area, Some(asked))).map(|_| ())
+    }
+
+    /// Imports an S-104 or S-111 file, or of it only the part around an area, all of it or none,
+    /// remembering what download it answers.
+    fn import_water(
+        &mut self,
+        file: &[u8],
+        area: Option<Area>,
+        asked: Option<&str>,
+    ) -> Result<Imported, ForecastError> {
         // Before it is copied for the reader.
         if file.len() > Limits::default().file_bytes {
             return Err(refused_water(s100_grid::Refusal::TooLarge));
         }
         let data = Dataset::open(file.to_vec()).map_err(refused_water)?;
         // One time step is decoded at a time, inside the one change.
-        self.store
-            .add(data.fields().map(|field| field.map_err(refused_water)))
+        // A file of a whole model may not reach the area: then there is nothing of it to keep.
+        if area.is_some_and(|area| !noaa::reaches_grid(area, data.grid())) {
+            return Ok(Imported::default());
+        }
+        let fields = data.fields().map(|field| {
+            let field = field.map_err(refused_water)?;
+            match area {
+                Some(area) => cut(field, area),
+                None => Ok(field),
+            }
+        });
+        self.store.add_answer(asked, fields)
     }
 
     /// Imports a file, or of each of its fields only the part around an area, remembering what
