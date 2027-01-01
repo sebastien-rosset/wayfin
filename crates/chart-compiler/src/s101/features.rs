@@ -3,8 +3,8 @@
 use std::collections::HashMap;
 
 use chart::model::{
-    Attribute, Class, Code, EdgeUse, Feature, FeatureId, Geometry, Link, Relation, SetValue, Typed,
-    Value, Values,
+    Attribute, Class, Code, EdgeUse, Feature, FeatureId, Geometry, Link, SetValue, THE_EQUIPMENT,
+    Typed, Value, Values,
 };
 
 use crate::s57::{Damage, Refusal, Warning};
@@ -60,7 +60,8 @@ pub(super) fn build(
         }
         let mut links = Vec::new();
         for link in &object.links {
-            let (Some(_), Some(&target)) = (&link.association, identifiers.get(&link.target))
+            let (Some(association), Some(&target)) =
+                (&link.association, identifiers.get(&link.target))
             else {
                 warnings.push(Warning::LinkToNothing {
                     update: object.update,
@@ -68,12 +69,11 @@ pub(super) fn build(
                 });
                 continue;
             };
-            let relation = match link.role.as_deref() {
-                Some("theEquipment") => Relation::Slave,
-                Some("supports") => Relation::Master,
-                _ => Relation::Peer,
-            };
-            links.push(Link { target, relation });
+            links.push(Link {
+                target,
+                association: Some(association.as_str().into()),
+                role: link.role.as_deref().map(|role| current_role(role).into()),
+            });
         }
         features.push(Feature {
             id: identifier(object),
@@ -88,6 +88,15 @@ pub(super) fn build(
         });
     }
     Ok(Built { features, scale })
+}
+
+/// The name in S-101 2.0 of a role, which two had another before (SPEC-0301).
+fn current_role(role: &str) -> &str {
+    match role {
+        "supports" => THE_EQUIPMENT,
+        "consistsOf" => "theComponent",
+        _ => role,
+    }
 }
 
 /// The typed values of a feature, and every other attribute as written.

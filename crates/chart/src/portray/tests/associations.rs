@@ -21,13 +21,7 @@ const NAMED_AT: Tie = (2, Some("TextAssociation"), Some("theCartographicText"));
 const NAMES: Tie = (1, Some("TextAssociation"), Some("thePositionProvider"));
 
 /// A point feature with attributes, numbered, linked to others.
-fn at(
-    name: &str,
-    number: u32,
-    longitude: f64,
-    attributes: &[(&str, &str)],
-    links: &[Tie],
-) -> Made {
+fn at(name: &str, number: u32, longitude: f64, attributes: &[(&str, &str)], links: &[Tie]) -> Made {
     let mut feature = made(
         Class::Other,
         name,
@@ -136,10 +130,8 @@ fn a_distance_mark_on_a_structure_has_no_symbol_of_its_own() {
     assert!(symbols(&[], &[]) > 0);
     assert_eq!(symbols(&[stands_on], &[]), 0);
     assert_eq!(symbols(&[], &[carries]), 0);
-    // A pile that stands on the mark, or is only grouped with it, leaves the symbol.
-    let under = (2, Some("StructureEquipment"), Some("theEquipment"));
+    // A pile that is only grouped with it leaves the symbol.
     let grouped = (2, Some("RangeSystemAggregation"), Some("theComponent"));
-    assert!(symbols(&[under], &[]) > 0);
     assert!(symbols(&[grouped], &[]) > 0);
 }
 

@@ -12,7 +12,8 @@ use std::collections::HashMap;
 
 use chart::model::{
     Attribute, Behind, Cell, Code, Edge, EdgeUse, Fault, Feature, FeatureId, Geometry, Header,
-    Link, Node, Quality, Relation, SetValue, Sounding, SoundingGroup, Typed, Value, Values,
+    Link, Node, Quality, STRUCTURE_EQUIPMENT, SetValue, Sounding, SoundingGroup, THE_EQUIPMENT,
+    THE_STRUCTURE, Typed, Value, Values,
 };
 use geodesy::Position;
 
@@ -694,14 +695,19 @@ fn object(
                         number: short(data.u32())?,
                         subdivision: short(data.u16())?,
                     };
-                    let relation = match short(data.u8())? {
-                        1 => Relation::Master,
-                        2 => Relation::Slave,
-                        3 => Relation::Peer,
+                    // What the other is: a master, a slave or a peer.
+                    let role = match short(data.u8())? {
+                        1 => Some(THE_STRUCTURE),
+                        2 => Some(THE_EQUIPMENT),
+                        3 => None,
                         _ => return Err(Damage::Field.into()),
                     };
                     short(data.text())?; // Comment.
-                    object.links.push(Link { target, relation });
+                    object.links.push(Link {
+                        target,
+                        association: role.map(|_| STRUCTURE_EQUIPMENT.into()),
+                        role: role.map(Into::into),
+                    });
                     Ok(())
                 })?;
             }

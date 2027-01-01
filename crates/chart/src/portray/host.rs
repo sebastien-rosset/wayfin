@@ -12,7 +12,7 @@ use mlua::chunk::ChunkMode;
 
 use super::catalogue::{Catalogue, read_text};
 use super::types::{COMPLEX, FEATURES, SIMPLE};
-use crate::model::{FeatureId, Link, Relation, Value, Values};
+use crate::model::{FeatureId, Link, THE_EQUIPMENT, THE_STRUCTURE, Value, Values};
 use crate::pieces::{Runs, Shape, Topology};
 use crate::query::Stored;
 
@@ -48,7 +48,15 @@ struct Feature {
     /// How good the position of a point or of soundings is (`QUAPOS`), where the cell says.
     quality: Option<u8>,
     /// The features of the cell that it is linked with, and what each is to it.
-    links: Vec<(usize, Relation)>,
+    links: Vec<Tie>,
+}
+
+/// A link as one end sees it: the other feature, and its role.
+#[derive(Debug, PartialEq)]
+struct Tie {
+    to: usize,
+    association: Option<Box<str>>,
+    role: Option<Box<str>>,
 }
 
 fn typed(to: &mut HashMap<String, Vec<String>>, name: &str, value: &Value<f64>) {
@@ -213,20 +221,40 @@ fn link(features: &mut [Feature], ids: &[FeatureId], links: &[&[Link]]) {
             let Some(&to) = at.get(&link.target).filter(|&&to| to != from) else {
                 continue;
             };
-            let back = match link.relation {
-                Relation::Master => Relation::Slave,
-                Relation::Slave => Relation::Master,
-                Relation::Peer => Relation::Peer,
-            };
-            for (one, other, relation) in [(from, to, link.relation), (to, from, back)] {
+            for (one, other, role) in [
+                (from, to, link.role.clone()),
+                (to, from, link.role.as_deref().and_then(opposite)),
+            ] {
+                let tie = Tie {
+                    to: other,
+                    association: link.association.clone(),
+                    role,
+                };
                 if let Some(feature) = features.get_mut(one)
-                    && !feature.links.iter().any(|&(at, _)| at == other)
+                    && !feature.links.contains(&tie)
                 {
-                    feature.links.push((other, relation));
+                    feature.links.push(tie);
                 }
             }
         }
     }
+}
+
+/// The role at the other end of a link, where the catalogue pairs one with it.
+fn opposite(role: &str) -> Option<Box<str>> {
+    let pairs = [
+        (THE_STRUCTURE, THE_EQUIPMENT),
+        ("theCartographicText", "thePositionProvider"),
+        ("theCollection", "theComponent"),
+        ("thePrimaryFeature", "theAuxiliaryFeature"),
+        ("theRoofedStructure", "theSupport"),
+        ("theUpdate", "theUpdatedObject"),
+    ];
+    pairs.iter().find_map(|&(one, other)| match role {
+        _ if role == one => Some(other.into()),
+        _ if role == other => Some(one.into()),
+        _ => None,
+    })
 }
 
 /// The features linked with one by an association, in a role where the rules name one.
@@ -236,25 +264,14 @@ fn associated(
     association: &str,
     role: Option<&str>,
 ) -> Vec<usize> {
-    let placement = |to: usize| {
-        features
-            .get(to)
-            .is_some_and(|f| &*f.name == "TextPlacement")
-    };
     let links = features.get(at).map_or(&[][..], |feature| &feature.links);
     links
         .iter()
-        .filter(|&&(to, relation)| match association {
-            "TextAssociation" => placement(to),
-            // The relation is what the other is: a slave is equipment, a master its structure.
-            "StructureEquipment" => match role {
-                Some("theEquipment") => relation == Relation::Slave,
-                Some("theStructure") => relation == Relation::Master,
-                _ => relation != Relation::Peer,
-            },
-            _ => false,
+        .filter(|tie| {
+            tie.association.as_deref() == Some(association)
+                && role.is_none_or(|role| tie.role.as_deref() == Some(role))
         })
-        .map(|&(to, _)| to)
+        .map(|tie| tie.to)
         .collect()
 }
 
