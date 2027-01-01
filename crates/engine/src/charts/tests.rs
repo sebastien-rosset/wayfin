@@ -22,6 +22,66 @@ fn what_the_store_says_is_told_as_it_is() {
     }
 }
 
+/// A feature of one point, as the store gives it.
+fn at_point(latitude: f64, longitude: f64) -> Found {
+    let position = Position::from_degrees(latitude, longitude).unwrap();
+    Found {
+        cell: "TEST".to_owned(),
+        place: 0,
+        class: chart::model::Class::Other,
+        record: chart::record::Record {
+            id: chart::model::FeatureId {
+                agency: 1,
+                number: 1,
+                subdivision: 1,
+            },
+            source: chart::model::Code::Number(0),
+            name: "Landmark".into(),
+            values: chart::model::Values::default(),
+            attributes: Vec::new(),
+            written: Vec::new(),
+            links: Vec::new(),
+            qualities: Vec::new(),
+        },
+        pieces: vec![chart::pieces::Piece {
+            shape: chart::pieces::Shape::Point(chart::pieces::Point::new(position)),
+            quality: chart::model::Quality::default(),
+        }],
+    }
+}
+
+/// SPEC-0297, criterion 6: where the middle of a picture is.
+#[test]
+fn the_middle_is_of_the_area_asked_for_or_else_of_the_features() {
+    let none = || std::iter::empty::<&Found>();
+    let of = |position: Option<Position>| {
+        let position = position.unwrap();
+        (
+            (position.latitude_degrees() * 1e6).round() / 1e6,
+            (position.longitude_degrees() * 1e6).round() / 1e6,
+        )
+    };
+    let area = |south, west, north, east| {
+        of(middle(
+            Some(&Area {
+                south,
+                west,
+                north,
+                east,
+            }),
+            none(),
+        ))
+    };
+    assert_eq!(area(10.0, 20.0, 30.0, 50.0), (20.0, 35.0));
+    // Across the 180th meridian.
+    assert_eq!(area(-10.0, 170.0, 0.0, -150.0), (-5.0, -170.0));
+    assert_eq!(area(0.0, 160.0, 2.0, -170.0), (1.0, 175.0));
+    // An area of no width is where it is, not half the world away.
+    assert_eq!(area(0.0, 20.0, 2.0, 20.0), (1.0, 20.0));
+    let features = [at_point(10.0, 20.0), at_point(30.0, 60.0)];
+    assert_eq!(of(middle(None, features.iter())), (20.0, 40.0));
+}
+
 /// SPEC-0297, criterion 6.
 #[test]
 fn the_day_of_a_picture_is_the_local_one_where_the_chart_is() {
