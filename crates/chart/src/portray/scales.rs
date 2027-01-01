@@ -150,3 +150,6 @@ pub(super) fn enlarged(frame: &Frame, sheets: &[Sheet<'_>]) -> Option<f64> {
     let factor = f64::from(seen.scale?) / frame.denominator();
     (factor > 1.0).then_some(factor)
 }
+
+#[cfg(test)]
+mod tests;
