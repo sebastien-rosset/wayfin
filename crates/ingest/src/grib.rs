@@ -1,4 +1,4 @@
-//! Forecast fields from GRIB2 files (SPEC-0219).
+//! Forecast fields from GRIB2 files (SPEC-0219) and GRIB1 files (SPEC-0288).
 //!
 //! All input is untrusted. A file is refused as a whole or read; nothing panics.
 
@@ -9,6 +9,7 @@ use geodesy::{Angle, Position};
 
 mod cells;
 mod decode;
+mod edition1;
 mod lambert;
 mod message;
 #[cfg(test)]
@@ -44,8 +45,6 @@ impl Default for Limits {
 pub enum Refusal {
     /// The bytes are not a GRIB file.
     NotGrib,
-    /// A GRIB edition 1 file.
-    Edition1,
     /// The file ends early.
     Truncated,
     /// A length in the file does not fit what holds it, or a message does not end where it says.

@@ -333,7 +333,7 @@ pub fn now() -> Result<i64, String> {
         .ok_or_else(|| "the computer's clock is not set".to_owned())
 }
 
-fn read(path: &Path) -> Result<Vec<u8>, String> {
+pub fn read(path: &Path) -> Result<Vec<u8>, String> {
     let failed = |error: io::Error| format!("{}: {error}", path.display());
     let mut bytes = Vec::new();
     // One byte over, so that the engine refuses a file that is too large.

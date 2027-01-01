@@ -7,6 +7,7 @@ mod describe;
 mod forecast;
 mod job;
 mod library;
+mod mail;
 mod report;
 mod tide;
 mod time;
@@ -62,7 +63,13 @@ commands: waypoints | routes | tracks | import FILE | delete ID
           job add [...] passage gfs|ifs|aifs (LATITUDE LONGITUDE|course) KNOTS [--wind] [--waves]
           job add [...] currents SOUTH WEST NORTH EAST
           job add [...] tides SOUTH WEST NORTH EAST [--source noaa|openwaters]
+          job add [...] email SOUTH WEST NORTH EAST ... (as forecast request; by Saildocs)
           job pause ID | job resume ID | job cancel ID | job run  (run the due jobs, then end)
+          job sent ID | job reply ID FILE  (for an email job sent and answered by hand)
+          mail | mail test | mail remove
+          mail set ADDRESS --smtp HOST:PORT[:tls|starttls|plain] --imap|--pop3 HOST:PORT[:...]
+          [--user NAME] [--delete-collected] [--check MINUTES] [--give-up HOURS]
+          (the password is the first line of the input)
           policy | connection unmarked|free|metered|expensive | allow CLASS CATEGORIES | budget metered|expensive MEGABYTES|none
           situation NAME on|off | situation NAME pause CATEGORIES  (charts,weather,currents,reference)
           replay FILE [--speed N]  (a recorded log beside the boat; nothing is saved, and only
@@ -108,6 +115,7 @@ fn main() -> ExitCode {
                 Command::Forecast(request) => forecast::run(&data, request),
                 Command::Tide(request) => tide::run(&data, request),
                 Command::Job(request) => job::run(&data, request),
+                Command::Mail(request) => mail::run(&data, request),
                 command => library::run(&data, command),
             };
             return match done {

@@ -356,7 +356,7 @@ pub struct CurrentsDownloaded {
     pub stopped: bool,
 }
 
-/// A request for a forecast to send by email (SPEC-0253). The engine sends none.
+/// A request for a forecast to send by email (SPEC-0253).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EmailRequest {
     /// Whom to send it to.

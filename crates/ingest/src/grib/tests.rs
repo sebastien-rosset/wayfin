@@ -2,6 +2,8 @@
 
 /// SPEC-0225: unstructured grids.
 mod cells;
+/// SPEC-0288: GRIB edition 1.
+mod edition1;
 /// Criteria 8 and 9: files that are refused, and bytes that must not panic.
 mod hostile;
 /// SPEC-0224: Lambert conformal grids.
