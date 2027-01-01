@@ -20,10 +20,12 @@ crates: bytes in, fields or a refusal out, with no thread, process or engine ass
 runs it is the caller's choice; the engine's forecast handle runs it in its own process. A panic of
 the reader refuses the file. Fetching files is not part of it.
 
-**A dataset** is one product of one area from one issue: the product, the area's name, the issue time,
-and what qualifies the values (a current's depth and its kind; a water level's vertical datum). Files
-that agree in all of these add to one dataset, as tiles of one forecast do. A file that gives no issue
-time is taken as issued at its first time step.
+**A dataset** is one product of one area from one run: the product, the area's name, the first time
+step, and what qualifies the values (a current's depth and its kind; a water level's vertical datum).
+Files that agree in all of these add to one dataset, as tiles of one forecast do. The issue time is not
+part of what identifies it: the tiles of one run are written one after another, and their issue times
+differ. A dataset's age is counted from the earliest issue time of its files; a file that gives none
+is taken as issued at its first time step.
 
 **Samples** follow SPEC-0220: the qualities, the interpolation in space and time and the age of the run.
 
@@ -46,7 +48,8 @@ The `cli` client's `forecast import FILE`, `forecasts`, `forecast at` and `forec
 3. **Given** a place between points or a time between steps, **then** the value follows SPEC-0220's
    rules. A point with no value is never read as zero.
 4. **Given** a time outside the steps, **then** there is no value and the quality is "beyond horizon".
-5. **Given** two issues, depths or datums of one area, **then** each is its own dataset.
+5. **Given** two first time steps, depths or datums of one area, **then** each is its own dataset.
+   **Given** tiles of one run whose issue times differ, **then** they are one dataset.
 6. **Given** a file that was imported before, **then** nothing is added. **Given** another tile of the
    same forecast, **then** it is added to the same dataset.
 7. **Given** a file that SPEC-0260 refuses at any step, a reader that fails, or a kill during the
@@ -71,5 +74,4 @@ The `cli` client's `forecast import FILE`, `forecasts`, `forecast at` and `forec
 - Downloading these files, later a job of the download manager (#1148): #986 covers files the user
   already has.
 - Other S-100 codings and editions: #1142.
-- One dataset for tiles whose issue times differ by seconds (NOAA's S-104 sample): #1198.
 - Converting between vertical datums, and water levels in the route check: #757.
