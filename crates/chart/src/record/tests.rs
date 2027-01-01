@@ -4,7 +4,7 @@ use crate::model::SetValue as _;
 use proptest::prelude::*;
 
 use super::*;
-use crate::model::{Class, Quality, Relation, Typed, Value};
+use crate::model::{Class, Quality, Typed, Value};
 
 fn full() -> Record {
     let mut values = Values::default();
@@ -35,9 +35,10 @@ fn full() -> Record {
         number: u32::MAX,
         subdivision: 7,
     };
-    let link = |relation| Link {
+    let link = |association: Option<&str>, role: Option<&str>| Link {
         target: id,
-        relation,
+        association: association.map(Into::into),
+        role: role.map(Into::into),
     };
     Record {
         id,
@@ -51,9 +52,9 @@ fn full() -> Record {
         }],
         written: Vec::new(),
         links: vec![
-            link(Relation::Master),
-            link(Relation::Slave),
-            link(Relation::Peer),
+            link(Some("StructureEquipment"), Some("theStructure")),
+            link(Some("TextAssociation"), None),
+            link(None, None),
         ],
         qualities: vec![
             Quality::default(),

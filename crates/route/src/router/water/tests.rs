@@ -498,7 +498,8 @@ fn a_covered_bridge_bars_no_way() {
         if linked {
             bridge.links.push(chart::model::Link {
                 target: span,
-                relation: chart::model::Relation::Peer,
+                association: None,
+                role: None,
             });
         }
         let mut under = record("0");

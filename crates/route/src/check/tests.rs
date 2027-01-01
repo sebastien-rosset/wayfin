@@ -1,7 +1,7 @@
 //! SPEC-0193, criteria 1 to 12. The leg runs 2 km east from 50° N 10° E. "A" is a cell of usage
 //! 3, the others of usage 5. The limits need 2.5 m of water and 16 m overhead.
 
-use chart::model::{Attribute, Class, Code, FeatureId, Header, Link, Relation, Value, Values};
+use chart::model::{Attribute, Class, Code, FeatureId, Header, Link, Value, Values};
 use chart::pieces::{Piece, Point, Shape};
 use chart::plane::{Plane, Xy};
 use chart::record::Record;
@@ -1124,7 +1124,8 @@ fn linked(mut thing: Thing, targets: &[u32]) -> Thing {
                 number,
                 subdivision: 0,
             },
-            relation: Relation::Peer,
+            association: None,
+            role: None,
         });
     }
     thing
