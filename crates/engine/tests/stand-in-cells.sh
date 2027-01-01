@@ -1,5 +1,5 @@
 #!/bin/sh
-# Stands in for chart-compiler in SPEC-0282's tests: `compile --report <zip> <data>`. It notes the
+# Stands in for chart-compiler in SPEC-0285's tests: `compile --report <zip> <data>`. It notes the
 # file it was given in <data>/compiled, and refuses a cell whose name starts with USBAD.
 name=$(basename "$3" .zip)
 echo "$name" >> "$4/compiled"

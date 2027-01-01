@@ -353,6 +353,7 @@ fn estimated(request: &JobRequest) -> Option<u64> {
     match request {
         JobRequest::Forecast(wanted) => Some(size::forecast(wanted)),
         JobRequest::ChartSet(set) => Some(size::chart_set(*set)),
+        JobRequest::ChartCatalogue => Some(selection::CATALOGUE_BYTES),
         _ => None,
     }
 }

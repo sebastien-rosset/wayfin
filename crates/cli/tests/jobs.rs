@@ -289,7 +289,7 @@ fn a_passage_along_the_course_is_added_and_the_budget_changed() {
     let _ = std::fs::remove_dir_all(&data);
 }
 
-// SPEC-0282, criteria 7 and 9
+// SPEC-0285, criteria 7 and 9
 #[test]
 fn chart_selection_jobs_are_added_and_listed() {
     let data = std::env::temp_dir().join(format!("cli-selection-{}", std::process::id()));

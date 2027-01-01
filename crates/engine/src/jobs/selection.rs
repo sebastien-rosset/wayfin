@@ -1,5 +1,5 @@
 //! NOAA's catalogue of charts, and the jobs that fetch the charts of an area or by name
-//! (SPEC-0282).
+//! (SPEC-0285).
 
 #[cfg(test)]
 mod tests;
@@ -23,6 +23,8 @@ use crate::inputs::computer_clock;
 const CATALOGUE: &str = "chart-catalogue.xml";
 /// Where the server has it.
 const PUBLISHED: &str = "ENCProdCat.xml";
+/// About the bytes of the catalogue.
+pub(super) const CATALOGUE_BYTES: u64 = 11_000_000;
 /// The most a cell's file may be; NOAA's largest had 1.8 million bytes on 2026-12-31.
 const MOST_CELL: u64 = 64 << 20;
 
@@ -89,18 +91,28 @@ pub(crate) fn mark(catalogue: &mut ChartCatalogue, installed: &[ChartCell]) {
 /// When the file cannot be read or is not a catalogue.
 pub(crate) fn held(data: &Path) -> Result<Option<ChartCatalogue>, String> {
     let path = data.join(CATALOGUE);
-    let length = match std::fs::metadata(&path) {
-        Ok(file) => file.len(),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(format!("{}: {error}", path.display())),
-    };
+    match std::fs::metadata(&path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        _ => read_catalogue(&path).map(Some),
+    }
+}
+
+fn read_catalogue(path: &Path) -> Result<ChartCatalogue, String> {
+    let unread = |error: std::io::Error| format!("{}: {error}", path.display());
+    let length = std::fs::metadata(path).map_err(unread)?.len();
     if length > catalogue::MAX_CATALOGUE_BYTES as u64 {
         return Err(catalogue::CatalogueRefused::TooLarge.to_string());
     }
-    let bytes = std::fs::read(&path).map_err(|error| format!("{}: {error}", path.display()))?;
-    catalogue::read(&bytes)
-        .map(Some)
-        .map_err(|error| error.to_string())
+    let bytes = std::fs::read(path).map_err(unread)?;
+    catalogue::read(&bytes).map_err(|error| error.to_string())
+}
+
+/// The cells of the chosen ones that are to be fetched.
+fn due(chosen: Vec<&CatalogueCell>) -> Vec<&CatalogueCell> {
+    chosen
+        .into_iter()
+        .filter(|cell| cell.installed != Installation::Current)
+        .collect()
 }
 
 /// The cells of the chart store; none before a chart was added.
@@ -112,11 +124,12 @@ fn installed(data: &Path) -> Result<Vec<ChartCell>, String> {
 
 /// The bytes still to fetch for a selection, once the catalogue is held.
 pub(super) fn size(catalogue: &ChartCatalogue, selection: Selection<'_>) -> u64 {
-    selection
-        .of(catalogue)
-        .0
+    total(&due(selection.of(catalogue).0))
+}
+
+fn total(cells: &[&CatalogueCell]) -> u64 {
+    cells
         .iter()
-        .filter(|cell| cell.installed != Installation::Current)
         .fold(0, |sum, cell| sum.saturating_add(cell.size))
 }
 
@@ -159,17 +172,19 @@ impl Files<'_> {
         (CHART_SETS.to_owned(), true)
     }
 
-    /// Fetches the catalogue, unless the server's is the one held.
+    /// Fetches the catalogue, unless the server's is the one held. The held one is replaced
+    /// only by a file that reads as a catalogue.
     pub(super) fn chart_catalogue(
         &self,
         progress: &mut dyn FnMut(usize, usize) -> bool,
     ) -> Outcome {
         let (from, https) = self.server();
-        let into = self.data.join(CATALOGUE);
-        let tag = file::beside(&into, ".tag");
-        let known = into
+        let held = self.data.join(CATALOGUE);
+        let into = file::beside(&held, ".new");
+        let (held_tag, new_tag) = (file::beside(&held, ".tag"), file::beside(&into, ".tag"));
+        let known = held
             .exists()
-            .then(|| std::fs::read_to_string(&tag).ok())
+            .then(|| std::fs::read_to_string(&held_tag).ok())
             .flatten();
         let got = file::get_file(
             &crate::download::agent(https),
@@ -184,14 +199,21 @@ impl Files<'_> {
                 // What cannot be written here is asked about again, which costs little.
                 let _ = File::options()
                     .write(true)
-                    .open(&into)
+                    .open(&held)
                     .and_then(|file| file.set_modified(now()));
             }
             Ok(file::Got::File(_)) => {
-                if let Err(why) = held(&self.data) {
+                if let Err(why) = read_catalogue(&into) {
                     let _ = std::fs::remove_file(&into);
-                    let _ = std::fs::remove_file(&tag);
+                    let _ = std::fs::remove_file(&new_tag);
                     return Outcome::Short(why);
+                }
+                if let Err(error) = std::fs::rename(&into, &held) {
+                    return Outcome::Short(format!("{}: {error}", held.display()));
+                }
+                // Without its tag the next run fetches it again, which only costs the data.
+                if std::fs::rename(&new_tag, &held_tag).is_err() {
+                    let _ = std::fs::remove_file(&held_tag);
                 }
             }
             Err(Failed::Stopped) => return Outcome::Stopped,
@@ -208,15 +230,20 @@ impl Files<'_> {
         budget: Option<u64>,
         progress: &mut dyn FnMut(usize, usize) -> bool,
     ) -> Outcome {
+        // Why what is held may be out of date.
+        let mut old = None;
         if stale(&self.data.join(CATALOGUE)) {
-            let fetched = self.chart_catalogue(&mut |_, _| progress(0, 0));
-            // One that is held serves while the server cannot be asked.
+            let fetched = if budget.is_some_and(|budget| budget < CATALOGUE_BYTES) {
+                Outcome::Short("the catalogue is over the budget of this connection".to_owned())
+            } else {
+                self.chart_catalogue(&mut |_, _| progress(0, 0))
+            };
             match fetched {
-                Outcome::Short(why) if !self.data.join(CATALOGUE).exists() => {
-                    return Outcome::Short(why);
-                }
                 Outcome::Stopped => return Outcome::Stopped,
-                _ => {}
+                // One that is held serves for what it says is due.
+                Outcome::Short(why) if self.data.join(CATALOGUE).exists() => old = Some(why),
+                Outcome::Short(why) | Outcome::Refused(why) => return Outcome::Short(why),
+                Outcome::Complete => {}
             }
         }
         let catalogue = match marked(&self.data) {
@@ -225,13 +252,8 @@ impl Files<'_> {
             Err(why) => return Outcome::Short(why),
         };
         let (chosen, missing) = selection.of(&catalogue);
-        let due: Vec<_> = chosen
-            .into_iter()
-            .filter(|cell| cell.installed != Installation::Current)
-            .collect();
-        let bytes = due
-            .iter()
-            .fold(0_u64, |sum, cell| sum.saturating_add(cell.size));
+        let due = due(chosen);
+        let bytes = total(&due);
         if budget.is_some_and(|budget| bytes > budget) {
             return Outcome::Short(format!(
                 "the charts are {} MB, over the budget of this connection",
@@ -256,7 +278,8 @@ impl Files<'_> {
             }
         }
         progress(due.len(), due.len());
-        match refused {
+        // Done against an old catalogue is not known to be done.
+        match refused.or(old) {
             Some(why) => Outcome::Short(why),
             None if missing.is_empty() => Outcome::Complete,
             None => Outcome::Refused(format!("NOAA does not publish: {}", missing.join(", "))),

@@ -1,4 +1,4 @@
-//! SPEC-0282, criteria 3 to 8, and the jobs that are refused (criterion 9).
+//! SPEC-0285, criteria 3 to 8, and the jobs that are refused (criterion 9).
 
 use std::collections::HashMap;
 use std::io::{Read as _, Write as _};
@@ -11,7 +11,7 @@ use engine_api::{
     JobChange, JobError, JobRead as _, JobRequest, JobState, NewJob,
 };
 
-use super::{held, mark};
+use super::{due, held, mark};
 use crate::jobs::Queue;
 
 /// A data directory that goes with the test.
@@ -187,6 +187,12 @@ fn each_cell_says_whether_it_is_installed() {
             Installation::Current
         ]
     );
+    // Criterion 4: a current cell is not fetched.
+    let fetched: Vec<_> = due(read.cells.iter().collect())
+        .iter()
+        .map(|cell| cell.name.clone())
+        .collect();
+    assert_eq!(fetched, ["US4NEAR", "US5FAR"]);
     let data = Directory::new();
     assert_eq!(held(&data.0), Ok(None));
 }
@@ -236,7 +242,7 @@ fn cells_over_the_budget_are_not_fetched() {
     let data = Directory::new();
     let (from, asked) = serve(vec![(
         "ENCProdCat.xml",
-        catalogue(&[cell("US5FAR", 30.0, -80.0, 3_000_000)]),
+        catalogue(&[cell("US5FAR", 30.0, -80.0, 13_000_000)]),
     )]);
     let mut queue = queue(&data, &from);
     let mut policy = queue.policy().expect("a policy");
@@ -245,13 +251,19 @@ fn cells_over_the_budget_are_not_fetched() {
     queue.add(&job(names(&["US5FAR"]))).expect("added");
     assert!(queue.jobs().expect("jobs")[0].held.is_some(), "as charts");
     policy.metered.push(Category::Charts);
-    policy.metered_budget = Some(2_000_000);
+    policy.metered_budget = Some(12_000_000);
     queue.set_policy(&policy).expect("set");
     queue.run_due(&|| true).expect("run");
     let job = queue.jobs().expect("jobs").remove(0);
     assert_eq!(job.state, JobState::Waiting);
-    assert!(job.problem.expect("why").contains("3 MB"));
+    assert!(job.problem.expect("why").contains("13 MB"));
     assert_eq!(*asked.lock().expect("lock"), ["/ENCProdCat.xml"]);
+    // A job added to run regardless has no budget.
+    let mut new = self::job(names(&["US5FAR"]));
+    new.regardless = true;
+    queue.add(&new).expect("added");
+    queue.run_due(&|| true).expect("run");
+    assert_eq!(asked.lock().expect("lock")[1..], ["/US5FAR.zip"]);
 }
 
 // Criterion 8
@@ -314,4 +326,32 @@ fn a_job_for_no_area_or_no_name_is_refused() {
         assert!(matches!(added, Err(JobError::BadRequest(_))), "{added:?}");
     }
     assert!(queue.jobs().expect("jobs").is_empty());
+}
+
+/// Makes the held catalogue two days old.
+fn age(data: &Directory) {
+    let file = std::fs::File::options()
+        .write(true)
+        .open(data.0.join("chart-catalogue.xml"))
+        .expect("held");
+    file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000))
+        .expect("aged");
+}
+
+// Criterion 8
+#[test]
+fn an_old_catalogue_is_kept_and_a_run_by_it_is_tried_again() {
+    let data = Directory::new();
+    std::fs::write(data.0.join("chart-catalogue.xml"), catalogue(&three())).expect("held");
+    age(&data);
+    let (from, _) = serve(vec![
+        ("ENCProdCat.xml", b"<html>sign in</html>".to_vec()),
+        ("US5FAR.zip", vec![1; 20]),
+    ]);
+    let mut queue = queue(&data, &from);
+    let job = run(&mut queue, names(&["US5FAR"]));
+    assert_eq!(data.compiled(), ["US5FAR"], "the old copy serves");
+    assert_eq!(job.state, JobState::Waiting);
+    assert!(job.problem.expect("why").contains("not a chart catalogue"));
+    assert!(held(&data.0).expect("readable").is_some(), "kept");
 }

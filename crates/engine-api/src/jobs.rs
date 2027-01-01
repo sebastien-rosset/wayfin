@@ -30,11 +30,11 @@ pub enum JobRequest {
     Passage(Passage),
     /// A set of charts that NOAA publishes (SPEC-0269).
     ChartSet(ChartSet),
-    /// NOAA's catalogue of its charts (SPEC-0282).
+    /// NOAA's catalogue of its charts (SPEC-0285).
     ChartCatalogue,
-    /// Every chart of NOAA whose coverage meets an area (SPEC-0282).
+    /// Every chart of NOAA whose coverage meets an area (SPEC-0285).
     ChartArea(Area),
-    /// Charts of NOAA by name (SPEC-0282).
+    /// Charts of NOAA by name (SPEC-0285).
     Charts(Vec<String>),
     /// The tide stations of an area (SPEC-0271).
     Tides {

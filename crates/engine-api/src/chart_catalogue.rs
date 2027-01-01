@@ -1,4 +1,4 @@
-//! What NOAA publishes, as its catalogue says it (SPEC-0282).
+//! What NOAA publishes, as its catalogue says it (SPEC-0285).
 
 use crate::Position;
 

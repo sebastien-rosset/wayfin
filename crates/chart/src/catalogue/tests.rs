@@ -1,4 +1,4 @@
-//! SPEC-0282, criteria 1 and 2.
+//! SPEC-0285, criteria 1 and 2.
 
 use engine_api::{Area, Position};
 use proptest::prelude::*;

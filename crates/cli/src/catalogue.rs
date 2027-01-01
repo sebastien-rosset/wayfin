@@ -1,4 +1,4 @@
-//! `catalogue`: what NOAA publishes, and what of it is installed (SPEC-0282).
+//! `catalogue`: what NOAA publishes, and what of it is installed (SPEC-0285).
 
 use std::ffi::OsString;
 use std::io::{self, Write as _};
@@ -42,7 +42,7 @@ pub fn run(data: &Path, area: Option<&Area>) -> Result<(), String> {
                 cell.update,
                 cell.issued,
                 // One line a cell, whatever the title holds.
-                cell.title.escape_debug(),
+                cell.title.replace(char::is_control, " "),
             )
         })
         .map_err(|error| format!("cannot write: {error}"))

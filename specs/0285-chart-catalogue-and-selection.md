@@ -1,4 +1,4 @@
-# SPEC-0282: choosing NOAA charts by area or by name
+# SPEC-0285: choosing NOAA charts by area or by name
 
 - **Charter job:** Plan, Navigate
 - **Owner:** product owner
@@ -15,6 +15,7 @@ picking them from what is published, so that I do not download a whole state for
 NOAA publishes a catalogue of its ENC cells with each cell's name, title, compilation scale,
 coverage polygons, edition and download size, and each cell as a ZIP exchange set of its own.
 
+- A file replaces the held catalogue only when it reads as one.
 - The catalogue is downloaded by a job, `chart-catalogue`, and by the jobs below when what is held is
   more than a day old.
 - `engine-api` reads it: all cells that are in force, or those whose coverage meets an area, each with
@@ -52,7 +53,8 @@ used, and a name is 1 to 8 capital letters and digits.
 7. **Given** a job of these kinds, **then** it is kept, listed with the size still to fetch once the
    catalogue is held, and held as charts. Only one chart job runs at a time.
 8. **Given** a cell that the compiler refuses or a server that does not answer, **then** the job says
-   why and is tried again; cells done stay.
+   why and is tried again; cells done stay. **Given** a catalogue over a day old that cannot be
+   refreshed, **then** it is kept and used, and the job is tried again rather than done.
 9. **Given** the `cli` commands, **then** they list the catalogue and add these jobs. An empty area,
    no name, over 500 names or a malformed name is refused.
 
@@ -71,7 +73,7 @@ the cells 790 MB in all, the largest 1.8 MB.
 | --- | --- | --- |
 | 1 | `chart/src/catalogue/tests.rs`, fuzz target `catalogue` | unit and fuzz |
 | 2 | `chart/src/catalogue/tests.rs` | unit |
-| 3 to 8 | `engine/src/jobs/tests/charts.rs` | integration |
+| 3 to 8 | `engine/src/jobs/selection/tests.rs` | integration |
 | 9 | `cli/tests/jobs.rs` | integration |
 
 ## Out of scope
@@ -92,3 +94,10 @@ Ordered by cost of changing later. Merging accepts them as written.
    repeating job is better made of an area.
 3. **The size is checked against the budget before the first cell**, not cell by cell, so that a
    passage is never left half charted by its budget.
+4. **A cells or area job over the budget is tried again, not listed as held**, unlike a chart set:
+   its size is known only from the catalogue, and the policy is asked too often to read 10 MB each
+   time. After raising the budget, resume the job to run it at once. The catalogue itself counts
+   as 11 MB.
+5. **A job names at most 500 cells**, about 7 times those of Washington state, enough for a picked
+   list; more is an area. The catalogue is refused over 50,000 cells or 2,000,000 vertices, 7 and 45
+   times what NOAA's had, and over 64 MB, 6 times.

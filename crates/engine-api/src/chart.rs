@@ -37,7 +37,7 @@ pub trait ChartRead {
     fn installed(&self) -> Result<Vec<ChartCell>, ChartQueryError>;
 
     /// NOAA's catalogue as it is held, with whether each cell is installed: every cell in force,
-    /// or those whose coverage meets the area. None while no catalogue is held (SPEC-0282).
+    /// or those whose coverage meets the area. None while no catalogue is held (SPEC-0285).
     ///
     /// # Errors
     ///

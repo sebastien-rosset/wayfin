@@ -1,4 +1,4 @@
-//! NOAA's ENC product catalogue, `ENCProdCat.xml` (SPEC-0282). Only what choosing and downloading
+//! NOAA's ENC product catalogue, `ENCProdCat.xml` (SPEC-0285). Only what choosing and downloading
 //! a cell needs is read, and the addresses it writes are not: they are made from the names.
 
 #[cfg(test)]

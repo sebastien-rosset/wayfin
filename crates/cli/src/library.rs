@@ -33,7 +33,7 @@ pub enum Command {
     Describe(crate::describe::Request),
     /// A picture of a chart cell (SPEC-0270).
     Chart(Box<crate::chart::Request>),
-    /// NOAA's catalogue of charts (SPEC-0282).
+    /// NOAA's catalogue of charts (SPEC-0285).
     Catalogue(Option<engine_api::Area>),
 }
 

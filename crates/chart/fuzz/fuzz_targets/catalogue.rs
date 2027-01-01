@@ -1,4 +1,4 @@
-//! SPEC-0282, criterion 1: reading a chart catalogue does not panic.
+//! SPEC-0285, criterion 1: reading a chart catalogue does not panic.
 #![no_main]
 
 libfuzzer_sys::fuzz_target!(|bytes: &[u8]| {
