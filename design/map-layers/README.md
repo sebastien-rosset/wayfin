@@ -1,12 +1,12 @@
-# Map layers and time zones: UX design
+# Map layers, time zones, and day and night: UX design
 
 One layer control for everything drawn on the map, and time zones as one of its layers. A design
 agreed in outline, not a spec. The pictures use sample data; the zone lines are drawn from the
 built-in zone file and the coastline is simplified.
 
 - `screens/`: a picture of every mock-up.
-- `prototypes/`: pages that open in any browser; start at `index.html`. The four layer control
-  pages can be clicked. In the chart page only the Clean view redraws the sample chart.
+- `prototypes/`: pages that open in any browser; start at `index.html`. The layer control
+  pages (1 to 4 and 12) can be clicked. In the chart page only the Clean view redraws the sample chart.
 - `mockups/`: the design canvas sources.
 
 Zone map and coastline: © OpenStreetMap contributors, made available under the
@@ -19,7 +19,7 @@ One Layers button opens one list: a side panel on a computer, a bottom sheet on 
 | Group | Layers |
 | --- | --- |
 | Charts | Vector charts and their parts (depth soundings, lights and light sectors, information boxes, restricted areas, caution areas, shallow-water pattern, data quality), raster charts |
-| Areas | Time zones and route clock marks, my exclusion zones |
+| Areas | Time zones and route clock marks, day and night, my exclusion zones |
 | Weather and sea | Tidal current arrows, wind, waves |
 | Boats and routes | AIS targets, routes and waypoints, tracks |
 
@@ -60,6 +60,24 @@ exclusion zones, are not built.
 
 The English Channel shows why lines follow the viewed time. In July UK waters are UTC+1, open sea
 UTC+0 and France UTC+2. In January the UK line disappears, because UK time equals the open sea's.
+
+## The day and night layer
+
+Mock-ups 11 to 13.
+
+- Off by default. A translucent shade over the map: day is clear, then civil, nautical and
+  astronomical twilight and night are each darker than the one before.
+- Lines mark sunset or sunrise (0.833 degrees below the horizon) and 6, 12 and 18 degrees below it,
+  named dusk on the evening side and dawn on the morning side.
+- Follows the view time, so dragging the time slider moves the shade.
+- Drawn over land and water fills, under symbols, soundings, routes, AIS and the boat.
+- On the night theme the lines dim and the shade stays; it never changes the colour theme itself.
+- With nothing dark in view it says so, with the time of the next sunset here.
+- A card gives the light at a place and the next times (SPEC-0304).
+- At high latitudes a band may be missing, and nothing is drawn for it.
+
+The engine already answers the times at one place (SPEC-0304). Where the boundaries run across a map
+area is not yet a query.
 
 ## Open choices
 
