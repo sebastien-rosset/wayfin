@@ -114,7 +114,10 @@ fn answered(data: &Directory, status: &'static str, body: Vec<u8>) -> (JobState,
             regardless: false,
         })
         .expect("added");
-    queue.run_due(&|| true).expect("run");
+    // Another test's child process can hold the runner's lock for a moment.
+    while queue.run_due(&|| true).expect("run").is_none() {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
     assert!(asked.recv().expect("asked").contains("/world-map.bin"));
     let jobs = queue.jobs().expect("jobs");
     let job = jobs.into_iter().find(|job| job.id == id).expect("listed");
