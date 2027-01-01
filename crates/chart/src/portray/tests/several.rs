@@ -63,7 +63,7 @@ fn picture(coarse_first: bool) -> ChartPicture {
     };
     let mut request = request();
     request.area = None;
-    draw_cells(&sheets, &request).unwrap()
+    draw_cells(&sheets, &request, None).unwrap()
 }
 
 /// SPEC-0276, criteria 1 and 2.
@@ -107,7 +107,7 @@ fn a_covered_place_is_cleared_of_the_coarser_cell() {
     ];
     let mut request = request();
     request.area = None;
-    let picture = draw_cells(&sheets, &request).unwrap();
+    let picture = draw_cells(&sheets, &request, None).unwrap();
     let day = colours(Palette::Day);
     assert_eq!(colour_at(&picture, 0), day.0["NODTA"]);
     assert_eq!(colour_at(&picture, 2), day.0["LANDA"]);

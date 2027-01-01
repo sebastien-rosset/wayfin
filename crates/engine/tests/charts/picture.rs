@@ -3,7 +3,9 @@
 use std::path::{Path, PathBuf};
 
 use chart::model::Cell;
-use engine_api::{ChartPictureError, ChartPictureRequest, ChartPictures, Palette};
+use engine_api::{
+    Area, ChartCurrents, ChartPictureError, ChartPictureRequest, ChartPictures, Palette,
+};
 
 use super::{Dir, cell, header};
 
@@ -75,4 +77,64 @@ fn several_cells_are_drawn_once_each_and_only_installed_ones() {
         request.cells = cells;
         assert_eq!(charts.draw_chart(&request), Err(ChartPictureError::Size));
     }
+}
+
+/// SPEC-0277, criteria 4 and 5.
+#[test]
+fn the_stream_of_the_forecasts_is_drawn_at_the_time_asked_for() {
+    let dir = Dir::new();
+    dir.add(&deep_water());
+    let file = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../s100-grid/tests/data/s111-1.0-noaa.h5"
+    );
+    let data = s100_grid::Dataset::open(std::fs::read(file).unwrap()).unwrap();
+    let (grid, first, issued) = (data.grid(), data.times()[0], data.issued().unwrap());
+    database::forecast::Forecasts::open(&dir.0)
+        .unwrap()
+        .add(data.fields().map(|field| Ok(field.unwrap())))
+        .unwrap();
+    let charts = engine::charts(&dir.0).unwrap();
+
+    // A catalogue whose arrows are all alike.
+    let folder = dir.0.join("s111");
+    std::fs::create_dir_all(folder.join("Symbols")).unwrap();
+    std::fs::create_dir_all(folder.join("ColorProfiles")).unwrap();
+    let colours = "<colorProfile><palette name=\"Day\"><item token=\"SCBN1\"><srgb><red>9</red>\
+        <green>9</green><blue>9</blue></srgb></item></palette></colorProfile>";
+    std::fs::write(folder.join("ColorProfiles/colorProfile.xml"), colours).unwrap();
+    for band in 1..=9 {
+        let svg = "<svg><path d=\"M -1,0 L 1,0 L 0,-5 Z\" class=\"fSCBN1\"/></svg>";
+        std::fs::write(folder.join(format!("Symbols/SCAROW0{band}.svg")), svg).unwrap();
+    }
+
+    let mut request = ChartPictureRequest::new("TEST", catalogue());
+    request.width = 400;
+    request.area = Some(Area {
+        south: grid.south,
+        west: grid.west,
+        north: grid.south + 0.05,
+        east: grid.west + 0.05,
+    });
+    let without = charts.draw_chart(&request).unwrap();
+    assert_eq!((without.arrows, without.issued.len()), (0, 0));
+
+    let at = first * 1000;
+    request.currents = Some(ChartCurrents {
+        catalogue: folder.clone(),
+        at,
+    });
+    let with = charts.draw_chart(&request).unwrap();
+    assert!(with.arrows > 0);
+    assert_eq!(with.issued, [issued * 1000]);
+    assert_ne!(with.png, without.png);
+
+    // Before the first time of the forecast there is nothing to draw.
+    request.currents = Some(ChartCurrents {
+        catalogue: folder,
+        at: at - 86_400_000,
+    });
+    let before = charts.draw_chart(&request).unwrap();
+    assert_eq!(before.arrows, 0);
+    assert_eq!(before.png, without.png);
 }
