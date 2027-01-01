@@ -5,12 +5,15 @@ use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
 
-use engine_api::{DisplayZone, ForecastRead, LocalTimes, Position, TideRead, When, Zone};
+use engine_api::{
+    DisplayZone, ForecastRead, LocalTimes, Position, SunEvents, SunTimes, TideRead, When, Zone,
+};
 use mapview::timeline::lanes::{self, Data, LaneKind, Lanes, Times};
-use mapview::timeline::{IDLE_SECONDS, Timeline};
+use mapview::timeline::light::{self, Light};
+use mapview::timeline::{DAY, IDLE_SECONDS, Timeline};
 use slint::{ComponentHandle as _, Timer, TimerMode};
 
-use crate::ui::{Band, Label, Lane, Mark, Screen};
+use crate::ui::{Band, Label, Lane, Mark, Screen, Shade};
 
 /// How often now is read again.
 const TICK: Duration = Duration::from_secs(1);
@@ -30,6 +33,14 @@ struct Read {
     data: Data,
 }
 
+/// The sun's changes last asked for: where, from when and for how long.
+struct Sun {
+    at: Position,
+    from: i64,
+    to: i64,
+    events: Option<SunEvents>,
+}
+
 /// The slider of one window.
 struct Slider<T> {
     timeline: Timeline,
@@ -44,6 +55,8 @@ struct Slider<T> {
     forecasts: Option<Box<dyn ForecastRead>>,
     tides: Option<Box<dyn TideRead>>,
     read: Option<Read>,
+    sun_times: Box<dyn SunTimes>,
+    sun: Option<Sun>,
 }
 
 impl<T: LocalTimes> Slider<T> {
@@ -130,8 +143,60 @@ impl<T: LocalTimes> Slider<T> {
         screen.set_slider_gutter(gutter as f32);
     }
 
+    /// The shades of the ruler at the middle of the map.
+    fn shades(&mut self, width: f64) -> Vec<light::Shade> {
+        let (Some(at), true) = (self.at, self.timeline.is_open()) else {
+            return Vec::new();
+        };
+        let Some(times) = self.timeline.times(width, self.now) else {
+            return Vec::new();
+        };
+        if times.last - times.first > light::LONGEST {
+            return Vec::new();
+        }
+        // Whole days around the ruler, so that a drag seldom asks again.
+        let from = times.first.div_euclid(DAY).saturating_sub(1) * DAY;
+        let to = (times.last.div_euclid(DAY) + 2) * DAY;
+        let held = |sun: &Sun| sun.at == at && sun.from == from && sun.to == to;
+        if !self.sun.as_ref().is_some_and(held) {
+            let events = self
+                .sun_times
+                .sun_events(at, &When::Utc(from), &When::Utc(to))
+                .ok();
+            self.sun = Some(Sun {
+                at,
+                from,
+                to,
+                events,
+            });
+        }
+        let events = self.sun.as_ref().and_then(|sun| sun.events.as_ref());
+        events.map_or_else(Vec::new, |events| {
+            light::shades(events, times.first, times.last, width)
+        })
+    }
+
+    #[allow(clippy::cast_possible_truncation)]
+    fn show_light(&mut self, screen: &Screen) {
+        let shades = self.shades(f64::from(screen.get_slider_ruler_width()));
+        let shades = shades.into_iter().map(|shade| Shade {
+            from: shade.from as f32,
+            to: shade.to as f32,
+            light: match shade.light {
+                Light::Night => 0,
+                Light::Dawn => 1,
+                Light::Day => 2,
+                Light::Dusk => 3,
+                Light::Twilight => 4,
+            },
+            name: shade.name.into(),
+        });
+        screen.set_slider_shades(model(shades.collect()));
+    }
+
     fn show(&mut self, screen: &Screen) {
         self.show_lanes(screen);
+        self.show_light(screen);
         let offset = |at: i64| {
             let Some(zone) = &self.zone else { return 0 };
             match (&zone.zone, &self.times) {
@@ -249,6 +314,8 @@ pub(crate) fn wire(screen: &Screen, data: &Path) -> Timers {
             .ok()
             .map(|store| Box::new(store) as Box<dyn TideRead>),
         read: None,
+        sun_times: Box::new(engine::sun_times(data)),
+        sun: None,
     };
     slider.read();
     slider.read_zone();

@@ -18,8 +18,8 @@ mod ui {
     slint::slint! {
         #[edition = "1.19"]
     import { AboutSlint, Button, Palette, ScrollView } from "std-widgets.slint";
-    import { TimeSlider, Mark, Label, Band, Lane } from "slider.slint";
-    export { Mark, Label, Band, Lane }
+    import { TimeSlider, Mark, Label, Band, Lane, Shade } from "slider.slint";
+    export { Mark, Label, Band, Lane, Shade }
 
         export component Screen inherits Window {
             in property <image> map;
@@ -54,6 +54,7 @@ mod ui {
         callback slider-pinched <=> slider.pinched;
         callback slider-ruler-settled <=> slider.ruler-settled;
         in property <[Lane]> slider-lanes <=> slider.lanes;
+        in property <[Shade]> slider-shades <=> slider.shades;
         in property <[bool]> slider-offered <=> slider.offered;
         in property <[string]> slider-ways <=> slider.ways;
         in property <string> slider-place <=> slider.place;
