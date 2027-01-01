@@ -30,10 +30,16 @@ Option 2.
 
 - **One module in `engine`** keeps, reads and removes secrets by name. Every feature uses it. A
   secret is never in a log, debug output, export or report, and no client reads one back.
-- **The system's key store**, through `keyring-core` and one store crate each: Keystore on Android,
-  Keychain on iOS and macOS, Credential Manager on Windows.
-- **A private file in `secrets/`** on Linux, and wherever the store cannot be used when the secret is
-  given. A client can read which of the two holds a secret, so the file is never used silently.
+- **The system's key store** where there is one: Keystore on Android, Keychain on iOS and macOS,
+  Credential Manager on Windows, through `keyring-core` and one store crate each.
+- **On Linux, the first of these that works** when the secret is given:
+  1. systemd's credential service, bound to a TPM.
+  2. The same service with its host key, which only root reads. systemd chooses between the two; the
+     engine asks for a credential of its own user and needs no privilege. systemd 256 or newer.
+  3. The desktop's key ring (Secret Service), which needs somebody logged in.
+  4. The private file.
+- **A private file in `secrets/`** wherever no store can be used, on any system. A client can read
+  what holds a secret, so a weaker store is never used silently.
 - A secret that is in a key store and cannot be read from it is an error that names the store. It
   does not move to a file by itself.
 - **A secret is never in the system's backup.**
@@ -46,11 +52,13 @@ Option 2.
 
 - A copied data directory no longer carries the secrets kept in a key store: they are given again on
   the new computer.
+- systemd's host key without a TPM is on the same disk as the secret: it protects a copied data
+  directory or backup, not a stolen disk.
 - Each key store is tried on a real device before it is relied on; CI can test only the file and a
   stand-in store.
 - The entries in `tools/allowed-deps.txt` come with the code. All the crates are MIT or Apache-2.0.
 
 ## Revisit when
 
-Linux has a key store that works with nobody signed in on the boards used on boats, or a crew needs
-secrets protected on a computer that has none and accepts typing a passphrase after each restart.
+A crew needs a stolen disk protected on a computer with no TPM and nobody logged in, and accepts
+typing a passphrase after each restart.
