@@ -169,3 +169,6 @@ fn rgba(colour: [u8; 3], cover: f64) -> [f32; 4] {
     };
     [r, g, b, cover]
 }
+
+#[cfg(test)]
+mod tests;

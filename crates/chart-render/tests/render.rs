@@ -157,3 +157,56 @@ fn a_ring_that_repeats_a_point_is_filled() {
     let at = pixels(vec![fill(vec![vec![a, b, c, d], vec![a, a, a]], RED, 1.0)]);
     assert_eq!(at(32, 32), RED);
 }
+
+/// SPEC-0280, criterion 1: a width whose rows are padded on the way back.
+#[test]
+fn a_wide_picture_keeps_its_rows() {
+    let mut wide = picture(vec![fill(vec![square(298.0, 1.0, 2.0)], RED, 1.0)]);
+    (wide.width, wide.height) = (301, 3);
+    let rgb = Renderer::new().unwrap().pixels(&wide).unwrap();
+    assert_eq!(rgb.len(), 301 * 3);
+    let red: Vec<usize> = (0..rgb.len()).filter(|at| rgb[*at] == RED).collect();
+    assert_eq!(red, [599, 600, 900, 901]);
+}
+
+/// SPEC-0280, criterion 5: more triangles than one buffer holds.
+#[test]
+fn a_picture_of_very_many_shapes_is_drawn_whole() {
+    let dot = |x: f64, colour| PictureShape::Stroke {
+        segments: vec![[(x, 8.0), (x, 8.0)]],
+        width: 6.0,
+        colour,
+    };
+    // A dot is 72 corners, so this runs into a second buffer in the middle of a run.
+    let mut shapes = vec![dot(8.0, RED)];
+    shapes.extend((0..42_000).map(|_| dot(32.0, BLACK)));
+    shapes.push(dot(56.0, RED));
+    let at = pixels(shapes);
+    assert_eq!(at(8, 8), RED);
+    assert_eq!(at(32, 8), BLACK);
+    assert_eq!(at(56, 8), RED);
+}
+
+/// SPEC-0280, criteria 6 and 7.
+#[test]
+fn a_refusal_says_why() {
+    for (error, why) in [
+        (
+            RenderError::NoAdapter("none".into()),
+            "no graphics adapter to draw with: none",
+        ),
+        (RenderError::Size, "the picture's size is out of range"),
+        (RenderError::Device("lost".into()), "drawing failed: lost"),
+    ] {
+        assert_eq!(error.to_string(), why);
+    }
+}
+
+/// SPEC-0280, criterion 1.
+#[test]
+fn a_picture_of_nothing_is_its_background() {
+    let mut empty = picture(Vec::new());
+    empty.background = [10, 120, 230];
+    let rgb = Renderer::new().unwrap().pixels(&empty).unwrap();
+    assert!(rgb.iter().all(|at| *at == [10, 120, 230]));
+}
