@@ -320,3 +320,30 @@ fn removing_takes_what_a_cut_write_left() {
     secrets.put("mail", "hunter2").expect("kept");
     assert!(!data.file("mail.part").exists());
 }
+
+/// Criterion 4: a secret that stays is not said to be removed.
+#[test]
+fn a_file_that_cannot_be_removed_is_an_error() {
+    let data = Dir::new();
+    std::fs::create_dir_all(data.file("mail")).expect("made");
+    assert!(with(&data, &[], true).remove("mail").is_err());
+}
+
+/// A name may have digits and hyphens.
+#[test]
+fn a_name_of_letters_digits_and_hyphens_is_taken() {
+    let data = Dir::new();
+    let secrets = with(&data, &[], true);
+    secrets.put("mail-2", "x").expect("kept");
+    assert_eq!(read(&secrets, "mail-2").as_deref(), Some("x"));
+}
+
+/// Criterion 15: a file where the directory would be is not a directory.
+#[test]
+fn a_file_in_the_way_of_a_directory_is_an_error() {
+    let data = Dir::new();
+    std::fs::create_dir_all(&data.0).expect("made");
+    let path = data.0.join("data");
+    std::fs::write(&path, "").expect("written");
+    assert!(private_directory(&path).is_err());
+}

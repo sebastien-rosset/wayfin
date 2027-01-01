@@ -130,6 +130,37 @@ fn an_answer_that_is_none_is_an_error() {
     );
 }
 
+/// Criterion 10: an answer is read up to 128 KiB, and no further.
+#[test]
+fn an_answer_has_a_longest_length() {
+    const LONGEST: usize = 128 << 10;
+    let sized = |length: usize| {
+        let mut bytes = reply(&json!({ "blob": blob(HOST), "more": "" }));
+        let more = "x".repeat(length - bytes.len());
+        bytes = reply(&json!({ "blob": blob(HOST), "more": more }));
+        assert_eq!(bytes.len(), length);
+        bytes
+    };
+    let (path, asked) = service(vec![sized(LONGEST)]);
+    Systemd::at(path).put("mail", b"x").expect("taken");
+    asked.join().expect("served");
+
+    // The service may find the connection closed before it has written all of it.
+    let (path, _) = service(vec![sized(LONGEST + 1)]);
+    let why = Systemd::at(path).put("mail", b"x").expect_err("too long");
+    assert!(why.contains("cut its answer"), "{why}");
+}
+
+/// Criterion 10: a service that closes before the end of its answer is not waited for.
+#[test]
+fn an_answer_that_stops_short_is_cut() {
+    let cut = reply(&json!({ "blob": blob(HOST) }))[..20].to_vec();
+    let (path, asked) = service(vec![cut]);
+    let why = Systemd::at(path).put("mail", b"x").expect_err("cut");
+    assert!(why.contains("cut its answer"), "{why}");
+    asked.join().expect("served");
+}
+
 /// Criterion 9: systemd's service first, then the Secret Service.
 #[test]
 fn the_stores_are_systemd_then_the_key_ring() {
