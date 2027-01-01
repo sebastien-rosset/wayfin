@@ -27,6 +27,8 @@ for a picture now says when it is of; `engine-api` takes the current time when i
    does not panic.
 5. **Given** a client of `engine-api` that names no time, **then** the picture is of now;
    `chart draw --at` names one.
+6. **Given** a time, **then** the day that dates are judged by is the local one in the middle of
+   the picture, by the time zone file, and not the day in UTC.
 
 ## Budgets
 
@@ -35,4 +37,5 @@ None of `goals/budgets.toml` applies.
 ## Out of scope
 
 - The symbol that the rules draw on a dated feature stays: nothing here changes it.
-- Times of day.
+- Times of day: a chart gives dates only.
+- A range of viewing dates, and the "Display Not Real Time" mark that S-98 asks of a screen: #712.

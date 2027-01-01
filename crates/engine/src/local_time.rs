@@ -13,7 +13,8 @@ use engine_api::{
     ZoneFileOrigin, ZoneFileStatus, ZoneRule, ZoneUpdate,
 };
 use navcore::date::DateKeeper;
-use timezones::{BUILT_IN, MOST_BYTES, ZoneFile};
+pub(crate) use timezones::BUILT_IN;
+use timezones::{MOST_BYTES, ZoneFile};
 
 use crate::download;
 

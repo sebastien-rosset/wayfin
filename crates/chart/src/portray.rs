@@ -77,10 +77,14 @@ pub fn draw(
         features,
         topology,
     };
-    draw_cells(&[sheet], request, None)
+    draw_cells(&[sheet], request, request.at, None)
 }
 
 /// Draws several cells in one picture, the most detailed over the others (SPEC-0276).
+///
+/// `local` is the local time where the chart is, as milliseconds since 1970 on the clocks there:
+/// its day is the one that dated features are judged by (SPEC-0293). The store knows no time
+/// zones, so the caller converts. None leaves no feature out for its date.
 ///
 /// # Errors
 ///
@@ -88,6 +92,7 @@ pub fn draw(
 pub fn draw_cells(
     sheets: &[Sheet<'_>],
     request: &ChartPictureRequest,
+    local: Option<i64>,
     flow: Option<&Flow<'_>>,
 ) -> Result<ChartPicture, ChartPictureError> {
     let mut sheets = sheets.to_vec();
@@ -116,7 +121,7 @@ pub fn draw_cells(
         .hidden
         .iter()
         .fold(0, |all, &layer| all | instructions::bit(layer));
-    let on = request.at.and_then(day_of);
+    let on = local.and_then(day_of);
     picture::draw(
         &sheets, &frame, &portrayed, &catalogue, currents, hidden, on,
     )
