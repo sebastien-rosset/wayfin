@@ -16,6 +16,11 @@ const STENCIL: wgpu::TextureFormat = wgpu::TextureFormat::Stencil8;
 /// The corners of one buffer: a whole number of triangles, under the smallest limit.
 const CORNERS: usize = 3 * 1_000_000;
 
+/// The bit of the stencil that the rings of a fill turn.
+const FILL: u32 = 0x01;
+/// The bit that the rings of a pattern's cut turn.
+const CUT: u32 = 0x80;
+
 const SHADER: &str = "
 struct Corner { @builtin(position) at: vec4<f32>, @location(0) colour: vec4<f32> }
 @vertex fn corner(@location(0) at: vec2<f32>, @location(1) colour: vec4<f32>) -> Corner {
@@ -25,6 +30,18 @@ struct Corner { @builtin(position) at: vec4<f32>, @location(0) colour: vec4<f32>
     return corner.colour;
 }
 ";
+
+/// The steps that have a pipeline.
+const STEPS: [Step; 8] = [
+    Step::Stencil,
+    Step::Cover,
+    Step::Paint,
+    Step::Clip,
+    Step::InnerStencil,
+    Step::InnerCover,
+    Step::InnerPaint,
+    Step::Unclip,
+];
 
 /// Why nothing was drawn.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,9 +84,8 @@ fn wait<F: Future>(future: F) -> F::Output {
 pub struct Renderer {
     device: wgpu::Device,
     queue: wgpu::Queue,
-    stencil: wgpu::RenderPipeline,
-    cover: wgpu::RenderPipeline,
-    paint: wgpu::RenderPipeline,
+    /// In the order of [`STEPS`].
+    pipelines: Vec<wgpu::RenderPipeline>,
     glyphs: glyphon::Cache,
 }
 
@@ -78,26 +94,35 @@ fn pipeline(
     shader: &wgpu::ShaderModule,
     step: Step,
 ) -> wgpu::RenderPipeline {
-    let (compare, pass_op, writes) = match step {
-        Step::Stencil => (
-            wgpu::CompareFunction::Always,
-            wgpu::StencilOperation::Invert,
-            wgpu::ColorWrites::empty(),
-        ),
+    // The stencil has two bits: one turned by the rings of a fill, one by those of the cut of
+    // a pattern. Inside the cut, the reference is both.
+    let (colour, cut) = (wgpu::ColorWrites::ALL, CUT);
+    let none = wgpu::ColorWrites::empty();
+    let keep = wgpu::StencilOperation::Keep;
+    let zero = wgpu::StencilOperation::Zero;
+    let invert = wgpu::StencilOperation::Invert;
+    let always = wgpu::CompareFunction::Always;
+    let equal = wgpu::CompareFunction::Equal;
+    let (compare, fail_op, pass_op, read_mask, write_mask, writes) = match step {
+        Step::Stencil | Step::InnerStencil => (always, keep, invert, FILL, FILL, none),
         Step::Cover => (
             wgpu::CompareFunction::NotEqual,
-            wgpu::StencilOperation::Zero,
-            wgpu::ColorWrites::ALL,
+            keep,
+            zero,
+            FILL,
+            FILL,
+            colour,
         ),
-        Step::Paint | Step::Text(_) => (
-            wgpu::CompareFunction::Always,
-            wgpu::StencilOperation::Keep,
-            wgpu::ColorWrites::ALL,
-        ),
+        // What was turned outside the cut is cleared as well.
+        Step::InnerCover => (equal, zero, zero, FILL | cut, FILL, colour),
+        Step::Paint | Step::Text(_) => (always, keep, keep, 0, 0, colour),
+        Step::InnerPaint => (equal, keep, keep, cut, 0, colour),
+        Step::Clip => (always, keep, invert, cut, cut, none),
+        Step::Unclip => (always, keep, zero, cut, cut, none),
     };
     let face = wgpu::StencilFaceState {
         compare,
-        fail_op: wgpu::StencilOperation::Keep,
+        fail_op,
         depth_fail_op: wgpu::StencilOperation::Keep,
         pass_op,
     };
@@ -123,8 +148,8 @@ fn pipeline(
             stencil: wgpu::StencilState {
                 front: face,
                 back: face,
-                read_mask: 0xff,
-                write_mask: 0xff,
+                read_mask,
+                write_mask,
             },
             bias: wgpu::DepthBiasState::default(),
         }),
@@ -170,17 +195,16 @@ impl Renderer {
             label: None,
             source: wgpu::ShaderSource::Wgsl(SHADER.into()),
         });
-        let stencil = pipeline(&device, &shader, Step::Stencil);
-        let cover = pipeline(&device, &shader, Step::Cover);
-        let paint = pipeline(&device, &shader, Step::Paint);
+        let pipelines = STEPS
+            .iter()
+            .map(|&step| pipeline(&device, &shader, step))
+            .collect();
         let glyphs = glyphon::Cache::new(&device);
         Ok(Self {
             glyphs,
             device,
             queue,
-            stencil,
-            cover,
-            paint,
+            pipelines,
         })
     }
 
@@ -293,18 +317,22 @@ impl Renderer {
                 }),
                 ..wgpu::RenderPassDescriptor::default()
             });
-            pass.set_stencil_reference(0);
             let mut from = 0;
             for &(step, to) in &mesh.steps {
-                pass.set_pipeline(match step {
-                    Step::Stencil => &self.stencil,
-                    Step::Cover => &self.cover,
-                    Step::Paint => &self.paint,
-                    Step::Text(run) => {
-                        writer.draw(run, &mut pass)?;
-                        continue;
-                    }
-                });
+                if let Step::Text(run) = step {
+                    writer.draw(run, &mut pass)?;
+                    continue;
+                }
+                let inner = matches!(step, Step::InnerCover | Step::InnerPaint);
+                pass.set_stencil_reference(if inner { FILL | CUT } else { 0 });
+                let Some(pipeline) = STEPS
+                    .iter()
+                    .position(|&one| one == step)
+                    .and_then(|at| self.pipelines.get(at))
+                else {
+                    continue;
+                };
+                pass.set_pipeline(pipeline);
                 // A run may go on from one buffer into the next.
                 let (mut from_here, to) = (from as usize, to as usize);
                 while from_here < to {

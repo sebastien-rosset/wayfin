@@ -27,6 +27,14 @@ pub(crate) enum Step {
     Cover,
     /// Colour.
     Paint,
+    /// Turn the stencil that a pattern is cut to, colour nothing.
+    Clip,
+    /// As [`Step::Stencil`], [`Step::Cover`] and [`Step::Paint`], inside the cut only.
+    InnerStencil,
+    InnerCover,
+    InnerPaint,
+    /// Clear the cut.
+    Unclip,
     /// Write the texts of a run.
     Text(u32),
 }
@@ -64,7 +72,11 @@ impl Mesh {
                     colour,
                 } => mesh.stroke(segments, *width, *colour),
                 PictureShape::Text { .. } => mesh.text(at),
-                PictureShape::Pattern { .. } => {}
+                PictureShape::Pattern {
+                    rings,
+                    tile,
+                    places,
+                } => mesh.pattern(rings, tile, places),
             }
         }
         mesh
@@ -86,7 +98,9 @@ impl Mesh {
     fn end(&mut self, step: Step) {
         let end = u32::try_from(self.vertices.len()).unwrap_or(u32::MAX);
         match self.steps.last_mut() {
-            Some((last, to)) if *last == step && step == Step::Paint => *to = end,
+            Some((last, to)) if *last == step && matches!(step, Step::Paint | Step::InnerPaint) => {
+                *to = end;
+            }
             _ => self.steps.push((step, end)),
         }
     }
@@ -105,15 +119,16 @@ impl Mesh {
 
     fn fill(&mut self, rings: &[Vec<(f64, f64)>], colour: [u8; 3], cover: f64) {
         let colour = rgba(colour, cover);
-        let mut points = rings.iter().flatten().filter(|at| whole(**at));
-        let Some(&first) = points.next() else {
-            return;
-        };
-        let (mut low, mut high) = (first, first);
-        for &(x, y) in points {
-            low = (low.0.min(x), low.1.min(y));
-            high = (high.0.max(x), high.1.max(y));
+        if let Some(around) = around(rings) {
+            self.fan(rings, colour);
+            self.end(Step::Stencil);
+            self.boxed(around, colour);
+            self.end(Step::Cover);
         }
+    }
+
+    /// A fan of each ring, which turns the stencil.
+    fn fan(&mut self, rings: &[Vec<(f64, f64)>], colour: [f32; 4]) {
         for ring in rings {
             let ring: Vec<_> = ring.iter().copied().filter(|at| whole(*at)).collect();
             for pair in ring.windows(2).skip(1) {
@@ -126,14 +141,71 @@ impl Mesh {
                 }
             }
         }
-        self.end(Step::Stencil);
+    }
+
+    fn boxed(&mut self, (low, high): Around, colour: [f32; 4]) {
         let (a, b, c, d) = (low, (high.0, low.1), high, (low.0, high.1));
         self.triangle([a, b, c], colour);
         self.triangle([a, c, d], colour);
-        self.end(Step::Cover);
+    }
+
+    /// The tile at each place, cut to the rings.
+    fn pattern(&mut self, rings: &[Vec<(f64, f64)>], tile: &[PictureShape], places: &[(f64, f64)]) {
+        let Some(around_rings) = around(rings) else {
+            return;
+        };
+        self.fan(rings, [0.0; 4]);
+        self.end(Step::Clip);
+        for &(x, y) in places.iter().filter(|at| whole(**at)) {
+            let moved = |at: &(f64, f64)| (at.0 + x, at.1 + y);
+            for shape in tile {
+                match shape {
+                    PictureShape::Fill {
+                        rings,
+                        colour,
+                        cover,
+                        ..
+                    } => {
+                        let rings: Vec<Vec<_>> = rings
+                            .iter()
+                            .map(|ring| ring.iter().map(moved).collect())
+                            .collect();
+                        let colour = rgba(*colour, *cover);
+                        if let Some(around) = around(&rings) {
+                            self.fan(&rings, colour);
+                            self.end(Step::InnerStencil);
+                            self.boxed(around, colour);
+                            self.end(Step::InnerCover);
+                        }
+                    }
+                    PictureShape::Stroke {
+                        segments,
+                        width,
+                        colour,
+                    } => {
+                        let segments: Vec<_> = segments
+                            .iter()
+                            .map(|[from, to]| [moved(from), moved(to)])
+                            .collect();
+                        self.lines(&segments, *width, *colour);
+                        self.end(Step::InnerPaint);
+                    }
+                    // A tile holds no text and no pattern.
+                    PictureShape::Text { .. } | PictureShape::Pattern { .. } => {}
+                }
+            }
+        }
+        self.boxed(around_rings, [0.0; 4]);
+        self.end(Step::Unclip);
     }
 
     fn stroke(&mut self, segments: &[[(f64, f64); 2]], width: f64, colour: [u8; 3]) {
+        self.lines(segments, width, colour);
+        self.end(Step::Paint);
+    }
+
+    /// The triangles of segments with round ends.
+    fn lines(&mut self, segments: &[[(f64, f64); 2]], width: f64, colour: [u8; 3]) {
         if !(width > 0.0 && width < FAR) {
             return;
         }
@@ -164,8 +236,21 @@ impl Mesh {
                 }
             }
         }
-        self.end(Step::Paint);
     }
+}
+
+/// The box about the places of rings that can be drawn; none when there is none.
+type Around = ((f64, f64), (f64, f64));
+
+fn around(rings: &[Vec<(f64, f64)>]) -> Option<Around> {
+    let mut points = rings.iter().flatten().filter(|at| whole(**at));
+    let &first = points.next()?;
+    let (mut low, mut high) = (first, first);
+    for &(x, y) in points {
+        low = (low.0.min(x), low.1.min(y));
+        high = (high.0.max(x), high.1.max(y));
+    }
+    Some((low, high))
 }
 
 /// Twice the area of a triangle.

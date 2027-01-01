@@ -60,6 +60,15 @@ impl Canvas {
         self.area(rings, colour, cover, true);
     }
 
+    /// Repeats the shapes of `tile` at places, inside the rings.
+    pub(super) fn pattern(&mut self, rings: &[Vec<At>], tile: Vec<PictureShape>, places: Vec<At>) {
+        self.shapes.push(PictureShape::Pattern {
+            rings: rings.to_vec(),
+            tile,
+            places,
+        });
+    }
+
     /// Writes a text aligned to a place, when any of it can reach the picture.
     pub(super) fn text(&mut self, shape: PictureShape) {
         let PictureShape::Text { at, text, size, .. } = &shape else {

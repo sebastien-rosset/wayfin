@@ -200,8 +200,9 @@ fn instructions_are_read_and_the_rest_is_counted() {
          PointInstruction:BOYCAR01;CoverageFill:abc;FontColor:CHBLK;AreaFillReference:DIAMOND1;\
          SpatialReference:Curve/1;LineInstruction:_simple_;ClearGeometry;LineInstruction:NAMED01",
     );
-    assert_eq!(read.draws.len(), 4);
-    assert!(matches!(&read.draws[3], Draw::Styled(_, name, _) if name == "NAMED01"));
+    assert_eq!(read.draws.len(), 5);
+    assert!(matches!(&read.draws[4], Draw::Styled(_, name, _) if name == "NAMED01"));
+    assert!(matches!(&read.draws[3], Draw::Pattern(_, name) if name == "DIAMOND1"));
     assert!(matches!(&read.draws[2], Draw::Symbol(_, symbol) if symbol.name == "BOYCAR01"));
     let Draw::Fill(place, colour, transparency) = &read.draws[0] else {
         panic!("{read:?}");
@@ -221,14 +222,7 @@ fn instructions_are_read_and_the_rest_is_counted() {
         .iter()
         .map(|(n, &c)| (n.as_str(), c))
         .collect();
-    assert_eq!(
-        left_out,
-        [
-            ("AreaFillReference", 1),
-            ("CoverageFill", 1),
-            ("LineInstruction", 1)
-        ]
-    );
+    assert_eq!(left_out, [("CoverageFill", 1), ("LineInstruction", 1)]);
 }
 
 proptest! {

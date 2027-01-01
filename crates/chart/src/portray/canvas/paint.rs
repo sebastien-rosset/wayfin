@@ -49,7 +49,12 @@ impl Painter {
     pub(crate) fn shape(&mut self, shape: &PictureShape) {
         match shape {
             // Text needs a font: tests read what it says from the shapes.
-            PictureShape::Text { .. } | PictureShape::Pattern { .. } => {}
+            PictureShape::Text { .. } => {}
+            PictureShape::Pattern {
+                rings,
+                tile,
+                places,
+            } => self.pattern(rings, tile, places),
             PictureShape::Fill {
                 rings,
                 colour,
@@ -121,6 +126,52 @@ impl Painter {
                 for x in span(from, to, self.width) {
                     self.blend(x, y, colour, cover);
                 }
+            }
+        }
+    }
+
+    /// Repeats a tile at places, inside the rings.
+    fn pattern(&mut self, rings: &[Vec<At>], tile: &[PictureShape], places: &[At]) {
+        let before = self.pixels.clone();
+        for &(x, y) in places {
+            let moved = |at: &At| (at.0 + x, at.1 + y);
+            for shape in tile {
+                match shape {
+                    PictureShape::Fill {
+                        rings,
+                        colour,
+                        cover,
+                        ..
+                    } => {
+                        let rings: Vec<Vec<At>> = rings
+                            .iter()
+                            .map(|ring| ring.iter().map(moved).collect())
+                            .collect();
+                        self.fill(&rings, *colour, *cover);
+                    }
+                    PictureShape::Stroke {
+                        segments,
+                        width,
+                        colour,
+                    } => {
+                        let segments: Vec<(At, At)> = segments
+                            .iter()
+                            .map(|[from, to]| (moved(from), moved(to)))
+                            .collect();
+                        self.segments(&segments, *width, *colour);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        // What is outside the rings stays as it was.
+        let mut inside = Self::new(1, 1, [0; 3]);
+        (inside.width, inside.height) = (self.width, self.height);
+        inside.pixels = vec![[0; 3]; before.len()];
+        inside.fill(rings, [255; 3], 1.0);
+        for ((pixel, before), inside) in self.pixels.iter_mut().zip(before).zip(inside.pixels) {
+            if inside == [0; 3] {
+                *pixel = before;
             }
         }
     }

@@ -171,6 +171,8 @@ pub enum Draw {
     Styled(Place, String, Vec<u32>),
     /// A line that is not part of the chart, about the point of the feature (SPEC-0279).
     Augmented(Place, LineStyle, Vec<Augmented>),
+    /// The area filled with a pattern of the catalogue (SPEC-0284).
+    Pattern(Place, String),
     /// A text (SPEC-0283).
     Text(Place, Label),
 }
@@ -379,6 +381,10 @@ pub fn read(text: &str) -> Read {
                     read.draws.push(Draw::Text(place, label));
                 }
                 placed
+            }
+            "AreaFillReference" if !elsewhere && !rest.is_empty() => {
+                read.draws.push(Draw::Pattern(place, rest.to_owned()));
+                true
             }
             // What follows is not drawn on the feature.
             "AugmentedRay" => {
