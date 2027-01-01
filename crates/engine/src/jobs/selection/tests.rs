@@ -363,3 +363,116 @@ fn an_old_catalogue_is_kept_and_a_run_by_it_is_tried_again() {
     assert!(job.problem.expect("why").contains("not a chart catalogue"));
     assert!(held(&data.0).expect("readable").is_some(), "kept");
 }
+
+// Criterion 7: progress is said at each mebibyte, and while nothing is there yet.
+#[test]
+fn progress_is_said_once_for_each_mebibyte() {
+    let mut said = 0;
+    {
+        let mut told = super::throttled(|| {
+            said += 1;
+            false
+        });
+        let mib = 1 << 20;
+        for (there, says) in [
+            (0, true),
+            (0, true),
+            (1, true),
+            (mib - 1, false),
+            (mib, true),
+            (mib + 1, false),
+            (2 * mib, true),
+        ] {
+            // What is not said goes on; what is said answers as the caller does.
+            assert_eq!(told(there, 0), !says, "{there}");
+        }
+    }
+    assert_eq!(said, 5);
+}
+
+// Criterion 6
+#[test]
+fn a_chart_job_says_its_size_from_the_held_catalogue() {
+    let data = Directory::new();
+    let mut queue = Queue::open(&data.0).expect("a queue");
+    queue.add(&job(JobRequest::ChartCatalogue)).expect("added");
+    queue.add(&job(names(&["US5FAR"]))).expect("added");
+    let sizes = |queue: &Queue| -> Vec<Option<u64>> {
+        queue
+            .jobs()
+            .expect("jobs")
+            .iter()
+            .map(|job| job.size)
+            .collect()
+    };
+    assert_eq!(sizes(&queue), [Some(super::CATALOGUE_BYTES), None]);
+    std::fs::write(data.0.join("chart-catalogue.xml"), catalogue(&three())).expect("held");
+    assert_eq!(sizes(&queue), [Some(super::CATALOGUE_BYTES), Some(20)]);
+}
+
+// Criteria 6 and 8: a budget of just the catalogue or just the cells is enough.
+#[test]
+fn a_budget_is_enough_when_what_is_asked_is_no_larger() {
+    for (budget, fetched) in [
+        (super::CATALOGUE_BYTES, true),
+        (super::CATALOGUE_BYTES - 1, false),
+    ] {
+        let data = Directory::new();
+        std::fs::write(data.0.join("chart-catalogue.xml"), catalogue(&three())).expect("held");
+        age(&data);
+        let cells = [cell("US5FAR", 30.0, -80.0, super::CATALOGUE_BYTES - 1)];
+        let (from, asked) = serve(vec![
+            ("ENCProdCat.xml", catalogue(&cells)),
+            ("US5FAR.zip", vec![1; 20]),
+        ]);
+        let mut queue = queue(&data, &from);
+        let mut policy = queue.policy().expect("a policy");
+        policy.connection = ConnectionClass::Metered;
+        policy.metered.push(Category::Charts);
+        policy.metered_budget = Some(budget);
+        queue.set_policy(&policy).expect("set");
+        let job = run(&mut queue, names(&["US5FAR"]));
+        let asked = asked.lock().expect("lock").clone();
+        assert_eq!(data.compiled(), ["US5FAR"], "{:?}", job.problem);
+        if fetched {
+            assert_eq!(asked, ["/ENCProdCat.xml", "/US5FAR.zip"]);
+            assert_eq!(job.state, JobState::Done);
+        } else {
+            assert_eq!(asked, ["/US5FAR.zip"]);
+            assert!(job.problem.expect("why").contains("catalogue is over"));
+        }
+    }
+}
+
+// Criterion 8
+#[test]
+fn a_run_with_no_catalogue_says_why_none_came() {
+    let data = Directory::new();
+    let (from, _) = serve(Vec::new());
+    let mut queue = queue(&data, &from);
+    let job = run(&mut queue, names(&["US5FAR"]));
+    assert_eq!(job.state, JobState::Waiting);
+    assert!(job.problem.expect("why").contains("404"));
+}
+
+// Criterion 2
+#[test]
+fn the_catalogue_is_read_for_an_area_that_is_one() {
+    use engine_api::{ChartQueryError, ChartRead as _};
+    let data = Directory::new();
+    std::fs::write(data.0.join("chart-catalogue.xml"), catalogue(&three())).expect("held");
+    let charts = crate::charts::Charts::open(&data.0).expect("charts");
+    let read = charts
+        .catalogue(Some(&AROUND))
+        .expect("read")
+        .expect("held");
+    assert_eq!(read.cells.len(), 2);
+    let upside_down = Area {
+        south: 48.0,
+        ..AROUND
+    };
+    assert_eq!(
+        charts.catalogue(Some(&upside_down)),
+        Err(ChartQueryError::BadRequest)
+    );
+}
