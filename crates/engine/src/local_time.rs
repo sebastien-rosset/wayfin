@@ -13,7 +13,8 @@ use engine_api::{
     ZoneFileOrigin, ZoneFileStatus, ZoneRule, ZoneUpdate,
 };
 use navcore::date::DateKeeper;
-use timezones::{BUILT_IN, MOST_BYTES, ZoneFile};
+pub(crate) use timezones::BUILT_IN;
+use timezones::{MOST_BYTES, ZoneFile};
 
 use crate::download;
 
@@ -250,8 +251,23 @@ impl Zones {
     /// Fetches the published file, checks it whole, saves it and uses it (SPEC-0155).
     pub fn update(&self) -> Result<Updated, UpdateError> {
         let _one = self.updating.lock().unwrap_or_else(PoisonError::into_inner);
-        let bytes = download::fetch(&self.from.0, self.from.1, MOST_BYTES as u64)
-            .map_err(UpdateError::Fetch)?;
+        let path = self.data.join(ZONE_FILE);
+        let published =
+            download::published::of(&self.from.0, self.from.1).map_err(UpdateError::Fetch)?;
+        // Nothing is fetched that is here already (SPEC-0292).
+        let sound = |bytes: &[u8]| ZoneFile::read(bytes).is_ok();
+        let most = MOST_BYTES as u64;
+        if published.is_some_and(|wanted| {
+            download::published::held(&wanted, &path, most, sound, Some(BUILT_IN))
+        }) {
+            return Ok(Updated::UpToDate);
+        }
+        let bytes = download::fetch(&self.from.0, self.from.1, most).map_err(UpdateError::Fetch)?;
+        if published.is_some_and(|wanted| download::published::hash(&bytes) != wanted) {
+            return Err(UpdateError::Refused(
+                "it does not have the published SHA-256".to_owned(),
+            ));
+        }
         let file =
             ZoneFile::read(&bytes).map_err(|error| UpdateError::Refused(error.to_string()))?;
         match file.made().cmp(&self.in_use().file.made()) {
@@ -259,7 +275,6 @@ impl Zones {
             Ordering::Equal => return Ok(Updated::UpToDate),
             Ordering::Greater => {}
         }
-        let path = self.data.join(ZONE_FILE);
         download::save(&path, &bytes)
             .map_err(|error| UpdateError::NotSaved(format!("{}: {error}", path.display())))?;
         let in_use = InUse {

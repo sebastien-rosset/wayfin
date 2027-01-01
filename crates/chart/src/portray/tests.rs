@@ -20,10 +20,13 @@ use crate::query::Stored;
 use crate::record::Record;
 
 mod currents;
+mod dates;
 mod edges;
+mod failures;
 mod layers;
 mod line_styles;
 mod patterns;
+mod quality;
 mod scale;
 mod sectors;
 mod several;

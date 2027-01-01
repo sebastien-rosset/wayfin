@@ -51,7 +51,8 @@ jobs:
           title="Time zone file: rules $RULES, map $MAP"
           echo "title=$title" >> "$GITHUB_OUTPUT"
           now=$(gh release view "$TAG" --json name --jq .name 2>/dev/null || true)
-          if [ "$now" = "$title" ]; then echo "current=true" >> "$GITHUB_OUTPUT"; fi
+          sum=$(gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null | grep -Fx timezones.tzf.sha256 || true)
+          if [ "$now" = "$title" ] && [ -n "$sum" ]; then echo "current=true" >> "$GITHUB_OUTPUT"; fi
       - name: Build
         if: steps.published.outputs.current != 'true'
         env:
@@ -89,6 +90,12 @@ jobs:
         run: |
           notes="Zone map from timezone-boundary-builder, made from OpenStreetMap data, (c) OpenStreetMap contributors, simplified, under the Open Database License (ODbL) 1.0. Zone rules from the IANA time zone database (public domain). Built by tools/build_zone_file.py."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --latest=false --target "$GITHUB_SHA" --title "Time zone file" --notes "$notes"
+          # The old sum goes first, so that none is published beside a file it is not of.
+          gh release delete-asset "$TAG" timezones.tzf.sha256 --yes || true
           gh release upload "$TAG" "$RUNNER_TEMP/timezones.tzf" --clobber
+          # Clients ask for this first, and fetch nothing when they hold that file (SPEC-0292).
+          cd "$RUNNER_TEMP"
+          sha256sum timezones.tzf > timezones.tzf.sha256
+          gh release upload "$TAG" timezones.tzf.sha256 --clobber
           # The title says what the asset has, so it is written once the asset is there.
           gh release edit "$TAG" --latest=false --title "$TITLE" --notes "$notes"

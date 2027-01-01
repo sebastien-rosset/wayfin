@@ -45,6 +45,8 @@ struct Feature {
     points: Vec<(f64, f64, Option<f64>)>,
     /// The edges a line or area runs along.
     runs: Option<Runs>,
+    /// How good the position of a point or of soundings is (`QUAPOS`), where the cell says.
+    quality: Option<u8>,
 }
 
 fn typed(to: &mut HashMap<String, Vec<String>>, name: &str, value: &Value<f64>) {
@@ -94,6 +96,36 @@ fn attributes(
     all
 }
 
+/// Whether S-101 charts the feature. An S-57 object that it does not chart keeps its S-57 name:
+/// the collections, the meta objects and a control point that is no landmark (SPEC-0295).
+fn charted(stored: &Stored<'_>) -> bool {
+    let name = stored.record.name.as_ref();
+    let uncharted =
+        matches!(name, "C_AGGR" | "C_ASSO" | "C_STAC" | "CTRPNT") || name.starts_with("M_");
+    !uncharted && !stored.pieces.is_empty()
+}
+
+/// The clearance depth of a hazard whose depth is not known around it, in metres (S-101 encoding
+/// guide, table 30.1).
+const UNKNOWN_CLEARANCE: &str = "-15";
+
+/// Gives a hazard with no depth the one that the rules need: the guide gives none to one that is
+/// always dry or floating, where the depths around are charted (SPEC-0295).
+fn give_depth(name: &str, attributes: &mut HashMap<String, Vec<String>>) {
+    let hazard = matches!(name, "Obstruction" | "Wreck" | "UnderwaterAwashRock");
+    let depth = |key| {
+        attributes
+            .get(key)
+            .is_some_and(|v| v.iter().any(|v| !v.is_empty()))
+    };
+    if hazard && !depth("valueOfSounding") && !depth("defaultClearanceDepth") {
+        attributes.insert(
+            "defaultClearanceDepth".to_owned(),
+            vec![UNKNOWN_CLEARANCE.to_owned()],
+        );
+    }
+}
+
 fn feature(stored: &Stored<'_>, topology: &Topology) -> Feature {
     let mut shape = "None";
     let mut points = Vec::new();
@@ -115,12 +147,22 @@ fn feature(stored: &Stored<'_>, topology: &Topology) -> Feature {
             Shape::Area(_) => shape = "Surface",
         }
     }
+    let mut attributes = attributes(&stored.record.values, &stored.record.attributes);
+    give_depth(&stored.record.name, &mut attributes);
     Feature {
         name: stored.record.name.clone(),
         shape,
-        attributes: attributes(&stored.record.values, &stored.record.attributes),
+        attributes,
         points,
         runs: topology.features.get(&stored.place).cloned(),
+        quality: stored
+            .record
+            .qualities
+            .iter()
+            .find_map(|one| match one.position {
+                Value::Given(code) => Some(code),
+                Value::Absent | Value::Unknown => None,
+            }),
     }
 }
 
@@ -229,14 +271,25 @@ fn catalogue_functions(lua: &Lua) -> mlua::Result<()> {
         "HostGetComplexAttributeTypeCodes",
         codes(COMPLEX.iter().map(|a| a.0).collect())?,
     )?;
-    for name in [
+    globals.set(
         "HostGetInformationTypeCodes",
+        codes(vec!["SpatialQuality"])?,
+    )?;
+    globals.set(
         "HostGetRoleTypeCodes",
+        codes(vec!["theQualityInformation"])?,
+    )?;
+    globals.set(
         "HostGetInformationAssociationTypeCodes",
-        "HostGetFeatureAssociationTypeCodes",
-    ] {
-        globals.set(name, codes(Vec::new())?)?;
-    }
+        codes(vec!["SpatialAssociation"])?,
+    )?;
+    globals.set("HostGetFeatureAssociationTypeCodes", codes(Vec::new())?)?;
+    globals.set(
+        "HostGetInformationTypeInfo",
+        lua.create_function(|lua, _: String| {
+            bindings(lua, &[("qualityOfHorizontalMeasurement", true)])
+        })?,
+    )?;
     for (name, types) in [
         ("HostGetFeatureTypeInfo", FEATURES),
         ("HostGetComplexAttributeTypeInfo", COMPLEX),
@@ -345,13 +398,65 @@ fn feature_functions(lua: &Lua, features: &Rc<Vec<Feature>>) -> mlua::Result<()>
     for name in [
         "HostFeatureGetAssociatedFeatureIDs",
         "HostFeatureGetAssociatedInformationIDs",
-        "HostSpatialGetAssociatedInformationIDs",
     ] {
         globals.set(
             name,
             lua.create_function(|_, _: mlua::MultiValue| Ok(Vec::<String>::new()))?,
         )?;
     }
+    Ok(())
+}
+
+/// The name of a `SpatialQuality` of a position quality, which holds the quality.
+const QUALITY: &str = "Q/";
+
+/// How good positions are, as the rules ask: a `SpatialQuality` information type of a point or an
+/// edge (SPEC-0296).
+fn quality_functions(
+    lua: &Lua,
+    features: &Rc<Vec<Feature>>,
+    edges: &HashMap<u32, u8>,
+) -> mlua::Result<()> {
+    let globals = lua.globals();
+    let all = features.clone();
+    let edges = edges.clone();
+    globals.set(
+        "HostSpatialGetAssociatedInformationIDs",
+        lua.create_function(move |_, (spatial, _): (String, mlua::MultiValue)| {
+            let quality = match spatial.split_once('/') {
+                Some(("Point" | "MultiPoint", id)) => {
+                    id.parse::<usize>().ok().and_then(|at| all.get(at)?.quality)
+                }
+                Some(("Curve", edge)) => edge
+                    .strip_prefix('e')
+                    .and_then(|edge| edges.get(&edge.parse().ok()?).copied()),
+                _ => None,
+            };
+            Ok(quality
+                .map(|code| format!("{QUALITY}{code}"))
+                .into_iter()
+                .collect::<Vec<_>>())
+        })?,
+    )?;
+    globals.set(
+        "HostInformationTypeGetCode",
+        lua.create_function(|_, _: String| Ok("SpatialQuality"))?,
+    )?;
+    globals.set(
+        "HostInformationTypeGetSimpleAttribute",
+        lua.create_function(|_, (id, _, code): (String, String, String)| {
+            let quality = id.strip_prefix(QUALITY);
+            Ok(quality
+                .filter(|_| code == "qualityOfHorizontalMeasurement")
+                .map(str::to_owned)
+                .into_iter()
+                .collect::<Vec<_>>())
+        })?,
+    )?;
+    globals.set(
+        "HostInformationTypeGetComplexAttributeCount",
+        lua.create_function(|_, _: mlua::MultiValue| Ok(0))?,
+    )?;
     Ok(())
 }
 
@@ -511,19 +616,32 @@ pub(super) fn portray(
     catalogue: &Catalogue,
     request: &ChartPictureRequest,
 ) -> Result<Portrayed, ChartPictureError> {
-    let count = u64::try_from(features.len()).unwrap_or(u64::MAX);
+    // The rules see only what S-101 charts, and their answers go back to the places here.
+    let (places, asked): (Vec<usize>, Vec<Feature>) = features
+        .iter()
+        .enumerate()
+        .filter(|(_, one)| charted(one))
+        .map(|(at, one)| (at, feature(one, topology)))
+        .unzip();
+    let count = u64::try_from(asked.len()).unwrap_or(u64::MAX);
     let budget = INSTRUCTIONS.saturating_add(INSTRUCTIONS_A_FEATURE.saturating_mul(count));
-    run(
-        features.iter().map(|one| feature(one, topology)).collect(),
-        catalogue,
-        request,
-        budget,
-    )
-    .map_err(ChartPictureError::Rules)
+    let said = run(asked, &topology.positions, catalogue, request, budget)
+        .map_err(ChartPictureError::Rules)?;
+    let mut instructions = vec![None; features.len()];
+    for (at, one) in places.into_iter().zip(said.instructions) {
+        if let Some(slot) = instructions.get_mut(at) {
+            *slot = one;
+        }
+    }
+    Ok(Portrayed {
+        instructions,
+        failed: said.failed,
+    })
 }
 
 fn run(
     features: Vec<Feature>,
+    positions: &HashMap<u32, u8>,
     catalogue: &Catalogue,
     request: &ChartPictureRequest,
     budget: u64,
@@ -547,6 +665,7 @@ fn run(
     require(&lua, catalogue.rules.clone()).map_err(why)?;
     catalogue_functions(&lua).map_err(why)?;
     feature_functions(&lua, &features).map_err(why)?;
+    quality_functions(&lua, &features, positions).map_err(why)?;
 
     let emitted = instructions.clone();
     let emit = lua

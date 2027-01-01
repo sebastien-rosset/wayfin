@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use chart_render::{RenderError, Renderer};
-use engine_api::{ChartPicture, PictureShape, TextAcross, TextDown};
+use engine_api::{ChartPicture, PictureShape, TextAcross, TextDown, TextFace};
 
 const WHITE: [u8; 3] = [255, 255, 255];
 const BLACK: [u8; 3] = [0, 0, 0];
@@ -219,6 +219,7 @@ fn word(text: &str, across: TextAcross, down: TextDown, colour: [u8; 3]) -> Pict
         colour,
         across,
         down,
+        face: TextFace::Regular,
     }
 }
 
@@ -281,6 +282,26 @@ fn inked_over(shapes: Vec<PictureShape>) -> bool {
     (0..64).all(|x| (0..64).all(|y| at(x, y) == BLACK))
 }
 
+/// SPEC-0298, criterion 2.
+#[test]
+fn each_face_has_letters_of_its_own() {
+    let drawn = |wanted| {
+        let mut shape = word("Rock", TextAcross::Centre, TextDown::Centre, BLACK);
+        if let PictureShape::Text { face, .. } = &mut shape {
+            *face = wanted;
+        }
+        let at = pixels(vec![shape]);
+        (0..64)
+            .flat_map(|y| (0..64).map(move |x| (x, y)))
+            .map(|(x, y)| at(x, y))
+            .collect::<Vec<_>>()
+    };
+    let faces = [TextFace::Regular, TextFace::Italic, TextFace::Light].map(drawn);
+    assert_ne!(faces[0], faces[1]);
+    assert_ne!(faces[0], faces[2]);
+    assert_ne!(faces[1], faces[2]);
+}
+
 /// SPEC-0289, criterion 9.
 #[test]
 fn no_number_of_a_text_panics() {
@@ -338,4 +359,21 @@ fn a_pattern_is_drawn_inside_its_rings_alone() {
     assert_eq!(at(34, 14), WHITE);
     assert_eq!(at(56, 56), WHITE);
     assert_eq!(at(44, 4), RED);
+}
+
+/// SPEC-0290, criterion 7.
+#[test]
+fn a_picture_is_drawn_into_a_texture_of_a_device_it_is_given() {
+    let renderer = Renderer::new().unwrap();
+    let (device, queue) = renderer.device();
+    let shared = Renderer::with_device(device.clone(), queue.clone());
+    let picture = picture(vec![fill(vec![square(8.0, 8.0, 40.0)], RED, 1.0)]);
+    let texture = shared.texture(&picture).unwrap();
+    assert_eq!((texture.width(), texture.height()), (64, 64));
+    assert!(
+        texture
+            .usage()
+            .contains(wgpu::TextureUsages::TEXTURE_BINDING)
+    );
+    assert_eq!(shared.pixels(&picture).unwrap()[20 * 64 + 20], RED);
 }

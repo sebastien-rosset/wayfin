@@ -913,6 +913,7 @@ dependencies = [
 name = "engine"
 version = "0.0.0"
 dependencies = [
+ "aws-lc-rs",
  "chart",
  "chart-render",
  "config",
@@ -1884,6 +1885,15 @@ dependencies = [
  "hashify",
  "memchr",
  "simdutf8",
+]
+
+[[package]]
+name = "mapview"
+version = "0.0.0"
+dependencies = [
+ "engine-api",
+ "geodesy",
+ "proptest",
 ]
 
 [[package]]
