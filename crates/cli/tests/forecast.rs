@@ -140,3 +140,33 @@ fn a_download_out_of_range_is_refused() {
     assert!(said.contains("1, 3, 6 or 12"), "{said}");
     assert!(done(&data, &["forecasts"]).is_empty());
 }
+
+/// SPEC-0261, criteria 1, 6 and 7: current and water level files through the same commands.
+#[test]
+fn a_current_file_is_imported_listed_sampled_and_deleted() {
+    let data = directory("waters");
+    let water = |name: &str| {
+        format!(
+            "{}/../s100-grid/tests/data/{name}",
+            env!("CARGO_MANIFEST_DIR")
+        )
+    };
+    let current = water("s111-1.0-noaa.h5");
+    done(&data, &["forecast", "import", &current]);
+    let again = done(&data, &["forecast", "import", &current]);
+    assert!(again.starts_with("0 added, 0 replaced"), "{again}");
+    done(&data, &["forecast", "import", &water("s104-2.0-noaa.h5")]);
+    let list = done(&data, &["forecasts"]);
+    assert_eq!(list.lines().count(), 2, "{list}");
+    assert!(
+        list.contains("current at 4.5 m") && list.contains("water level above"),
+        "{list}"
+    );
+    let errors = failed(&data, &["forecast", "import", &water("refused-product.h5")]);
+    assert!(errors.contains("not imported"), "{errors}");
+    for line in list.lines() {
+        let id = line.split_whitespace().next().expect("an id");
+        done(&data, &["forecast", "delete", id]);
+    }
+    assert_eq!(done(&data, &["forecasts"]), "");
+}
