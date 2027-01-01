@@ -4,7 +4,7 @@
 
 use std::ffi::OsString;
 
-use engine_api::{Distance, Palette};
+use engine_api::{ChartLayer, Distance, Palette};
 
 use super::{Request, request, run};
 
@@ -92,4 +92,32 @@ fn currents_are_asked_for_with_a_folder_and_a_time() {
     );
     assert!(of("draw US5 rules out.png --currents s111").is_none());
     assert!(of("draw US5 rules out.png --currents s111 noon").is_none());
+}
+
+/// SPEC-0278, criterion 6.
+#[test]
+fn layers_are_hidden_by_name() {
+    let read = of(
+        "draw US5 rules out.png --hide soundings,lights,information,restricted-areas,caution-areas",
+    )
+    .unwrap();
+    assert_eq!(
+        read.picture.hidden,
+        vec![
+            ChartLayer::Soundings,
+            ChartLayer::Lights,
+            ChartLayer::Information,
+            ChartLayer::RestrictedAreas,
+            ChartLayer::CautionAreas,
+        ]
+    );
+    assert!(
+        of("draw US5 rules out.png")
+            .unwrap()
+            .picture
+            .hidden
+            .is_empty()
+    );
+    assert!(of("draw US5 rules out.png --hide").is_none());
+    assert!(of("draw US5 rules out.png --hide buoys").is_none());
 }

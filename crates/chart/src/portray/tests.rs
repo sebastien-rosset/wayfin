@@ -20,6 +20,7 @@ use crate::record::Record;
 
 mod currents;
 mod edges;
+mod layers;
 mod line_styles;
 mod scale;
 mod several;
