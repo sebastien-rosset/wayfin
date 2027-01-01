@@ -18,7 +18,9 @@ import sys
 from dataclasses import dataclass
 
 # Crates nothing may depend on.
-LEAVES = {"cli", "head", "plugin-host", "chart-compiler"}
+LEAVES = {"cli", "head", "head-android", "plugin-host", "chart-compiler"}
+# A platform's entry point is the one crate that may depend on the app's screens (ADR-0056).
+SHELLS = {"head-android": "head"}
 # Crates whose internal dependencies are restricted to an explicit set.
 ALLOWED_INTERNAL = {
     "config": set(),
@@ -32,6 +34,7 @@ ALLOWED_INTERNAL = {
     "signalk": {"engine-api"},
     "navcore": {"config", "engine-api", "geodesy"},
     "head": {"engine-api", "engine", "chart-render", "mapview"},
+    "head-android": {"head"},
     "plugin-host": {"engine-api"},
 }
 # What a crate of the list above may also use in its tests: the tool's tests make the data it prints.
@@ -235,7 +238,7 @@ def check_members(ws: Workspace, allowlist: set[str], errors: list[str]) -> None
             tested = dep in internal and name not in RESTRICTED_INTERNAL_DEV[dep]
             if used or tested:
                 errors.append(f"{name} depends on {dep}; only {sorted(allowed)} may")
-        for leaf in sorted(internal & LEAVES):
+        for leaf in sorted(internal & LEAVES - {SHELLS.get(name)}):
             errors.append(f"{name} depends on {leaf}, which nothing may depend on")
         if name in ALLOWED_INTERNAL:
             extra = (internal - ALLOWED_INTERNAL[name]

@@ -98,5 +98,21 @@ fn bench(c: &mut Criterion) {
     l.finish();
 }
 
-criterion_group!(benches, bench);
+// SPEC-0304: the longest span of a request, for one height.
+fn sun(c: &mut Criterion) {
+    let at = pos(47.6, -122.33);
+    let from = 1_798_761_600_000;
+    c.bench_function("sun crossings 366 days", |b| {
+        b.iter(|| {
+            geodesy::sun::crossings(
+                black_box(at),
+                from,
+                from + 366 * 86_400_000,
+                Angle::from_degrees(-0.833),
+            )
+        })
+    });
+}
+
+criterion_group!(benches, bench, sun);
 criterion_main!(benches);

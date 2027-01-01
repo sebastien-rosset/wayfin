@@ -5,7 +5,7 @@ use std::io::{self, Write};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use engine_api::{Date, Magnetic, MagneticUpdate, ModelKind, ModelUpdated, Position};
+use engine_api::{Magnetic, MagneticUpdate, ModelKind, ModelUpdated, Position, When};
 
 /// What is asked about the magnetic model.
 pub enum Model {
@@ -29,12 +29,12 @@ pub fn model_request(arguments: &[OsString]) -> Option<Model> {
     }
 }
 
-/// Today, by the computer's clock.
-fn today() -> Date {
+/// Now, by the computer's clock.
+fn today() -> When {
     let since = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default();
-    Date::from_unix_seconds(i64::try_from(since.as_secs()).unwrap_or(i64::MAX))
+    When::Utc(i64::try_from(since.as_millis()).unwrap_or(i64::MAX))
 }
 
 fn print(line: &str) -> Result<(), String> {
@@ -66,7 +66,8 @@ pub fn run_model(data: &Path, request: &Model) -> Result<(), String> {
     let line = match request {
         Model::Status => {
             let model = magnetic
-                .model(today())
+                .model(&today())
+                .map_err(|error| error.to_string())?
                 .ok_or("there is no magnetic model")?;
             format!(
                 "magnetic model {}, until {:.0}",
@@ -83,41 +84,38 @@ pub fn run_model(data: &Path, request: &Model) -> Result<(), String> {
 }
 
 /// The position and date asked for; no date means today.
-pub fn request(arguments: &[OsString]) -> Option<(Position, Option<Date>)> {
+pub fn request(arguments: &[OsString]) -> Option<(Position, Option<When>)> {
     let words: Vec<&str> = arguments
         .iter()
         .map(|a| a.to_str())
         .collect::<Option<_>>()?;
     let (latitude, longitude, date) = match words.as_slice() {
         [latitude, longitude] => (latitude, longitude, None),
-        [latitude, longitude, date] => (latitude, longitude, Some(day(date)?)),
+        [latitude, longitude, time] => (
+            latitude,
+            longitude,
+            Some(crate::values::time(time, "T00:00:00Z")?),
+        ),
         _ => return None,
     };
     let position = Position::from_degrees(latitude.parse().ok()?, longitude.parse().ok()?).ok()?;
     Some((position, date))
 }
 
-/// A date as `YYYY-MM-DD`.
-fn day(text: &str) -> Option<Date> {
-    let mut parts = text.split('-');
-    let (year, month, day) = (parts.next()?, parts.next()?, parts.next()?);
-    if parts.next().is_some() {
-        return None;
-    }
-    Date::from_day(year.parse().ok()?, month.parse().ok()?, day.parse().ok()?)
-}
-
 /// Prints the variation at the position on the date.
-pub fn run(data: &Path, position: Position, date: Option<Date>) -> Result<(), String> {
-    let date = date.unwrap_or_else(today);
+pub fn run(data: &Path, position: Position, when: Option<&When>) -> Result<(), String> {
+    let when = when.cloned().unwrap_or_else(today);
     let magnetic = engine::magnetic(data);
     if let Some(problem) = magnetic.problem() {
         crate::say(&problem);
     }
     let found = magnetic
-        .variation(position, date)
+        .variation(position, &when)
         .map_err(|error| error.to_string())?;
-    let model = magnetic.model(date).ok_or("there is no magnetic model")?;
+    let model = magnetic
+        .model(&when)
+        .map_err(|error| error.to_string())?
+        .ok_or("there is no magnetic model")?;
     let degrees = found.variation.degrees();
     let side = if degrees < 0.0 { 'W' } else { 'E' };
     let mut line = format!(

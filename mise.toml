@@ -198,6 +198,13 @@ run = "cargo build --workspace --all-targets --target aarch64-unknown-linux-gnu"
 # Needs the Android NDK, with ANDROID_NDK_HOME saying where it is. API level 21 is the lowest that
 # both Rust and the NDK support, so the check promises nothing about which Android versions an app
 # will support.
+[tasks."build:android-app"]
+description = "Build the Android app (target/android/app.apk); needs ANDROID_HOME, ANDROID_NDK_HOME (r30 or later) and a JDK"
+run = [
+  "rustup target add aarch64-linux-android",
+  "python3 tools/build_apk.py",
+]
+
 [tasks.cross-android]
 description = "Build everything, tests included, for Android (aarch64)"
 run = '''

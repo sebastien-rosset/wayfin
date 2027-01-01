@@ -34,7 +34,7 @@ fn wanted() -> EmailForecast {
     }
 }
 
-fn job() -> NewJob {
+fn job() -> NewJob<engine_api::When> {
     NewJob {
         request: JobRequest::Email(wanted()),
         priority: 0,

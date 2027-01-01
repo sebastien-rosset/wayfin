@@ -34,6 +34,8 @@ Option 3. From the bottom:
   depends only on `engine-api` and `geodesy`.
 - A client crate may depend on `mapview` besides what ADR-0003 allows.
 - A shell holds no screen and no navigation logic. A desktop needs none: `head` is the program.
+- A shell may export the entry point its system asks for. `head-android` is on the unsafe allowlist
+  for that alone: Android finds `android_main` by its name (`#[unsafe(no_mangle)]`).
 
 ## Consequences
 

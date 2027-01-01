@@ -2,7 +2,7 @@
 
 #![allow(clippy::unwrap_used)]
 
-use super::{Anchor, along, inside, placed};
+use super::{Anchor, along, inside, placed, visible};
 use crate::portray::canvas::At;
 use crate::portray::instructions::Symbol;
 
@@ -87,4 +87,47 @@ fn slanted_lines_and_areas_are_measured() {
         inside(&[triangle]).unwrap(),
         (f64::midpoint(left, right), 7.0)
     ));
+}
+
+fn corners(ring: &[(f64, f64)], size: (f64, f64)) -> Vec<(f64, f64)> {
+    let mut all: Vec<_> = visible(ring, size)
+        .into_iter()
+        .map(|(x, y)| (x.round(), y.round()))
+        .collect();
+    all.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    all.dedup();
+    all
+}
+
+/// SPEC-0306, criterion 1.
+#[test]
+fn a_ring_is_cut_at_each_side_of_the_picture() {
+    // A diamond that reaches over all four sides.
+    let ring = [(50.0, -20.0), (120.0, 50.0), (50.0, 120.0), (-20.0, 50.0)];
+    assert_eq!(
+        corners(&ring, (100.0, 100.0)),
+        [
+            (0.0, 30.0),
+            (0.0, 70.0),
+            (30.0, 0.0),
+            (30.0, 100.0),
+            (70.0, 0.0),
+            (70.0, 100.0),
+            (100.0, 30.0),
+            (100.0, 70.0),
+        ]
+    );
+    // The width bounds across, the height down.
+    let square = [
+        (-10.0, -10.0),
+        (200.0, -10.0),
+        (200.0, 200.0),
+        (-10.0, 200.0),
+    ];
+    assert_eq!(
+        corners(&square, (100.0, 60.0)),
+        [(0.0, 0.0), (0.0, 60.0), (100.0, 0.0), (100.0, 60.0)]
+    );
+    let outside = [(110.0, 10.0), (120.0, 10.0), (120.0, 20.0)];
+    assert_eq!(corners(&outside, (100.0, 100.0)), []);
 }

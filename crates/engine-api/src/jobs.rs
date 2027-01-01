@@ -1,5 +1,6 @@
 //! Download jobs: what is to be downloaded, kept until it is cancelled (SPEC-0263).
 
+use crate::{TimeRefused, When};
 use std::fmt;
 
 use crate::{
@@ -151,13 +152,13 @@ pub enum PassageEnd {
 
 /// A job to add.
 #[derive(Debug, Clone, PartialEq)]
-pub struct NewJob {
+pub struct NewJob<T = i64> {
     /// What to download.
     pub request: JobRequest,
     /// The higher starts first.
     pub priority: i32,
-    /// It does not start before this time, in milliseconds of UTC; `None` for at once.
-    pub not_before: Option<i64>,
+    /// It does not start before this time; `None` for at once. The instant is kept.
+    pub not_before: Option<T>,
     /// How long after it succeeded it is due again, in milliseconds; `None` for once.
     pub every: Option<i64>,
     /// It runs whatever the download policy says.
@@ -305,6 +306,8 @@ pub struct Job {
 /// Why an operation on jobs failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum JobError {
+    /// A time of the request names no instant (SPEC-0293).
+    Time(TimeRefused),
     /// The job is not added.
     BadRequest(String),
     /// There is no job with this id.
@@ -318,6 +321,7 @@ pub enum JobError {
 impl fmt::Display for JobError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Time(why) => why.fmt(f),
             Self::BadRequest(why) => write!(f, "not added: {why}"),
             Self::NotFound(id) => write!(f, "no job has the id {id}"),
             Self::Unreadable(why) => write!(f, "the jobs cannot be read: {why}"),
@@ -352,7 +356,7 @@ pub trait JobChange {
     /// # Errors
     ///
     /// When it repeats too often or the store fails.
-    fn add(&mut self, job: &NewJob) -> Result<JobId, JobError>;
+    fn add(&mut self, job: &NewJob<When>) -> Result<JobId, JobError>;
 
     /// Removes a job and adds another in one change, so that a newer request takes its place.
     /// The old one stops at its next request if it runs.
@@ -360,7 +364,7 @@ pub trait JobChange {
     /// # Errors
     ///
     /// As [`JobChange::add`], or when there is no such job; nothing is changed then.
-    fn replace(&mut self, id: JobId, job: &NewJob) -> Result<JobId, JobError>;
+    fn replace(&mut self, id: JobId, job: &NewJob<When>) -> Result<JobId, JobError>;
 
     /// Keeps a job from running, and stops it at its next request if it runs.
     ///

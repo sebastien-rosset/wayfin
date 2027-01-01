@@ -5,7 +5,13 @@
 
 use std::path::PathBuf;
 
-use engine_api::{Date, Distance, LegLine, Magnetic, MagneticError, NoVariation, Position};
+use engine_api::{
+    Distance, LegLine, Magnetic, MagneticError, NoVariation, Position, When, utc_millis,
+};
+
+fn when(day: &str) -> When {
+    When::Utc(utc_millis(&format!("{day}T00:00:00Z")).expect("a day"))
+}
 
 fn folder(name: &str, model: bool) -> PathBuf {
     let folder = std::env::temp_dir().join(format!("magnetic-api-{}-{name}", std::process::id()));
@@ -32,20 +38,20 @@ fn at(latitude: f64, longitude: f64) -> Position {
 #[test]
 fn a_client_asks_at_any_place_and_date() {
     let magnetic = engine::magnetic(&folder("model", true));
-    let date = Date::from_year(2027.0).expect("a date");
+    let date = when("2027-01-01");
     let found = magnetic
-        .variation(at(40.0, -30.0), date)
+        .variation(at(40.0, -30.0), &date)
         .expect("a variation");
     assert!(found.uncertainty.degrees() > 0.0);
-    let info = magnetic.model(date).expect("a model");
+    let info = magnetic.model(&date).expect("asked").expect("a model");
     assert_eq!((info.name.as_str(), info.valid_until), ("TEST", 2030.0));
     assert_eq!(
-        magnetic.variation(at(40.0, -30.0), Date::from_year(2000.0).expect("a date")),
+        magnetic.variation(at(40.0, -30.0), &when("2000-01-01")),
         Err(MagneticError::NoVariation(NoVariation::BeforeEpoch))
     );
     let leg = LegLine::rhumb_line(at(40.0, -30.0), at(40.0, -20.0));
     let course = magnetic
-        .course_at(&leg, Distance::ZERO, date)
+        .course_at(&leg, Distance::ZERO, &date)
         .expect("a course");
     let turned = course.magnetic.expect("a magnetic course");
     assert_eq!(turned.variation, found);
@@ -54,11 +60,11 @@ fn a_client_asks_at_any_place_and_date() {
 #[test]
 fn with_no_file_the_built_in_model_answers() {
     let magnetic = engine::magnetic(&folder("none", false));
-    let date = Date::from_year(2026.0).expect("a date");
-    let info = magnetic.model(date).expect("a model");
+    let date = when("2026-01-01");
+    let info = magnetic.model(&date).expect("asked").expect("a model");
     assert_eq!((info.name.as_str(), info.valid_until), ("WMM-2025", 2030.0));
     assert_eq!(magnetic.problem(), None);
-    assert!(magnetic.variation(at(0.0, 0.0), date).is_ok());
+    assert!(magnetic.variation(at(0.0, 0.0), &date).is_ok());
 }
 
 #[test]

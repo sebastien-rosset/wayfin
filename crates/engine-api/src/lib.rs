@@ -40,12 +40,14 @@ mod routing;
 mod signal_k;
 mod snapshot;
 mod statement;
+mod sun;
 mod target;
 mod tide;
 mod time;
 mod value;
 mod values;
 mod way;
+mod when;
 mod world_map;
 
 pub use active_course::*;
@@ -92,12 +94,14 @@ pub use routing::*;
 pub use signal_k::*;
 pub use snapshot::*;
 pub use statement::*;
+pub use sun::*;
 pub use target::*;
 pub use tide::*;
 pub use time::*;
 pub use value::*;
 pub use values::*;
 pub use way::*;
+pub use when::*;
 pub use world_map::*;
 
 /// Version of the engine API contract, bumped according to semantic versioning.

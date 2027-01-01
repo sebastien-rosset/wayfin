@@ -201,7 +201,7 @@ impl LibraryRead for Library {
     fn route(&self, _: &Id) -> Result<Saved<Route>, LibraryError> {
         Ok(route())
     }
-    fn export(&self, _: &[Id], _: Times) -> Result<String, LibraryError> {
+    fn export(&self, _: &[Id], _: Times<engine_api::When>) -> Result<String, LibraryError> {
         Ok(String::new())
     }
 }

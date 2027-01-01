@@ -77,6 +77,7 @@ pub fn eta(times: &impl ArrivalTimes, line: &str) -> Option<Result<String, Strin
     Some(speed.and_then(|speed| {
         let arrivals = times.course_arrivals(speed).map_err(|why| {
             let why = match why {
+                ArrivalsRefused::Time(why) => why.to_string(),
                 ArrivalsRefused::NoCourse => "there is no course".to_owned(),
                 ArrivalsRefused::UnknownRoute => "there is no such route".to_owned(),
                 ArrivalsRefused::Speed => "the speed is from 0.5 to 97 knots".to_owned(),

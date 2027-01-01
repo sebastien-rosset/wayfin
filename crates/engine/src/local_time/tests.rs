@@ -15,9 +15,10 @@ use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
 use timezones::{BUILT_IN, ZoneFile};
 
-use super::{Facts, Standalone, Zones, computer_zone, display};
+use super::{Asking, Facts, Standalone, Zones, computer_zone, display};
 use crate::download::published::{line, serve_published};
 use crate::download::serve;
+use engine_api::{When, WhenError};
 
 /// 2026-12-26T16:00:00Z.
 const WINTER: i64 = 1_798_300_800_000;
@@ -399,4 +400,27 @@ fn a_zone_file_without_the_published_hash_is_not_installed() {
     let error = zones.update().expect_err("refused");
     assert!(matches!(error, UpdateError::Refused(_)), "{error}");
     assert!(!data.join(NAME).exists());
+}
+
+// SPEC-0293, criteria 2 and 6.
+#[test]
+fn a_request_reads_now_once_and_refuses_it_when_the_date_is_unknown() {
+    let file = ZoneFile::read(BUILT_IN).expect("the built-in file reads");
+    let unknown = Asking::new(|| None, |_| panic!("the display zone is not needed"));
+    assert_eq!(
+        unknown.instant(&file, &When::Now),
+        Err(WhenError::UnknownDate)
+    );
+    let read = std::cell::Cell::new(0);
+    let ticking = Asking::new(
+        || {
+            read.set(read.get() + 1);
+            Some(read.get())
+        },
+        |_| panic!("the display zone is not needed"),
+    );
+    assert_eq!(ticking.instant(&file, &When::Utc(5)), Ok(5));
+    assert_eq!(read.get(), 0);
+    assert_eq!(ticking.instant(&file, &When::Now), Ok(1));
+    assert_eq!(ticking.instant(&file, &When::Now), Ok(1));
 }

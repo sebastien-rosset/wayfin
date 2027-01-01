@@ -4,15 +4,42 @@
 use std::fmt;
 use std::io;
 
-use crate::{Id, Path, SourceId, Value};
+use crate::{Id, Path, SourceId, TimeRefused, Value, When};
 
 /// A stretch of time, both ends included; an end that is not said is open.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Times {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Times<T = i64> {
     /// Nothing before this.
-    pub from: Option<i64>,
+    pub from: Option<T>,
     /// Nothing after this.
-    pub to: Option<i64>,
+    pub to: Option<T>,
+}
+
+// By hand, so that a time needs no default of its own.
+impl<T> Default for Times<T> {
+    fn default() -> Self {
+        Self {
+            from: None,
+            to: None,
+        }
+    }
+}
+
+impl<T> Times<T> {
+    /// The same stretch with each end that is said made by `resolve`, which is told which it is.
+    ///
+    /// # Errors
+    ///
+    /// The first that `resolve` gives.
+    pub fn try_map<U, E>(
+        self,
+        mut resolve: impl FnMut(&str, T) -> Result<U, E>,
+    ) -> Result<Times<U>, E> {
+        Ok(Times {
+            from: self.from.map(|from| resolve("from", from)).transpose()?,
+            to: self.to.map(|to| resolve("to", to)).transpose()?,
+        })
+    }
 }
 
 impl Times {
@@ -59,14 +86,25 @@ pub struct Cursor {
 }
 
 /// Which values are wanted.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ValuesRequest {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValuesRequest<T = i64> {
     /// When.
-    pub times: Times,
+    pub times: Times<T>,
     /// The paths; all when empty.
     pub paths: Vec<Path>,
     /// Where the part before this one ended.
     pub after: Option<Cursor>,
+}
+
+// By hand, so that a time needs no default of its own.
+impl<T> Default for ValuesRequest<T> {
+    fn default() -> Self {
+        Self {
+            times: Times::default(),
+            paths: Vec::new(),
+            after: None,
+        }
+    }
 }
 
 /// The most values that one call gives, unless one moment has more.
@@ -83,16 +121,18 @@ pub struct ValuesPage {
 
 /// Which values are exported.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Exported {
+pub enum Exported<T = i64> {
     /// Those of a stretch of time.
-    Times(Times),
+    Times(Times<T>),
     /// Those from the first to the last point of a track that the boat made, within the times.
-    Track(Id, Times),
+    Track(Id, Times<T>),
 }
 
 /// Why values were not given.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ValuesError {
+    /// A time of the request names no instant (SPEC-0293).
+    Time(TimeRefused),
     /// There is no track with this id.
     UnknownTrack(Id),
     /// The boat did not make the track, so no values are its own.
@@ -108,6 +148,7 @@ pub enum ValuesError {
 impl fmt::Display for ValuesError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Time(why) => why.fmt(f),
             Self::UnknownTrack(id) => write!(f, "no track has the id {id}"),
             Self::NotMadeByBoat(id) => write!(f, "the boat did not make the track {id}"),
             Self::Output(kind) => write!(f, "the output could not be written: {kind}"),
@@ -126,7 +167,7 @@ pub trait KeptValues {
     /// # Errors
     ///
     /// When they cannot be read.
-    fn values(&self, request: &ValuesRequest) -> Result<ValuesPage, ValuesError>;
+    fn values(&self, request: &ValuesRequest<When>) -> Result<ValuesPage, ValuesError>;
 
     /// Writes Signal K deltas, one JSON object a line and one line for each moment, and says how
     /// many lines.
@@ -134,7 +175,11 @@ pub trait KeptValues {
     /// # Errors
     ///
     /// When there is no such track, or the values cannot be read or written out.
-    fn export_deltas(&self, what: &Exported, out: &mut dyn io::Write) -> Result<u64, ValuesError>;
+    fn export_deltas(
+        &self,
+        what: &Exported<When>,
+        out: &mut dyn io::Write,
+    ) -> Result<u64, ValuesError>;
 
     /// Writes a track as Velocitek VTK, and says how many points.
     ///
@@ -144,7 +189,7 @@ pub trait KeptValues {
     fn export_vtk(
         &self,
         track: &Id,
-        times: Times,
+        times: Times<When>,
         out: &mut dyn io::Write,
     ) -> Result<u64, ValuesError>;
 }

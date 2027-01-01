@@ -340,7 +340,7 @@ impl ArrivalTimes for Times {
         &self,
         _: &Id,
         _: bool,
-        _: Option<i64>,
+        _: Option<&engine_api::When>,
         _: f64,
     ) -> Result<Arrivals, ArrivalsRefused> {
         Err(ArrivalsRefused::UnknownRoute)

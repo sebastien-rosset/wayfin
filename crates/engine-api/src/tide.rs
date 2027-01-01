@@ -1,6 +1,7 @@
 //! Tides: the stations of a data directory and what they predict (SPEC-0256). SI units, angles in
 //! radians, times in milliseconds since 1970 UTC.
 
+use crate::{TimeRefused, When};
 use std::fmt;
 
 use crate::{Area, Position};
@@ -106,6 +107,8 @@ pub struct TidesDownloaded {
 /// Why something about tides was not done.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TideError {
+    /// A time of the request names no instant (SPEC-0293).
+    Time(TimeRefused),
     /// It is not something that can be asked for; nothing is done.
     BadRequest(String),
     /// There is no station with this id.
@@ -121,6 +124,7 @@ pub enum TideError {
 impl fmt::Display for TideError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Time(why) => why.fmt(f),
             Self::BadRequest(why) => write!(f, "not done: {why}"),
             Self::NotFound(id) => write!(f, "no tide station has the id {id}"),
             Self::Unfetched(why) => write!(f, "the stations were not fetched: {why}"),
@@ -146,7 +150,7 @@ pub trait TideRead {
     /// # Errors
     ///
     /// When there is no such station, there are more than 100,000 times, or the store fails.
-    fn predict(&self, id: &str, times: &[i64]) -> Result<TidePrediction, TideError>;
+    fn predict(&self, id: &str, times: &[When]) -> Result<TidePrediction, TideError>;
 
     /// A station's high and low waters, or slacks and maxima, from one instant to another, both
     /// included (SPEC-0300).
@@ -154,8 +158,8 @@ pub trait TideRead {
     /// # Errors
     ///
     /// When there is no such station, the span is backwards or longer than 366 days, or the store
-    /// fails.
-    fn events(&self, id: &str, from: i64, to: i64) -> Result<TideEvents, TideError>;
+    /// fails, or a time is refused (SPEC-0293).
+    fn events(&self, id: &str, from: &When, to: &When) -> Result<TideEvents, TideError>;
 }
 
 /// The operations that change the tide stations (ADR-0003, the change group).

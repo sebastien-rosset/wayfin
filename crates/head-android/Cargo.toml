@@ -1,0 +1,19 @@
+[package]
+name = "head-android"
+description = "The Android entry point of the app (ADR-0056). Holds no screen and no navigation logic."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[lints]
+workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+head.workspace = true
+slint.workspace = true

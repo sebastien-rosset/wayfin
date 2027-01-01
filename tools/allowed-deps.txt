@@ -42,3 +42,5 @@ keyring-core       # ADR-0057: the interface of the store crates below (secrets 
 apple-native-keyring-store # ADR-0057: the Keychain on macOS and iOS (secrets crate)
 windows-native-keyring-store # ADR-0057: the Credential Manager on Windows (secrets crate)
 android-native-keyring-store # ADR-0057: values under a Keystore key on Android (secrets crate)
+slint              # ADR-0004: the screens of the native head (head, head-android)
+fontique           # ADR-0004: only to have Slint load fontconfig when the program runs (head)

@@ -3,7 +3,7 @@
 use std::ffi::OsString;
 
 use engine_api::{
-    Position, TideEvent, TideEventKind, TideKind, TideStation, TidesDownloaded, utc_millis,
+    Position, TideEvent, TideEventKind, TideKind, TideStation, TidesDownloaded, When, utc_millis,
 };
 
 use super::{
@@ -50,7 +50,7 @@ fn what_is_typed_is_what_is_asked() {
             "--step",
             "1"
         ]),
-        Some(("a".to_owned(), time, 0, 1))
+        Some(("a".to_owned(), time.map(engine_api::When::Utc), 0, 1))
     );
     for refused in [
         &["at", "a", "--hours", "-1"][..],
@@ -161,7 +161,7 @@ fn events_are_asked_and_said() {
     assert_eq!(of(&["events", "a"]), Some(("a".to_owned(), None, 24)));
     assert_eq!(
         of(&["events", "a", "2026-03-01T00:00:00Z", "--hours", "48"]),
-        Some(("a".to_owned(), time, 48))
+        Some(("a".to_owned(), time.map(When::Utc), 48))
     );
     for refused in [
         &["events"][..],

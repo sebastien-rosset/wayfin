@@ -5,16 +5,17 @@ use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
-use engine_api::{Date, Id, LibraryChange, LibraryRead, MAX_GPX_BYTES, Position, Report, utc_text};
+use engine_api::{Id, LibraryChange, LibraryRead, MAX_GPX_BYTES, Position, Report, When, utc_text};
 
 use crate::{USAGE, say};
 
 /// What to do with the data directory instead of running the engine.
 pub enum Command {
     Values(crate::values::Request),
-    Variation(Position, Option<Date>),
+    Variation(Position, Option<When>),
     /// Local time and the time zone file (SPEC-0155).
     Time(crate::time::Request),
+    Sun(crate::sun::Request),
     /// The magnetic model and its update (SPEC-0174).
     Magnetic(crate::variation::Model),
     /// The forecasts (SPEC-0220).
@@ -73,6 +74,9 @@ pub fn command(name: &OsStr, rest: Vec<OsString>) -> Result<Command, String> {
             .ok_or_else(wrong),
         Some("time") => crate::time::request(&rest)
             .map(Command::Time)
+            .ok_or_else(wrong),
+        Some("sun") => crate::sun::request(&rest)
+            .map(Command::Sun)
             .ok_or_else(wrong),
         Some("timezones") => match one()?.to_str() {
             Some("status") => Ok(Command::Time(crate::time::Request::Status)),
@@ -190,6 +194,7 @@ pub fn run(data: &Path, command: &Command) -> Result<(), String> {
         | Command::Values(_)
         | Command::Variation(..)
         | Command::Time(_)
+        | Command::Sun(_)
         | Command::Forecast(_)
         | Command::Tide(_)
         | Command::Job(_)

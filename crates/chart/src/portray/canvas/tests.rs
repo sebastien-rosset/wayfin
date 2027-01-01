@@ -99,6 +99,7 @@ fn a_text_is_kept_while_it_could_reach_the_picture() {
             across: engine_api::TextAcross::Start,
             down: engine_api::TextDown::Top,
             face: engine_api::TextFace::Regular,
+            turn: 0.0,
         });
         canvas.shapes.len() == 1
     };

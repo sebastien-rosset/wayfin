@@ -12,12 +12,12 @@ use engine_api::{
     ActiveCourse, AlertId, AnchorRefused, AnchorWatch, Arrivals, ArrivalsRefused, Connection,
     CoursePoint, CourseRefused, DisplayZone, DownReason, Engine, Event, History, Id, JobChange,
     JobError, JobRead, KEPT_NOTICES, KEPT_TRANSITIONS, Known, LimitControl, LimitRefused,
-    LimitSetting, LinkState, LocalTime, LocalTimeError, LocalTimes, LoggedPoint, Magnetic,
-    MagneticError, MagneticModel, MagneticUpdate, ModelKind, ModelUpdateError, ModelUpdated,
-    Monotonic, NotAcknowledged, NotEnded, NotRaised, NotSilenced, Notice, Output, OutputChoice,
-    OutputControl, OutputRefused, Placed, ReplayControl, ReplayPace, ReplayRefused, Route, Safety,
-    Sample, SignalKServer, TrackPoint, Tracked, Transition, UpdateError, Updated, View,
-    ZoneFileStatus, ZoneUpdate,
+    LimitSetting, LinkState, LocalTime, LocalTimes, LoggedPoint, Magnetic, MagneticError,
+    MagneticModel, MagneticUpdate, ModelKind, ModelUpdateError, ModelUpdated, Monotonic,
+    NotAcknowledged, NotEnded, NotRaised, NotSilenced, Notice, Output, OutputChoice, OutputControl,
+    OutputRefused, Placed, ReplayControl, ReplayPace, ReplayRefused, Route, Safety, Sample,
+    SignalKServer, TimeRefused, TrackPoint, Tracked, Transition, UpdateError, Updated, View, When,
+    WhenError, Zone, ZoneFileStatus, ZoneUpdate,
 };
 use geodesy::magnetic::{Date, LegCourse, Variation};
 use geodesy::{Distance, Leg, Position};
@@ -547,37 +547,61 @@ fn answer<T: Send + 'static>(to: SyncSender<T>, result: T) -> Answer {
 
 mod arrivals;
 
-impl LocalTimes for Handle {
-    fn display_zone(&self) -> DisplayZone {
+impl Handle {
+    /// One request's clocks.
+    fn asking<'a>(
+        &'a self,
+        file: &'a timezones::ZoneFile,
+    ) -> local_time::Asking<
+        impl Fn() -> Option<i64> + 'a,
+        impl Fn(Option<i64>) -> local_time::Facts + 'a,
+    > {
+        local_time::Asking::new(
+            || self.now(),
+            |millis| local_time::Facts {
+                millis,
+                ..self.facts(file)
+            },
+        )
+    }
+
+    /// What decides the display zone and when now is.
+    fn facts(&self, file: &timezones::ZoneFile) -> local_time::Facts {
         // Read first: an engine that stopped has no fresh position.
         let failed = self.has_failed();
         let now = crate::inputs::monotonic(self.base + self.origin.elapsed());
         let computer = computer_clock();
         // Before the lock, which the engine's thread waits for.
+        let computer_zone = local_time::this_computer(file);
+        let shared = lock(&self.shared);
+        local_time::Facts {
+            choice: shared.display.choice,
+            offset_minutes: shared.display.offset_minutes,
+            computer: computer_zone,
+            position: shared
+                .position
+                .map(|(position, fresh)| (position, fresh && !failed)),
+            arrival: shared.arrival,
+            millis: shared.dates.date(now, Some(computer)).millis,
+        }
+    }
+}
+
+impl LocalTimes for Handle {
+    fn display_zone(&self) -> DisplayZone {
         let file = self.zones.file();
-        let computer_zone = local_time::this_computer(&file);
-        let facts = {
-            let shared = lock(&self.shared);
-            local_time::Facts {
-                choice: shared.display.choice,
-                offset_minutes: shared.display.offset_minutes,
-                computer: computer_zone,
-                position: shared
-                    .position
-                    .map(|(position, fresh)| (position, fresh && !failed)),
-                arrival: shared.arrival,
-                millis: shared.dates.date(now, Some(computer)).millis,
-            }
-        };
-        local_time::display(&file, &file, &facts)
+        local_time::display(&file, &file, &self.facts(&file))
     }
 
-    fn local_time(
-        &self,
-        position: Position,
-        unix_millis: i64,
-    ) -> Result<LocalTime, LocalTimeError> {
-        local_time::at(&self.zones.file(), position, unix_millis)
+    fn instant(&self, when: &When) -> Result<i64, WhenError> {
+        let file = self.zones.file();
+        self.asking(&file).instant(&file, when)
+    }
+
+    fn time_in(&self, zone: &Zone, when: &When) -> Result<LocalTime, WhenError> {
+        let file = self.zones.file();
+        let asking = self.asking(&file);
+        asking.time_in(&file, zone, asking.instant(&file, when)?)
     }
 
     fn now(&self) -> Option<i64> {
@@ -596,26 +620,40 @@ impl ZoneUpdate for Handle {
     }
 }
 
+impl Handle {
+    /// The date of a time of a request.
+    fn magnetic_date(&self, when: &When) -> Result<Date, MagneticError> {
+        self.instant(when).map(magnetic::date_of).map_err(|why| {
+            MagneticError::Time(TimeRefused {
+                what: "time".to_owned(),
+                why,
+            })
+        })
+    }
+}
+
 impl Magnetic for Handle {
-    fn model(&self, date: Date) -> Option<MagneticModel> {
-        self.magnetic.model(date)
+    fn model(&self, when: &When) -> Result<Option<MagneticModel>, MagneticError> {
+        Ok(self.magnetic.in_use().model(self.magnetic_date(when)?))
     }
 
     fn problem(&self) -> Option<String> {
-        self.magnetic.problem()
+        self.magnetic.in_use().problem()
     }
 
-    fn variation(&self, position: Position, date: Date) -> Result<Variation, MagneticError> {
-        self.magnetic.variation(position, date)
+    fn variation(&self, position: Position, when: &When) -> Result<Variation, MagneticError> {
+        let date = self.magnetic_date(when)?;
+        self.magnetic.in_use().variation(position, date)
     }
 
     fn course_at(
         &self,
         leg: &Leg,
         distance: Distance,
-        date: Date,
+        when: &When,
     ) -> Result<LegCourse, MagneticError> {
-        self.magnetic.course_at(leg, distance, date)
+        let date = self.magnetic_date(when)?;
+        self.magnetic.in_use().course_at(leg, distance, date)
     }
 }
 

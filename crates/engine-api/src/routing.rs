@@ -6,29 +6,56 @@ use geodesy::{Distance, Position};
 
 use crate::{
     CheckPoint, Finding, Leg, LegMargins, LegMethod, LegSet, LegWarning, RouteCheck, RoutePoint,
+    When,
 };
 
 /// When a route is sailed: an input of each calculation, never part of a profile (SPEC-0197).
 ///
-/// A time is in milliseconds since 1970-01-01 UTC; a speed is over the ground in metres per second.
+/// A client gives its time as a [`When`]; the engine's own time is in milliseconds since 1970-01-01
+/// UTC. A speed is over the ground in metres per second.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub enum RouteTiming {
+pub enum RouteTiming<T = i64> {
     /// No time: what holds at every time the route might be sailed.
     Any,
     /// Leaving the first point at a time.
     Departing {
         /// When.
-        at: i64,
+        at: T,
         /// How fast, on every leg.
         speed: f64,
     },
     /// Reaching the last point at a time.
     Arriving {
         /// When.
-        at: i64,
+        at: T,
         /// How fast, on every leg.
         speed: f64,
     },
+}
+
+impl<T> RouteTiming<T> {
+    /// The same timing with its time, if it has one, made by `resolve`, which is told what the
+    /// time is.
+    ///
+    /// # Errors
+    ///
+    /// What `resolve` gives.
+    pub fn try_map<U, E>(
+        self,
+        resolve: impl FnOnce(&str, T) -> Result<U, E>,
+    ) -> Result<RouteTiming<U>, E> {
+        Ok(match self {
+            Self::Any => RouteTiming::Any,
+            Self::Departing { at, speed } => RouteTiming::Departing {
+                at: resolve("departure", at)?,
+                speed,
+            },
+            Self::Arriving { at, speed } => RouteTiming::Arriving {
+                at: resolve("arrival", at)?,
+                speed,
+            },
+        })
+    }
 }
 
 /// One leg of a checked route.
@@ -239,7 +266,7 @@ pub struct RoutingProblem {
     /// The routing profile, or none for the shipped Standard.
     pub profile: Option<String>,
     /// When it is sailed.
-    pub timing: RouteTiming,
+    pub timing: RouteTiming<When>,
     /// The race course to sail on the way (SPEC-0231); `None` for none.
     pub course: Option<RaceCourse>,
 }

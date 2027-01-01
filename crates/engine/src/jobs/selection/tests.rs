@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use engine_api::{
     Area, Category, ChartCell, ChartSigning, ChartValue, ConnectionClass, Installation, Job,
-    JobChange, JobError, JobRead as _, JobRequest, JobState, NewJob,
+    JobChange, JobError, JobRead as _, JobRequest, JobState, NewJob, When,
 };
 
 use super::{due, held, mark};
@@ -118,7 +118,7 @@ fn queue(data: &Directory, from: &str) -> Queue {
     queue
 }
 
-fn job(request: JobRequest) -> NewJob {
+fn job(request: JobRequest) -> NewJob<When> {
     NewJob {
         request,
         priority: 0,

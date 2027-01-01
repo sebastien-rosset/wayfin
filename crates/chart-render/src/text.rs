@@ -11,11 +11,25 @@ use glyphon::{
 
 use crate::RenderError;
 
-/// The faces of Noto Sans, under the SIL Open Font License (`fonts/OFL.txt`).
-const FONTS: [&[u8]; 3] = [
+/// The faces of Noto Sans, then the fonts of the scripts it lacks (SPEC-0303), with their
+/// licences in `fonts/`.
+const FONTS: [&[u8]; 16] = [
     include_bytes!("../fonts/NotoSans-Regular.ttf"),
     include_bytes!("../fonts/NotoSans-Italic.ttf"),
     include_bytes!("../fonts/NotoSans-Light.ttf"),
+    include_bytes!("../fonts/NotoSansArabic-Regular.ttf"),
+    include_bytes!("../fonts/NotoSansArmenian-Regular.ttf"),
+    include_bytes!("../fonts/NotoSansBengali-Regular.ttf"),
+    include_bytes!("../fonts/NotoSansDevanagari-Regular.ttf"),
+    include_bytes!("../fonts/NotoSansGeorgian-Regular.ttf"),
+    include_bytes!("../fonts/NotoSansHebrew-Regular.ttf"),
+    include_bytes!("../fonts/NotoSansKhmer-Regular.ttf"),
+    include_bytes!("../fonts/NotoSansMyanmar-Regular.ttf"),
+    include_bytes!("../fonts/NotoSansSinhala-Regular.ttf"),
+    include_bytes!("../fonts/NotoSansTamil-Regular.ttf"),
+    include_bytes!("../fonts/NotoSansThai-Regular.ttf"),
+    include_bytes!("../fonts/DroidSansFallbackFull.ttf"),
+    include_bytes!("../fonts/NanumGothic-Regular.ttf"),
 ];
 const FAMILY: &str = "Noto Sans";
 
@@ -44,14 +58,14 @@ pub(crate) struct Writer {
 }
 
 /// A text laid out, with the corner it starts at.
-struct Laid {
-    buffer: Buffer,
-    left: f32,
-    top: f32,
+pub(crate) struct Laid {
+    pub(crate) buffer: Buffer,
+    pub(crate) left: f32,
+    pub(crate) top: f32,
     colour: Color,
 }
 
-fn fonts() -> FontSystem {
+pub(crate) fn fonts() -> FontSystem {
     let mut db = fontdb::Database::new();
     for font in FONTS {
         db.load_font_source(fontdb::Source::Binary(Arc::new(font)));
@@ -60,7 +74,7 @@ fn fonts() -> FontSystem {
 }
 
 /// Lays out a text; none for one that cannot be drawn.
-fn lay(fonts: &mut FontSystem, shape: &PictureShape) -> Option<Laid> {
+pub(crate) fn lay(fonts: &mut FontSystem, shape: &PictureShape) -> Option<Laid> {
     let PictureShape::Text {
         at,
         text,
@@ -69,6 +83,7 @@ fn lay(fonts: &mut FontSystem, shape: &PictureShape) -> Option<Laid> {
         across,
         down,
         face,
+        turn: _,
     } = shape
     else {
         return None;
