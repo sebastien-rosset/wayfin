@@ -4,6 +4,7 @@
 mod tests;
 
 use super::{Files, Outcome};
+use crate::download::file;
 use crate::world::{FILE, read_file};
 
 /// Where the map is published: a release of the repository, by its address in the manifest.
@@ -26,7 +27,13 @@ impl Files<'_> {
         #[cfg(not(test))]
         let (address, https) = (PUBLISHED.to_owned(), true);
         let held = self.data.join(FILE);
-        let made = read_file(&held).ok().map(|world| world.made().to_owned());
+        let made = read_file(&held)
+            .and_then(|world| world.check().map(|()| world.made().to_owned()))
+            .ok();
+        // A damaged one is fetched again, although the server's has not changed.
+        if made.is_none() {
+            let _ = std::fs::remove_file(file::beside(&held, ".tag"));
+        }
         self.replace_whole(
             &address,
             https,

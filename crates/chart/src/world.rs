@@ -3,6 +3,7 @@
 #[cfg(test)]
 mod tests;
 
+use std::collections::BTreeSet;
 use std::io::Read as _;
 
 use engine_api::{Area, PlaceName, Position, WORLD_MAP_LEVELS, WorldMap, WorldMapError};
@@ -17,7 +18,7 @@ const MAX_TILES: u32 = 100_000;
 /// The most bytes a block may unpack to.
 const MAX_BLOCK: u64 = 32 << 20;
 /// The most points that one answer, or a whole check, holds.
-const MAX_POINTS: usize = 20_000_000;
+const MAX_POINTS: usize = 8_000_000;
 const UNITS: f64 = 10_000.0;
 
 /// A tile as the directory lists it.
@@ -98,11 +99,23 @@ fn varint(bytes: &[u8], at: &mut usize) -> Result<i64, WorldMapError> {
     Err(damaged("a number is too long"))
 }
 
+/// Whether a text is `YYYY-MM-DD`: days are compared as texts.
+fn is_day(text: &str) -> bool {
+    text.len() == 10
+        && text.bytes().enumerate().all(|(at, byte)| match at {
+            4 | 7 => byte == b'-',
+            _ => byte.is_ascii_digit(),
+        })
+}
+
 /// A position, its longitude not brought round from beyond 180°.
 fn position(longitude: f64, latitude: f64) -> Result<Position, WorldMapError> {
     Some((longitude, latitude))
         .filter(|(longitude, _)| (-180.0..=180.0).contains(longitude))
-        .and_then(|(longitude, latitude)| Position::from_degrees(latitude, longitude).ok())
+        // -180° would come back as 180°, and a ring cut there would span the world.
+        .and_then(|(longitude, latitude)| {
+            Position::from_degrees(latitude, longitude.max(-179.999_999)).ok()
+        })
         .ok_or_else(|| damaged("a position off the globe"))
 }
 
@@ -120,6 +133,9 @@ fn rings(
         if length > block.len() / 2 {
             return Err(damaged("a ring is longer than its block"));
         }
+        if length < 3 {
+            return Err(damaged("a ring has fewer than three points"));
+        }
         *points += length;
         if *points > MAX_POINTS {
             return Err(damaged("more points than a map has"));
@@ -135,6 +151,9 @@ fn rings(
             ring.push(position(longitude, latitude)?);
         }
         into.push(ring);
+    }
+    if at != block.len() {
+        return Err(damaged("a block holds more than its rings"));
     }
     Ok(())
 }
@@ -154,6 +173,9 @@ impl World {
             return Err(damaged("it is not a world map"));
         }
         let made = text(&bytes, &mut at)?;
+        if !is_day(&made) {
+            return Err(damaged("the day it was built is not one"));
+        }
         let credit = text(&bytes, &mut at)?;
         if number::<1>(&bytes, &mut at)? != u32::from(WORLD_MAP_LEVELS) {
             return Err(damaged("other levels"));
@@ -173,6 +195,7 @@ impl World {
             return Err(damaged("too many tiles"));
         }
         let mut tiles = Vec::new();
+        let mut seen = BTreeSet::new();
         let mut from = 0_usize;
         for _ in 0..count {
             let level = u8::try_from(number::<1>(&bytes, &mut at)?).unwrap_or(u8::MAX);
@@ -182,6 +205,9 @@ impl World {
             let length = number::<4>(&bytes, &mut at)? as usize;
             if level >= WORLD_MAP_LEVELS || layer > 1 {
                 return Err(damaged("a tile of no level or layer"));
+            }
+            if !seen.insert((level, layer, x, y)) {
+                return Err(damaged("a tile twice"));
             }
             tiles.push(Tile {
                 level,

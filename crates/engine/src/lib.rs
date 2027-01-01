@@ -159,15 +159,6 @@ pub fn world_map(
     world::WorldMaps::open(data, bundled)
 }
 
-/// Reads the world map file at a path whole, as a download is read before it is kept.
-///
-/// # Errors
-///
-/// When it is not a world map, or is damaged.
-pub fn check_world_map(path: &Path) -> Result<(), engine_api::WorldMapError> {
-    world::read_file(path)?.check()
-}
-
 /// Adding and removing the charts of a data directory (SPEC-0198). `compiler` is the
 /// `chart-compiler` program; none means the one beside the program that calls this.
 pub fn chart_library(

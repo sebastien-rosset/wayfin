@@ -36,12 +36,14 @@ over land. They are cut along the tiles, so an edge is not always a coast.
    the grid, simplified to the level's tolerance with rings too small to see left out, the names and
    the credit.
 2. **Given** any bytes, **then** reading them does not panic; a file over 64 MB, one cut short, a
-   block over 32 MB or that does not unpack, or a position off the globe is refused.
+   block over 32 MB or that does not unpack or holds more than its rings, a ring under three points,
+   a tile listed twice, a day that is not one or a position off the globe is refused.
 3. **Given** an area, also across 180°, and a level, **then** the answer has the rings of the tiles
    that meet it, the names within it down to the level's rank, the most important first, the day and
-   the credit. A level over 2 or an area that is not one is refused.
+   the credit. A point at 180° west stays west. A level over 2 or an area that is not one is
+   refused.
 4. **Given** a downloaded and a bundled file, **then** the later built is read; a damaged one is
-   passed over for the other. **Given** neither, **then** the answer is none.
+   passed over for the other, also when only a block is damaged, and the job fetches it again. **Given** neither, **then** the answer is none.
 5. **Given** the job, **when** run, **then** the published file replaces the held one only if it reads
    whole and is not built earlier; a file unchanged on the server is not fetched again.
 6. **Given** the `cli` commands, **then** they say what the map has of an area and add the job.
@@ -74,11 +76,21 @@ Seattle at any level took under 30 ms on the build machine.
 
 Ordered by cost of changing later. Merging accepts them as written.
 
-1. **The map is published as a release asset of this repository**, as the magnetic model files are,
-   tagged `world-map`. Merging starts a monthly workflow that publishes it under ODbL. Alternative:
-   each user's engine downloads the 24 MB source and builds it, with no publishing.
-2. **Three levels in one file of 8 MB.** Alternative: the finest alone, 5 MB, and clients simplify,
-   which makes a whole-world view 1.7 million points.
-3. **A downloaded map is used only when built the same day or later** than the bundled one, by its
-   day of build, so that a new release of the program is not hidden by an old download.
-4. **A sea's name is placed at the middle of its box**, which for a bent sound can be on land.
+1. **Who builds the map.** It is published as a release asset of this repository, tagged
+   `world-map`, by a monthly workflow, as the magnetic model files are. Alternative: each engine
+   downloads the 24 MB source and builds it, which publishes nothing but needs the builder in the
+   engine. Recommended: publish, for the smaller download. If wrong, the address in the engine and
+   the workflow are removed; ODbL stays owed on copies already given out.
+2. **Three levels in one file of 7.7 MB**, cut at 90°, 30° and 5° so that a view decodes a few
+   thousand points, with coasts within 0.05° and 0.005° so that the coarse ones are under a pixel
+   at world and region scale, and names by Natural Earth's rank. Alternative: the finest alone, about
+   5 MB, and clients simplify 1.7 million points for a world view. Recommended: three. The numbers
+   are in the file and the builder, so changing them costs one rebuild.
+3. **A downloaded map is used only when built the same day or later** than the bundled one, so that
+   a new release of the program is not hidden by an old download. Alternative: the download always
+   wins. If wrong, a user sees the other coast data until the next publication.
+4. **Lakes that Natural Earth lacks show as land** (#1234). Alternative: add OpenStreetMap's water
+   polygons, over 700 MB to fetch at each build. Recommended: leave them until users miss them.
+5. **A sea's name is at the middle of the box of its largest part**, which for a bent sound can be
+   on land. Alternative: a computed point inside the polygon. Recommended: the middle; if names
+   land badly, only the builder changes.

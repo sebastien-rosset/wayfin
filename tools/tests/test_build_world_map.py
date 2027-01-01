@@ -66,6 +66,18 @@ class BuildWorldMap(unittest.TestCase):
                          {(level, layer) for level in range(3) for layer in range(2)})
         self.assertEqual(rest, sum(length for *_, length in tiles))
         self.assertTrue(names.startswith("0\t-122.3000\t47.6000\tSeattle\n"))
+        # A speck is in the finest level only, and a ring across the grid is cut there.
+        data = tool.build([square(0, 0, 0.001), square(-1, 1, 2)], [], [], "2027-01-01")
+        _, tiles, _, _ = directory(data)
+        self.assertEqual(len([t for t in tiles if t[0] == 0]), 2)
+
+    def test_a_sea_cut_at_180_is_named_on_one_side(self):
+        longitude, latitude = tool.middle([square(160, 20, 20), square(-180, 20, 10)])
+        self.assertEqual((longitude, latitude), (170, 30))
+
+    def test_sources_that_read_as_near_nothing_are_refused(self):
+        with self.assertRaises(SystemExit):
+            tool.whole([], [], [])
 
     def test_mercator_metres_are_degrees(self):
         [(longitude, latitude)] = tool.from_mercator([(20037508.342789244, 0)])

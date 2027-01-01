@@ -34,7 +34,7 @@ impl WorldMaps {
         ];
         let (mut best, mut why) = (None::<World>, None);
         for path in paths.into_iter().flatten().filter(|path| path.exists()) {
-            match read_file(&path) {
+            match read_file(&path).and_then(|world| world.check().map(|()| world)) {
                 Ok(world) if best.as_ref().is_none_or(|best| best.made() < world.made()) => {
                     best = Some(world);
                 }

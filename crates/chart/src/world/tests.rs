@@ -52,7 +52,8 @@ fn file(tiles: &[(u8, u8, u16, u16, Vec<u8>)]) -> Vec<u8> {
         out.extend(side.to_le_bytes());
         out.push(rank);
     }
-    let names = packed(b"0\t-122.3000\t47.6000\tSeattle\n7\t-122.9000\t47.0000\tOlympia\n");
+    // The less important first, as the reader has to order them.
+    let names = packed(b"7\t-122.9000\t47.0000\tOlympia\n0\t-122.3000\t47.6000\tSeattle\n");
     out.extend(u32::try_from(names.len()).expect("short").to_le_bytes());
     out.extend(u32::try_from(tiles.len()).expect("few").to_le_bytes());
     for (level, layer, x, y, block) in tiles {
@@ -134,6 +135,67 @@ fn what_is_not_an_area_a_level_or_a_map_is_refused() {
     assert!(World::open(broken).expect("a directory").check().is_err());
     let off = file(&[(2, 0, 11, 27, triangle(500, 0))]);
     assert!(World::open(off).expect("a directory").check().is_err());
+}
+
+#[test]
+fn the_west_edge_of_the_world_stays_in_the_west() {
+    let bytes = file(&[(2, 0, 0, 18, triangle(-180, 0))]);
+    let area = Area {
+        south: 0.0,
+        north: 2.0,
+        west: -180.0,
+        east: -178.0,
+    };
+    let map = World::open(bytes)
+        .expect("a map")
+        .read(&area, 2)
+        .expect("read");
+    assert!(map.land[0].iter().all(|at| at.longitude_degrees() < -178.0));
+}
+
+#[test]
+fn an_area_across_180_reaches_the_first_tile_and_the_last() {
+    let bytes = file(&[
+        (2, 0, 0, 18, triangle(-179, 1)),
+        (2, 0, 71, 18, triangle(176, 1)),
+    ]);
+    let area = Area {
+        south: 0.0,
+        north: 2.0,
+        west: 177.0,
+        east: -177.0,
+    };
+    let map = World::open(bytes)
+        .expect("a map")
+        .read(&area, 2)
+        .expect("read");
+    assert_eq!(map.land.len(), 2);
+}
+
+#[test]
+fn what_is_over_a_limit_or_cannot_be_is_refused() {
+    assert!(World::open(vec![0; super::MAX_WORLD_BYTES + 1]).is_err());
+    let bomb = packed(&vec![0; (32 << 20) + 1]);
+    // No ring of fewer than three points, nothing after the rings.
+    let mut empty_rings = Vec::new();
+    varint(1000, &mut empty_rings);
+    empty_rings.resize(2000, 0);
+    let mut trailing = Vec::new();
+    varint(0, &mut trailing);
+    trailing.push(0);
+    for block in [bomb, packed(&empty_rings), packed(&trailing)] {
+        let world = World::open(file(&[(2, 0, 11, 27, block)])).expect("a directory");
+        assert!(world.check().is_err());
+    }
+    let twice = (2, 0, 11, 27, triangle(-123, 47));
+    assert!(World::open(file(&[twice.clone(), twice])).is_err());
+    let mut undated = sample();
+    let at = undated
+        .iter()
+        .position(|&byte| byte == b'2')
+        .expect("a day");
+    undated[at] = b'z';
+    assert!(World::open(undated).is_err());
 }
 
 proptest! {

@@ -39,27 +39,39 @@ SEAS = "10m_physical/ne_10m_geography_marine_polys"
 
 def rings(shp: bytes):
     """The rings of the polygons of a shapefile, each a list of (x, y)."""
+    for parts in shapes(shp):
+        yield from parts
+
+
+def shapes(shp: bytes):
+    """The rings of each record of a shapefile, in the order of the records."""
     at = 100
     while at + 8 <= len(shp):
         length = struct.unpack_from(">i", shp, at + 4)[0] * 2
         body, at = at + 8, at + 8 + length
         if struct.unpack_from("<i", shp, body)[0] != 5:
+            yield []
             continue
         parts, points = struct.unpack_from("<ii", shp, body + 36)
         starts = list(struct.unpack_from(f"<{parts}i", shp, body + 44)) + [points]
         first = body + 44 + 4 * parts
+        found = []
         for start, end in zip(starts, starts[1:]):
             values = struct.unpack_from(f"<{2 * (end - start)}d", shp, first + 16 * start)
-            yield list(zip(values[::2], values[1::2]))
+            found.append(list(zip(values[::2], values[1::2])))
+        yield found
 
 
-def boxes(shp: bytes):
-    """The box of each polygon record, in the order of the records."""
-    at = 100
-    while at + 8 <= len(shp):
-        length = struct.unpack_from(">i", shp, at + 4)[0] * 2
-        yield struct.unpack_from("<4d", shp, at + 12) if length > 4 else None
-        at += 8 + length
+def middle(parts):
+    """The middle of the box of the largest ring: of a sea cut at 180 degrees, on one side."""
+    def box(ring):
+        xs, ys = [x for x, _ in ring], [y for _, y in ring]
+        return min(xs), min(ys), max(xs), max(ys)
+
+    west, south, east, north = max(
+        map(box, parts), key=lambda b: (b[2] - b[0]) * (b[3] - b[1])
+    )
+    return (west + east) / 2, (south + north) / 2
 
 
 def records(dbf: bytes):
@@ -253,11 +265,22 @@ def read(folder: pathlib.Path):
     for town in records(table(TOWNS, "dbf")):
         position = float(town["longitude"]), float(town["latitude"])
         names.append((int(float(town["scalerank"])), *position, town["name"]))
-    for sea, box in zip(records(table(SEAS, "dbf")), boxes(table(SEAS, "shp"))):
-        if box and sea.get("name"):
-            middle = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
-            names.append((int(float(sea.get("scalerank") or 0)), *middle, sea["name"]))
+    for sea, parts in zip(records(table(SEAS, "dbf")), shapes(table(SEAS, "shp"))):
+        if parts and sea.get("name"):
+            rank = int(float(sea.get("scalerank") or 0))
+            names.append((rank, *middle(parts), sea["name"]))
     return land, lakes, names
+
+
+# The fewest land rings, lake rings and names that the sources can have and still be themselves.
+LEAST = (10_000, 500, 1_000)
+
+
+def whole(land, lakes, names):
+    """Fails on sources that read as near nothing, as after a change of their format."""
+    for found, least, what in zip((land, lakes, names), LEAST, ("land", "lake", "name")):
+        if len(found) < least:
+            raise SystemExit(f"only {len(found)} {what} entries, expected {least} or more")
 
 
 def main(arguments=None):
@@ -270,7 +293,9 @@ def main(arguments=None):
         folder.mkdir(parents=True, exist_ok=True)
         sources(folder)
         made = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
-        data = build(*read(folder), made)
+        land, lakes, names = read(folder)
+    whole(land, lakes, names)
+    data = build(land, lakes, names, made)
     asked.out.parent.mkdir(parents=True, exist_ok=True)
     asked.out.write_bytes(data)
     print(f"{asked.out}: {len(data)} bytes, made {made}")

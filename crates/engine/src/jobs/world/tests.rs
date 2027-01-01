@@ -52,6 +52,13 @@ fn map(day: &str) -> Vec<u8> {
     out
 }
 
+fn rotten(day: &str) -> Vec<u8> {
+    let mut out = map(day);
+    let last = out.len() - 1;
+    out[last] ^= 0xff;
+    out
+}
+
 /// The day of the map that is in use.
 fn made(data: &Directory, bundled: &std::path::Path) -> Option<String> {
     let all = Area {
@@ -81,11 +88,18 @@ fn the_later_built_of_the_downloaded_and_the_bundled_map_is_used() {
     assert_eq!(made(&data, &bundled).as_deref(), Some("2027-03-01"));
     std::fs::write(&downloaded, b"damaged").expect("damaged");
     assert_eq!(made(&data, &bundled).as_deref(), Some("2027-02-01"));
+    // Sound as far as its directory, with names that do not unpack.
+    std::fs::write(&downloaded, rotten("2027-03-01")).expect("rotten");
+    assert_eq!(made(&data, &bundled).as_deref(), Some("2027-02-01"));
 }
 
 /// Runs a world map job against a server that answers with `body`.
 fn fetched(data: &Directory, body: Vec<u8>) -> (JobState, Option<String>) {
-    let (address, asked) = crate::download::serve("200 OK", body);
+    answered(data, "200 OK", body)
+}
+
+fn answered(data: &Directory, status: &'static str, body: Vec<u8>) -> (JobState, Option<String>) {
+    let (address, asked) = crate::download::serve(status, body);
     let mut queue = Queue::open(&data.0).expect("a queue");
     queue.from = Some(address);
     let mut policy = queue.policy().expect("a policy");
@@ -122,4 +136,21 @@ fn a_job_replaces_the_map_only_with_a_sound_one_that_is_no_older() {
     assert_eq!(std::fs::read(&held).expect("held"), map("2027-02-01"));
     assert_eq!(fetched(&data, map("2027-03-01")).0, JobState::Done);
     assert_eq!(std::fs::read(&held).expect("held"), map("2027-03-01"));
+    std::fs::write(&held, rotten("2027-04-01")).expect("rotten");
+    assert_eq!(fetched(&data, map("2027-03-01")).0, JobState::Done);
+    assert_eq!(std::fs::read(&held).expect("held"), map("2027-03-01"));
+}
+
+// Criterion 5
+#[test]
+fn a_map_unchanged_on_the_server_is_kept() {
+    let data = Directory::new();
+    let held = data.0.join("world-map.bin");
+    std::fs::write(&held, map("2027-02-01")).expect("held");
+    std::fs::write(data.0.join("world-map.bin.tag"), "\"a\"").expect("its tag");
+    assert_eq!(
+        answered(&data, "304 Not Modified", Vec::new()).0,
+        JobState::Done
+    );
+    assert_eq!(std::fs::read(&held).expect("held"), map("2027-02-01"));
 }
