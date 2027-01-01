@@ -74,11 +74,14 @@ pub(super) fn serve_ranges(
     answer: impl Fn(&str, Option<(usize, usize)>) -> Answer + Send + 'static,
 ) -> (Source, Asked) {
     let (base, asked) = serve_at(answer);
+    let base_for_currents = base.clone();
     let source = Source {
         address: base.clone(),
         ecmwf: base.clone(),
         meteofrance: base.clone(),
         dwd: base,
+        currents: base_for_currents.clone(),
+        current_models: super::noaa::MODELS,
         https_only: false,
         pause: Duration::ZERO,
         now: || utc_millis("2026-12-30T20:00:00Z").expect("a time"),

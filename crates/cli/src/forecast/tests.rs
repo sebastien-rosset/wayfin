@@ -101,6 +101,7 @@ fn a_current_and_a_water_level_are_written_with_what_qualifies_them() {
         source(&Source::Water(WaterRun {
             product,
             area: "San_Francisco_Bay".to_owned(),
+            start: 0,
             issued: 0,
         }))
     };

@@ -970,3 +970,59 @@ fn one_chart_set_runs_at_a_time() {
     assert_eq!(ran, Some(3));
     assert_eq!(most.load(SeqCst), 1);
 }
+
+/// SPEC-0281, criterion 6.
+#[test]
+fn a_current_job_is_kept_held_and_estimated() {
+    let data = Directory::new();
+    let area = Area {
+        south: 37.7,
+        north: 37.9,
+        west: -122.6,
+        east: -122.3,
+    };
+    let new = NewJob {
+        request: JobRequest::Currents { area },
+        ..job(6)
+    };
+    let mut queue = data.open_as_it_is();
+    queue.add(&new).expect("added");
+    let kept = only(&data.open_as_it_is());
+    assert_eq!(kept.request, new.request);
+    assert_eq!(kept.held, Some(Held::Connection(ConnectionClass::Unmarked)));
+    assert!(kept.size.is_some_and(|size| size > 0), "{kept:?}");
+    assert_eq!(super::category(&new.request), Category::CurrentsAndTides);
+    let nowhere = NewJob {
+        request: JobRequest::Currents {
+            area: Area {
+                south: 0.0,
+                north: 1.0,
+                west: 0.0,
+                east: 1.0,
+            },
+        },
+        ..job(6)
+    };
+    assert!(matches!(queue.add(&nowhere), Err(JobError::BadRequest(_))));
+}
+
+/// SPEC-0281, criteria 4 to 6: a job with a model that failed is tried again.
+#[test]
+fn a_current_job_with_a_failed_model_is_not_complete() {
+    let done = |failed: Option<&str>, stopped| {
+        super::currents_ended(&Ok(engine_api::CurrentsDownloaded {
+            models: vec![engine_api::CurrentModelDownload {
+                model: "sfbofs".to_owned(),
+                run: Some(0),
+                files: 1,
+                held: 0,
+                bytes: 1,
+                failed: failed.map(str::to_owned),
+            }],
+            stopped,
+        }))
+    };
+    assert!(matches!(done(None, false), Outcome::Complete));
+    assert!(matches!(done(None, true), Outcome::Stopped));
+    assert!(matches!(done(Some("gone"), false), Outcome::Short(why) if why == "sfbofs: gone"));
+}

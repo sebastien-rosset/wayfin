@@ -47,6 +47,7 @@ commands: waypoints | routes | tracks | import FILE | delete ID
           [--model gfs|ifs|aifs|arome|hrrr|icon-eu]
           forecast request SOUTH WEST NORTH EAST [--wind] [--waves] [--hours N] [--step H]
           [--spacing D] [--model gfs|ifs]  (the email to send to Saildocs for a forecast)
+          forecast currents SOUTH WEST NORTH EAST  (NOAA's current forecasts there)
           tide download SOUTH WEST NORTH EAST [--source noaa|openwaters]  (stations there)
           tide import FILE [SOUTH WEST NORTH EAST]  (an Open Waters database file)
           tide stations [SOUTH WEST NORTH EAST] | tide at ID [TIME] [--hours N] [--step MINUTES]
@@ -56,6 +57,7 @@ commands: waypoints | routes | tracks | import FILE | delete ID
           job add [...] chart-catalogue | chart-area SOUTH WEST NORTH EAST | charts NAME...
           job add [...] timezones | job add [...] magnetic [--high]
           job add [...] passage gfs|ifs|aifs (LATITUDE LONGITUDE|course) KNOTS [--wind] [--waves]
+          job add [...] currents SOUTH WEST NORTH EAST
           job add [...] tides SOUTH WEST NORTH EAST [--source noaa|openwaters]
           job pause ID | job resume ID | job cancel ID | job run  (run the due jobs, then end)
           policy | connection unmarked|free|metered|expensive | allow CLASS CATEGORIES | budget metered|expensive MEGABYTES|none

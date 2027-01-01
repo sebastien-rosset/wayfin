@@ -12,11 +12,11 @@ use self::selection::Selection;
 use database::jobs::{self as store, Jobs, Stored};
 use database::library::Library;
 use engine_api::{
-    Area, Category, ChartChange, ChartImportError, ChartSet, Download, DownloadPolicy, Downloaded,
-    ForecastError, ForecastModel, Held, Job, JobChange, JobError, JobId, JobRead, JobRequest,
-    JobState, LegMethod, MAX_JOB_CELLS, ModelKind, ModelUpdateError, ModelUpdated, NewJob, Passage,
-    PassageEnd, Position, SHORTEST_REPEAT_MS, Stop, TideError, TideSource, TidesDownloaded,
-    UpdateError, Updated, is_cell_name,
+    Area, Category, ChartChange, ChartImportError, ChartSet, CurrentsDownloaded, Download,
+    DownloadPolicy, Downloaded, ForecastError, ForecastModel, Held, Job, JobChange, JobError,
+    JobId, JobRead, JobRequest, JobState, LegMethod, MAX_JOB_CELLS, ModelKind, ModelUpdateError,
+    ModelUpdated, NewJob, Passage, PassageEnd, Position, SHORTEST_REPEAT_MS, Stop, TideError,
+    TideSource, TidesDownloaded, UpdateError, Updated, is_cell_name,
 };
 use serde_json::{Value, json};
 
@@ -333,7 +333,7 @@ fn category(request: &JobRequest) -> Category {
         | JobRequest::ChartCatalogue
         | JobRequest::ChartArea(_)
         | JobRequest::Charts(_) => Category::Charts,
-        JobRequest::Tides { .. } => Category::CurrentsAndTides,
+        JobRequest::Tides { .. } | JobRequest::Currents { .. } => Category::CurrentsAndTides,
         JobRequest::TimeZones | JobRequest::MagneticModel(_) => Category::Reference,
     }
 }
@@ -357,6 +357,7 @@ fn estimated(request: &JobRequest) -> Option<u64> {
     match request {
         JobRequest::Forecast(wanted) => Some(size::forecast(wanted)),
         JobRequest::ChartSet(set) => Some(size::chart_set(*set)),
+        JobRequest::Currents { area } => Some(crate::forecast::noaa::estimate(*area)),
         JobRequest::ChartCatalogue => Some(selection::CATALOGUE_BYTES),
         _ => None,
     }
@@ -487,6 +488,10 @@ fn checked(new: &NewJob) -> Result<(), JobError> {
     }
     if let JobRequest::Tides { area, .. } = new.request {
         crate::tides::checked(area).map_err(|error| JobError::BadRequest(error.to_string()))?;
+    }
+    if let JobRequest::Currents { area } = new.request {
+        crate::forecast::noaa::checked(area, crate::forecast::noaa::MODELS)
+            .map_err(|why| JobError::BadRequest(why.to_owned()))?;
     }
     if new.every.is_some_and(|every| every < SHORTEST_REPEAT_MS) {
         return Err(JobError::BadRequest(
@@ -643,11 +648,24 @@ impl Files<'_> {
             JobRequest::ChartArea(area) => self.cells(Selection::Area(area), budget, progress),
             JobRequest::Charts(names) => self.cells(Selection::Named(names), budget, progress),
             JobRequest::Tides { area, source } => self.tides(*area, *source, progress),
+            JobRequest::Currents { area } => self.currents(*area, progress),
         }
     }
 }
 
 impl Files<'_> {
+    /// Fetches NOAA's current forecasts of an area (SPEC-0281).
+    fn currents(&self, area: Area, progress: &mut dyn FnMut(usize, usize) -> bool) -> Outcome {
+        let done = crate::forecast::Forecasts::open(&self.data).and_then(|mut forecasts| {
+            #[cfg(test)]
+            if let Some(from) = &self.from {
+                forecasts.fetching_currents_from(from.clone());
+            }
+            forecasts.fetch_currents(area, progress)
+        });
+        currents_ended(&done)
+    }
+
     /// Fetches the tide stations of an area (SPEC-0271).
     fn tides(
         &self,
@@ -716,6 +734,22 @@ pub(crate) fn tides_ended(done: &Result<TidesDownloaded, TideError>) -> Outcome 
         }
         Ok(_) => Outcome::Complete,
         Err(TideError::BadRequest(why)) => Outcome::Refused(why.clone()),
+        Err(error) => Outcome::Short(error.to_string()),
+    }
+}
+
+/// What a current download came to.
+pub(crate) fn currents_ended(done: &Result<CurrentsDownloaded, ForecastError>) -> Outcome {
+    match done {
+        Ok(done) if done.stopped => Outcome::Stopped,
+        Ok(done) => done
+            .models
+            .iter()
+            .find_map(|model| Some((&model.model, model.failed.as_ref()?)))
+            .map_or(Outcome::Complete, |(model, why)| {
+                Outcome::Short(format!("{model}: {why}"))
+            }),
+        Err(ForecastError::BadRequest(why)) => Outcome::Refused(why.clone()),
         Err(error) => Outcome::Short(error.to_string()),
     }
 }
@@ -967,6 +1001,13 @@ fn written(request: &JobRequest) -> String {
             })
             .to_string();
         }
+        JobRequest::Currents { area } => {
+            return json!({
+                "kind": "currents",
+                "area": [area.south, area.west, area.north, area.east],
+            })
+            .to_string();
+        }
         JobRequest::ChartSet(set) => {
             return json!({ "kind": "chart set", "set": set.to_string() }).to_string();
         }
@@ -1055,6 +1096,17 @@ fn read_request(text: &str) -> Option<JobRequest> {
                 _ => return None,
             };
             return Some(JobRequest::Tides { area, source });
+        }
+        "currents" => {
+            let edge = |at: usize| value.get("area")?.get(at)?.as_f64();
+            return Some(JobRequest::Currents {
+                area: Area {
+                    south: edge(0)?,
+                    west: edge(1)?,
+                    north: edge(2)?,
+                    east: edge(3)?,
+                },
+            });
         }
         "chart set" => {
             let set = value.get("set")?.as_str()?.parse().ok()?;

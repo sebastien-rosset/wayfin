@@ -47,8 +47,6 @@ The `cli` client gets `forecast currents SOUTH WEST NORTH EAST` and
 
 ## Acceptance criteria
 
-Not implemented: #1221
-
 1. **Given** an area that tiles of a model's latest complete run touch, **then** exactly those tiles
    are fetched and imported, and the report names each model with its run, the files kept and the
    bytes. **Given** LMHOFS or NGOFS2, **then** the whole file is fetched and only the part around the
@@ -78,11 +76,24 @@ NGOFS2 and LMHOFS 34 and 123 MB.
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
+| 1 | crates/engine/src/forecast/noaa/tests.rs::the_touching_tiles_of_the_latest_complete_run_are_kept_once | engine |
+| 1 | crates/engine/src/forecast/noaa/tests.rs::a_whole_file_is_cut_to_the_area | engine |
+| 2, 3 | crates/engine/src/forecast/noaa/tests.rs::no_run_is_a_failure_and_no_tile_is_not | engine |
+| 3 | crates/engine/src/forecast/noaa/tests.rs::an_area_no_model_covers_is_refused_and_nothing_is_asked | engine |
+| 4 | crates/engine/src/forecast/noaa/tests.rs::a_tile_that_fails_does_not_stop_the_others | engine |
+| 5 | crates/engine/src/forecast/noaa/tests.rs::a_caller_that_stops_is_asked_no_more | engine |
+| 6 | crates/engine/src/jobs/tests.rs::a_current_job_is_kept_held_and_estimated | engine |
+| 4, 6 | crates/engine/src/jobs/tests.rs::a_current_job_with_a_failed_model_is_not_complete | unit |
+| 7 | crates/engine/src/forecast/noaa/tests.rs::a_damaged_catalogue_fetches_nothing | engine |
+| 7 | crates/ingest/fuzz/fuzz_targets/noaa_s111.rs | fuzz |
+| 8 | crates/cli/tests/jobs.rs::a_current_job_is_added_and_listed | cli |
+| 3, 8 | crates/cli/tests/forecast.rs::currents_where_no_model_is_are_refused | cli |
 
 ## Out of scope
 
 - NOAA's water level files: only a sample is published.
-- Puget Sound and other waters with no NOAA S-111 tiles of their own.
+- A model of Puget Sound and other inland waters: NOAA publishes no S-111 one, and the West Coast
+  ocean model has only a few coarse points there (#1235).
 - Deleting old runs: #1061.
 - Fetching when a new run is published: #1203.
 - The irregular-grid files: #1142.

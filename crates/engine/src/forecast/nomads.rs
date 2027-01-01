@@ -10,7 +10,7 @@ use engine_api::{
 use ingest::grib::{self, Quantity};
 
 use super::line::{Line, pause};
-use super::{Forecasts, dwd, ecmwf, hrrr, meteofrance};
+use super::{Forecasts, dwd, ecmwf, hrrr, meteofrance, noaa};
 use crate::download;
 
 #[cfg(test)]
@@ -27,6 +27,10 @@ pub(super) struct Source {
     pub meteofrance: String,
     /// The address of DWD's open data, without a slash at the end.
     pub dwd: String,
+    /// The address of NOAA's bucket of S-111 files, without a slash at the end.
+    pub currents: String,
+    /// The models whose currents are asked for.
+    pub current_models: &'static [noaa::Model],
     pub https_only: bool,
     /// Between one request and the next.
     pub pause: Duration,
@@ -41,6 +45,8 @@ impl Default for Source {
             ecmwf: "https://storage.googleapis.com/ecmwf-open-data".to_owned(),
             meteofrance: "https://meteofrance-pnt.s3.rbx.io.cloud.ovh.net".to_owned(),
             dwd: "https://opendata.dwd.de".to_owned(),
+            currents: "https://noaa-s111-pds.s3.amazonaws.com".to_owned(),
+            current_models: noaa::MODELS,
             https_only: true,
             pause: Duration::from_secs(1),
             now: crate::inputs::computer_clock,
@@ -139,15 +145,8 @@ fn check(request: &Download) -> Result<(), ForecastError> {
         hours,
         step,
     } = *request;
-    let latitude = |degrees: f64| (-90.0..=90.0).contains(&degrees);
-    let longitude = |degrees: f64| (-180.0..=180.0).contains(&degrees);
-    let no_width = (area.east - area.west).rem_euclid(360.0) <= 0.0 && area.east <= area.west;
-    let why = if !(latitude(area.south) && latitude(area.north) && area.south < area.north) {
-        "the south of the area is not below its north, both from -90 to 90"
-    } else if !(longitude(area.west) && longitude(area.east)) {
-        "the west and the east of the area are from -180 to 180"
-    } else if no_width {
-        "the area has no width"
+    let why = if let Some(why) = area_problem(area) {
+        why
     } else if !(wind || waves) {
         "neither wind nor waves are asked for"
     } else if !wind && !has_waves(model) {
@@ -166,12 +165,28 @@ fn check(request: &Download) -> Result<(), ForecastError> {
     Err(ForecastError::BadRequest(why.to_owned()))
 }
 
+/// Why an area is not one.
+pub(super) fn area_problem(area: Area) -> Option<&'static str> {
+    let latitude = |degrees: f64| (-90.0..=90.0).contains(&degrees);
+    let longitude = |degrees: f64| (-180.0..=180.0).contains(&degrees);
+    let no_width = (area.east - area.west).rem_euclid(360.0) <= 0.0 && area.east <= area.west;
+    if !(latitude(area.south) && latitude(area.north) && area.south < area.north) {
+        Some("the south of the area is not below its north, both from -90 to 90")
+    } else if !(longitude(area.west) && longitude(area.east)) {
+        Some("the west and the east of the area are from -180 to 180")
+    } else if no_width {
+        Some("the area has no width")
+    } else {
+        None
+    }
+}
+
 fn has_waves(model: ForecastModel) -> bool {
     matches!(model, ForecastModel::Gfs | ForecastModel::Ifs)
 }
 
 /// Whether an area has a part in common with a model's.
-fn reaches(area: Area, model: Area) -> bool {
+pub(super) fn reaches(area: Area, model: Area) -> bool {
     let mut width = (area.east - area.west).rem_euclid(360.0);
     if width <= 0.0 && area.east > area.west {
         width = 360.0;
