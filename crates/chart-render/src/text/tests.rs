@@ -1,4 +1,4 @@
-//! SPEC-0283, criterion 8: text is drawn from the committed font alone.
+//! SPEC-0289, criterion 8: text is drawn from the committed font alone.
 
 #[test]
 fn the_only_font_is_the_committed_one() {

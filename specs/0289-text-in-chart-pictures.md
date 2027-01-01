@@ -1,4 +1,4 @@
-# SPEC-0283: Text in chart pictures
+# SPEC-0289: Text in chart pictures
 
 - **Charter job:** Plan, Navigate
 - **Owner:** product owner
