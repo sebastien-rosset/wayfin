@@ -131,6 +131,15 @@ pub enum PictureShape {
         /// Red, green and blue.
         colour: [u8; 3],
     },
+    /// Shapes repeated at places, inside rings only (SPEC-0284).
+    Pattern {
+        /// Where it is drawn: inside an odd number of these.
+        rings: Vec<Vec<(f64, f64)>>,
+        /// One repeat, about its place; no text or pattern among them.
+        tile: Vec<PictureShape>,
+        /// Where the repeats are.
+        places: Vec<(f64, f64)>,
+    },
     /// A line of text, upright (SPEC-0283).
     Text {
         /// The place it is aligned to.

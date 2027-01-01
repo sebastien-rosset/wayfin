@@ -23,6 +23,7 @@ mod currents;
 mod edges;
 mod layers;
 mod line_styles;
+mod patterns;
 mod scale;
 mod sectors;
 mod several;

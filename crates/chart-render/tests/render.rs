@@ -309,3 +309,33 @@ fn no_number_of_a_text_panics() {
         let _ = pixels(vec![shape]);
     }
 }
+
+/// SPEC-0284, criterion 6.
+#[test]
+fn a_pattern_is_drawn_inside_its_rings_alone() {
+    let block = vec![(-4.0, -4.0), (4.0, -4.0), (4.0, 4.0), (-4.0, 4.0)];
+    let at = pixels(vec![
+        PictureShape::Pattern {
+            rings: vec![square(0.0, 0.0, 32.0)],
+            tile: vec![
+                fill(vec![block], BLACK, 1.0),
+                PictureShape::Stroke {
+                    segments: vec![[(-6.0, 6.0), (6.0, 6.0)]],
+                    width: 2.0,
+                    colour: RED,
+                },
+            ],
+            places: vec![(8.0, 8.0), (32.0, 8.0), (56.0, 56.0), (f64::NAN, 1.0)],
+        },
+        fill(vec![square(40.0, 0.0, 8.0)], RED, 1.0),
+    ]);
+    assert_eq!(at(8, 8), BLACK);
+    assert_eq!(at(8, 14), RED);
+    assert_eq!(at(16, 8), WHITE);
+    // The repeat on the edge is cut there, and the one outside is not drawn.
+    assert_eq!(at(30, 8), BLACK);
+    assert_eq!(at(34, 8), WHITE);
+    assert_eq!(at(34, 14), WHITE);
+    assert_eq!(at(56, 56), WHITE);
+    assert_eq!(at(44, 4), RED);
+}
