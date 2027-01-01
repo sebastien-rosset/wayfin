@@ -2520,6 +2520,7 @@ dependencies = [
  "chart-render",
  "engine",
  "engine-api",
+ "fontique",
  "mapview",
  "slint",
 ]

@@ -24,6 +24,8 @@ delay on the devices listed above are still to be measured (#1252).
 
 - Desktop: the winit backend with the femtovg-wgpu renderer. Android: Slint's android-activity
   backend, which renders with Skia.
+- On Linux fontconfig is loaded when the program runs, through a feature of `fontique`, so that a
+  build needs no development packages of the system.
 - The app is used under Slint's royalty-free licence for desktop, mobile and web applications. It
   asks for attribution (#1253) and does not cover embedded systems.
 

@@ -17,3 +17,8 @@ engine-api.workspace = true
 engine.workspace = true
 mapview.workspace = true
 slint.workspace = true
+
+# Slint's fonts load fontconfig when the program runs, so that building needs none of the system's
+# development packages. Only the feature is wanted: keep the version the one that Slint uses.
+[target.'cfg(target_os = "linux")'.dependencies]
+fontique = { workspace = true, features = ["fontconfig-dlopen"] }
