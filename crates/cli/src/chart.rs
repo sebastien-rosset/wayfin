@@ -118,7 +118,7 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
             },
         ));
     }
-    say("NOT FOR NAVIGATION: no text or area patterns are drawn");
+    say("NOT FOR NAVIGATION: no area patterns are drawn");
     Ok(())
 }
 

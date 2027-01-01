@@ -60,6 +60,21 @@ impl Canvas {
         self.area(rings, colour, cover, true);
     }
 
+    /// Writes a text aligned to a place, when any of it can reach the picture.
+    pub(super) fn text(&mut self, shape: PictureShape) {
+        let PictureShape::Text { at, text, size, .. } = &shape else {
+            return;
+        };
+        // No character is wider than its font is high.
+        #[allow(clippy::cast_precision_loss)]
+        let reach = size * text.chars().count() as f64;
+        #[allow(clippy::cast_precision_loss)]
+        let near = |at: f64, side: usize| at >= -reach && at <= side as f64 + reach;
+        if near(at.0, self.width) && near(at.1, self.height) {
+            self.shapes.push(shape);
+        }
+    }
+
     /// Strokes a line `width` pixels wide with round ends; with `dash`, the length of a dash
     /// and of the dash with its gap, in pixels.
     pub(super) fn stroke(

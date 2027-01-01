@@ -9,7 +9,7 @@ use super::arrows::Currents;
 use super::canvas::{At, Canvas};
 use super::catalogue::{Catalogue, read_text};
 use super::host::Portrayed;
-use super::instructions::{self, Draw, LineStyle, Place, Symbol};
+use super::instructions::{self, Draw, Label, LineStyle, Place, Symbol};
 use super::linestyles::{self, Style};
 use super::placement::{self, Anchor};
 use super::symbols::{self, Part};
@@ -18,7 +18,9 @@ use super::{Colours, Sheet};
 use crate::model::{Class, Group, Value};
 use crate::pieces::{EdgeRef, Point, Shape, Topology};
 use crate::query::Stored;
-use engine_api::{Area, ChartPicture, ChartPictureError, MAX_PICTURE_PIXELS, MIN_PICTURE_PIXELS};
+use engine_api::{
+    Area, ChartPicture, ChartPictureError, MAX_PICTURE_PIXELS, MIN_PICTURE_PIXELS, PictureShape,
+};
 
 /// Metres in a degree of longitude at the equator.
 const METRES_A_DEGREE: f64 = 111_319.49;
@@ -368,6 +370,53 @@ fn stamp(
     drawn
 }
 
+/// Writes a text wherever the feature has a place for it. Says whether it has one.
+fn write(
+    picture: &mut Canvas,
+    frame: &Frame,
+    feature: &Stored<'_>,
+    label: &Label,
+    colour: [u8; 3],
+) -> bool {
+    let places: Vec<At> = match &label.ray {
+        Some(ray) => (feature.pieces.iter())
+            .filter_map(|piece| match piece.shape {
+                Shape::Point(at) => ray.line(frame, at).pop(),
+                _ => None,
+            })
+            .collect(),
+        None => {
+            let middle = Symbol {
+                name: String::new(),
+                at: label.at,
+                offset: (0.0, 0.0),
+                rotation: 0.0,
+                along: false,
+                scale: 1.0,
+                place: 0.5,
+            };
+            let anchors = anchors(frame, feature, &middle);
+            anchors.into_iter().map(|anchor| anchor.at).collect()
+        }
+    };
+    let (right, up) = label.offset;
+    for &(x, y) in &places {
+        picture.text(PictureShape::Text {
+            at: (
+                x + right * PIXELS_A_MILLIMETRE,
+                y - up * PIXELS_A_MILLIMETRE,
+            ),
+            text: label.text.clone(),
+            // A point is 1/72 of an inch.
+            size: label.size * 96.0 / 72.0,
+            colour,
+            across: label.across,
+            down: label.down,
+        });
+    }
+    !places.is_empty()
+}
+
 /// Draws the parts of a symbol at an anchor.
 pub(super) fn paint(
     picture: &mut Canvas,
@@ -436,7 +485,7 @@ fn draw_one(
             }
         }
         // Drawn by `stamp` and `styled`, which need the files of the catalogue.
-        Draw::Symbol(..) | Draw::Styled(..) => return false,
+        Draw::Symbol(..) | Draw::Styled(..) | Draw::Text(..) => return false,
         Draw::Augmented(_, style, figure) => {
             let mut drawn = false;
             for piece in feature.pieces {
@@ -476,7 +525,8 @@ fn place(draw: &Draw) -> Place {
         | Draw::Edges(place, ..)
         | Draw::Symbol(place, _)
         | Draw::Styled(place, ..)
-        | Draw::Augmented(place, ..) => *place,
+        | Draw::Augmented(place, ..)
+        | Draw::Text(place, _) => *place,
     }
 }
 
@@ -597,6 +647,7 @@ fn draw_sheet(
             Draw::Fill(..) => 0,
             Draw::Line(..) | Draw::Edges(..) | Draw::Styled(..) | Draw::Augmented(..) => 1,
             Draw::Symbol(..) => 2,
+            Draw::Text(..) => 3,
         };
         (place.plane, place.priority, kind)
     });
@@ -612,6 +663,13 @@ fn draw_sheet(
                     continue;
                 };
                 stamp(picture, frame, feature, symbol, parts, colours)
+            }
+            Draw::Text(_, label) => {
+                let Some(&colour) = colours.0.get(&label.colour) else {
+                    *left_out.entry("TextInstruction".to_owned()).or_default() += 1;
+                    continue;
+                };
+                write(picture, frame, feature, label, colour)
             }
             Draw::Styled(_, name, named) => {
                 let along = lines(feature, topology, named);

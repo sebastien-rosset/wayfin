@@ -6,5 +6,6 @@
 mod gpu;
 mod mesh;
 mod png;
+mod text;
 
 pub use gpu::{RenderError, Renderer};

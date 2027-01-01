@@ -27,6 +27,8 @@ pub(crate) enum Step {
     Cover,
     /// Colour.
     Paint,
+    /// Write the texts of a run.
+    Text(u32),
 }
 
 pub(crate) struct Mesh {
@@ -35,6 +37,8 @@ pub(crate) struct Mesh {
     pub(crate) vertices: Vec<Vertex>,
     /// Each step and the corner after its last.
     pub(crate) steps: Vec<(Step, u32)>,
+    /// The runs of texts that follow one another, each as places in the shapes of the picture.
+    pub(crate) texts: Vec<Vec<usize>>,
 }
 
 impl Mesh {
@@ -44,8 +48,9 @@ impl Mesh {
             height: f64::from(picture.height),
             vertices: Vec::new(),
             steps: Vec::new(),
+            texts: Vec::new(),
         };
-        for shape in &picture.shapes {
+        for (at, shape) in picture.shapes.iter().enumerate() {
             match shape {
                 PictureShape::Fill {
                     rings,
@@ -58,7 +63,7 @@ impl Mesh {
                     width,
                     colour,
                 } => mesh.stroke(segments, *width, *colour),
-                PictureShape::Text { .. } => {}
+                PictureShape::Text { .. } => mesh.text(at),
             }
         }
         mesh
@@ -82,6 +87,18 @@ impl Mesh {
         match self.steps.last_mut() {
             Some((last, to)) if *last == step && step == Step::Paint => *to = end,
             _ => self.steps.push((step, end)),
+        }
+    }
+
+    /// Adds the text at a place of the shapes to the run that it follows, or to a new one.
+    fn text(&mut self, at: usize) {
+        match (self.steps.last(), self.texts.last_mut()) {
+            (Some((Step::Text(_), _)), Some(run)) => run.push(at),
+            _ => {
+                let run = u32::try_from(self.texts.len()).unwrap_or(u32::MAX);
+                self.texts.push(vec![at]);
+                self.end(Step::Text(run));
+            }
         }
     }
 

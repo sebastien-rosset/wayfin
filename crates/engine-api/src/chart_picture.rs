@@ -172,8 +172,8 @@ pub enum TextDown {
     Bottom,
 }
 
-/// A picture as what is to be drawn, and what it leaves out. It is not for navigation: text and
-/// area patterns are not drawn.
+/// A picture as what is to be drawn, and what it leaves out. It is not for navigation: area
+/// patterns are not drawn.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ChartPicture {
     /// The colour where nothing is drawn.

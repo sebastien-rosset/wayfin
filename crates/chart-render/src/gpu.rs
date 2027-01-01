@@ -7,6 +7,7 @@ use std::task::{Context, Poll, Waker};
 use engine_api::{ChartPicture, MAX_PICTURE_PIXELS};
 
 use crate::mesh::{Mesh, Step, Vertex};
+use crate::text::{Gpu, Writer};
 
 /// The samples of each pixel, for softened edges.
 const SAMPLES: u32 = 4;
@@ -69,6 +70,7 @@ pub struct Renderer {
     stencil: wgpu::RenderPipeline,
     cover: wgpu::RenderPipeline,
     paint: wgpu::RenderPipeline,
+    glyphs: glyphon::Cache,
 }
 
 fn pipeline(
@@ -87,7 +89,7 @@ fn pipeline(
             wgpu::StencilOperation::Zero,
             wgpu::ColorWrites::ALL,
         ),
-        Step::Paint => (
+        Step::Paint | Step::Text(_) => (
             wgpu::CompareFunction::Always,
             wgpu::StencilOperation::Keep,
             wgpu::ColorWrites::ALL,
@@ -171,7 +173,9 @@ impl Renderer {
         let stencil = pipeline(&device, &shader, Step::Stencil);
         let cover = pipeline(&device, &shader, Step::Cover);
         let paint = pipeline(&device, &shader, Step::Paint);
+        let glyphs = glyphon::Cache::new(&device);
         Ok(Self {
+            glyphs,
             device,
             queue,
             stencil,
@@ -227,6 +231,30 @@ impl Renderer {
         let (samples, stencil, target) = (view(&samples), view(&stencil), view(&resolved));
 
         let mesh = Mesh::of(picture);
+        let multisample = wgpu::MultisampleState {
+            count: SAMPLES,
+            ..wgpu::MultisampleState::default()
+        };
+        // A text takes no part in the stencil.
+        let ignored = wgpu::DepthStencilState {
+            format: STENCIL,
+            depth_write_enabled: None,
+            depth_compare: None,
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState::default(),
+        };
+        let writer = Writer::prepare(
+            &Gpu {
+                device: &self.device,
+                queue: &self.queue,
+                cache: &self.glyphs,
+                format: FORMAT,
+                multisample,
+                depth_stencil: ignored,
+            },
+            picture,
+            &mesh.texts,
+        )?;
         let buffers: Vec<wgpu::Buffer> = mesh
             .vertices
             .chunks(CORNERS)
@@ -272,6 +300,10 @@ impl Renderer {
                     Step::Stencil => &self.stencil,
                     Step::Cover => &self.cover,
                     Step::Paint => &self.paint,
+                    Step::Text(run) => {
+                        writer.draw(run, &mut pass)?;
+                        continue;
+                    }
                 });
                 // A run may go on from one buffer into the next.
                 let (mut from_here, to) = (from as usize, to as usize);

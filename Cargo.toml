@@ -69,6 +69,7 @@ x509-cert = { version = "0.3", default-features = false }
 blowfish = "0.10"
 dsa = { version = "0.7", default-features = false, features = ["hazmat"] }
 # ADR-0053: drawing chart pictures and screens (chart-render). The version glyphon builds on.
+glyphon = "0.12"
 wgpu = { version = "30", default-features = false, features = ["std", "wgsl", "vulkan", "gles", "metal", "dx12"] }
 # ADR-0032: the SQLite stores (database crate). The bundled SQLite, the same on every platform.
 rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }

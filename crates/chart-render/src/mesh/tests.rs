@@ -140,3 +140,28 @@ fn a_segment_with_an_end_far_away_is_not_drawn() {
         assert!(corners(stroke(from, to, 2.0)).is_empty());
     }
 }
+
+/// SPEC-0283, criterion 7: texts that follow one another are written together, in their turn.
+#[test]
+fn texts_are_written_in_runs_between_the_shapes() {
+    let text = PictureShape::Text {
+        at: (1.0, 1.0),
+        text: "a".to_owned(),
+        size: 10.0,
+        colour: [0; 3],
+        across: engine_api::TextAcross::Start,
+        down: engine_api::TextDown::Top,
+    };
+    let line = stroke((1.0, 1.0), (9.0, 1.0), 2.0);
+    let mesh = Mesh::of(&ChartPicture {
+        width: 100,
+        height: 100,
+        shapes: vec![text.clone(), text.clone(), line, text],
+        ..ChartPicture::default()
+    });
+    assert_eq!(mesh.texts, [vec![0, 1], vec![3]]);
+    assert_eq!(
+        mesh.steps,
+        [(Step::Text(0), 0), (Step::Paint, 78), (Step::Text(1), 78)]
+    );
+}
