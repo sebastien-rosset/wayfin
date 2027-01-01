@@ -1,7 +1,8 @@
 //! The world map as drawing data.
 
 use engine_api::{
-    ChartPicture, Palette, PictureShape, PlaceName, Position, TextAcross, TextDown, WorldMap,
+    ChartPicture, Palette, PictureShape, PlaceName, Position, TextAcross, TextDown, TextFace,
+    WorldMap,
 };
 
 use crate::Camera;
@@ -98,6 +99,7 @@ fn names(places: &[PlaceName], camera: &Camera, colour: [u8; 3], scale: f64) -> 
                 colour,
                 across: TextAcross::Centre,
                 down: TextDown::Centre,
+                face: TextFace::Regular,
             });
         }
     }
