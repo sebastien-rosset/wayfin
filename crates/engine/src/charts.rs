@@ -230,7 +230,8 @@ impl ChartPictures for Charts {
         let other_day = other_day(clock(at), until.map(clock), clock(now));
         // The portrayal has no zone rules: it is given the instants.
         let mut request = request.clone();
-        request.at = request.at.is_some().then_some(When::Utc(at));
+        // A range with no start of its own starts now.
+        request.at = Some(When::Utc(at));
         request.until = until.map(When::Utc);
         let request = &request;
         let Some(time) = currents_at else {

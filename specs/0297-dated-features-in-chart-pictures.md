@@ -30,7 +30,8 @@ for a picture now says when it is of; `engine-api` takes the current time when i
 6. **Given** a time, **then** the day that dates are judged by is the local one in the middle of
    the picture, by the time zone file, and not the day in UTC.
 7. **Given** a range of days, **then** a feature there on any of them is drawn; an end before the
-   start asks for the one day. `chart draw --until` names the end.
+   start asks for the one day, and a range with no start begins now. `chart draw --until` names the
+   end.
 8. **Given** a picture of another day than today, or of more than one, **then** it says that it is
    not of now (S-98 C-15.6).
 
