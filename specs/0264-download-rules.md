@@ -68,7 +68,7 @@ The policy is one row, read before a job starts and between its requests.
 
 ## Out of scope
 
-- A size budget for a metered connection: #1163.
+- A size budget for a metered connection: SPEC-0280.
 - Telling networks apart, and a platform's hint of a metered one: #1164. Until then the class stays
   as set when the boat changes network.
 - Other kinds of job: #1153, #1154, #1155.

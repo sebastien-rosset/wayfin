@@ -44,8 +44,8 @@ The requests of one forecast download a run.
 
 ## Out of scope
 
-- A size budget (#1163), sources with a limited area, splitting a request, following the active route
-  as the destination, Saildocs: #1064 stays open for them.
+- A size budget and following the active course: SPEC-0280.
+- Sources with a limited area and splitting a request: #1203. Saildocs: #1154.
 
 ## Tests
 

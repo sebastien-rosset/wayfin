@@ -1,7 +1,9 @@
 //! What a passage job downloads (SPEC-0267).
 
-use engine_api::{Angle, Area, Distance, Download, ForecastModel, Passage, Position};
-use geodesy::geodesic;
+use engine_api::{Area, Distance, Download, ForecastModel, LegMethod, Passage, Position};
+use geodesy::{geodesic, rhumb_line};
+
+use super::size;
 
 /// Nearer than this the boat is there.
 const ARRIVED: f64 = 1_852.0;
@@ -9,20 +11,34 @@ const ARRIVED: f64 = 1_852.0;
 const MARGIN: (f64, f64, f64) = (0.15, 2.0, 10.0);
 /// The time to run is taken this much longer: a boat is slower more often than faster.
 const SLACK: f64 = 1.25;
-/// The points of the great circle that are looked at.
+/// The points of each leg that are looked at.
 const POINTS: u32 = 64;
+/// The longer steps a budget may bring a forecast to.
+const LONGER: [u32; 2] = [6, 12];
+/// A forecast is not made shorter than this many steps, which is four forecast times.
+const FEWEST: u32 = 3;
 
-/// The download for the way from `from`; `None` once the boat is there.
-pub(super) fn plan(from: Position, passage: &Passage) -> Option<Download> {
-    let way = geodesic::inverse(from, passage.destination);
-    let distance = way.distance.metres();
+/// The download for the way from `from` through each point of `way`, along the leg that ends
+/// there; `None` once nothing is ahead.
+pub(super) fn plan(
+    from: Position,
+    way: &[(Position, LegMethod)],
+    passage: &Passage,
+) -> Option<Download> {
+    let mut start = from;
+    let mut distance = 0.0;
+    let mut held = Reach::new_at(from);
+    for &(end, method) in way {
+        distance += held.leg(start, end, method);
+        start = end;
+    }
     if distance < ARRIVED {
         return None;
     }
     let (hours, step) = span(distance / passage.speed / 3_600.0 * SLACK, passage.model);
     Some(Download {
         model: passage.model,
-        area: area(from, way.initial_azimuth, distance),
+        area: held.area(distance),
         wind: passage.wind,
         waves: passage.waves,
         hours,
@@ -30,38 +46,102 @@ pub(super) fn plan(from: Position, passage: &Passage) -> Option<Download> {
     })
 }
 
-fn area(from: Position, azimuth: Angle, distance: f64) -> Area {
-    let mut latitude = (from.latitude_degrees(), from.latitude_degrees());
-    // Longitudes go on past 180, so that the least and the most are of the way taken.
-    let mut last = from.longitude_degrees();
-    let mut longitude = (last, last);
-    for point in 1..=POINTS {
-        let along = Distance::from_metres(distance * f64::from(point) / f64::from(POINTS));
-        let Ok(there) = geodesic::direct(from, azimuth, along) else {
-            continue;
-        };
-        let turn = (there.end.longitude_degrees() - last + 180.0).rem_euclid(360.0) - 180.0;
-        last += turn;
-        longitude = (longitude.0.min(last), longitude.1.max(last));
-        let north = there.end.latitude_degrees();
-        latitude = (latitude.0.min(north), latitude.1.max(north));
+/// `wanted` made small enough for `budget` bytes: first a longer step, then less far ahead; `None`
+/// when it cannot be.
+pub(super) fn fit(mut wanted: Download, budget: u64) -> Option<Download> {
+    let over = |wanted: &Download| size::forecast(wanted) > budget;
+    for step in LONGER {
+        let hours = wanted.hours.next_multiple_of(step);
+        if over(&wanted) && step > wanted.step && hours >= FEWEST * step {
+            (wanted.hours, wanted.step) = (hours, step);
+        }
     }
-    // A degree of latitude is 60 nautical miles.
-    let margin = (distance / 1_852.0 / 60.0 * MARGIN.0).clamp(MARGIN.1, MARGIN.2);
-    let (west, east) = (
-        (longitude.0 - margin).floor(),
-        (longitude.1 + margin).ceil(),
-    );
-    // The shorter way spans half the world in longitude at most, so the ends never meet.
-    let (west, east) = (
-        (west + 180.0).rem_euclid(360.0) - 180.0,
-        180.0 - (180.0 - east).rem_euclid(360.0),
-    );
-    Area {
-        south: (latitude.0 - margin).floor().max(-90.0),
-        north: (latitude.1 + margin).ceil().min(90.0),
-        west,
-        east,
+    while over(&wanted) && wanted.hours > FEWEST * wanted.step {
+        wanted.hours -= wanted.step;
+    }
+    (!over(&wanted)).then_some(wanted)
+}
+
+/// The least and most latitude and longitude of the points looked at.
+struct Reach {
+    latitude: (f64, f64),
+    /// Longitudes go on past 180, so that the least and the most are of the way taken.
+    longitude: (f64, f64),
+    last: f64,
+}
+
+impl Reach {
+    fn new_at(from: Position) -> Self {
+        let (latitude, longitude) = (from.latitude_degrees(), from.longitude_degrees());
+        Self {
+            latitude: (latitude, latitude),
+            longitude: (longitude, longitude),
+            last: longitude,
+        }
+    }
+
+    /// Takes in a leg, and says how long it is in metres.
+    fn leg(&mut self, from: Position, to: Position, method: LegMethod) -> f64 {
+        let (distance, course) = match method {
+            LegMethod::GreatCircle => {
+                let way = geodesic::inverse(from, to);
+                (way.distance.metres(), way.initial_azimuth)
+            }
+            LegMethod::Rhumb => {
+                let way = rhumb_line::inverse(from, to);
+                (way.distance.metres(), way.course)
+            }
+        };
+        for point in 1..=POINTS {
+            let along = Distance::from_metres(distance * f64::from(point) / f64::from(POINTS));
+            let there = match method {
+                LegMethod::GreatCircle => geodesic::direct(from, course, along)
+                    .ok()
+                    .map(|there| there.end),
+                LegMethod::Rhumb => rhumb_line::direct(from, course, along).ok(),
+            };
+            if let Some(there) = there {
+                self.take(there);
+            }
+        }
+        // The end itself, whatever the arithmetic of the way to it made of it.
+        self.take(to);
+        distance
+    }
+
+    fn take(&mut self, there: Position) {
+        let turn = (there.longitude_degrees() - self.last + 180.0).rem_euclid(360.0) - 180.0;
+        self.last += turn;
+        self.longitude = (
+            self.longitude.0.min(self.last),
+            self.longitude.1.max(self.last),
+        );
+        let north = there.latitude_degrees();
+        self.latitude = (self.latitude.0.min(north), self.latitude.1.max(north));
+    }
+
+    /// The area in whole degrees, with the margin of a way of `distance` metres.
+    fn area(&self, distance: f64) -> Area {
+        // A degree of latitude is 60 nautical miles.
+        let margin = (distance / 1_852.0 / 60.0 * MARGIN.0).clamp(MARGIN.1, MARGIN.2);
+        let (west, east) = (
+            (self.longitude.0 - margin).floor(),
+            (self.longitude.1 + margin).ceil(),
+        );
+        let (west, east) = if east - west >= 360.0 {
+            (-180.0, 180.0)
+        } else {
+            (
+                (west + 180.0).rem_euclid(360.0) - 180.0,
+                180.0 - (180.0 - east).rem_euclid(360.0),
+            )
+        };
+        Area {
+            south: (self.latitude.0 - margin).floor().max(-90.0),
+            north: (self.latitude.1 + margin).ceil().min(90.0),
+            west,
+            east,
+        }
     }
 }
 
@@ -85,11 +165,19 @@ fn span(hours: f64, model: ForecastModel) -> (u32, u32) {
 
 #[cfg(test)]
 mod tests {
-    use engine_api::ForecastModel;
+    use engine_api::{ForecastModel, PassageEnd};
 
     use super::*;
 
     const KNOT: f64 = 1852.0 / 3600.0;
+
+    /// The plan for a passage to a position.
+    fn plan(from: Position, passage: &Passage) -> Option<Download> {
+        let PassageEnd::Point(to) = passage.destination else {
+            panic!("a position")
+        };
+        super::plan(from, &[(to, LegMethod::GreatCircle)], passage)
+    }
 
     fn at(latitude: f64, longitude: f64) -> Position {
         Position::from_degrees(latitude, longitude).expect("a position")
@@ -98,7 +186,7 @@ mod tests {
     fn passage(model: ForecastModel, destination: Position, knots: f64) -> Passage {
         Passage {
             model,
-            destination,
+            destination: PassageEnd::Point(destination),
             speed: knots * KNOT,
             wind: true,
             waves: false,
@@ -167,7 +255,7 @@ mod tests {
 
 #[cfg(test)]
 mod edges {
-    use engine_api::ForecastModel;
+    use engine_api::{ForecastModel, PassageEnd};
 
     use super::*;
 
@@ -175,10 +263,18 @@ mod edges {
         Position::from_degrees(latitude, longitude).expect("a position")
     }
 
+    /// The plan for a passage to a position.
+    fn plan(from: Position, passage: &Passage) -> Option<Download> {
+        let PassageEnd::Point(to) = passage.destination else {
+            panic!("a position")
+        };
+        super::plan(from, &[(to, LegMethod::GreatCircle)], passage)
+    }
+
     fn to(destination: Position) -> Passage {
         Passage {
             model: ForecastModel::Gfs,
-            destination,
+            destination: PassageEnd::Point(destination),
             speed: 3.0,
             wind: true,
             waves: false,
@@ -205,5 +301,111 @@ mod edges {
             .area;
         assert_eq!((got.south, got.north), (-42.0, -28.0));
         assert_eq!((got.west, got.east), (8.0, 12.0));
+    }
+}
+
+#[cfg(test)]
+mod course {
+    use engine_api::{ForecastModel, PassageEnd};
+
+    use super::*;
+
+    fn at(latitude: f64, longitude: f64) -> Position {
+        Position::from_degrees(latitude, longitude).expect("a position")
+    }
+
+    const PASSAGE: Passage = Passage {
+        model: ForecastModel::Gfs,
+        destination: PassageEnd::ActiveCourse,
+        speed: 6.0 * 1852.0 / 3600.0,
+        wind: true,
+        waves: true,
+    };
+
+    fn rhumb(positions: &[(f64, f64)]) -> Vec<(Position, LegMethod)> {
+        positions
+            .iter()
+            .map(|&(latitude, longitude)| (at(latitude, longitude), LegMethod::Rhumb))
+            .collect()
+    }
+
+    // SPEC-0280, criterion 1
+    #[test]
+    fn the_area_holds_every_leg_still_ahead() {
+        // East along the equator, then north: 1200 nautical miles, so a margin of just under 3
+        // degrees, which the direct line to the last point would not reach.
+        let got =
+            plan(at(0.0, 0.0), &rhumb(&[(0.0, 10.0), (10.0, 10.0)]), &PASSAGE).expect("a download");
+        let area = got.area;
+        assert_eq!(
+            (area.south, area.north, area.west, area.east),
+            (-3.0, 13.0, -3.0, 13.0)
+        );
+        // 200 hours and a quarter.
+        assert_eq!((got.hours, got.step), (252, 6));
+    }
+
+    // SPEC-0280, criterion 1
+    #[test]
+    fn a_leg_is_followed_along_its_path() {
+        let north = |method| {
+            plan(at(50.0, -60.0), &[(at(50.0, -10.0), method)], &PASSAGE)
+                .expect("a download")
+                .area
+                .north
+        };
+        assert!(north(LegMethod::GreatCircle) >= north(LegMethod::Rhumb) + 2.0);
+    }
+
+    // SPEC-0280, criterion 1
+    #[test]
+    fn legs_across_180_are_one_area() {
+        let got = plan(
+            at(0.0, 176.0),
+            &rhumb(&[(0.0, 179.0), (0.0, -176.0)]),
+            &PASSAGE,
+        )
+        .expect("a download")
+        .area;
+        assert_eq!((got.west, got.east), (174.0, -174.0));
+    }
+
+    // SPEC-0280, criterion 2
+    #[test]
+    fn with_nothing_ahead_there_is_nothing_to_get() {
+        assert_eq!(plan(at(0.0, 0.0), &[], &PASSAGE), None);
+    }
+
+    fn wanted(hours: u32) -> Download {
+        Download {
+            model: ForecastModel::Gfs,
+            area: Area {
+                south: 0.0,
+                north: 10.0,
+                west: 0.0,
+                east: 10.0,
+            },
+            wind: true,
+            waves: true,
+            hours,
+            step: 3,
+        }
+    }
+
+    // SPEC-0280, criterion 5
+    #[test]
+    fn a_passage_over_the_budget_takes_longer_steps_then_reaches_less_far() {
+        // About 636 kB as asked, 326 kB every 6 hours and 171 kB every 12.
+        let got = |budget| fit(wanted(120), budget).map(|got| (got.hours, got.step));
+        assert_eq!(got(700_000), Some((120, 3)));
+        assert_eq!(got(400_000), Some((120, 6)));
+        assert_eq!(got(200_000), Some((120, 12)));
+        assert_eq!(got(100_000), Some((60, 12)));
+        assert_eq!(got(63_000), Some((36, 12)));
+        // Four forecast times are the fewest.
+        assert_eq!(got(60_000), None);
+        // A short passage keeps its step rather than end with fewer times.
+        let short = fit(wanted(12), 60_000).map(|got| (got.hours, got.step));
+        assert_eq!(short, None);
     }
 }

@@ -890,3 +890,44 @@ fn a_silence_lasts_as_long_as_the_settings_say() {
     let silence = view.alerts()[0].silence.as_ref().expect("a silence");
     assert_eq!(silence.until.since(silence.at), Duration::from_secs(90));
 }
+
+// SPEC-0280, criterion 8: a client of a running engine reads what a passage would ask from here.
+#[test]
+fn a_running_engine_says_what_a_passage_would_ask() {
+    use engine_api::{JobChange, JobRead, JobRequest, NewJob, Passage, PassageEnd};
+
+    let (engine, mut receivers) = Receivers::start("passage-plan");
+    // On an unmarked connection it is held, so nothing is asked of any server.
+    let passage = Passage {
+        model: engine_api::ForecastModel::Gfs,
+        destination: PassageEnd::Point(
+            engine_api::Position::from_degrees(48.0, -5.0).expect("a position"),
+        ),
+        speed: 3.0,
+        wind: true,
+        waves: true,
+    };
+    engine
+        .jobs()
+        .expect("jobs")
+        .add(&NewJob {
+            request: JobRequest::Passage(passage),
+            priority: 0,
+            not_before: None,
+            every: None,
+            regardless: false,
+        })
+        .expect("added");
+    let (plan, size) = receivers.until("a plan", "a", || {
+        let job = engine
+            .jobs()
+            .expect("jobs")
+            .jobs()
+            .expect("listed")
+            .remove(0);
+        job.plan.zip(job.size)
+    });
+    // From 11.5 east to 5 west.
+    assert!(plan.area.west < -5.0 && plan.area.east > 11.5, "{plan:?}");
+    assert!(size > 0);
+}

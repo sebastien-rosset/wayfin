@@ -7,7 +7,7 @@ use std::path::Path;
 
 use engine_api::{
     Category, ConnectionClass, DownloadPolicy, Held, Job, JobChange, JobError, JobId, JobRead,
-    JobRequest, JobState, ModelKind, NewJob, Passage, Position, Situation, TideSource,
+    JobRequest, JobState, ModelKind, NewJob, Passage, PassageEnd, Position, Situation, TideSource,
 };
 
 const HOUR_MS: i64 = 60 * 60 * 1_000;
@@ -40,6 +40,8 @@ pub enum Change {
     Connection(ConnectionClass),
     /// The categories a class of connection allows.
     Allow(ConnectionClass, Vec<Category>),
+    /// The most a job may take on a metered or an expensive connection.
+    Budget(ConnectionClass, Option<u64>),
     /// Switch a situation on or off.
     Switch(String, bool),
     /// The categories a situation pauses; a new one is off.
@@ -116,7 +118,25 @@ fn listed(categories: &[Category]) -> String {
     }
 }
 
-/// `connection CLASS`, `allow CLASS CATEGORIES`, `situation NAME on|off` or
+/// A size in megabytes of a million bytes, or `none`.
+fn megabytes(word: &str) -> Option<Option<u64>> {
+    if word == "none" {
+        return Some(None);
+    }
+    let megabytes: f64 = word.parse().ok()?;
+    // Checked to be a size; the cast saturates.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    (megabytes >= 0.0 && megabytes.is_finite()).then(|| Some((megabytes * 1e6).round() as u64))
+}
+
+fn written_size(bytes: u64) -> String {
+    // A tenth of a megabyte is fine enough to read.
+    #[allow(clippy::cast_precision_loss)]
+    let megabytes = (bytes as f64 / 1e5).round() / 10.0;
+    format!("{megabytes} MB")
+}
+
+/// `connection CLASS`, `allow CLASS CATEGORIES`, `budget metered|expensive MEGABYTES|none`, `situation NAME on|off` or
 /// `situation NAME pause CATEGORIES`.
 pub fn change(command: &str, arguments: &[OsString]) -> Option<Request> {
     let words: Vec<_> = arguments
@@ -128,6 +148,12 @@ pub fn change(command: &str, arguments: &[OsString]) -> Option<Request> {
         ("allow", [word, what]) => {
             let class = class(word).filter(|class| *class != ConnectionClass::Unmarked)?;
             Change::Allow(class, categories(what)?)
+        }
+        ("budget", [word, size]) => {
+            let class = class(word).filter(|class| {
+                matches!(class, ConnectionClass::Metered | ConnectionClass::Expensive)
+            })?;
+            Change::Budget(class, megabytes(size)?)
         }
         ("situation", [name, "on"]) => Change::Switch((*name).to_owned(), true),
         ("situation", [name, "off"]) => Change::Switch((*name).to_owned(), false),
@@ -147,6 +173,13 @@ fn changed(mut policy: DownloadPolicy, change: &Change) -> Result<DownloadPolicy
             ConnectionClass::Metered => policy.metered.clone_from(what),
             ConnectionClass::Expensive => policy.expensive.clone_from(what),
             ConnectionClass::Unmarked => return Err("an unmarked connection allows nothing".into()),
+        },
+        Change::Budget(class, most) => match class {
+            ConnectionClass::Metered => policy.metered_budget = *most,
+            ConnectionClass::Expensive => policy.expensive_budget = *most,
+            ConnectionClass::Unmarked | ConnectionClass::Free => {
+                return Err("only a metered or expensive connection has a budget".into());
+            }
         },
         Change::Switch(name, active) => {
             policy
@@ -175,6 +208,13 @@ fn write_policy(out: &mut impl Write, policy: &DownloadPolicy) -> io::Result<()>
     writeln!(out, "free: {}", listed(&policy.free))?;
     writeln!(out, "metered: {}", listed(&policy.metered))?;
     writeln!(out, "expensive: {}", listed(&policy.expensive))?;
+    let most = |bytes: Option<u64>| bytes.map_or_else(|| "none".to_owned(), written_size);
+    writeln!(
+        out,
+        "budget: metered {}, expensive {}",
+        most(policy.metered_budget),
+        most(policy.expensive_budget)
+    )?;
     policy.situations.iter().try_for_each(|situation| {
         writeln!(
             out,
@@ -212,16 +252,18 @@ fn added(mut arguments: &[OsString]) -> Option<(NewJob, Option<JobId>)> {
         ("timezones", []) => JobRequest::TimeZones,
         ("magnetic", []) => JobRequest::MagneticModel(ModelKind::Standard),
         ("magnetic", [Some("--high")]) => JobRequest::MagneticModel(ModelKind::High),
-        (
-            "passage",
-            [
-                Some(model),
-                Some(latitude),
-                Some(longitude),
-                Some(knots),
-                flags @ ..,
-            ],
-        ) => {
+        ("passage", [Some(model), rest @ ..]) => {
+            let (destination, knots, flags) = match rest {
+                [Some("course"), Some(knots), flags @ ..] => {
+                    (PassageEnd::ActiveCourse, knots, flags)
+                }
+                [Some(latitude), Some(longitude), Some(knots), flags @ ..] => {
+                    let degrees = (latitude.parse().ok()?, longitude.parse().ok()?);
+                    let to = Position::from_degrees(degrees.0, degrees.1).ok()?;
+                    (PassageEnd::Point(to), knots, flags)
+                }
+                _ => return None,
+            };
             let (mut wind, mut waves) = (false, false);
             for flag in flags {
                 match (*flag)? {
@@ -233,10 +275,9 @@ fn added(mut arguments: &[OsString]) -> Option<(NewJob, Option<JobId>)> {
             if !(wind || waves) {
                 (wind, waves) = (true, true);
             }
-            let degrees = (latitude.parse().ok()?, longitude.parse().ok()?);
             JobRequest::Passage(Passage {
                 model: crate::forecast::model_named(model)?,
-                destination: Position::from_degrees(degrees.0, degrees.1).ok()?,
+                destination,
                 speed: knots.parse::<f64>().ok()? * METRES_A_SECOND_A_KNOT,
                 wind,
                 waves,
@@ -359,24 +400,36 @@ fn write_job(out: &mut impl Write, job: &Job) -> io::Result<()> {
             area.north,
             area.east
         )?,
-        JobRequest::Passage(of) => write!(
-            out,
-            ": {} passage to {} {} at {:.1} kn",
-            crate::forecast::model_word(of.model),
-            of.destination.latitude_degrees(),
-            of.destination.longitude_degrees(),
-            of.speed / METRES_A_SECOND_A_KNOT
-        )?,
+        JobRequest::Passage(of) => {
+            let model = crate::forecast::model_word(of.model);
+            write!(out, ": {model} passage ")?;
+            match of.destination {
+                PassageEnd::Point(to) => {
+                    write!(
+                        out,
+                        "to {} {}",
+                        to.latitude_degrees(),
+                        to.longitude_degrees()
+                    )?;
+                }
+                PassageEnd::ActiveCourse => write!(out, "along the course")?,
+            }
+            write!(out, " at {:.1} kn", of.speed / METRES_A_SECOND_A_KNOT)?;
+        }
         JobRequest::MagneticModel(ModelKind::Standard) => write!(out, ": magnetic model")?,
         JobRequest::MagneticModel(ModelKind::High) => {
             write!(out, ": high resolution magnetic model")?;
         }
+    }
+    if let (Some(Held::Budget(_)), Some(size)) = (&job.held, job.size) {
+        write!(out, ", about {}", written_size(size))?;
     }
     match &job.held {
         Some(Held::Connection(class)) => {
             write!(out, ", held by the {} connection", class_word(*class))?;
         }
         Some(Held::Situation(name)) => write!(out, ", held by the situation {name}")?,
+        Some(Held::Budget(_)) => write!(out, ", held by the budget")?,
         None => {}
     }
     if let Some(problem) = &job.problem {
