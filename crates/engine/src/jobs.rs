@@ -77,6 +77,11 @@ impl Queue {
         })
     }
 
+    /// As [`Queue::open`], with where the boat is.
+    pub(crate) fn open_at(data: &Path, here: Option<Position>) -> Result<Self, JobError> {
+        Self::open(data).map(|queue| Self { here, ..queue })
+    }
+
     /// The lock of the directory's one runner; `None` when another has it.
     fn alone(&self) -> Result<Option<File>, JobError> {
         let unusable = |error: std::io::Error| JobError::Failed(error.to_string());
@@ -204,11 +209,12 @@ fn run_one(
             .map_or(true, |policy| held(&policy, job).is_none())
     };
     let claimed = job.clone();
-    let budget = queue
-        .policy()
-        .ok()
-        .filter(|_| !job.regardless)
-        .and_then(|policy| policy::budget(&policy));
+    // What the budget is must be known before anything is asked.
+    let (budget, unknown) = match queue.policy() {
+        _ if job.regardless => (None, None),
+        Ok(policy) => (policy::budget(&policy), None),
+        Err(error) => (None, Some(error.to_string())),
+    };
     // What a passage asks for was chosen to fit: a smaller budget ends the run, and the next is
     // planned anew.
     let planned_to_fit = !claimed.regardless
@@ -220,6 +226,7 @@ fn run_one(
             })
     };
     let outcome = match read_request(&job.request) {
+        _ if unknown.is_some() => Outcome::Short(unknown.unwrap_or_default()),
         Some(request) => run(&request, budget, &mut |done, total| {
             let kept = queue.store.update(id, |job| {
                 if mine(job) {

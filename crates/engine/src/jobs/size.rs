@@ -21,16 +21,18 @@ pub(super) fn forecast(wanted: &Download) -> u64 {
         let width = area.east - area.west;
         let width = if width < 0.0 { width + 360.0 } else { width };
         // Both are within the globe, so the casts are exact.
+        // No wider than the globe, so that what is out of range is estimated too.
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let points = |span: f64| (span / degrees).round().max(0.0) as u64 + 1;
+        let points = |span: f64| (span.clamp(0.0, 360.0) / degrees).round() as u64 + 1;
         HEADER + points(area.north - area.south) * points(width) * tenths / 10
     };
+    let each = |field: u64| times.saturating_mul(fields).saturating_mul(field);
     match wanted.model {
-        Gfs => times * fields * cut(0.25, 12),
-        Hrrr => times * fields * cut(0.03, 18),
-        Ifs | Aifs => times * fields * ECMWF_FIELD,
-        Arome => times * fields * AROME_FIELD,
-        IconEu => ICON.0 + times * ICON.1,
+        Gfs => each(cut(0.25, 12)),
+        Hrrr => each(cut(0.03, 18)),
+        Ifs | Aifs => each(ECMWF_FIELD),
+        Arome => each(AROME_FIELD),
+        IconEu => times.saturating_mul(ICON.1).saturating_add(ICON.0),
     }
 }
 
@@ -47,46 +49,4 @@ pub(super) fn chart_set(set: ChartSet) -> u64 {
 }
 
 #[cfg(test)]
-mod tests {
-    use engine_api::{Area, ChartSet, Download, ForecastModel};
-
-    use super::*;
-
-    fn wanted(model: ForecastModel, waves: bool, hours: u32, step: u32) -> Download {
-        Download {
-            model,
-            area: Area {
-                south: 0.0,
-                north: 10.0,
-                west: 175.0,
-                east: -175.0,
-            },
-            wind: true,
-            waves,
-            hours,
-            step,
-        }
-    }
-
-    // SPEC-0280, criterion 3
-    #[test]
-    fn a_forecast_is_estimated_by_its_source() {
-        use ForecastModel::{Aifs, Arome, Gfs, Hrrr, IconEu, Ifs};
-        // 41 by 41 points, seven fields, 41 times; the area crosses 180.
-        assert_eq!(forecast(&wanted(Gfs, true, 120, 3)), 636_279);
-        assert_eq!(forecast(&wanted(Ifs, true, 120, 6)), 95_550_000);
-        assert_eq!(forecast(&wanted(Aifs, false, 120, 6)), 54_600_000);
-        assert_eq!(forecast(&wanted(Arome, false, 48, 3)), 40_800_000);
-        assert_eq!(forecast(&wanted(Hrrr, false, 18, 3)), 5_628_000);
-        assert_eq!(forecast(&wanted(IconEu, false, 48, 3)), 69_500_000);
-    }
-
-    // SPEC-0280, criterion 3
-    #[test]
-    fn a_chart_set_is_estimated_by_its_kind() {
-        let of = |word: &str| chart_set(word.parse::<ChartSet>().expect("a set"));
-        assert_eq!(of("all"), 800_000_000);
-        assert_eq!((of("AK"), of("cgd17")), (200_000_000, 200_000_000));
-        assert_eq!((of("cgd13"), of("WA")), (100_000_000, 70_000_000));
-    }
-}
+mod tests;

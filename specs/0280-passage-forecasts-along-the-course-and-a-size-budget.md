@@ -44,7 +44,7 @@ most a job may take by itself: 50 MB and 2 MB unless changed, or no limit. It ap
   when the budget becomes smaller, and is planned again.
 
 A client reads, for a forecast or passage job, the download it would ask for now and its estimated
-size. `cli` has `job add [...] passage MODEL course KNOTS`, and `budget metered|expensive
+size. A passage is planned from where the boat is, so it is read from a running engine. `cli` has `job add [...] passage MODEL course KNOTS`, and `budget metered|expensive
 MEGABYTES|none`.
 
 ## Acceptance criteria
@@ -85,11 +85,12 @@ The estimate is arithmetic on the request; listing jobs asks no server.
 | 1 and 8 | `engine/src/jobs/tests/budget.rs::a_passage_along_the_course_covers_the_points_still_ahead` | integration |
 | 2 | `engine/src/jobs/passage.rs::with_nothing_ahead_there_is_nothing_to_get` | unit |
 | 2 | `engine/src/jobs/tests/budget.rs::a_passage_along_the_course_needs_one_and_ends_at_its_end` | integration |
-| 3 | `engine/src/jobs/size.rs::a_forecast_is_estimated_by_its_source`, `engine/src/jobs/size.rs::a_chart_set_is_estimated_by_its_kind` | unit |
+| 3 | `engine/src/jobs/size/tests.rs::a_forecast_is_estimated_by_its_source`, `engine/src/jobs/size/tests.rs::a_chart_set_is_estimated_by_its_kind`, `engine/src/jobs/size/tests.rs::a_request_out_of_range_is_estimated_without_overflow` | unit |
 | 4 | `engine/src/jobs/tests/budget.rs::a_job_over_the_budget_waits_for_it`, `engine/src/jobs/tests/budget.rs::a_chart_set_has_a_budget_and_a_job_added_regardless_none` | integration |
 | 5 | `engine/src/jobs/passage.rs::a_passage_over_the_budget_takes_longer_steps_then_reaches_less_far` | unit |
 | 5 | `engine/src/jobs/tests/budget.rs::a_passage_that_cannot_fit_asks_nothing` | integration |
 | 6 | `engine/src/jobs/tests/budget.rs::a_running_job_stops_when_the_smaller_budget_holds_it`, `engine/src/jobs/tests/budget.rs::a_running_passage_is_planned_anew_when_the_budget_becomes_smaller` | integration |
 | 7 | `engine/src/jobs/tests/budget.rs::the_budgets_are_kept` | integration |
 | 8 | `engine/src/jobs/tests/budget.rs::a_client_reads_what_a_job_would_ask_and_its_size` | integration |
+| 8 | `engine/tests/api.rs::a_running_engine_says_what_a_passage_would_ask` | integration |
 | 9 | `cli/tests/jobs.rs::a_passage_along_the_course_is_added_and_the_budget_changed` | integration |
