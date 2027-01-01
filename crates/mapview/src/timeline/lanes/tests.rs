@@ -864,7 +864,7 @@ fn a_rising_and_a_falling_tide_differ_and_the_turns_are_marked() {
         .collect();
     assert_eq!(
         marks,
-        [("▼ 06:00", false), ("▲ 12:00", true), ("▼ 18:00", false)]
+        [("▼ 06:00", true), ("▲ 12:00", false), ("▼ 18:00", true)]
     );
     assert!((tide.marks[1].0 - x_of(NOW)).abs() < 0.1);
     assert_eq!(tide.value, "1.5 m falling · low 18:00");
@@ -906,10 +906,14 @@ fn a_stream_is_coloured_by_flood_and_ebb_marks_slack_and_shades_weak_water() {
         .map(|(_, text, _)| text.as_str())
         .collect();
     assert_eq!(marks, ["◆ 09:00", "◆ 15:00"]);
-    assert_eq!(arrows.value, "2.0 kn flood · slack 15:00");
+    assert_eq!(arrows.value, "2.0 kn flood ◆ 15:00");
+    // No arrow or sign of slack crosses a mark.
+    for (mark, ..) in &arrows.marks {
+        assert!(arrows.numbers.iter().all(|(x, _)| (x - mark).abs() >= 35.0));
+    }
     // 0.5 of 2 knots is 29 minutes either side of each slack, and slacks are every six hours.
     assert_eq!(arrows.weak.len(), 4);
-    let (from, to) = arrows.weak[1];
+    let (from, to) = arrows.weak[0];
     assert!(
         (from - x_of(NOW - 3 * HOUR - 29 * 60_000)).abs() < 10.0,
         "{from}"

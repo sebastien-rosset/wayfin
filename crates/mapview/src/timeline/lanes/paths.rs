@@ -23,7 +23,7 @@ impl Pen {
         let _ = write!(self.0, "L{x:.1} {y:.1} ");
     }
 
-    fn close(&mut self) {
+    pub(super) fn close(&mut self) {
         self.0.push_str("Z ");
     }
 

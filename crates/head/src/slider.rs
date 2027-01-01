@@ -13,7 +13,7 @@ use mapview::timeline::light::{self, Light};
 use mapview::timeline::{DAY, IDLE_SECONDS, Timeline};
 use slint::{ComponentHandle as _, Timer, TimerMode};
 
-use crate::ui::{Band, Label, Lane, Mark, Screen, Shade};
+use crate::ui::{Band, Label, Lane, Mark, Screen, Shade, Turn};
 
 /// How often now is read again.
 const TICK: Duration = Duration::from_secs(1);
@@ -64,6 +64,17 @@ impl<T: LocalTimes> Slider<T> {
         self.zone = self.times.as_ref().map(LocalTimes::display_zone);
     }
 
+    /// Seconds the zone shown is ahead of UTC at an instant.
+    fn offset(&self, at: i64) -> i32 {
+        let Some(zone) = &self.zone else { return 0 };
+        match (&zone.zone, &self.times) {
+            (Some(name), Some(times)) => times
+                .time_in(&Zone::Named(name.clone()), &When::Utc(at))
+                .map_or(0, |local| local.offset),
+            _ => zone.offset.unwrap_or(0),
+        }
+    }
+
     fn read(&mut self) {
         self.now = self.times.as_ref().and_then(LocalTimes::now);
     }
@@ -100,7 +111,9 @@ impl<T: LocalTimes> Slider<T> {
             self.read = Some(Read { at, times, data });
         }
         self.read.as_ref().map_or_else(Vec::new, |read| {
-            lanes::faces(&self.lanes, &read.data, &read.times, now, width)
+            lanes::faces(&self.lanes, &read.data, &read.times, now, width, &|at| {
+                self.offset(at)
+            })
         })
     }
 
@@ -197,15 +210,7 @@ impl<T: LocalTimes> Slider<T> {
     fn show(&mut self, screen: &Screen) {
         self.show_lanes(screen);
         self.show_light(screen);
-        let offset = |at: i64| {
-            let Some(zone) = &self.zone else { return 0 };
-            match (&zone.zone, &self.times) {
-                (Some(name), Some(times)) => times
-                    .time_in(&Zone::Named(name.clone()), &When::Utc(at))
-                    .map_or(0, |local| local.offset),
-                _ => zone.offset.unwrap_or(0),
-            }
-        };
+        let offset = |at| self.offset(at);
         let width = f64::from(screen.get_slider_ruler_width());
         let face = self.timeline.face(width, self.now, &offset);
         #[allow(clippy::cast_possible_truncation)]
@@ -265,7 +270,23 @@ fn drawn(face: lanes::LaneFace) -> Lane {
         hatch: hatch(to - from).into(),
     });
     let kind = LaneKind::ALL.iter().position(|kind| *kind == face.kind);
+    let marks = face.marks.into_iter().map(|(x, text, high)| Turn {
+        x: x as f32,
+        text: text.into(),
+        high,
+    });
+    let weak = face.weak.into_iter().map(|(from, to)| Band {
+        from: from as f32,
+        to: to as f32,
+        hatch: slint::SharedString::new(),
+    });
     Lane {
+        up: face.up.into(),
+        down: face.down.into(),
+        up_fill: face.up_fill.into(),
+        down_fill: face.down_fill.into(),
+        marks: model(marks.collect()),
+        weak: model(weak.collect()),
         kind: kind.and_then(|at| i32::try_from(at).ok()).unwrap_or(0),
         name: face.name.into(),
         value: face.value.into(),

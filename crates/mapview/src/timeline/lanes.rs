@@ -5,10 +5,11 @@ mod paths;
 
 use engine_api::{
     Amount, Area, ForecastQuality, ForecastRead, ForecastSample, Measure, Position, Sampled,
-    Source, TideEvent, TideKind, TideRead, TideStation, WaterProduct, WaterRun, When,
+    Source, TideEvent, TideEventKind, TideKind, TideRead, TideStation, WaterProduct, WaterRun,
+    When,
 };
 
-use super::{DAY, HOUR};
+use super::{DAY, HOUR, clock};
 use paths::Pen;
 
 /// A lane's height in logical pixels.
@@ -25,6 +26,12 @@ const POINTS_APART: f64 = 8.0;
 const TIDE_STEP: i64 = 3 * HOUR;
 /// How far a tide or stream station may be, in nautical miles.
 const STATION_REACH: f64 = 20.0;
+/// Water under this, in knots, is weak: the lane of a stream is shaded.
+const WEAK: f64 = 0.5;
+/// The least distance between two marked turns, in logical pixels.
+const MARKS_APART: f64 = 50.0;
+/// The room a mark takes on each side of its turn, which no arrow enters.
+const MARK_ROOM: f64 = 35.0;
 /// Metres per second of one knot.
 const KNOT: f64 = 1852.0 / 3600.0;
 /// Metres of one nautical mile.
@@ -304,6 +311,7 @@ fn nearest(
     stations: &[TideStation],
     at: Position,
     times: &[When],
+    turns: Option<(When, When)>,
     wanted: fn(TideKind) -> bool,
 ) -> Result<Option<Station>, String> {
     let found = stations
@@ -321,6 +329,10 @@ fn nearest(
     let prediction = tides
         .predict(&station.id, times)
         .map_err(|error| error.to_string())?;
+    // A station whose turns cannot be given is still drawn.
+    let events = turns
+        .and_then(|(from, to)| tides.events(&station.id, &from, &to).ok())
+        .map_or_else(Vec::new, |found| found.events);
     Ok(Some(Station {
         name: station.name.clone(),
         distance,
@@ -331,7 +343,7 @@ fn nearest(
         datum: station.datum.clone(),
         attribution: station.attribution.clone(),
         values: prediction.values,
-        events: Vec::new(),
+        events,
     }))
 }
 
@@ -360,13 +372,18 @@ pub fn read(
             return data;
         }
     };
+    // Turns are marked only where a curve shows them, and looked for a day further for the next.
+    let turns = (times.step <= TIDE_STEP).then(|| {
+        let after = times.last.saturating_add(DAY);
+        (When::Utc(times.first), When::Utc(after))
+    });
     let height = |kind| matches!(kind, TideKind::Height);
     let stream = |kind| matches!(kind, TideKind::Stream { .. });
-    match nearest(tides, &stations, at, &instants, height) {
+    match nearest(tides, &stations, at, &instants, turns.clone(), height) {
         Ok(found) => data.tide = found,
         Err(why) => data.tides_unread = Some(why),
     }
-    match nearest(tides, &stations, at, &instants, stream) {
+    match nearest(tides, &stations, at, &instants, turns, stream) {
         Ok(found) => data.stream = found,
         Err(why) => data.tides_unread = Some(why),
     }
@@ -464,12 +481,16 @@ pub fn faces(
     times: &Times,
     now: i64,
     width: f64,
-    _offset: &dyn Fn(i64) -> i32,
+    offset: &dyn Fn(i64) -> i32,
 ) -> Vec<LaneFace> {
     if times.all.is_empty() {
         return Vec::new();
     }
-    let ruler = Ruler { times, width };
+    let ruler = Ruler {
+        times,
+        width,
+        offset,
+    };
     lanes
         .shown()
         .iter()
@@ -502,6 +523,8 @@ pub fn faces(
 struct Ruler<'a> {
     times: &'a Times,
     width: f64,
+    /// Seconds the display zone is ahead of UTC at an instant.
+    offset: &'a dyn Fn(i64) -> i32,
 }
 
 impl Ruler<'_> {
@@ -518,6 +541,133 @@ impl Ruler<'_> {
             .iter()
             .filter_map(|&time| Some((self.x(time), at(self.times.at(time)?)?)))
             .collect()
+    }
+
+    fn point(&self, index: usize, value: f64, low: f64, high: f64) -> (f64, f64) {
+        let part = ((value - low) / (high - low)).clamp(0.0, 1.0);
+        let time = self
+            .times
+            .all
+            .get(index)
+            .copied()
+            .unwrap_or(self.times.first);
+        (self.x(time), 4.0 + (1.0 - part) * (LANE_HEIGHT - 8.0))
+    }
+
+    /// The curve in two colours, each part with the area between it and the height `base`:
+    /// the parts that `up` says of two neighbouring values, and the others.
+    fn colour(
+        &self,
+        face: &mut LaneFace,
+        (low, high): (f64, f64),
+        base: f64,
+        at: impl Fn(usize) -> Option<f64>,
+        up: impl Fn(f64, f64) -> bool,
+    ) {
+        let mut lines = [Pen::default(), Pen::default()];
+        let mut fills = [Pen::default(), Pen::default()];
+        // The part under way: its colour and where it was last.
+        let mut run: Option<(usize, (f64, f64))> = None;
+        let close = |fills: &mut [Pen; 2], run: Option<(usize, (f64, f64))>| {
+            if let Some((colour, last)) = run {
+                fills[colour].line_to((last.0, base));
+                fills[colour].close();
+            }
+        };
+        for index in 1..self.times.all.len() {
+            let (Some(a), Some(b)) = (at(index - 1), at(index)) else {
+                close(&mut fills, run.take());
+                continue;
+            };
+            let colour = usize::from(!up(a, b));
+            let from = self.point(index - 1, a, low, high);
+            let to = self.point(index, b, low, high);
+            if run.is_none_or(|(old, _)| old != colour) {
+                close(&mut fills, run);
+                lines[colour].move_to(from);
+                fills[colour].move_to((from.0, base));
+                fills[colour].line_to(from);
+            }
+            lines[colour].line_to(to);
+            fills[colour].line_to(to);
+            run = Some((colour, to));
+        }
+        close(&mut fills, run);
+        let [first, second] = lines;
+        (face.up, face.down) = (first.into_commands(), second.into_commands());
+        let [first, second] = fills;
+        (face.up_fill, face.down_fill) = (first.into_commands(), second.into_commands());
+    }
+
+    /// Marks the turns on the ruler that `words` has a sign for, keeping them apart.
+    fn mark(
+        &self,
+        face: &mut LaneFace,
+        events: &[TideEvent],
+        words: fn(TideEventKind) -> Option<(&'static str, bool)>,
+    ) {
+        let mut last = f64::NEG_INFINITY;
+        for event in events {
+            let Some((sign, high)) = words(event.kind) else {
+                continue;
+            };
+            let x = self.x(event.time);
+            if (self.times.first..=self.times.last).contains(&event.time) && x - last >= MARKS_APART
+            {
+                let time = clock(event.time, (self.offset)(event.time));
+                face.marks.push((x, format!("{sign} {time}"), high));
+                last = x;
+            }
+        }
+    }
+
+    /// The next turn after the view time that `name` has a word for, as ` · low 18:00`.
+    fn next(
+        &self,
+        events: &[TideEvent],
+        name: fn(TideEventKind) -> Option<&'static str>,
+    ) -> String {
+        events
+            .iter()
+            .filter(|event| event.time > self.times.view)
+            .find_map(|event| {
+                let time = clock(event.time, (self.offset)(event.time));
+                let name = name(event.kind)?;
+                let dot = if name == "◆" { "" } else { " ·" };
+                Some(format!("{dot} {name} {time}"))
+            })
+            .unwrap_or_default()
+    }
+
+    /// The parts where `at` is within [`WEAK`] of zero, its ends found between two values.
+    fn weak(&self, at: impl Fn(usize) -> Option<f64>) -> Vec<(f64, f64)> {
+        let mut parts = Vec::new();
+        let mut from = None;
+        let mut last: Option<(f64, f64)> = None;
+        for (index, &time) in self.times.all.iter().enumerate() {
+            let inside = (self.times.first..=self.times.last).contains(&time);
+            let Some(value) = at(index).filter(|_| inside) else {
+                continue;
+            };
+            let (x, strength) = (self.x(time), value.abs());
+            // Where the strength passes the limit between the last value and this one.
+            let crossing = last.map_or(x, |(before, was)| {
+                before + (x - before) * ((WEAK - was) / (strength - was)).clamp(0.0, 1.0)
+            });
+            match (strength < WEAK, from) {
+                (true, None) => from = Some(crossing),
+                (false, Some(start)) => {
+                    parts.push((start, crossing));
+                    from = None;
+                }
+                _ => {}
+            }
+            last = Some((x, strength));
+        }
+        if let (Some(start), Some((end, _))) = (from, last) {
+            parts.push((start, end));
+        }
+        parts
     }
 
     /// The curve of the values from `low` to `high`, broken where there is none.
@@ -800,7 +950,12 @@ fn tide(face: &mut LaneFace, data: &Data, ruler: &Ruler<'_>) {
     let later = times.at(times.view.saturating_add(LATER)).and_then(value);
     if let (Some(now), Some(later)) = (now, later) {
         let way = if later >= now { "rising" } else { "falling" };
-        face.value = format!("{now:.1} m {way}");
+        let next = ruler.next(&station.events, |kind| match kind {
+            TideEventKind::High => Some("high"),
+            TideEventKind::Low => Some("low"),
+            _ => None,
+        });
+        face.value = format!("{now:.1} m {way}{next}");
     }
     if times.step > TIDE_STEP {
         return;
@@ -810,7 +965,14 @@ fn tide(face: &mut LaneFace, data: &Data, ruler: &Ruler<'_>) {
     let high = all().fold(f64::NEG_INFINITY, f64::max);
     // A range of at least half a metre, so that a still water looks still.
     let more = (0.5 - (high - low)).max(0.0) / 2.0;
-    face.curve = ruler.curve(low - more, high + more, value);
+    let range = (low - more, high + more);
+    face.curve = ruler.curve(range.0, range.1, value);
+    ruler.colour(face, range, LANE_HEIGHT, value, |a, b| b >= a);
+    ruler.mark(face, &station.events, |kind| match kind {
+        TideEventKind::High => Some(("▲", false)),
+        TideEventKind::Low => Some(("▼", true)),
+        _ => None,
+    });
 }
 
 fn stream(face: &mut LaneFace, data: &Data, ruler: &Ruler<'_>) {
@@ -836,6 +998,18 @@ fn stream(face: &mut LaneFace, data: &Data, ruler: &Ruler<'_>) {
             let way = if speed > 0.0 { "flood" } else { "ebb" };
             format!("{:.1} kn {way}", speed.abs())
         };
+        face.value += &ruler.next(&station.events, |kind| match kind {
+            TideEventKind::Slack => Some("◆"),
+            _ => None,
+        });
+    }
+    let fine = times.step <= TIDE_STEP;
+    if fine {
+        ruler.mark(face, &station.events, |kind| match kind {
+            TideEventKind::Slack => Some(("◆", true)),
+            _ => None,
+        });
+        face.weak = ruler.weak(knots);
     }
     if face.drawing == Drawing::Curve || times.symbol_step > TIDE_STEP {
         if times.step <= TIDE_STEP {
@@ -843,11 +1017,23 @@ fn stream(face: &mut LaneFace, data: &Data, ruler: &Ruler<'_>) {
                 .filter_map(knots)
                 .fold(1.0, |most, knots| f64::max(most, knots.abs()));
             face.curve = ruler.curve(-most, most, knots);
+            // The middle of the lane is slack.
+            ruler.colour(face, (-most, most), LANE_HEIGHT / 2.0, knots, |a, b| {
+                a + b >= 0.0
+            });
         }
         return;
     }
     let mut lines = Pen::default();
-    for (x, speed) in ruler.symbols(knots) {
+    let [mut up, mut down] = [Pen::default(), Pen::default()];
+    // The marks are made first: they say more than the arrow they would cross.
+    let marked: Vec<f64> = face.marks.iter().map(|mark| mark.0).collect();
+    let clear = |x: f64| marked.iter().all(|mark| (x - mark).abs() >= MARK_ROOM);
+    for (x, speed) in ruler
+        .symbols(knots)
+        .into_iter()
+        .filter(|symbol| clear(symbol.0))
+    {
         if speed.abs() < SLACK {
             paths::diamond(&mut lines, x);
             face.numbers.push((x, "slack".to_owned()));
@@ -858,10 +1044,16 @@ fn stream(face: &mut LaneFace, data: &Data, ruler: &Ruler<'_>) {
                 0.0
             };
             paths::arrow(&mut lines, x, station.flood + back);
+            if fine {
+                let colour = if speed < 0.0 { &mut down } else { &mut up };
+                paths::arrow(colour, x, station.flood + back);
+            }
             face.numbers.push((x, format!("{:.1}", speed.abs())));
         }
     }
     face.lines = lines.into_commands();
+    face.up = up.into_commands();
+    face.down = down.into_commands();
 }
 
 #[cfg(test)]

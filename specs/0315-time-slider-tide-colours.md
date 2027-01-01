@@ -23,7 +23,7 @@ turns that `engine-api` `TideRead::events` gives. Times are written in the displ
    at least 50 pixels apart, and the lane's value names the next one after the view time.
 3. **Given** a stream station, **then** flood has the colour of rising water and ebb that of falling
    water, on the curve or on the arrows. Each slack is marked with ◆ and its time, and the value
-   names the next.
+   names the next. An arrow or a sign of slack that would cross a mark is left out.
 4. **Given** a stream station, **then** where the water runs under 0.5 knots the lane is shaded.
 5. **Given** a span too long for a curve (SPEC-0313), **then** there are no colours, marks or shade.
 
