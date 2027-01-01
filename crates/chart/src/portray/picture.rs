@@ -694,6 +694,7 @@ pub(super) fn draw(
         height: frame.height,
         features_drawn,
         rules_failed,
+        overscale: None,
         arrows,
         issued: Vec::new(),
         left_out,

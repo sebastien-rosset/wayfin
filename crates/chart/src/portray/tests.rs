@@ -25,6 +25,7 @@ mod edges;
 mod failures;
 mod layers;
 mod line_styles;
+mod overscale;
 mod patterns;
 mod quality;
 mod scale;

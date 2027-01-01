@@ -222,6 +222,9 @@ pub struct ChartPicture {
     /// How many drawing instructions of each kind were not drawn; under `ScaleMinimum`, how many
     /// features were left out as not meant for so small a scale.
     pub left_out: BTreeMap<String, usize>,
+    /// How many times the chart seen at the middle of the picture is enlarged beyond the scale
+    /// it was made for (SPEC-0299); none when it is not, or that cannot be told.
+    pub overscale: Option<f64>,
     /// How many current arrows were drawn.
     pub arrows: usize,
     /// When the forecasts of those arrows were issued, earliest first, in milliseconds since

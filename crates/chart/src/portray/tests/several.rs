@@ -46,13 +46,13 @@ fn picture(coarse_first: bool) -> super::Painted {
     let fine_stored = stored("FINE", &fine_features);
     let coarse = Sheet {
         cell: "COARSE",
-        scale: Some(80_000),
+        scale: Some(4_000_000),
         features: &coarse_stored,
         topology: &topology,
     };
     let fine = Sheet {
         cell: "FINE",
-        scale: Some(12_000),
+        scale: Some(1_500_000),
         features: &fine_stored,
         topology: &topology,
     };
@@ -68,7 +68,7 @@ fn picture(coarse_first: bool) -> super::Painted {
         .unwrap()
 }
 
-/// SPEC-0276, criteria 1 and 2.
+/// SPEC-0276, criteria 1 and 2. The scales suit the picture's, about 1:4,200,000 (SPEC-0299).
 #[test]
 fn the_more_detailed_cell_is_seen_where_it_covers() {
     let day = colours(Palette::Day);
@@ -104,7 +104,7 @@ fn a_covered_place_is_cleared_of_the_coarser_cell() {
     };
     // The one without a scale counts as the least detailed.
     let sheets = [
-        sheet("FINE", Some(12_000), fine_stored.as_slice()),
+        sheet("FINE", Some(1_500_000), fine_stored.as_slice()),
         sheet("COARSE", None, coarse_stored.as_slice()),
     ];
     let mut request = request();
