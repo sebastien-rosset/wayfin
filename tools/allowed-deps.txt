@@ -27,6 +27,7 @@ ble-peripheral-rust # ADR-0047: the boat as a Bluetooth peripheral (transport cr
 tokio              # ADR-0047: the runtime that ble-peripheral-rust's interface needs
 uuid               # ADR-0047: the identifiers in ble-peripheral-rust's interface
 wgpu               # ADR-0053: the chart renderer (chart-render)
+glyphon  # ADR-0053: the text of chart pictures (chart-render)
 blowfish           # ADR-0045: the encryption of S-63 cells and permits (chart-compiler)
 dsa                # ADR-0045: the signatures of S-63 cell files (chart-compiler)
 libdbus-sys        # ADR-0047: builds the D-Bus library for BlueZ (transport crate, Linux)
