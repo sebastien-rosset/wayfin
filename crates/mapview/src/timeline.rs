@@ -335,8 +335,16 @@ impl Timeline {
 
     /// The times the lanes of a ruler `width` pixels wide are read at; none without a date.
     #[must_use]
-    pub fn times(&self, _width: f64, _now: Option<i64>) -> Option<lanes::Times> {
-        None
+    pub fn times(&self, width: f64, now: Option<i64>) -> Option<lanes::Times> {
+        let view = self.view(now?);
+        let span = self.zoom.span();
+        let first = view.saturating_sub(span / 3);
+        Some(lanes::Times::new(
+            first,
+            first.saturating_add(span),
+            view,
+            width,
+        ))
     }
 
     /// What to write and mark on a ruler `width` pixels wide, in a zone `offset` seconds ahead

@@ -225,7 +225,7 @@ fn a_current_is_arrows_where_the_water_goes_from_a_forecast_or_a_station() {
     assert!(
         face(&lanes, &stream(2.0))
             .source
-            .starts_with("Seattle · 3 nm")
+            .ends_with("3 nm · MLLW · Seattle")
     );
     // A forecast wins over a station.
     let mut both = data;
@@ -249,7 +249,7 @@ fn a_tide_is_a_curve_that_says_rising_or_falling_and_names_its_station() {
     };
     let rising = face(&lanes, &at(0.1));
     assert_eq!(rising.value, "1.3 m rising");
-    assert_eq!(rising.source, "Seattle · 3 nm · MLLW");
+    assert_eq!(rising.source, "3 nm · MLLW · Seattle");
     assert!(rising.curve.starts_with('M'));
     assert_eq!(face(&lanes, &at(-0.1)).value, "1.3 m falling");
 }
@@ -408,7 +408,7 @@ fn a_long_span_draws_no_tide_and_no_date_reads_nothing() {
     };
     let faces = faces(&only(LaneKind::Tide), &data, &year, NOW, WIDTH);
     assert!(faces[0].curve.is_empty());
-    assert_eq!(faces[0].source, "Seattle · 3 nm · MLLW");
+    assert_eq!(faces[0].source, "3 nm · MLLW · Seattle");
 }
 
 /// SPEC-0311, criteria 10 and 12.
