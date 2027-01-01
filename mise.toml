@@ -235,13 +235,24 @@ description = "The run of `mutants` without the gate, for the nightly shards"
 run = "rc=0; cargo mutants --package ingest --package transport --no-shuffle --profile mutants ${SHARD:+--shard $SHARD --sharding round-robin} || rc=$?; [ $rc -eq 0 ] || [ $rc -eq 2 ] || [ $rc -eq 3 ] || exit $rc"
 
 # The diff against BASE (default origin/main); one shard when SHARD=k/n is set (k from 0). CI runs the
-# shards in parallel and judges them together.
+# shards in parallel and judges them together. With TIMEOUT (seconds for a mutant's tests) the
+# unmutated run is skipped: CI has already made it, once for all its shards. nextest stops at the
+# first failing test and runs the tests side by side; it runs no doctest.
 [tasks."mutants:diff:run"]
 hide = true
 description = "The run of `mutants:diff` without the gate, for CI's shards"
 run = [
   "git diff -U0 ${BASE:-origin/main}...HEAD -- crates > mutants.diff",
-  "rc=0; cargo mutants --in-diff mutants.diff --no-shuffle -j 2 --profile mutants ${SHARD:+--shard $SHARD} --exclude 'crates/chart-render/**' --exclude 'crates/head/**' || rc=$?; [ $rc -eq 0 ] || [ $rc -eq 2 ] || [ $rc -eq 3 ] || exit $rc",
+  "rc=0; cargo mutants --in-diff mutants.diff --no-shuffle -j 2 --profile mutants --test-tool nextest --cargo-test-arg=--no-tests=pass ${SHARD:+--shard $SHARD --sharding round-robin} ${TIMEOUT:+--baseline skip --timeout $TIMEOUT} --exclude 'crates/chart-render/**' --exclude 'crates/head/**' || rc=$?; [ $rc -eq 0 ] || [ $rc -eq 2 ] || [ $rc -eq 3 ] || exit $rc",
+]
+
+# The mutants that `mutants:diff:run` would test, as JSON, from which CI plans its shards.
+[tasks."mutants:diff:list"]
+hide = true
+description = "The mutants of the lines this branch changed, into mutants.json"
+run = [
+  "git diff -U0 ${BASE:-origin/main}...HEAD -- crates > mutants.diff",
+  "cargo mutants --in-diff mutants.diff --list --json --exclude 'crates/chart-render/**' --exclude 'crates/head/**' > mutants.json",
 ]
 
 # As CI does for a pull request (ADR-0025): against BASE (default origin/main), failing below a
