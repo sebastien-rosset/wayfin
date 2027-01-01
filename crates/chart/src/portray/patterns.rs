@@ -96,29 +96,29 @@ pub(super) fn places(
     };
     let (first_one, last_one) = range(corners.map(|c| c.0));
     let (first_two, last_two) = range(corners.map(|c| c.1));
+    // Counted in whole numbers, so that no loop here can go on without end. The casts of what is
+    // not a number give none, and of what is past them the largest.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let span = |first: f64, last: f64| (last - first + 1.0).max(0.0) as u64;
+    let (ones, twos) = (span(first_one, last_one), span(first_two, last_two));
     // The box about the area in lattice numbers: at most a few times the places within it.
-    #[allow(clippy::cast_precision_loss)]
-    let limit = 4.0 * most as f64 + 16.0;
-    let count = (last_one - first_one + 1.0).max(0.0) * (last_two - first_two + 1.0).max(0.0);
-    if count.is_nan() || count > limit {
+    let limit = (most as u64).saturating_mul(4).saturating_add(16);
+    // A side that is empty counts as one, so that the other is bounded as well.
+    if ones.max(1).saturating_mul(twos.max(1)) > limit {
         return None;
     }
-    let mut found = Vec::new();
-    let mut one = first_one;
-    while one <= last_one {
-        let mut two = first_two;
-        while two <= last_two {
-            let at = (
+    let found: Vec<At> = (0..ones)
+        .flat_map(|one| (0..twos).map(move |two| (one, two)))
+        .map(|(one, two)| {
+            #[allow(clippy::cast_precision_loss)]
+            let (one, two) = (first_one + one as f64, first_two + two as f64);
+            (
                 from.0 + one * v1.0 + two * v2.0,
                 from.1 + one * v1.1 + two * v2.1,
-            );
-            if (low.0..=high.0).contains(&at.0) && (low.1..=high.1).contains(&at.1) {
-                found.push(at);
-            }
-            two += 1.0;
-        }
-        one += 1.0;
-    }
+            )
+        })
+        .filter(|at| (low.0..=high.0).contains(&at.0) && (low.1..=high.1).contains(&at.1))
+        .collect();
     (found.len() <= most).then_some(found)
 }
 
