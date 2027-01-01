@@ -339,3 +339,16 @@ fn a_pattern_is_drawn_inside_its_rings_alone() {
     assert_eq!(at(56, 56), WHITE);
     assert_eq!(at(44, 4), RED);
 }
+
+/// SPEC-0290, criterion 7.
+#[test]
+fn a_picture_is_drawn_into_a_texture_of_a_device_it_is_given() {
+    let renderer = Renderer::new().unwrap();
+    let (device, queue) = renderer.device();
+    let shared = Renderer::with_device(device.clone(), queue.clone());
+    let picture = picture(vec![fill(vec![square(8.0, 8.0, 40.0)], RED, 1.0)]);
+    let texture = shared.texture(&picture).unwrap();
+    assert_eq!((texture.width(), texture.height()), (64, 64));
+    assert!(texture.usage().contains(wgpu::TextureUsages::TEXTURE_BINDING));
+    assert_eq!(shared.pixels(&picture).unwrap()[20 * 64 + 20], RED);
+}

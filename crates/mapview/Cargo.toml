@@ -1,0 +1,19 @@
+[package]
+name = "mapview"
+description = "The map view every screen shares: camera, gestures and the world map as drawing data (SPEC-0290). Pure."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+engine-api.workspace = true
+geodesy.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
