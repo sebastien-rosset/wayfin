@@ -348,13 +348,14 @@ fn as_it_comes(
 /// The bytes at an address, at most `most` of them, tried again where a failure can pass.
 pub(crate) fn fetch(address: &str, https_only: bool, most: u64) -> Result<Vec<u8>, String> {
     let agent = agent(https_only);
-    // The unit tests of the callers do not wait between tries.
-    let pause = |time| {
-        if !cfg!(test) {
-            wait(time);
-        }
-    };
     tried(|| get(&agent, address, most), pause).map_err(|error| error.to_string())
+}
+
+/// Waits between tries. The unit tests of the callers do not.
+fn pause(time: Duration) {
+    if !cfg!(test) {
+        wait(time);
+    }
 }
 
 /// What `ask` answers, asked up to twice more where a failure can pass.
@@ -413,7 +414,8 @@ fn answer(mut stream: std::net::TcpStream, status: &str, body: &[u8]) {
 }
 
 /// A server that answers one request with a status and a body: its address, and the first line of
-/// that request. It publishes no SHA-256 beside its file (SPEC-0292).
+/// that request. It publishes no SHA-256 beside its file, so the tests that use it are those of
+/// SPEC-0292, criterion 5.
 #[cfg(test)]
 pub(crate) fn serve(
     status: &'static str,

@@ -232,8 +232,11 @@ impl Model {
     /// The World Magnetic Model 2025, which the program carries. An error would be a fault of the
     /// build, which the tests rule out.
     pub fn built_in() -> Result<Self, ModelError> {
-        Self::read(include_bytes!("../data/WMM.COF"))
+        Self::read(Self::BUILT_IN_FILE)
     }
+
+    /// The file of [`Model::built_in`], as published.
+    pub const BUILT_IN_FILE: &'static [u8] = include_bytes!("../data/WMM.COF");
 
     /// The model of a coefficient file, whose terms say its degree.
     pub fn read(bytes: &[u8]) -> Result<Self, ModelError> {

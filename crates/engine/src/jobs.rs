@@ -641,7 +641,7 @@ impl Files<'_> {
                 let zones = crate::local_time::Zones::load(&self.data).0;
                 #[cfg(test)]
                 let zones = match &self.from {
-                    Some(from) => zones.fetching_from(from.clone(), false),
+                    Some(from) => zones.fetching_from(format!("{from}/timezones.tzf"), false),
                     None => zones,
                 };
                 zones_ended(&zones.update())

@@ -18,7 +18,8 @@ zone file (SPEC-0155) and the magnetic models (SPEC-0174).
 - The workflow that publishes a file also publishes `<name>.sha256` beside it: one line in the form
   `sha256sum` writes.
 - A download job or update operation asks for that line first. It computes the SHA-256 of the copies
-  it already has: in the data directory, beside the program and built into it.
+  it already has: in the data directory, beside the program and built into it. A damaged file in the
+  data directory is always fetched again.
 - When one of them has the published SHA-256, the answer is "up to date" and the file is not asked
   for.
 - Otherwise the file is fetched, and is used only if it has the published SHA-256. The checks of its
@@ -32,8 +33,6 @@ The other downloads know already what is current: a chart set by the server's en
 by its run and hour (SPEC-0265).
 
 ## Acceptance criteria
-
-Not implemented: #1255
 
 1. **Given** a copy in the data directory or beside the program with the published SHA-256, **when**
    its download runs, **then** it succeeds as up to date, only the `.sha256` file is asked for, and
@@ -64,15 +63,17 @@ None in `goals/budgets.toml`. A download that finds nothing new is one request o
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
-| 1 to 5, 7 | `engine` tests of the three downloads, against a local test server | integration |
-| 6 | `engine` unit test and fuzz target for the line's reader | unit and fuzz |
-| 8 | `tools/tests` | unit |
+| 1 to 4, 7 | `engine/src/jobs/world/tests.rs`, `magnetic/tests/update.rs`, `local_time/tests.rs` | integration |
+| 5 | the tests of SPEC-0155, 0174 and 0286, whose server publishes no `.sha256` | integration |
+| 6 | `engine/src/download/published/tests.rs`, fuzz target `published_hash` | unit, property and fuzz |
+| 8 | `tools/tests/test_published_sums.py` | unit |
 
 ## Out of scope
 
 - The Open Waters tide database, whose registry gives a version and a hash of its own: #1256.
 - Telling a client that a newer file is published without being asked to download it.
 - Putting the published world map in a release package: #1234.
+- A bundled world map whose path a client gives, rather than one beside the program: #1259.
 
 ## Decisions
 

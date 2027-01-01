@@ -13,6 +13,7 @@ ASSETS = {
 
 
 class PublishedSums(unittest.TestCase):
+    # SPEC-0292, criterion 8
     def test_each_asset_has_its_sum_made_and_uploaded_after_it(self):
         for name, assets in ASSETS.items():
             text = (WORKFLOWS / name).read_text().replace("\\\n", " ")
@@ -27,6 +28,7 @@ class PublishedSums(unittest.TestCase):
                     self.assertIsNotNone(file)
                     self.assertGreater(total, file.start())
 
+    # SPEC-0292, criterion 8
     def test_the_time_zone_file_is_published_when_its_sum_is_missing(self):
         text = (WORKFLOWS / "timezones.yml").read_text()
         step = text.split("id: published")[1].split("- name: Build")[0]
