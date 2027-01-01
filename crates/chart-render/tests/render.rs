@@ -235,7 +235,7 @@ fn inked(shape: PictureShape) -> [usize; 4] {
     found
 }
 
-/// SPEC-0283, criteria 7 and 8.
+/// SPEC-0289, criteria 7 and 8.
 #[test]
 fn a_text_lies_on_the_side_of_its_place_that_it_is_aligned_to() {
     let [west, north, east, south] = inked(word("HH", TextAcross::Start, TextDown::Bottom, BLACK));
@@ -256,7 +256,7 @@ fn a_text_lies_on_the_side_of_its_place_that_it_is_aligned_to() {
     );
 }
 
-/// SPEC-0283, criterion 7.
+/// SPEC-0289, criterion 7.
 #[test]
 fn a_text_has_its_colour_and_its_turn() {
     let text = || word("HHHH", TextAcross::Centre, TextDown::Centre, RED);
@@ -281,7 +281,7 @@ fn inked_over(shapes: Vec<PictureShape>) -> bool {
     (0..64).all(|x| (0..64).all(|y| at(x, y) == BLACK))
 }
 
-/// SPEC-0283, criterion 9.
+/// SPEC-0289, criterion 9.
 #[test]
 fn no_number_of_a_text_panics() {
     for (at, size) in [

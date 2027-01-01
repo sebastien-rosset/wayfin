@@ -141,7 +141,7 @@ fn a_segment_with_an_end_far_away_is_not_drawn() {
     }
 }
 
-/// SPEC-0283, criterion 7: texts that follow one another are written together, in their turn.
+/// SPEC-0289, criterion 7: texts that follow one another are written together, in their turn.
 #[test]
 fn texts_are_written_in_runs_between_the_shapes() {
     let text = PictureShape::Text {
