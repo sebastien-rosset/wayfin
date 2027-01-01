@@ -62,6 +62,7 @@ pull request. Full context for each is in `docs/plan.md`.
 | [0051](0051-download-manager.md) | One download manager in `engine`; configuration may ask for downloads, under rules |
 | [0052](0052-portrayal-rules-in-lua-and-cpu-pictures.md) | The IHO portrayal rules run in Lua 5.4 through `mlua`; headless pictures are drawn on the CPU by our own code |
 | [0053](0053-chart-pictures-drawn-with-wgpu.md) | Chart pictures are drawn with wgpu by `chart-render`, the renderer the screen will use |
+| [0054](0054-world-map.md) | The coarse world map is OpenStreetMap land with Natural Earth lakes, outside the chart store |
 
 Ideas that shaped these records are GitHub issues labelled `idea`; `arch-now` marks the ones that
 affect a data model or interface the basics define now.

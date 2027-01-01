@@ -3,6 +3,7 @@
 .DS_Store
 /mutants.out*
 /mutants.diff
+/mutants.json
 .claude/settings.local.json
 __pycache__/
 /crates/*/fuzz/target
