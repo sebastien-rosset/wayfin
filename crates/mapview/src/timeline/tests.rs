@@ -323,3 +323,81 @@ fn the_face_says_that_the_date_is_unknown() {
     assert_eq!((face.zone.as_str(), face.view.as_str()), ("", ""));
     assert!(face.ticks.is_empty());
 }
+
+/// Criterion 2: a drag that has ended moves nothing.
+#[test]
+fn a_drag_ends_at_the_release() {
+    let mut slider = Timeline::new();
+    slider.press(NOW_);
+    slider.release();
+    slider.drag(-100.0, WIDTH, NOW_);
+    assert!(slider.is_live());
+}
+
+/// Criterion 5: a finger that comes down for a pinch is not a tap or a drag.
+#[test]
+fn a_pinch_takes_back_what_its_first_finger_did() {
+    let mut slider = Timeline::new();
+    slider.press(NOW_);
+    slider.tap(600.0, WIDTH, NOW_);
+    slider.release();
+    slider.pinch_start();
+    assert!(slider.is_live());
+    // A tap on its own stays.
+    slider.press(NOW_);
+    slider.tap(600.0, WIDTH, NOW_);
+    slider.release();
+    slider.press(NOW_);
+    slider.release();
+    slider.pinch_start();
+    assert_eq!(slider.view(NOW), NOW + 8 * HOUR);
+}
+
+/// Criterion 5: a trackpad's small steps add up to a notch, and one swipe is one change.
+#[test]
+fn a_wheel_changes_the_span_once_for_each_notch() {
+    let mut slider = Timeline::new();
+    slider.wheel(25.0);
+    slider.wheel(25.0);
+    assert_eq!(slider.zoom(), Zoom::Day);
+    slider.wheel(25.0);
+    assert_eq!(slider.zoom(), Zoom::Hours6);
+    slider.wheel(-600.0);
+    assert_eq!(slider.zoom(), Zoom::Day);
+    slider.wheel(40.0);
+    slider.wheel(-60.0);
+    assert_eq!(slider.zoom(), Zoom::Days3);
+    slider.wheel(f64::NAN);
+    assert_eq!(slider.zoom(), Zoom::Days3);
+}
+
+/// Criterion 6: the hour that comes twice is marked twice.
+#[test]
+fn the_marks_go_through_the_repeated_hour() {
+    // Europe goes back at 2027-10-31T01:00Z: 03:00 becomes 02:00.
+    let change = 1_824_944_400_000;
+    let offset = move |t: i64| if t < change { 7200 } else { 3600 };
+    let ticks = at(Zoom::Hours6).ruler(WIDTH, change, &offset);
+    let labels: Vec<&str> = ticks.iter().map(|tick| tick.label.as_str()).collect();
+    assert_eq!(
+        labels,
+        [
+            "01:00", "02:00", "02:00", "03:00", "04:00", "05:00", "06:00"
+        ]
+    );
+}
+
+/// Criterion 6: a day whose midnight the clocks leave out still starts with its date.
+#[test]
+fn a_day_without_a_midnight_is_still_named() {
+    // A zone at UTC that goes forward at 2027-01-02T00:00Z.
+    let change = 1_798_848_000_000;
+    let offset = move |t: i64| if t < change { 0 } else { 3600 };
+    let ticks = at(Zoom::Hours6).ruler(WIDTH, change, &offset);
+    assert!(
+        ticks
+            .iter()
+            .any(|tick| tick.major && tick.label == "Sat 2 Jan" && (tick.x - 300.0).abs() < 1e-6),
+        "{ticks:?}"
+    );
+}

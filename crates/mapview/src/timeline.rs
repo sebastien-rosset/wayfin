@@ -210,6 +210,12 @@ impl Timeline {
         (width > 0.0 && part.is_finite()).then_some(time)
     }
 
+    /// Ends the drag.
+    pub fn release(&mut self) {}
+
+    /// Turns a wheel by `delta` logical pixels, away from the user to show a shorter span.
+    pub fn wheel(&mut self, _delta: f64) {}
+
     /// Starts a drag of the ruler.
     pub fn press(&mut self, now: Option<i64>) {
         self.drag = now.map(|now| self.view(now));
