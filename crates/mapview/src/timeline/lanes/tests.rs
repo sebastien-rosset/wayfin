@@ -1,7 +1,7 @@
 use engine_api::{
-    Amount, Area, DatasetId, Download, EmailRequest, ForecastError, ForecastQuality, ForecastRead,
-    ForecastSample, Measure, ModelRun, Position, Sampled, Source, TideError, TideKind,
-    TidePrediction, TideRead, TideStation,
+    Amount, Area, CurrentDepth, DatasetId, Download, EmailRequest, ForecastError, ForecastQuality,
+    ForecastRead, ForecastSample, Measure, ModelRun, Position, Sampled, Source, TideError,
+    TideKind, TidePrediction, TideRead, TideStation, WaterProduct, WaterRun,
 };
 
 use super::{Data, Drawing, LaneFace, LaneKind, Lanes, Station, Times, faces, gutter, place, read};
@@ -453,4 +453,88 @@ fn arrows_too_far_apart_to_show_each_turn_give_way_to_a_curve() {
         assert!(face[0].curve.starts_with('M'), "{:?}", face[0]);
         assert!(face[0].lines.is_empty() && face[0].numbers.is_empty());
     }
+}
+
+fn water(id: u64, issued: i64, depth: f64, amount: Option<Amount>) -> ForecastSample {
+    ForecastSample {
+        source: Source::Water(WaterRun {
+            product: WaterProduct::Current {
+                depth,
+                kind: CurrentDepth::BelowSurface,
+            },
+            area: "Puget Sound".to_owned(),
+            start: issued,
+            issued,
+        }),
+        ..sample(id, issued, Measure::Current, amount)
+    }
+}
+
+/// SPEC-0311, criterion 5.
+#[test]
+fn a_current_forecast_without_a_value_on_the_ruler_gives_way_to_a_station() {
+    let mut data = Data {
+        forecasts: times()
+            .all
+            .iter()
+            .map(|_| vec![water(1, NOW - 30 * HOUR, 0.0, None)])
+            .collect(),
+        stream: Some(station(|_| 2.0 * KNOT)),
+        ..Data::default()
+    };
+    let face_with_station = face(&only(LaneKind::Current), &data);
+    assert_eq!(face_with_station.value, "2.0 kn flood");
+    assert!(face_with_station.hatched.is_empty());
+    assert!(face_with_station.source.ends_with("Seattle"));
+    data.stream = None;
+    assert_eq!(face(&only(LaneKind::Current), &data).value, "no data here");
+}
+
+/// SPEC-0311, criteria 7 and 9.
+#[test]
+fn the_shallowest_current_is_taken_and_its_age_comes_first() {
+    let current = |knots: f64| {
+        Some(Amount::Current {
+            speed: knots * KNOT,
+            towards: 0.0,
+        })
+    };
+    let data = Data {
+        forecasts: times()
+            .all
+            .iter()
+            .map(|_| {
+                vec![
+                    water(1, NOW - 30 * HOUR, 1.0, current(1.0)),
+                    water(2, NOW - HOUR, 20.0, current(3.0)),
+                ]
+            })
+            .collect(),
+        ..Data::default()
+    };
+    let face = face(&only(LaneKind::Current), &data);
+    assert_eq!(face.value, "1.0 kn N");
+    assert_eq!(face.source, "30 h old · Puget Sound");
+}
+
+/// SPEC-0311, criterion 3.
+#[test]
+fn barbs_are_feathered_on_the_other_side_south_of_the_equator() {
+    let north = forecast(Measure::Wind, |_| wind(10.0, 0.0));
+    let south = Data {
+        south: true,
+        ..north.clone()
+    };
+    let lanes = only(LaneKind::Wind);
+    // The tick's end is east of a shaft from the north, and west of it in the south.
+    let tick = |data: &Data| {
+        let words: Vec<f64> = face(&lanes, data)
+            .lines
+            .split(['M', 'L', ' '])
+            .filter_map(|word| word.parse().ok())
+            .take(8)
+            .collect();
+        words[6] - words[4]
+    };
+    assert!(tick(&north) > 0.0 && tick(&south) < 0.0);
 }

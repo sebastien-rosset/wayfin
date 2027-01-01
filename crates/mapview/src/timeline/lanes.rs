@@ -5,7 +5,7 @@ mod paths;
 
 use engine_api::{
     Amount, Area, ForecastQuality, ForecastRead, ForecastSample, Measure, Position, Sampled,
-    Source, TideKind, TideRead, TideStation,
+    Source, TideKind, TideRead, TideStation, WaterProduct, WaterRun,
 };
 
 use super::{DAY, HOUR};
@@ -269,6 +269,8 @@ pub struct Data {
     pub tide: Option<Station>,
     /// The nearest stream station.
     pub stream: Option<Station>,
+    /// Whether the place is south of the equator, where barbs are feathered the other way.
+    pub south: bool,
     /// Why the forecasts were not read.
     pub forecasts_unread: Option<String>,
     /// Why the tide stations were not read.
@@ -338,7 +340,10 @@ pub fn read(
     at: Position,
     times: &Times,
 ) -> Data {
-    let mut data = Data::default();
+    let mut data = Data {
+        south: at.latitude_degrees() < 0.0,
+        ..Data::default()
+    };
     let asked: Vec<(Position, i64)> = times.all.iter().map(|&time| (at, time)).collect();
     match forecasts.sample(&asked) {
         Ok(samples) => data.forecasts = samples,
@@ -444,7 +449,12 @@ pub fn faces(lanes: &Lanes, data: &Data, times: &Times, now: i64, width: f64) ->
             match kind {
                 LaneKind::Tide => tide(&mut face, data, &ruler),
                 LaneKind::Current => {
-                    if !forecast(&mut face, data, &ruler, now, Measure::Current) {
+                    let valued = forecast(&mut face, data, &ruler, now, Measure::Current);
+                    // A forecast with nothing on the ruler gives way to a station that has.
+                    if !valued {
+                        if data.stream.is_some() {
+                            face = LaneFace::empty(kind, drawing);
+                        }
                         stream(&mut face, data, &ruler);
                     }
                 }
@@ -534,7 +544,17 @@ fn chosen(data: &Data, times: &Times, measure: Measure) -> Option<ForecastSample
                 Some(_) => 1,
                 None => 0,
             };
-            Some(((rank, sample.source.run(), sample.dataset), sample))
+            // Of currents the shallowest, as the chart's arrows take it (SPEC-0277).
+            let depth = match &sample.source {
+                Source::Water(WaterRun {
+                    product: WaterProduct::Current { depth, .. },
+                    ..
+                }) => *depth,
+                _ => 0.0,
+            };
+            #[allow(clippy::cast_possible_truncation)]
+            let shallow = -((depth * 10.0).round() as i64);
+            Some(((rank, shallow, sample.source.run(), sample.dataset), sample))
         })
         .max_by_key(|(rank, _)| *rank)
         .map(|(_, sample)| sample.clone())
@@ -562,7 +582,7 @@ fn whose(source: &Source) -> String {
     }
 }
 
-/// Fills a lane from the forecasts; whether any dataset has the measure here.
+/// Fills a lane from the forecasts; whether the dataset taken has a value on the ruler.
 fn forecast(
     face: &mut LaneFace,
     data: &Data,
@@ -614,11 +634,12 @@ fn forecast(
         }
     };
 
-    face.source = format!(
-        "{} · {}",
-        whose(&chosen.source),
-        age(now.saturating_sub(chosen.source.run()))
-    );
+    let old = age(now.saturating_sub(chosen.source.run()));
+    // The age comes first before an area's name, which may be long enough to be cut.
+    face.source = match chosen.source {
+        Source::Model(_) => format!("{} · {old}", whose(&chosen.source)),
+        Source::Water(_) => format!("{old} · {}", whose(&chosen.source)),
+    };
     face.credit = chosen.source.attribution().unwrap_or_default().to_owned();
 
     let view = times.at(times.view);
@@ -672,10 +693,13 @@ fn forecast(
         face.hatched.push((start, ruler.width));
     }
 
+    let valued = (0..times.all.len()).any(|index| {
+        (times.first..=times.last).contains(&times.all[index]) && main(index).is_some()
+    });
     // Arrows of a current further apart than the tide turns would skip turns.
     let skips = measure == Measure::Current && times.symbol_step > TIDE_STEP;
     if skips && times.step > TIDE_STEP {
-        return true;
+        return valued;
     }
     if face.drawing == Drawing::Curve || skips {
         let value = |index: usize| main(index).map(|(value, _)| value);
@@ -686,7 +710,7 @@ fn forecast(
         };
         let high = (0..times.all.len()).filter_map(value).fold(least, f64::max);
         face.curve = ruler.curve(0.0, high, value);
-        return true;
+        return valued;
     }
     let mut lines = Pen::default();
     let mut fills = Pen::default();
@@ -694,7 +718,7 @@ fn forecast(
         let number = match measure {
             Measure::Wind => {
                 if let Some(from) = turned {
-                    paths::barb(&mut lines, &mut fills, x, from, value);
+                    paths::barb(&mut lines, &mut fills, x, from, value, data.south);
                 }
                 format!("{value:.0}")
             }
@@ -713,7 +737,7 @@ fn forecast(
     }
     face.lines = lines.into_commands();
     face.fills = fills.into_commands();
-    true
+    valued
 }
 
 /// How far, above which datum and where. The name comes last: it is what a narrow column cuts.

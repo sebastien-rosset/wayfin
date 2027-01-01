@@ -54,6 +54,8 @@ component Track inherits Rectangle {
         x: band.from;
         width: band.to - band.from;
         background: #e6ebef;
+        // The lines begin before the band and end after it.
+        clip: true;
         Drawn {
             commands: band.hatch;
             stroke: #9aabb8;
@@ -197,9 +199,11 @@ export component TimeSlider inherits Rectangle {
     // A narrow window has the name of a lane above it.
     property <length> lane-height: root.narrow ? 62px : 44px;
     property <length> track-top: root.narrow ? 18px : 0px;
+    // The credits wrap; a narrow window takes about one line for each.
+    in property <int> credit-lines: 1;
     // What the open panel takes: its rows, the spaces between them and the margins.
     property <length> panel-height: root.inset-bottom + 12px + 48px + 4px + 60px
-        + (root.known ? 48px + root.lanes.length * root.lane-height + (root.credits == "" ? 0px : 16px) : 0px)
+        + (root.known ? 48px + root.lanes.length * root.lane-height + (root.credits == "" ? 0px : root.credit-lines * 12px + 4px) : 0px)
         + (root.narrow ? 48px : 0px);
 
     // The folded pill.
@@ -453,11 +457,11 @@ export component TimeSlider inherits Rectangle {
                 }
             }
             if root.known && root.credits != "": Text {
-                height: 12px;
+                height: root.credit-lines * 12px;
                 text: root.credits;
                 color: #4a5d6c;
                 font-size: 9px;
-                overflow: elide;
+                wrap: word-wrap;
             }
 
             if root.narrow: HorizontalLayout {

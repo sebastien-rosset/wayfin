@@ -58,6 +58,7 @@ mod ui {
         in property <[string]> slider-ways <=> slider.ways;
         in property <string> slider-place <=> slider.place;
         in property <string> slider-credits <=> slider.credits;
+        in property <int> slider-credit-lines <=> slider.credit-lines;
         in property <length> slider-gutter <=> slider.gutter;
         in-out property <bool> slider-sheet <=> slider.sheet;
         callback slider-lane-toggled <=> slider.lane-toggled;

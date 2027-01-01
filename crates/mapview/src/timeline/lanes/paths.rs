@@ -46,14 +46,16 @@ fn off((x, y): (f64, f64), bearing: f64, along: f64, aside: f64) -> (f64, f64) {
     )
 }
 
-/// A wind barb at `x`: the shaft points to where the wind comes from.
-pub(super) fn barb(lines: &mut Pen, fills: &mut Pen, x: f64, from: f64, knots: f64) {
+/// A wind barb at `x`: the shaft points to where the wind comes from, and the feathers are on its
+/// right, or `south` of the equator on its left.
+pub(super) fn barb(lines: &mut Pen, fills: &mut Pen, x: f64, from: f64, knots: f64, south: bool) {
     if knots < 2.5 {
         lines.circle((x, MIDDLE), 4.0);
         return;
     }
     let station = off((x, MIDDLE), from, -10.0, 0.0);
-    let at = |along: f64, aside: f64| off(station, from, along, aside);
+    let side = if south { -1.0 } else { 1.0 };
+    let at = |along: f64, aside: f64| off(station, from, along, side * aside);
     lines.move_to(station);
     lines.line_to(at(20.0, 0.0));
     // In fives of knots; no barb is drawn for more than a hurricane has.

@@ -101,7 +101,10 @@ impl<T: LocalTimes> Slider<T> {
             .collect();
         credits.sort_unstable();
         credits.dedup();
-        screen.set_slider_credits(credits.join(" · ").into());
+        // One line for each on a narrow window, where two do not fit on one.
+        let lines = credits.len().max(1);
+        screen.set_slider_credit_lines(i32::try_from(lines).unwrap_or(1));
+        screen.set_slider_credits(credits.join("\n").into());
         screen.set_slider_place(self.at.map_or_else(String::new, lanes::place).into());
         let offered: Vec<bool> = LaneKind::ALL.map(|kind| self.lanes.has(kind)).to_vec();
         screen.set_slider_offered(model(offered));
@@ -255,8 +258,9 @@ pub(crate) fn wire(screen: &Screen, data: &Path) -> Timers {
         let (weak, slider, idle) = (screen.as_weak(), slider.clone(), idle.clone());
         move || {
             let (weak, slider) = (weak.clone(), slider.clone());
+            // Repeated, so that a slider kept open by the list of lanes folds once it closes.
             idle.start(
-                TimerMode::SingleShot,
+                TimerMode::Repeated,
                 Duration::from_secs(IDLE_SECONDS),
                 move || {
                     let Some(screen) = weak.upgrade() else { return };
