@@ -26,3 +26,72 @@ fn the_sun_is_where_an_almanac_has_it() {
         );
     }
 }
+
+const HOUR: i64 = 3_600_000;
+
+fn position(latitude: f64, longitude: f64) -> Position {
+    Position::from_degrees(latitude, longitude).unwrap()
+}
+
+// SPEC-0304, criteria 1 and 2: each crossing is where the height is the one asked, rising or
+// setting as it says.
+#[test]
+fn a_crossing_is_at_the_height_asked() {
+    // 2027-01-01 00:00 UTC.
+    let from = 1_798_761_600_000;
+    for latitude in [-66.0, -33.0, 0.0, 48.5, 66.6, 89.0] {
+        let at = position(latitude, -122.6);
+        let height = Angle::from_radians((-0.833_f64).to_radians());
+        for crossing in crossings(at, from, from + 366 * 24 * HOUR, height) {
+            let before = elevation(at, crossing.millis - 60_000).degrees();
+            let after = elevation(at, crossing.millis + 60_000).degrees();
+            let there = elevation(at, crossing.millis).degrees();
+            assert!((there + 0.833).abs() < 0.01, "{latitude}: {there}");
+            assert_eq!(after > before, crossing.rising, "{latitude}: {crossing:?}");
+        }
+    }
+}
+
+// SPEC-0304, criteria 1 and 4: a sun that only just goes under a height, for minutes, is found.
+#[test]
+fn a_height_only_just_reached_is_not_missed() {
+    let at = position(65.7, 0.0);
+    // 2027-06-21 00:00 UTC, about the lowest of the sun that night.
+    let midnight = 1_813_536_000_000;
+    let lowest = (-60..=60)
+        .map(|minute| elevation(at, midnight + minute * 60_000).degrees())
+        .fold(90.0, f64::min);
+    let height = Angle::from_radians((lowest + 0.001).to_radians());
+    let found = crossings(at, midnight - 2 * HOUR, midnight + 2 * HOUR, height);
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(!found[0].rising && found[1].rising);
+    assert!(found[1].millis - found[0].millis < 20 * 60_000, "{found:?}");
+}
+
+// SPEC-0304, criterion 5.
+#[test]
+fn a_span_in_parts_has_the_crossings_of_the_whole() {
+    let at = position(69.65, 18.96);
+    let height = Angle::from_radians((-6.0_f64).to_radians());
+    let from = 1_798_761_600_000;
+    let end = from + 200 * 24 * HOUR;
+    let whole = crossings(at, from, end, height);
+    let mut parts = Vec::new();
+    let mut start = from;
+    while start <= end {
+        let stop = (start + 7 * HOUR).min(end);
+        parts.extend(crossings(at, start, stop, height));
+        start = stop + 1;
+    }
+    assert_eq!(parts.len(), whole.len());
+    for (part, whole) in parts.iter().zip(&whole) {
+        assert!((part.millis - whole.millis).abs() <= 1_000 && part.rising == whole.rising);
+    }
+}
+
+// SPEC-0304, criterion 6: nothing from a span that is backwards.
+#[test]
+fn a_backwards_span_has_no_crossings() {
+    let height = Angle::from_radians(0.0);
+    assert!(crossings(position(0.0, 0.0), HOUR, 0, height).is_empty());
+}
