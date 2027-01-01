@@ -19,12 +19,15 @@ use crate::portray::canvas::paint::Painter;
 use crate::query::Stored;
 use crate::record::Record;
 
+mod associations;
 mod currents;
 mod dates;
 mod edges;
 mod failures;
 mod layers;
 mod line_styles;
+mod old_names;
+mod overscale;
 mod patterns;
 mod quality;
 mod scale;

@@ -3,7 +3,7 @@
 - **Charter job:** Plan, Navigate
 - **Owner:** product owner
 - **Decision records:** ADR-0053
-- **Issues:** part of #1248
+- **Issues:** #1248
 
 ## User story
 
@@ -23,6 +23,9 @@ the regular face.
    until the rules set another; italic wins where both are set.
 2. **Given** a text of each face, **then** `chart-render` draws it with the committed font of that
    face, on a machine with no fonts too.
+3. **Given** a text that the rules rotate, **then** the drawing data says how far, in degrees
+   clockwise about its place, as for a symbol.
+4. **Given** a turned text, **then** `chart-render` draws its letters turned, as outlines.
 
 ## Budgets
 
@@ -31,5 +34,4 @@ None of `goals/budgets.toml` applies.
 ## Out of scope
 
 - Bold and underlined text, which the rules of catalogue 2.0.0 do not ask for.
-- Rotated text, which only a `TextPlacement` asks for, and scripts that Noto Sans does not have:
-  #1248.
+- Text along the direction of a line, which the rules ask of symbols only.
