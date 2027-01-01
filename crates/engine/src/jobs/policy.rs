@@ -36,6 +36,15 @@ pub(super) fn holds(policy: &DownloadPolicy, category: Category) -> Option<Held>
     (!allowed.contains(&category)).then_some(Held::Connection(policy.connection))
 }
 
+/// The most a job may take by itself on the connection in use (SPEC-0280).
+pub(super) fn budget(policy: &DownloadPolicy) -> Option<u64> {
+    match policy.connection {
+        ConnectionClass::Metered => policy.metered_budget,
+        ConnectionClass::Expensive => policy.expensive_budget,
+        ConnectionClass::Unmarked | ConnectionClass::Free => None,
+    }
+}
+
 fn names(categories: &[Category]) -> Value {
     categories
         .iter()
@@ -67,6 +76,8 @@ pub(super) fn written(policy: &DownloadPolicy) -> String {
         "free": names(&policy.free),
         "metered": names(&policy.metered),
         "expensive": names(&policy.expensive),
+        "metered_budget": policy.metered_budget,
+        "expensive_budget": policy.expensive_budget,
         "situations": situations,
     })
     .to_string()
@@ -100,11 +111,21 @@ pub(super) fn read(text: &str) -> Option<DownloadPolicy> {
             })
         })
         .collect::<Option<_>>()?;
+    let budget = |key: &str| {
+        let value = value.get(key)?;
+        if value.is_null() {
+            Some(None)
+        } else {
+            value.as_u64().map(Some)
+        }
+    };
     Some(DownloadPolicy {
         connection: *connection,
         free: categories(value.get("free")?)?,
         metered: categories(value.get("metered")?)?,
         expensive: categories(value.get("expensive")?)?,
+        metered_budget: budget("metered_budget")?,
+        expensive_budget: budget("expensive_budget")?,
         situations,
     })
 }

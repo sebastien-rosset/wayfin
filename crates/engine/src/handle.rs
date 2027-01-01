@@ -10,13 +10,14 @@ use std::time::{Duration, Instant};
 
 use engine_api::{
     ActiveCourse, AlertId, AnchorRefused, AnchorWatch, Arrivals, ArrivalsRefused, Connection,
-    CoursePoint, CourseRefused, DisplayZone, DownReason, Engine, Event, History, Id, KEPT_NOTICES,
-    KEPT_TRANSITIONS, Known, LimitControl, LimitRefused, LimitSetting, LinkState, LocalTime,
-    LocalTimeError, LocalTimes, LoggedPoint, Magnetic, MagneticError, MagneticModel,
-    MagneticUpdate, ModelKind, ModelUpdateError, ModelUpdated, Monotonic, NotAcknowledged,
-    NotEnded, NotRaised, NotSilenced, Notice, Output, OutputChoice, OutputControl, OutputRefused,
-    Placed, ReplayControl, ReplayPace, ReplayRefused, Route, Safety, Sample, SignalKServer,
-    TrackPoint, Tracked, Transition, UpdateError, Updated, View, ZoneFileStatus, ZoneUpdate,
+    CoursePoint, CourseRefused, DisplayZone, DownReason, Engine, Event, History, Id, JobChange,
+    JobError, JobRead, KEPT_NOTICES, KEPT_TRANSITIONS, Known, LimitControl, LimitRefused,
+    LimitSetting, LinkState, LocalTime, LocalTimeError, LocalTimes, LoggedPoint, Magnetic,
+    MagneticError, MagneticModel, MagneticUpdate, ModelKind, ModelUpdateError, ModelUpdated,
+    Monotonic, NotAcknowledged, NotEnded, NotRaised, NotSilenced, Notice, Output, OutputChoice,
+    OutputControl, OutputRefused, Placed, ReplayControl, ReplayPace, ReplayRefused, Route, Safety,
+    Sample, SignalKServer, TrackPoint, Tracked, Transition, UpdateError, Updated, View,
+    ZoneFileStatus, ZoneUpdate,
 };
 use geodesy::magnetic::{Date, LegCourse, Variation};
 use geodesy::{Distance, Leg, Position};
@@ -236,6 +237,7 @@ pub(crate) fn start_on(data: &Path, clock: Option<Arc<RunClock>>) -> Result<Hand
             .map_err(|error| format!("the engine could not start: {error}"))?;
     }
     Ok(Handle {
+        data: data.to_owned(),
         replayed: None,
         clock,
         signal_k,
@@ -300,6 +302,8 @@ impl ReplayControl for Handle {
 /// A running engine. Dropping it stops the engine and every connection.
 #[derive(Debug)]
 pub struct Handle {
+    /// The data directory the engine runs on.
+    data: PathBuf,
     /// The working directory of a replay instance, removed when the handle is dropped; `None` for
     /// an engine on a boat's own directory.
     replayed: Option<Scratch>,
@@ -331,6 +335,18 @@ pub struct Handle {
 }
 
 impl Handle {
+    /// The download jobs of the engine's data directory, as [`crate::jobs`] gives, with passages
+    /// planned from where the boat is now (SPEC-0280).
+    ///
+    /// # Errors
+    ///
+    /// When the store cannot be read.
+    pub fn jobs(&self) -> Result<impl JobRead + JobChange + std::fmt::Debug + use<>, JobError> {
+        let known = lock(&self.shared).position;
+        let here = known.filter(|(_, fresh)| *fresh).map(|(at, _)| at);
+        crate::jobs::Queue::open_at(&self.data, here)
+    }
+
     /// The operations of the *safety* group for a client that is named `client` (SPEC-0104). Whoever
     /// holds the handle decides who is given them.
     #[must_use]

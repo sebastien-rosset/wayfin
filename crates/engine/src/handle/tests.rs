@@ -33,6 +33,7 @@ fn stopped() -> Handle {
         std::thread::sleep(Duration::from_millis(1));
     }
     Handle {
+        data: std::path::PathBuf::new(),
         replayed: None,
         clock: None,
         cell: Store::new(navcore::store::Config::new()).cell(),

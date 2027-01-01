@@ -101,6 +101,7 @@ fn the_policy_is_shown_and_changed() {
          free: charts, weather, currents, reference\n\
          metered: weather, currents, reference\n\
          expensive: nothing\n\
+         budget: metered 50 MB, expensive 2 MB\n\
          situation ocean race off: pauses charts, reference\n"
     );
     done(
@@ -237,5 +238,53 @@ fn a_tide_job_is_added_and_listed() {
          2 waiting, priority 0: openwaters tides 47 -123 48 -122\n"
     );
     assert!(!run(&data, &["job", "add", "tides", "47", "-123"]).0);
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+// SPEC-0280, criterion 9
+#[test]
+fn a_passage_along_the_course_is_added_and_the_budget_changed() {
+    let data = std::env::temp_dir().join(format!("cli-budget-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(&data).expect("directory");
+    done(&data, &["job", "add", "passage", "gfs", "course", "6"]);
+    assert_eq!(
+        done(&data, &["jobs"]),
+        "1 waiting, priority 0: gfs passage along the course at 6.0 kn, \
+         held by the unmarked connection\n"
+    );
+    done(&data, &["budget", "metered", "0.5"]);
+    done(&data, &["budget", "expensive", "none"]);
+    assert!(
+        done(&data, &["policy"]).contains("budget: metered 0.5 MB, expensive none\n"),
+        "the budgets"
+    );
+    done(&data, &["connection", "metered"]);
+    done(
+        &data,
+        &[
+            "job",
+            "add",
+            "--replace",
+            "1",
+            "forecast",
+            "0",
+            "0",
+            "10",
+            "10",
+        ],
+    );
+    assert_eq!(
+        done(&data, &["jobs"]),
+        "2 waiting, priority 0: gfs forecast 0 0 10 10, about 0.6 MB, \
+         held by the budget\n"
+    );
+    for wrong in [
+        ["budget", "free", "1"],
+        ["budget", "metered", "-1"],
+        ["budget", "metered", "much"],
+    ] {
+        assert!(!run(&data, &wrong).0, "{wrong:?}");
+    }
     let _ = std::fs::remove_dir_all(&data);
 }
