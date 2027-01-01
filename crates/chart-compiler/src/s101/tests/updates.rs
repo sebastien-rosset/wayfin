@@ -1,6 +1,6 @@
 //! SPEC-0207, criteria 1 to 8, on base and update files built here.
 
-use chart::model::{Behind, Relation, Staleness, Value};
+use chart::model::{Behind, Staleness, Value};
 
 use super::*;
 use crate::s57::Update;
@@ -462,7 +462,7 @@ fn information_associations_masks_segments_and_later_composites_change() {
     assert_eq!(read.cell.header().behind, None, "{:?}", read.warnings);
     let features = read.cell.features();
     assert_eq!(features[3].links.len(), 1);
-    assert_eq!(features[3].links[0].relation, Relation::Master);
+    assert_eq!(features[3].links[0].role.as_deref(), Some("theEquipment"));
     let Geometry::Lines(lines) = &features[4].geometry else {
         panic!();
     };

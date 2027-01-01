@@ -1,6 +1,6 @@
 //! SPEC-0201, criteria 1 to 6, on cells built here.
 
-use chart::model::{Class, Code, EdgeUse, FeatureId, Geometry, Relation, Value};
+use chart::model::{Class, Code, EdgeUse, FeatureId, Geometry, Value};
 
 use super::*;
 use crate::s57::Unsupported;
@@ -659,7 +659,10 @@ fn quality_links_and_header_are_read() {
     built.fasc(2, "StructureEquipment", "theEquipment");
     built.fasc(9, "TextAssociation", "theCartographicText");
     built.feature(2, "Daymark", &[], &[(POINT, 1, 255)]);
+    built.fasc(1, "StructureEquipment", "theStructure");
+    // The names of the roles before S-101 2.0.
     built.fasc(1, "StructureEquipment", "supports");
+    built.fasc(1, "RangeSystemAggregation", "consistsOf");
     built.feature(
         3,
         "DataCoverage",
@@ -684,8 +687,23 @@ fn quality_links_and_header_are_read() {
     // The link to a feature that is not there is left out and warned of.
     assert_eq!(cell.features()[0].links.len(), 1);
     assert_eq!(cell.features()[0].links[0].target, id(2));
-    assert_eq!(cell.features()[0].links[0].relation, Relation::Slave);
-    assert_eq!(cell.features()[1].links[0].relation, Relation::Master);
+    let said = |feature: usize| -> Vec<_> {
+        cell.features()[feature]
+            .links
+            .iter()
+            .map(|l| (l.association.as_deref(), l.role.as_deref()))
+            .collect()
+    };
+    let equipment = (Some("StructureEquipment"), Some("theEquipment"));
+    assert_eq!(said(0), [equipment]);
+    assert_eq!(
+        said(1),
+        [
+            (Some("StructureEquipment"), Some("theStructure")),
+            equipment,
+            (Some("RangeSystemAggregation"), Some("theComponent")),
+        ]
+    );
     assert_eq!(read.warnings.len(), 1);
     let header = cell.header();
     assert_eq!(header.name, "101XX00TEST1");

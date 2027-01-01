@@ -44,7 +44,7 @@ const STORE: Store = Store {
     // 10: a cell says whether who signed it was established.
     // 11: raster charts and their tiles.
     // 12: the shared edges of each cell are kept.
-    version: 13,
+    version: 14,
     shrinks: true,
     checked: true,
     schema: "
