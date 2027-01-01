@@ -1,4 +1,4 @@
-# SPEC-0312: the time slider's ruler shows dawn, day, dusk and night
+# SPEC-0314: the time slider's ruler shows dawn, day, dusk and night
 
 - **Charter job:** Plan, Navigate
 - **Owner:** product owner
@@ -13,7 +13,7 @@ do not plan an entrance at night without meaning to.
 ## What this is
 
 - The ruler of SPEC-0310 is shaded by the light at the middle of the map, the place of the lanes
-  (SPEC-0311), as `engine-api` `SunTimes::sun_events` gives it.
+  (SPEC-0313), as `engine-api` `SunTimes::sun_events` gives it.
 - The logic is `mapview::timeline::light`; `head` draws it.
 
 ## Acceptance criteria

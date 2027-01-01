@@ -1,4 +1,4 @@
-//! The light on the ruler (SPEC-0312): where it is night, dawn, day and dusk.
+//! The light on the ruler (SPEC-0314): where it is night, dawn, day and dusk.
 
 use engine_api::SunEvents;
 

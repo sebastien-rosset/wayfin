@@ -1,4 +1,4 @@
-# SPEC-0311: lanes of the time slider show wind, waves, current and tide over time
+# SPEC-0313: lanes of the time slider show wind, waves, current and tide over time
 
 - **Charter job:** Plan, Navigate
 - **Owner:** product owner

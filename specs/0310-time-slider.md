@@ -71,7 +71,7 @@ been tried on a touch screen (#1252).
 
 ## Out of scope
 
-- Lanes: SPEC-0311. Along a route: #1278.
-- Light: SPEC-0312. Tide turns, play, keyboard, night colours, the clock's source, dated chart features: #1279.
+- Lanes: SPEC-0313. Along a route: #1278.
+- Light: SPEC-0314. Tide turns, play, keyboard, night colours, the clock's source, dated chart features: #1279.
 - The satellite-checked date: the screen has only the computer's clock (#1279).
 - Drawing anything of the chosen time on the map.

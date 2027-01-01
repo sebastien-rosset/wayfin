@@ -83,4 +83,4 @@ departure times, a race countdown, replay, typing a date, and a rough weather mo
 
 `screens/` has one picture per artboard, with made-up data. `mockups/` has the design canvas sources.
 
-`built/` has pictures of the slider (SPEC-0310) and of its lanes (SPEC-0311) as the app draws them.
+`built/` has pictures of the slider (SPEC-0310) and of its lanes (SPEC-0313) as the app draws them.

@@ -98,7 +98,7 @@ fn station(at: impl Fn(i64) -> f64) -> Station {
     }
 }
 
-/// SPEC-0311, criterion 1.
+/// SPEC-0313, criterion 1.
 #[test]
 fn the_lanes_start_as_wind_waves_and_tide_and_each_is_there_once() {
     let mut lanes = Lanes::new();
@@ -112,7 +112,7 @@ fn the_lanes_start_as_wind_waves_and_tide_and_each_is_there_once() {
     assert_eq!(kinds(&lanes), [Wind, Tide, Current, Waves]);
 }
 
-/// SPEC-0311, criterion 2.
+/// SPEC-0313, criterion 2.
 #[test]
 fn symbols_are_at_round_times_and_not_crowded() {
     let times = times();
@@ -136,7 +136,7 @@ fn symbols_are_at_round_times_and_not_crowded() {
     assert!(Times::new(FIRST, LAST, NOW, 0.0).symbols.is_empty());
 }
 
-/// SPEC-0311, criterion 3.
+/// SPEC-0313, criterion 3.
 #[test]
 fn wind_is_barbs_towards_where_it_comes_from() {
     let lanes = only(LaneKind::Wind);
@@ -171,7 +171,7 @@ fn wind_is_barbs_towards_where_it_comes_from() {
     assert!(curve.curve.starts_with('M') && curve.lines.is_empty());
 }
 
-/// SPEC-0311, criterion 4.
+/// SPEC-0313, criterion 4.
 #[test]
 fn waves_are_a_curve_of_height_with_the_period() {
     let lanes = only(LaneKind::Waves);
@@ -200,7 +200,7 @@ fn waves_are_a_curve_of_height_with_the_period() {
     assert!(!arrows.lines.is_empty() && arrows.curve.is_empty());
 }
 
-/// SPEC-0311, criterion 5.
+/// SPEC-0313, criterion 5.
 #[test]
 fn a_current_is_arrows_where_the_water_goes_from_a_forecast_or_a_station() {
     let lanes = only(LaneKind::Current);
@@ -236,7 +236,7 @@ fn a_current_is_arrows_where_the_water_goes_from_a_forecast_or_a_station() {
     assert!(face(&curve, &both).curve.starts_with('M'));
 }
 
-/// SPEC-0311, criterion 6.
+/// SPEC-0313, criterion 6.
 #[test]
 fn a_tide_is_a_curve_that_says_rising_or_falling_and_names_its_station() {
     let lanes = only(LaneKind::Tide);
@@ -254,7 +254,7 @@ fn a_tide_is_a_curve_that_says_rising_or_falling_and_names_its_station() {
     assert_eq!(face(&lanes, &at(-0.1)).value, "1.3 m falling");
 }
 
-/// SPEC-0311, criterion 7.
+/// SPEC-0313, criterion 7.
 #[test]
 fn a_lane_takes_one_dataset_the_latest_run_with_a_value_at_the_view_time() {
     let lanes = only(LaneKind::Wind);
@@ -282,7 +282,7 @@ fn a_lane_takes_one_dataset_the_latest_run_with_a_value_at_the_view_time() {
     assert!(older.numbers.iter().all(|(_, n)| n == "10"));
 }
 
-/// SPEC-0311, criteria 8 and 9.
+/// SPEC-0313, criteria 8 and 9.
 #[test]
 fn past_the_horizon_is_hatched_and_no_data_is_said() {
     let lanes = only(LaneKind::Wind);
@@ -359,7 +359,7 @@ impl ForecastRead for NoForecasts {
     }
 }
 
-/// SPEC-0311, criteria 5 and 6.
+/// SPEC-0313, criteria 5 and 6.
 #[test]
 fn the_nearest_station_of_each_kind_within_twenty_miles_is_read() {
     let station = |id: &str, latitude: f64, kind| TideStation {
@@ -388,7 +388,7 @@ fn the_nearest_station_of_each_kind_within_twenty_miles_is_read() {
     assert!(data.stream.is_none(), "30 nm away");
 }
 
-/// SPEC-0311, criteria 6 and 11.
+/// SPEC-0313, criteria 6 and 11.
 #[test]
 fn a_long_span_draws_no_tide_and_no_date_reads_nothing() {
     let mut timeline = Timeline::new();
@@ -414,7 +414,7 @@ fn a_long_span_draws_no_tide_and_no_date_reads_nothing() {
     assert_eq!(faces[0].source, "3 nm · MLLW · Seattle");
 }
 
-/// SPEC-0311, criteria 10 and 12.
+/// SPEC-0313, criteria 10 and 12.
 #[test]
 fn the_place_is_written_and_a_wide_window_has_a_column_for_names() {
     let here = Position::from_degrees(48.5, -122.7).expect("a position");
@@ -425,7 +425,7 @@ fn the_place_is_written_and_a_wide_window_has_a_column_for_names() {
     assert!((gutter(899.0)).abs() < f64::EPSILON);
 }
 
-/// SPEC-0311, criterion 5.
+/// SPEC-0313, criterion 5.
 #[test]
 fn arrows_too_far_apart_to_show_each_turn_give_way_to_a_curve() {
     let three_days = Times::new(NOW - DAY, NOW + 2 * DAY, NOW, WIDTH);
@@ -473,7 +473,7 @@ fn water(id: u64, issued: i64, depth: f64, amount: Option<Amount>) -> ForecastSa
     }
 }
 
-/// SPEC-0311, criterion 5.
+/// SPEC-0313, criterion 5.
 #[test]
 fn a_current_forecast_without_a_value_on_the_ruler_gives_way_to_a_station() {
     let mut data = Data {
@@ -493,7 +493,7 @@ fn a_current_forecast_without_a_value_on_the_ruler_gives_way_to_a_station() {
     assert_eq!(face(&only(LaneKind::Current), &data).value, "no data here");
 }
 
-/// SPEC-0311, criteria 7 and 9.
+/// SPEC-0313, criteria 7 and 9.
 #[test]
 fn the_shallowest_current_is_taken_and_its_age_comes_first() {
     let current = |knots: f64| {
@@ -520,7 +520,7 @@ fn the_shallowest_current_is_taken_and_its_age_comes_first() {
     assert_eq!(face.source, "30 h old · Puget Sound");
 }
 
-/// SPEC-0311, criterion 3.
+/// SPEC-0313, criterion 3.
 #[test]
 fn barbs_are_feathered_on_the_other_side_south_of_the_equator() {
     let north = forecast(Measure::Wind, |_| wind(10.0, 0.0));
@@ -542,7 +542,7 @@ fn barbs_are_feathered_on_the_other_side_south_of_the_equator() {
     assert!(tick(&north) > 0.0 && tick(&south) < 0.0);
 }
 
-/// SPEC-0311, criterion 2: each round step, from a second to two months.
+/// SPEC-0313, criterion 2: each round step, from a second to two months.
 #[test]
 fn symbols_take_the_least_round_step_that_keeps_them_apart() {
     const MINUTES: [i64; 17] = [
@@ -558,7 +558,7 @@ fn symbols_take_the_least_round_step_that_keeps_them_apart() {
     }
 }
 
-/// SPEC-0311, criteria 3 to 5.
+/// SPEC-0313, criteria 3 to 5.
 #[test]
 fn lanes_and_drawings_are_named() {
     let names: Vec<_> = LaneKind::ALL.iter().map(|kind| kind.name()).collect();
@@ -583,7 +583,7 @@ impl TideRead for Asked {
     }
 }
 
-/// SPEC-0311, criteria 3 and 6.
+/// SPEC-0313, criteria 3 and 6.
 #[test]
 fn stations_are_looked_for_around_the_place_and_the_hemisphere_is_kept() {
     let asked = Asked(std::cell::RefCell::default());
@@ -615,7 +615,7 @@ fn words(commands: &str) -> Vec<f64> {
         .collect()
 }
 
-/// SPEC-0311, criteria 3 to 5: a curve is as high as its value.
+/// SPEC-0313, criteria 3 to 5: a curve is as high as its value.
 #[test]
 fn a_curve_is_as_high_as_its_value_on_the_lanes_scale() {
     // Heights: 4 to 40 of the lane's 44 pixels, from the scale's top to its bottom.
@@ -657,7 +657,7 @@ fn a_curve_is_as_high_as_its_value_on_the_lanes_scale() {
     assert!((curve_of(LaneKind::Current, &ebb)[1] - 40.0).abs() < 0.05);
 }
 
-/// SPEC-0311, criterion 6.
+/// SPEC-0313, criterion 6.
 #[test]
 fn a_tide_fills_the_lane_from_low_to_high_and_still_water_looks_still() {
     let curve = |low: f64, high: f64| {
@@ -693,7 +693,7 @@ fn a_tide_fills_the_lane_from_low_to_high_and_still_water_looks_still() {
     }
 }
 
-/// SPEC-0311, criteria 7 and 9.
+/// SPEC-0313, criteria 7 and 9.
 #[test]
 fn ages_are_in_hours_for_two_days_and_the_depth_is_told_to_ten_centimetres() {
     let run = |hours: i64| {
@@ -734,7 +734,7 @@ fn ages_are_in_hours_for_two_days_and_the_depth_is_told_to_ten_centimetres() {
     assert_eq!(face(&only(LaneKind::Current), &data).value, "1.0 kn N");
 }
 
-/// SPEC-0311, criteria 4 and 5: arrows, and where slack ends.
+/// SPEC-0313, criteria 4 and 5: arrows, and where slack ends.
 #[test]
 fn arrows_point_where_the_water_and_waves_go_and_slack_ends_at_a_fifth() {
     let mut waves = forecast(Measure::WaveHeight, |_| Some(Amount::Number(1.0)));
@@ -779,7 +779,7 @@ fn arrows_point_where_the_water_and_waves_go_and_slack_ends_at_a_fifth() {
     assert_eq!(face(&lanes, &stream(0.21)).value, "0.2 kn flood");
 }
 
-/// SPEC-0311, criterion 8.
+/// SPEC-0313, criterion 8.
 #[test]
 fn hatching_runs_from_the_first_time_past_the_end_to_the_ruler_end() {
     let lanes = only(LaneKind::Wind);

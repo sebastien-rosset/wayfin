@@ -23,7 +23,7 @@ fn lights(events: &SunEvents) -> Vec<(Light, f64, f64)> {
         .collect()
 }
 
-/// SPEC-0312, criteria 1 and 5.
+/// SPEC-0314, criteria 1 and 5.
 #[test]
 fn a_day_is_night_dawn_day_dusk_and_night() {
     use SunEventKind::{
@@ -65,7 +65,7 @@ fn a_day_is_night_dawn_day_dusk_and_night() {
     assert!(shades(&day, DAY, DAY, WIDTH).is_empty());
 }
 
-/// SPEC-0312, criterion 2.
+/// SPEC-0314, criterion 2.
 #[test]
 fn a_high_latitude_has_the_light_that_is_there() {
     use SunEventKind::{CivilDusk, NauticalDusk, Sunrise, Sunset};
@@ -101,7 +101,7 @@ fn a_high_latitude_has_the_light_that_is_there() {
     );
 }
 
-/// SPEC-0312, criteria 3 and 4.
+/// SPEC-0314, criteria 3 and 4.
 #[test]
 fn bands_with_room_are_named_and_a_long_span_is_not_shaded() {
     use SunEventKind::{CivilDawn, Sunrise};

@@ -1,4 +1,4 @@
-//! The lanes of the time slider (SPEC-0311): which there are, what they read and what they draw.
+//! The lanes of the time slider (SPEC-0313): which there are, what they read and what they draw.
 //! No UI: a screen draws the paths and writes the texts given here.
 
 mod paths;
