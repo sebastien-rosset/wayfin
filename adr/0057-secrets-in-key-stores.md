@@ -28,8 +28,9 @@ to be able to read by itself.
 
 Option 2.
 
-- **One module in `engine`** keeps, reads and removes secrets by name. Every feature uses it. A
-  secret is never in a log, debug output, export or report, and no client reads one back.
+- **One crate, `secrets`, which only `engine` may use**, keeps, reads and removes secrets by name.
+  Every feature of the engine uses it. A secret is never in a log, debug output, export or report,
+  and no client reads one back.
 - **The system's key store** where there is one: Keystore on Android, Keychain on iOS and macOS,
   Credential Manager on Windows, through `keyring-core` and one store crate each.
 - **On Linux, the first of these that works** when the secret is given:
@@ -38,8 +39,9 @@ Option 2.
      engine asks for a credential of its own user and needs no privilege. systemd 256 or newer.
   3. The desktop's key ring (Secret Service), which needs somebody logged in.
   4. The private file.
-- **A private file in `secrets/`** wherever no store can be used, on any system. A client can read
-  what holds a secret, so a weaker store is never used silently.
+- **A private file in `secrets/`** wherever no store can be used, except on a phone (Android, iOS),
+  where keeping the secret fails instead: a file there would be copied to the phone's backup. A
+  client can read what holds a secret, so a weaker store is never used silently.
 - A secret that is in a key store and cannot be read from it is an error that names the store. It
   does not move to a file by itself.
 - **A secret is never in the system's backup.**
@@ -56,7 +58,8 @@ Option 2.
   directory or backup, not a stolen disk.
 - Each key store is tried on a real device before it is relied on; CI can test only the file and a
   stand-in store.
-- The entries in `tools/allowed-deps.txt` come with the code. All the crates are MIT or Apache-2.0.
+- The crates are MIT or Apache-2.0. The Secret Service is reached through `dbus-secret-service`,
+  which builds `libdbus` from source (as ADR-0047 does already).
 
 ## Revisit when
 
