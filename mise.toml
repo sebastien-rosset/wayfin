@@ -134,7 +134,8 @@ run = "python3 tools/fetch_third_party_data.py snapshot ${usage_ids:-}"
 [tasks."data:refresh"]
 description = "Take what upstream changed in third-party data (all, or the ids given)"
 usage = 'arg "[ids]..." var=#true'
-run = "python3 tools/fetch_third_party_data.py refresh ${usage_ids:-}"
+# REPORT_DIR, if set, receives title.txt and body.md for a pull request.
+run = "python3 tools/fetch_third_party_data.py refresh ${REPORT_DIR:+--title-file $REPORT_DIR/title.txt --body-file $REPORT_DIR/body.md} ${usage_ids:-}"
 
 [tasks.s57-status]
 description = "Which S-57 object classes (or --attributes) are supported"
