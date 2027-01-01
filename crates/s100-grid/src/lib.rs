@@ -26,6 +26,12 @@ const DEEPEST: f64 = 11_000.0;
 /// More than a record of any product here takes.
 const RECORD_BYTES: usize = 16;
 
+/// Whether the bytes start as an HDF5 file does, as every file of these products must.
+#[must_use]
+pub fn is_hdf5(bytes: &[u8]) -> bool {
+    bytes.starts_with(SIGNATURE)
+}
+
 /// Limits on what is read. The default is what SPEC-0260 states.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
@@ -482,7 +488,7 @@ impl Dataset {
         if bytes.len() > limits.file_bytes {
             return Err(Refusal::TooLarge);
         }
-        if !bytes.starts_with(SIGNATURE) {
+        if !is_hdf5(&bytes) {
             return Err(Refusal::NotHdf5);
         }
         let file = File::from_bytes(bytes).map_err(|_| Refusal::Malformed)?;

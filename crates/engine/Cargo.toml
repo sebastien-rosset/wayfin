@@ -20,6 +20,7 @@ ingest.workspace = true
 chart.workspace = true
 envstore.workspace = true
 route.workspace = true
+s100-grid.workspace = true
 transport.workspace = true
 geodesy.workspace = true
 flate2.workspace = true

@@ -166,3 +166,19 @@ def unnamed(f):
     del f.attrs['geographicIdentifier']
 variant('unnamed', lvl, unnamed)
 os.rename(f'{out}/refused-unnamed.h5', f'{out}/unnamed.h5')
+
+# Files that try to use up memory or the stack.
+import zlib
+G = 'SurfaceCurrent/SurfaceCurrent.01/Group_001'
+# A 64 KB chunk that inflates to 64 MiB where 1536 bytes are expected.
+path = f'{out}/refused-bomb.h5'; shutil.copy(f'{out}/s111-1.0-noaa.h5', path)
+with h5py.File(path, 'r+') as f:
+    f[G + '/values'].id.write_direct_chunk((0, 0), zlib.compress(bytes(64 << 20), 9))
+# A record type nested 60 deep.
+t = numpy.dtype([('a', 'f4')])
+for _ in range(60):
+    t = numpy.dtype([('a', t)])
+path = f'{out}/refused-nested-type.h5'; shutil.copy(f'{out}/s111-1.0-noaa.h5', path)
+with h5py.File(path, 'r+') as f:
+    del f[G]['values']
+    f[G].create_dataset('values', shape=(12, 16), dtype=t)
