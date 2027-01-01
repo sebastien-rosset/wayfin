@@ -3,13 +3,13 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use chart_render::{RenderError, Renderer};
-use engine_api::{ChartPicture, ChartShape};
+use engine_api::{ChartPicture, PictureShape};
 
 const WHITE: [u8; 3] = [255, 255, 255];
 const BLACK: [u8; 3] = [0, 0, 0];
 const RED: [u8; 3] = [200, 0, 0];
 
-fn picture(shapes: Vec<ChartShape>) -> ChartPicture {
+fn picture(shapes: Vec<PictureShape>) -> ChartPicture {
     ChartPicture {
         width: 64,
         height: 64,
@@ -28,8 +28,8 @@ fn square(west: f64, north: f64, side: f64) -> Vec<(f64, f64)> {
     ]
 }
 
-fn fill(rings: Vec<Vec<(f64, f64)>>, colour: [u8; 3], cover: f64) -> ChartShape {
-    ChartShape::Fill {
+fn fill(rings: Vec<Vec<(f64, f64)>>, colour: [u8; 3], cover: f64) -> PictureShape {
+    PictureShape::Fill {
         rings,
         colour,
         cover,
@@ -37,7 +37,7 @@ fn fill(rings: Vec<Vec<(f64, f64)>>, colour: [u8; 3], cover: f64) -> ChartShape 
     }
 }
 
-fn pixels(shapes: Vec<ChartShape>) -> impl Fn(usize, usize) -> [u8; 3] {
+fn pixels(shapes: Vec<PictureShape>) -> impl Fn(usize, usize) -> [u8; 3] {
     let rgb = Renderer::new().unwrap().pixels(&picture(shapes)).unwrap();
     assert_eq!(rgb.len(), 64 * 64);
     move |x, y| rgb[y * 64 + x]
@@ -90,7 +90,7 @@ fn fills_that_share_an_edge_leave_no_seam() {
 fn a_stroke_has_its_width_and_lies_over_what_came_before() {
     let at = pixels(vec![
         fill(vec![square(0.0, 0.0, 64.0)], RED, 1.0),
-        ChartShape::Stroke {
+        PictureShape::Stroke {
             segments: vec![[(16.0, 32.0), (48.0, 32.0)]],
             width: 8.0,
             colour: BLACK,
@@ -117,16 +117,12 @@ fn a_size_out_of_range_is_refused_and_no_number_panics() {
             "{width} {height}"
         );
     }
-    let bad = vec![
-        (f64::NAN, 0.0),
-        (f64::INFINITY, 5.0),
-        (1e300, -1e300),
-    ];
+    let bad = vec![(f64::NAN, 0.0), (f64::INFINITY, 5.0), (1e300, -1e300)];
     renderer
         .pixels(&picture(vec![
             fill(vec![bad.clone(), Vec::new()], RED, f64::NAN),
             fill(Vec::new(), RED, 1.0),
-            ChartShape::Stroke {
+            PictureShape::Stroke {
                 segments: vec![[bad[0], bad[1]], [bad[2], bad[2]]],
                 width: f64::NAN,
                 colour: RED,
@@ -141,4 +137,23 @@ fn the_picture_is_written_as_png() {
     let png = Renderer::new().unwrap().png(&picture(Vec::new())).unwrap();
     assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
     assert_eq!(&png[16..24], &[0, 0, 0, 64, 0, 0, 0, 64]);
+}
+
+/// SPEC-0280, criterion 2: rings as charts and symbols write them, closed by their first point
+/// again or with a point twice.
+#[test]
+fn a_ring_that_repeats_a_point_is_filled() {
+    let (a, b, c, d) = ((8.0, 48.0), (16.0, 16.0), (56.0, 16.0), (48.0, 48.0));
+    for ring in [
+        vec![a, b, c, d, a],
+        vec![a, b, c, d, d],
+        vec![a, a, b, c, d],
+        vec![a, b, c, d, a, a],
+    ] {
+        let at = pixels(vec![fill(vec![ring.clone()], RED, 1.0)]);
+        assert_eq!(at(32, 32), RED, "{ring:?}");
+        assert_eq!(at(4, 4), WHITE, "{ring:?}");
+    }
+    let at = pixels(vec![fill(vec![vec![a, b, c, d], vec![a, a, a]], RED, 1.0)]);
+    assert_eq!(at(32, 32), RED);
 }

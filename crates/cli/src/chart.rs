@@ -4,8 +4,8 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use engine_api::{
-    Area, ChartCurrents, ChartLayer, ChartPictureRequest, ChartPictures, Distance, Palette,
-    utc_millis, utc_text,
+    Area, ChartCurrents, ChartLayer, ChartPicture, ChartPictureRequest, ChartPictures, Distance,
+    Palette, utc_millis, utc_text,
 };
 
 use crate::say;
@@ -92,7 +92,7 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
     let picture = charts
         .draw_chart(&request.picture)
         .map_err(|error| error.to_string())?;
-    std::fs::write(&request.to, &picture.png)
+    std::fs::write(&request.to, png(&picture)?)
         .map_err(|error| format!("{}: {error}", request.to.display()))?;
     say(&format!(
         "{}: {} by {}, {} features drawn, {} that the rules could not portray",
@@ -120,6 +120,19 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
     }
     say("NOT FOR NAVIGATION: no text or area patterns are drawn");
     Ok(())
+}
+
+/// The picture as PNG.
+#[cfg(feature = "graphics")]
+fn png(picture: &ChartPicture) -> Result<Vec<u8>, String> {
+    chart_render::Renderer::new()
+        .and_then(|renderer| renderer.png(picture))
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(not(feature = "graphics"))]
+fn png(_: &ChartPicture) -> Result<Vec<u8>, String> {
+    Err("this build draws no pictures: it was made without the `graphics` feature".to_owned())
 }
 
 #[cfg(test)]

@@ -13,7 +13,7 @@ portrayal rules, so that the rules and our chart model can be judged before ther
 ## What this is
 
 The first step of drawing charts. A client of `engine-api` names an installed cell and a portrayal
-catalogue directory and gets a PNG: area fills and simple lines, north up, in Web Mercator. Symbols,
+catalogue directory and gets what the picture holds, which `chart draw` writes as PNG (SPEC-0280): area fills and simple lines, north up, in Web Mercator. Symbols,
 soundings, text, area patterns and complex line styles are **not** drawn, so the picture says nothing
 about rocks, wrecks, buoys or lights and must not be used to navigate. It is not a screen. Scale
 minima are not applied: every feature of the cell is portrayed whatever the size.
@@ -31,7 +31,7 @@ minima are not applied: every feature of the cell is portrayed whatever the size
 
 ## The answer
 
-The PNG, how many features were drawn, how many drawing instructions of each kind were left out, and
+The drawing data, how many features were drawn, how many drawing instructions of each kind were left out, and
 how many features the rules could not portray (the rules' default symbology is used for those).
 
 ## Acceptance criteria
@@ -51,7 +51,7 @@ how many features the rules could not portray (the rules' default symbology is u
    chosen palette, a later drawing priority lies over an earlier one, and a pixel where the cell
    charts nothing has the colour of no data.
 7. **Given** a store with a NOAA cell and the catalogue, **when** a client asks for its picture
-   through `engine-api`, **then** it gets a PNG of the asked width and the counts, and the store is
+   through `engine-api`, **then** it gets what the picture of the asked width holds and the counts, and the store is
    unchanged.
 8. **Given** another safety contour or palette, **then** the next picture changes and no chart is
    compiled again.

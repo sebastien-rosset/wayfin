@@ -15,6 +15,7 @@ use super::instructions::{self, Draw, Plane};
 use super::{Colours, draw};
 use crate::model::{Attribute, Class, Code, FeatureId, Value, Values};
 use crate::pieces::{Piece, Point, Shape, Topology};
+use crate::portray::canvas::paint::Painter;
 use crate::query::Stored;
 use crate::record::Record;
 
@@ -110,10 +111,7 @@ fn coastline() -> Made {
     made(Class::Coastline, "Coastline", line, Values::default())
 }
 
-fn drawn(
-    features: &[Made],
-    request: &ChartPictureRequest,
-) -> Result<ChartPicture, ChartPictureError> {
+fn drawn(features: &[Made], request: &ChartPictureRequest) -> Result<Painted, ChartPictureError> {
     let stored: Vec<Stored<'_>> = features
         .iter()
         .enumerate()
@@ -125,7 +123,29 @@ fn drawn(
             pieces: &one.pieces,
         })
         .collect();
-    draw(&stored, &Topology::default(), request)
+    draw(&stored, &Topology::default(), request).map(Painted::of)
+}
+
+/// A picture with the tests' painting of it.
+#[derive(Debug, PartialEq)]
+struct Painted {
+    picture: ChartPicture,
+    png: Vec<u8>,
+}
+
+impl Painted {
+    fn of(picture: ChartPicture) -> Self {
+        let png = Painter::of(&picture).png().unwrap();
+        Self { picture, png }
+    }
+}
+
+impl std::ops::Deref for Painted {
+    type Target = ChartPicture;
+
+    fn deref(&self) -> &ChartPicture {
+        &self.picture
+    }
 }
 
 /// A request for four degrees by one, 400 pixels wide, with a safety contour of 5 m.
@@ -143,7 +163,7 @@ fn request() -> ChartPictureRequest {
 }
 
 /// The rows of a PNG as the canvas writes it: unfiltered, each after a filter byte.
-fn rows(picture: &ChartPicture) -> Vec<u8> {
+fn rows(picture: &Painted) -> Vec<u8> {
     let mut data = Vec::new();
     let mut rest = &picture.png[8..];
     while rest.len() >= 12 {
@@ -159,13 +179,13 @@ fn rows(picture: &ChartPicture) -> Vec<u8> {
 }
 
 /// The red, green and blue of a pixel.
-fn pixel(picture: &ChartPicture, x: u32, y: u32) -> [u8; 3] {
+fn pixel(picture: &Painted, x: u32, y: u32) -> [u8; 3] {
     let at = y as usize * (picture.width as usize * 3 + 1) + 1 + x as usize * 3;
     rows(picture)[at..at + 3].try_into().unwrap()
 }
 
 /// The colour in the middle of the square that starts at `west`, a quarter down.
-fn colour_at(picture: &ChartPicture, west: u32) -> [u8; 3] {
+fn colour_at(picture: &Painted, west: u32) -> [u8; 3] {
     pixel(picture, west * 100 + 50, 25)
 }
 

@@ -172,7 +172,7 @@ class CheckDepsTests(unittest.TestCase):
     def test_renderer_reached_from_core_is_rejected(self):
         self.fx.add("route", 'chart-render = { path = "../chart-render" }\n')
         errors = self.fx.errors()
-        self.assertIn("route depends on chart-render; only ['head'] may", errors)
+        self.assertIn("route depends on chart-render; only ['cli', 'head'] may", errors)
         self.assertReaches(errors, "route", "chart-render")
 
     def test_the_engine_may_use_the_renderer_in_its_tests_only(self):
@@ -184,7 +184,7 @@ class CheckDepsTests(unittest.TestCase):
 
     def test_the_engine_may_not_depend_on_the_renderer(self):
         self.fx.add("engine", 'chart-render = { path = "../chart-render" }\n')
-        self.assertIn("engine depends on chart-render; only ['head'] may", self.fx.errors())
+        self.assertIn("engine depends on chart-render; only ['cli', 'head'] may", self.fx.errors())
 
     def test_the_engine_reaches_no_gpu_or_windowing_crate(self):
         self.fx.fake("winit")

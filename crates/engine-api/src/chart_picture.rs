@@ -108,12 +108,39 @@ impl ChartPictureRequest {
     }
 }
 
-/// A picture and what it leaves out. It is not for navigation: symbols, soundings and text are
-/// not drawn.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// One shape of a picture, in pixels from its north-west corner (SPEC-0280).
+#[derive(Debug, Clone, PartialEq)]
+pub enum PictureShape {
+    /// The places inside an odd number of the rings.
+    Fill {
+        /// The rings; each closes on itself.
+        rings: Vec<Vec<(f64, f64)>>,
+        /// Red, green and blue.
+        colour: [u8; 3],
+        /// How much of the colour covers what is under it, from 0 to 1.
+        cover: f64,
+        /// Whether its edges may be softened: not where an area is cut into pieces.
+        soft: bool,
+    },
+    /// Straight lines with round ends.
+    Stroke {
+        /// Each from one end to the other.
+        segments: Vec<[(f64, f64); 2]>,
+        /// The width, in pixels.
+        width: f64,
+        /// Red, green and blue.
+        colour: [u8; 3],
+    },
+}
+
+/// A picture as what is to be drawn, and what it leaves out. It is not for navigation: text and
+/// area patterns are not drawn.
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct ChartPicture {
-    /// The picture, as PNG.
-    pub png: Vec<u8>,
+    /// The colour where nothing is drawn.
+    pub background: [u8; 3],
+    /// What is drawn, each over those before it.
+    pub shapes: Vec<PictureShape>,
     /// Its width in pixels.
     pub width: u32,
     /// Its height in pixels.

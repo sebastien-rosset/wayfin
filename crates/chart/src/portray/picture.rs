@@ -523,11 +523,9 @@ pub(super) fn draw(
         None => 0,
     };
 
-    let png = picture
-        .png()
-        .map_err(|why| ChartPictureError::Catalogue(why.to_string()))?;
     Ok(ChartPicture {
-        png,
+        background: picture.background,
+        shapes: picture.shapes,
         width: frame.width,
         height: frame.height,
         features_drawn,
