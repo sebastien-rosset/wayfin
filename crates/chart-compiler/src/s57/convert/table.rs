@@ -191,6 +191,8 @@ pub(super) const CLASSES: &[(u16, &str, To)] = &[
     (158, "WEDKLP", Is("WeedKelp")),
     (159, "WRECKS", Is("Wreck")),
     (160, "TS_FEB", Is("TidalStreamFloodEbb")),
+    (161, "ARCSLN", Is("ArchipelagicSeaLaneArea")),
+    (162, "ASLXIS", Is("ArchipelagicSeaLaneAxis")),
     (163, "NEWOBJ", Not(R7)),
     (300, "M_ACCY", Is("QualityOfNonBathymetricData")),
     (301, "M_CSCL", Is("DataCoverage")),
@@ -424,6 +426,48 @@ pub(super) const ATTRIBUTES: &[(u16, &str, To)] = &[
 #[rustfmt::skip]
 pub(super) const TYPES: &[TypeRule] = &[
     TypeRule {
+        classes: &[73],
+        when: When { text: &[(102, &["Island group"])], ..ALWAYS },
+        feature: Some("IslandGroup"),
+        set: &[],
+    },
+    TypeRule {
+        classes: &[27],
+        when: When { text: &[(102, &["Discoloured water"])], ..ALWAYS },
+        feature: Some("DiscolouredWater"),
+        set: &[],
+    },
+    TypeRule {
+        classes: &[27],
+        when: When { text: &[(102, &["In dispute"])], ..ALWAYS },
+        feature: Some("AdministrationArea"),
+        set: &[("inDispute", "1")],
+    },
+    TypeRule {
+        classes: &[27],
+        when: When { text: &[(102, &["Collision regulations limit"])], ..ALWAYS },
+        feature: Some("CollisionRegulationsLimit"),
+        set: &[],
+    },
+    TypeRule {
+        classes: &[1],
+        when: When { text: &[(102, &["Marine pollution regulations area"])], ..ALWAYS },
+        feature: Some("MarinePollutionRegulationsArea"),
+        set: &[],
+    },
+    TypeRule {
+        classes: &[1],
+        when: When { text: &[(102, &["Vessel traffic service area"])], ..ALWAYS },
+        feature: Some("VesselTrafficServiceArea"),
+        set: &[],
+    },
+    TypeRule {
+        classes: &[1],
+        when: When { text: &[(102, &["Pilotage district"])], ..ALWAYS },
+        feature: Some("PilotageDistrict"),
+        set: &[],
+    },
+    TypeRule {
         classes: &[64],
         when: When { geometry: &[Shape::Area], text: &[(102, &["Structure over navigable water"])], ..ALWAYS },
         feature: Some("StructureOverNavigableWater"),
@@ -651,6 +695,70 @@ pub(super) const TYPES: &[TypeRule] = &[
 /// an attribute's code or path wins.
 #[rustfmt::skip]
 pub(super) const RULES: &[Rule] = &[
+    Rule {
+        features: &["DistanceMark"],
+        drop: &[],
+        paths: &[],
+        values: &[],
+        texts: &[],
+        phrases: &[(102, &[("Waterway distance = {n} metres", &[("measuredDistanceValue.waterwayDistance", "{}"), ("measuredDistanceValue.distanceUnitOfMeasurement", "1")]), ("Waterway distance = {n} yards", &[("measuredDistanceValue.waterwayDistance", "{}"), ("measuredDistanceValue.distanceUnitOfMeasurement", "2")]), ("Waterway distance = {n} kilometres", &[("measuredDistanceValue.waterwayDistance", "{}"), ("measuredDistanceValue.distanceUnitOfMeasurement", "3")]), ("Waterway distance = {n} statute miles", &[("measuredDistanceValue.waterwayDistance", "{}"), ("measuredDistanceValue.distanceUnitOfMeasurement", "4")]), ("Waterway distance = {n} nautical miles", &[("measuredDistanceValue.waterwayDistance", "{}"), ("measuredDistanceValue.distanceUnitOfMeasurement", "5")])])],
+    },
+    Rule {
+        features: &["Building"],
+        drop: &[],
+        paths: &[],
+        values: &[],
+        texts: &[],
+        phrases: &[(102, &[("Boathouse", &[("function", "47")]), ("Boatshed", &[("function", "47")])])],
+    },
+    Rule {
+        features: &["Obstruction"],
+        drop: &[],
+        paths: &[],
+        values: &[],
+        texts: &[],
+        phrases: &[(102, &[("Wave energy device", &[("categoryOfObstruction", "12")]), ("Underwater turbine", &[("categoryOfObstruction", "20")]), ("Active submarine volcano", &[("categoryOfObstruction", "21")])])],
+    },
+    Rule {
+        features: &["RestrictedArea", "AnchorageArea", "CargoTranshipmentArea", "DredgedArea", "DumpingGround", "FishingGround", "InshoreTrafficZone", "MilitaryPracticeArea", "SeaplaneLandingArea", "SubmarineTransitLane", "TerritorialSeaArea", "TrafficSeparationSchemeCrossing", "TrafficSeparationSchemeLanePart", "TrafficSeparationSchemeRoundabout"],
+        drop: &[],
+        paths: &[],
+        values: &[],
+        texts: &[],
+        phrases: &[(102, &[("Speed limit is {n} knots", &[("vesselSpeedLimit.speedLimit", "{}"), ("vesselSpeedLimit.speedUnits", "4")]), ("Speed limit is {n} knot", &[("vesselSpeedLimit.speedLimit", "{}"), ("vesselSpeedLimit.speedUnits", "4")]), ("Speed limit is {n} kilometres per hour", &[("vesselSpeedLimit.speedLimit", "{}"), ("vesselSpeedLimit.speedUnits", "2")]), ("Speed limit is {n} km/h", &[("vesselSpeedLimit.speedLimit", "{}"), ("vesselSpeedLimit.speedUnits", "2")]), ("Speed limit is {n} miles per hour", &[("vesselSpeedLimit.speedLimit", "{}"), ("vesselSpeedLimit.speedUnits", "3")]), ("Speed limit is {n} mph", &[("vesselSpeedLimit.speedLimit", "{}"), ("vesselSpeedLimit.speedUnits", "3")])])],
+    },
+    Rule {
+        features: &["FogSignal"],
+        drop: &[],
+        paths: &[],
+        values: &[],
+        texts: &[],
+        phrases: &[(102, &[("Radio activated", &[("signalGeneration", "5")]), ("Call activated", &[("signalGeneration", "6")])])],
+    },
+    Rule {
+        features: &["LightAllAround", "LightSectored", "LightFogDetector"],
+        drop: &[],
+        paths: &[],
+        values: &[],
+        texts: &[],
+        phrases: &[(102, &[("Radio activated light", &[("signalGeneration", "5")]), ("Call activated light", &[("signalGeneration", "6")])])],
+    },
+    Rule {
+        features: &["LightAllAround"],
+        drop: &[],
+        paths: &[],
+        values: &[],
+        texts: &[],
+        phrases: &[(102, &[("Height of light {n} metres", &[("verticalLength", "{}")])])],
+    },
+    Rule {
+        features: &["CoastGuardStation"],
+        drop: &[],
+        paths: &[],
+        values: &[],
+        texts: &[],
+        phrases: &[(102, &[("Maritime Rescue and Coordination Centre", &[("isMRCC", "1")])])],
+    },
     Rule {
         features: &["AnchorageArea"],
         drop: &[],

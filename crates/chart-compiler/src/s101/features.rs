@@ -45,9 +45,13 @@ pub(super) fn build(
     let mut scale: Option<u32> = None;
     for object in &records.features {
         let at = |bad| refusal(Some(object.record), bad);
-        let name = &object.class;
-        let class = codes::class(name);
+        let class = codes::class(&object.class);
         let written = flatten(&object.attributes);
+        let category = written
+            .iter()
+            .find(|a| a.plain == "categoryOfMooringWarpingFacility")
+            .map(|a| a.text.as_str());
+        let name = current_name(&object.class, category);
         let (mut values, attributes) = values(object, &written, warnings);
         if class == Class::Coverage {
             values.coverage_category = Value::Given(1);
@@ -78,8 +82,8 @@ pub(super) fn build(
         features.push(Feature {
             id: identifier(object),
             class,
-            source: Code::Name(name.as_str().into()),
-            name: name.as_str().into(),
+            source: Code::Name(object.class.as_str().into()),
+            name: name.into(),
             geometry: geometry(object, spatial).map_err(at)?,
             values,
             attributes,
@@ -88,6 +92,36 @@ pub(super) fn build(
         });
     }
     Ok(Built { features, scale })
+}
+
+/// The name in S-101 2.0 of a feature type that had another before (SPEC-0312); a mooring
+/// facility by its category, as there is one type for each kind now.
+pub(super) fn current_name<'a>(name: &'a str, category: Option<&str>) -> &'a str {
+    match name {
+        "BuoyLateral" => "LateralBuoy",
+        "BuoyCardinal" => "CardinalBuoy",
+        "BuoyIsolatedDanger" => "IsolatedDangerBuoy",
+        "BuoySafeWater" => "SafeWaterBuoy",
+        "BuoySpecialPurposeGeneral" => "SpecialPurposeGeneralBuoy",
+        "BuoyInstallation" => "InstallationBuoy",
+        "BuoyNewDangerMarking" => "EmergencyWreckMarkingBuoy",
+        "BeaconLateral" => "LateralBeacon",
+        "BeaconCardinal" => "CardinalBeacon",
+        "BeaconIsolatedDanger" => "IsolatedDangerBeacon",
+        "BeaconSafeWater" => "SafeWaterBeacon",
+        "BeaconSpecialPurposeGeneral" => "SpecialPurposeGeneralBeacon",
+        "RestrictedAreaNavigational" | "RestrictedAreaRegulatory" => "RestrictedArea",
+        "TrafficSeparationZone" => "SeparationZoneOrLine",
+        "MooringWarpingFacility" => match category {
+            Some("1" | "2") => "Dolphin",
+            Some("3") => "Bollard",
+            Some("4") => "ShorelineConstruction",
+            Some("5") => "Pile",
+            Some("7") => "MooringBuoy",
+            _ => name,
+        },
+        _ => name,
+    }
 }
 
 /// The name in S-101 2.0 of a role, which two had another before (SPEC-0301).

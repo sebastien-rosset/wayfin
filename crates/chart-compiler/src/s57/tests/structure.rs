@@ -1,6 +1,6 @@
 //! SPEC-0312: what the conversion builds from several records, and from phrases.
 
-use chart::model::{Code, Feature as Charted, Geometry};
+use chart::model::{Code, Feature as Charted, Geometry, Value};
 
 use super::super::read_cell;
 use super::build::{CellFile, Feature, ISOLATED};
@@ -198,7 +198,7 @@ fn a_collection_is_the_system_that_its_members_make() {
         ),
         (400, &[41], "DeepWaterRoute", "DeepWaterRouteAggregation"),
         (400, &[152], "TwoWayRoute", "TwoWayRouteAggregation"),
-        (400, &[3], "ArchipelagicSeaLane", "ASLAggregation"),
+        (400, &[161, 162], "ArchipelagicSeaLane", "ASLAggregation"),
         (400, &[51, 85], "FairwaySystem", "FairwayAggregation"),
         (401, &[51], "FairwaySystem", "FairwayAggregation"),
         (400, &[85, 109], "RangeSystem", "RangeSystemAggregation"),
@@ -237,8 +237,8 @@ fn a_span_has_a_bridge_over_it() {
     assert_eq!(given(bridge, "featureName.name"), Some("High"));
     assert_eq!(given(span, "featureName.name"), None);
     assert_eq!(given(bridge, "verticalClearanceFixed"), None);
-    assert_eq!(given(span, "verticalClearanceFixed"), Some("12"));
-    assert_eq!(bridge.values.vertical_clearance, Default::default());
+    assert_eq!(span.values.vertical_clearance, Value::Given(12.0));
+    assert_eq!(bridge.values.vertical_clearance, Value::Absent);
     assert_eq!(
         links(&found, bridge),
         [("BridgeAggregation", "theComponent", "SpanFixed")]
@@ -276,4 +276,21 @@ fn a_radar_wavelength_is_its_band_and_length() {
     assert_eq!(path("radarWaveLength.waveLengthValue"), Some("0.03"));
     assert_eq!(path("radarWaveLength[2].radarBand"), Some("S"));
     assert_eq!(path("radarWaveLength[2].waveLengthValue"), Some("0.10"));
+}
+
+/// SPEC-0312, criterion 8: collections that hold each other, themselves or nothing.
+#[test]
+fn collections_that_go_round_are_read() {
+    let ring = |members: &[u32]| {
+        let mut all = object(400, &[]);
+        all.links = members.iter().map(|&number| (number, 3)).collect();
+        all
+    };
+    let found = read(vec![ring(&[2]), ring(&[1]), ring(&[3]), ring(&[9])]);
+    assert_eq!(found.len(), 4);
+    assert!(found.iter().all(|f| &*f.name == "C_AGGR"));
+    // A long chain is followed only so far.
+    let mut chain: Vec<_> = (2..40).map(|next| ring(&[next])).collect();
+    chain.push(object(85, &[]));
+    assert_eq!(read(chain).len(), 39);
 }

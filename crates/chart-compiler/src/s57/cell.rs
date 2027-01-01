@@ -394,6 +394,7 @@ impl Records {
             features.push(feature(object, &spatial, &mut warnings).map_err(at)?);
         }
         convert::nest_topmarks(&mut features);
+        convert::build(&mut features);
         let header = Header {
             name: identification.name.clone(),
             agency: identification.agency,
@@ -1065,6 +1066,13 @@ fn feature(
             attribute,
         });
     }
+    // A limit of the collision regulations is a line: the boundary of the area it is written as.
+    let geometry = match geometry {
+        Geometry::Area { outer, holes } if &*converted.name == "CollisionRegulationsLimit" => {
+            Geometry::Lines(std::iter::once(outer).chain(holes).collect())
+        }
+        other => other,
+    };
     Ok(Feature {
         id: object.id,
         class: codes::class(object.class),

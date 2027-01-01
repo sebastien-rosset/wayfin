@@ -58,6 +58,9 @@ pub const THE_EQUIPMENT: &str = "theEquipment";
 /// The role of what carries equipment.
 pub const THE_STRUCTURE: &str = "theStructure";
 
+/// The name of an S-57 sector light whose sectors another feature charts (SPEC-0312).
+pub const MERGED_LIGHT: &str = "MergedLightSector";
+
 /// A link to another feature, in the terms of S-101 (SPEC-0301).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Link {

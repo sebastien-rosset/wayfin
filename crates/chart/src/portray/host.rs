@@ -12,7 +12,7 @@ use mlua::chunk::ChunkMode;
 
 use super::catalogue::{Catalogue, read_text};
 use super::types::{COMPLEX, FEATURES, SIMPLE};
-use crate::model::{FeatureId, Link, THE_EQUIPMENT, THE_STRUCTURE, Value, Values};
+use crate::model::{FeatureId, Link, MERGED_LIGHT, THE_EQUIPMENT, THE_STRUCTURE, Value, Values};
 use crate::pieces::{Runs, Shape, Topology};
 use crate::query::Stored;
 
@@ -118,8 +118,10 @@ fn attributes(
 /// the collections, the meta objects and a control point that is no landmark (SPEC-0295).
 fn charted(stored: &Stored<'_>) -> bool {
     let name = stored.record.name.as_ref();
-    let uncharted =
-        matches!(name, "C_AGGR" | "C_ASSO" | "C_STAC" | "CTRPNT") || name.starts_with("M_");
+    let uncharted = matches!(
+        name,
+        "C_AGGR" | "C_ASSO" | "C_STAC" | "CTRPNT" | MERGED_LIGHT
+    ) || name.starts_with("M_");
     !uncharted && !stored.pieces.is_empty()
 }
 
@@ -141,40 +143,6 @@ fn give_depth(name: &str, attributes: &mut HashMap<String, Vec<String>>) {
             "defaultClearanceDepth".to_owned(),
             vec![UNKNOWN_CLEARANCE.to_owned()],
         );
-    }
-}
-
-/// The feature type that catalogue 2.0.0 has a rule for, of a name from before S-101 2.0
-/// (SPEC-0306).
-fn current_name<'a>(name: &'a str, attributes: &HashMap<String, Vec<String>>) -> &'a str {
-    match name {
-        "BuoyLateral" => "LateralBuoy",
-        "BuoyCardinal" => "CardinalBuoy",
-        "BuoyIsolatedDanger" => "IsolatedDangerBuoy",
-        "BuoySafeWater" => "SafeWaterBuoy",
-        "BuoySpecialPurposeGeneral" => "SpecialPurposeGeneralBuoy",
-        "BuoyInstallation" => "InstallationBuoy",
-        "BuoyNewDangerMarking" => "EmergencyWreckMarkingBuoy",
-        "BeaconLateral" => "LateralBeacon",
-        "BeaconCardinal" => "CardinalBeacon",
-        "BeaconIsolatedDanger" => "IsolatedDangerBeacon",
-        "BeaconSafeWater" => "SafeWaterBeacon",
-        "BeaconSpecialPurposeGeneral" => "SpecialPurposeGeneralBeacon",
-        "RestrictedAreaNavigational" | "RestrictedAreaRegulatory" => "RestrictedArea",
-        "TrafficSeparationZone" => "SeparationZoneOrLine",
-        // One type for each kind now.
-        "MooringWarpingFacility" => {
-            let category = attributes.get("categoryOfMooringWarpingFacility");
-            match category.and_then(|all| all.first()).map(String::as_str) {
-                Some("1" | "2") => "Dolphin",
-                Some("3") => "Bollard",
-                Some("4") => "ShorelineConstruction",
-                Some("5") => "Pile",
-                Some("7") => "MooringBuoy",
-                _ => name,
-            }
-        }
-        _ => name,
     }
 }
 
@@ -200,10 +168,10 @@ fn feature(stored: &Stored<'_>, topology: &Topology) -> Feature {
         }
     }
     let mut attributes = attributes(&stored.record.values, &stored.record.attributes);
-    let name = current_name(&stored.record.name, &attributes);
+    let name = &stored.record.name;
     give_depth(name, &mut attributes);
     Feature {
-        name: name.into(),
+        name: name.clone(),
         shape,
         attributes,
         points,
