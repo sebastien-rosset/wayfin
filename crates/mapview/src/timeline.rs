@@ -5,6 +5,7 @@ mod calendar;
 mod marks;
 
 pub use calendar::{clock, date, distance};
+use engine_api::offset_label;
 
 /// An hour, in the milliseconds every time here is counted in (since 1970 UTC).
 pub const HOUR: i64 = 3_600_000;
@@ -290,8 +291,24 @@ impl Timeline {
     /// What to write and mark on a ruler `width` pixels wide, in a zone `offset` seconds ahead
     /// of UTC at each instant.
     #[must_use]
-    pub fn face(&self, _width: f64, _now: Option<i64>, _offset: &dyn Fn(i64) -> i32) -> Face {
-        Face::default()
+    pub fn face(&self, width: f64, now: Option<i64>, offset: &dyn Fn(i64) -> i32) -> Face {
+        let Some(now) = now else {
+            return Face {
+                now: "Date unknown".to_owned(),
+                ..Face::default()
+            };
+        };
+        let mut face = Face {
+            now: format!("Now {}", clock(now, offset(now))),
+            zone: offset_label(offset(now)),
+            ticks: self.ruler(width, now, offset),
+            ..Face::default()
+        };
+        if let Some(view) = self.chosen {
+            face.view = format!("{} {}", date(view, offset(view)), clock(view, offset(view)));
+            face.away = format!("{} · {} UTC", distance(view, now), clock(view, 0));
+        }
+        face
     }
 
     /// The marks of a ruler `width` pixels wide, in a zone `offset` seconds ahead of UTC at each
