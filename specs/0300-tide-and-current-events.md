@@ -88,6 +88,8 @@ largest of them (0.111 m/s).
 | 2 | `envstore/tests/events.rs::a_stream_that_does_not_turn_has_no_slack` | integration |
 | 3 | `envstore/tests/events.rs::a_span_gives_what_is_in_it_in_order`, `a_span_asked_day_by_day_gives_what_the_whole_gives` | integration |
 | 7 | `envstore/tests/events.rs::wiggles_are_not_events` | integration |
+| 2, 3, 7 | `envstore/tests/events.rs::the_events_are_those_of_the_prediction_looked_at_every_minute` | integration |
+| 1, 2 | `envstore/tests/events.rs::a_turn_is_found_to_a_few_seconds` | integration |
 | 4 | `envstore/tests/events.rs::a_span_that_is_backwards_or_too_long_is_refused` | integration |
 | 4, 5 | `engine::tides::tests::the_events_of_a_kept_station_are_read` | integration |
 | 6 | `cli/tests/tide.rs::the_tool_lists_the_events`, `cli::tide::tests::events_are_asked_and_said` | integration, unit |

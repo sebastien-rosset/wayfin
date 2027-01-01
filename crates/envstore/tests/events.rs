@@ -265,3 +265,132 @@ fn a_stream_that_does_not_turn_has_no_slack() {
         "{events:?}"
     );
 }
+
+const SECOND: i64 = 1_000;
+
+/// The events of a span found the slow way, from the prediction every minute, as the spec words
+/// them: a turn stands out where the water goes 0.01 from it on both sides within 24 hours before
+/// it goes beyond it, and a slack where the stream reaches 0.005 each way.
+fn slowly(station: &Harmonics, from: i64, to: i64, stream: bool) -> Vec<(i64, Kind)> {
+    const DAY: i64 = 24 * HOUR;
+    let first = from - DAY - HOUR;
+    let values: Vec<f64> = (0..=(to + DAY + HOUR - first) / MINUTE)
+        .map(|n| station.at(first + n * MINUTE))
+        .collect();
+    let within = (DAY / MINUTE) as usize;
+    let moves = |side: &mut dyn Iterator<Item = &f64>, value: f64, sign: f64| {
+        for other in side.take(within) {
+            if (value - other) * sign >= 0.01 {
+                return true;
+            }
+            if (value - other) * sign < 0.0 {
+                return false;
+            }
+        }
+        false
+    };
+    let mut events = Vec::new();
+    for at in 1..values.len() - 1 {
+        let (last, value, next) = (values[at - 1], values[at], values[at + 1]);
+        let time = first + at as i64 * MINUTE;
+        if !(from..=to).contains(&time) {
+            continue;
+        }
+        if stream && (value < 0.0) != (next < 0.0) {
+            let strong = |v: &&f64| v.abs() >= 0.005;
+            let before = values[..=at]
+                .windows(2)
+                .rev()
+                .take(within)
+                .enumerate()
+                .find_map(|(back, pair)| {
+                    let crossed = back > 0 && (pair[0] < 0.0) != (pair[1] < 0.0);
+                    (crossed || pair[1].abs() >= 0.005).then_some((crossed, pair[1]))
+                });
+            let after = values[at + 1..].iter().take(within).find(strong);
+            if before.zip(after).is_some_and(|((crossed, before), after)| {
+                !crossed && (before < 0.0) != (*after < 0.0)
+            }) {
+                events.push((time, Kind::Slack));
+            }
+        }
+        for (sign, kind) in [
+            (1.0, if stream { Kind::MaxFlood } else { Kind::High }),
+            (-1.0, if stream { Kind::MaxEbb } else { Kind::Low }),
+        ] {
+            let turns = (value - last) * sign > 0.0 && (value - next) * sign >= 0.0;
+            let listed = !stream || value * sign > 0.0;
+            if turns
+                && listed
+                && moves(&mut values[..at].iter().rev(), value, sign)
+                && moves(&mut values[at + 1..].iter(), value, sign)
+            {
+                events.push((time, kind));
+            }
+        }
+    }
+    events
+}
+
+// SPEC-0300, criteria 2, 3 and 7
+#[test]
+fn the_events_are_those_of_the_prediction_looked_at_every_minute() {
+    const DAYS: i64 = 24 * HOUR;
+    let from = 1_767_225_600_000;
+    let to = from + 40 * DAYS;
+    let stations = [
+        harmonics(include_str!("data/tides/PUG1515.txt")),
+        harmonics(include_str!("data/tides/8761724.txt")),
+        weak(1.0, &SMALL),
+        weak(0.0, &SMALL),
+        weak(0.004, &SMALL),
+        weak(0.0, &[("M2", 0.006), ("K1", 0.004), ("M4", 0.003)]),
+    ];
+    for (n, station) in stations.iter().enumerate() {
+        for stream in [false, true] {
+            let events = if stream {
+                station.slacks_and_maxima(from, to)
+            } else {
+                station.highs_and_lows(from, to)
+            }
+            .expect("a span");
+            let slow = slowly(station, from, to, stream);
+            assert_eq!(
+                events.len(),
+                slow.len(),
+                "station {n} stream {stream}: {events:?} {slow:?}"
+            );
+            for (event, (time, kind)) in events.iter().zip(slow) {
+                assert_eq!(event.kind, kind, "station {n}: {event:?}");
+                // A flat top has no sharp time.
+                assert!(
+                    (event.time - time).abs() <= 3 * MINUTE,
+                    "station {n}: {event:?} {time}"
+                );
+            }
+        }
+    }
+}
+
+// SPEC-0300, criteria 1 and 2
+#[test]
+fn a_turn_is_found_to_a_few_seconds() {
+    let station = harmonics(include_str!("data/tides/PUG1515.txt"));
+    let events = station
+        .slacks_and_maxima(0, 30 * 24 * HOUR)
+        .expect("a span");
+    assert!(events.len() > 200);
+    for event in events {
+        let (before, here, after) = (
+            station.at(event.time - 5 * SECOND),
+            station.at(event.time),
+            station.at(event.time + 5 * SECOND),
+        );
+        assert!((here - event.value).abs() < 1e-12, "{event:?}");
+        match event.kind {
+            Kind::MaxFlood => assert!(here > before && here > after, "{event:?}"),
+            Kind::MaxEbb => assert!(here < before && here < after, "{event:?}"),
+            _ => assert!((before < 0.0) != (after < 0.0), "{event:?}"),
+        }
+    }
+}
