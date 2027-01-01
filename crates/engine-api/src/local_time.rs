@@ -112,6 +112,10 @@ pub trait LocalTimes {
     /// unknown.
     fn now(&self) -> Option<i64>;
 
+    /// Seconds a named zone is ahead of UTC at an instant (milliseconds since 1970 UTC); `None`
+    /// for a zone the time zone file does not have.
+    fn offset_of(&self, zone: &str, unix_millis: i64) -> Option<i32>;
+
     /// The time zone file in use.
     fn zone_file(&self) -> ZoneFileStatus;
 }

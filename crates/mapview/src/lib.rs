@@ -3,6 +3,7 @@
 
 mod camera;
 mod draw;
+pub mod timeline;
 mod view;
 
 pub use camera::Camera;

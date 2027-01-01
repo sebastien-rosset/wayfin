@@ -608,6 +608,10 @@ impl LocalTimes for Handle {
         Engine::read(self).date().millis
     }
 
+    fn offset_of(&self, _zone: &str, _unix_millis: i64) -> Option<i32> {
+        None
+    }
+
     fn zone_file(&self) -> ZoneFileStatus {
         self.zones.status()
     }

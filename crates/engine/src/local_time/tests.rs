@@ -424,3 +424,15 @@ fn a_request_reads_now_once_and_refuses_it_when_the_date_is_unknown() {
     assert_eq!(ticking.instant(&file, &When::Now), Ok(1));
     assert_eq!(ticking.instant(&file, &When::Now), Ok(1));
 }
+
+/// SPEC-0310, criterion 11.
+#[test]
+fn a_named_zone_has_an_offset_at_any_instant() {
+    let data = std::env::temp_dir().join(format!("offset-of-{}", std::process::id()));
+    std::fs::create_dir_all(&data).expect("a directory");
+    let times = Standalone::open(&data).expect("it opens");
+    assert_eq!(times.offset_of("Europe/Paris", WINTER), Some(3600));
+    assert_eq!(times.offset_of("Europe/Paris", SUMMER), Some(7200));
+    assert_eq!(times.offset_of("Europe/Nowhere", WINTER), None);
+    let _ = std::fs::remove_dir_all(&data);
+}

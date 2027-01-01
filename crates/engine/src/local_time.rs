@@ -616,6 +616,10 @@ impl LocalTimes for Standalone {
             .millis
     }
 
+    fn offset_of(&self, _zone: &str, _unix_millis: i64) -> Option<i32> {
+        None
+    }
+
     fn zone_file(&self) -> ZoneFileStatus {
         self.zones.status()
     }
