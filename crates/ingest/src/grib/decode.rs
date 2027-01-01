@@ -90,6 +90,17 @@ pub(super) enum Packing {
     Jpeg2000,
     Png,
     Ccsds,
+    /// GRIB edition 1's simple packing (SPEC-0288).
+    Edition1(Simple),
+}
+
+/// How edition 1 packs values: each is `(reference + packed * 2^binary) / 10^decimal`.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Simple {
+    pub reference: f64,
+    pub binary: i16,
+    pub decimal: i16,
+    pub bits: u8,
 }
 
 impl Packing {
@@ -118,6 +129,8 @@ pub(super) fn supported(packing: Packing, five: &[u8]) -> bool {
         Packing::Png => numbers && matches!(octet(19), Some(0 | 8 | 16 | 24 | 32)),
         Packing::Complex => numbers && groups,
         Packing::Spatial => numbers && groups && matches!(octet(47), Some(1 | 2)),
+        // Edition 1 has no section 5.
+        Packing::Edition1(_) => false,
     }
 }
 
@@ -246,6 +259,9 @@ impl Packed<'_> {
 
     /// The values at the points of the file's grid, rows from the south, west to east.
     pub fn file_values(&self) -> Result<Vec<Option<f32>>, Refusal> {
+        if let Packing::Edition1(packing) = self.packing {
+            return self.edition1(packing);
+        }
         if let Some(value) = self.one_value()? {
             return Ok(self.filled(value));
         }
@@ -253,6 +269,45 @@ impl Packed<'_> {
         // The sizes are checked above. Should the crate panic all the same, the file is refused.
         let unpacked = catch_unwind(AssertUnwindSafe(|| self.unpack()));
         unpacked.map_err(|_| Refusal::Malformed)?
+    }
+
+    /// The values of an edition 1 field: `data` is the whole binary data section, whose numbers
+    /// start at its twelfth octet.
+    fn edition1(&self, packing: Simple) -> Result<Vec<Option<f32>>, Refusal> {
+        let data = self.data.get(11..).ok_or(Refusal::Malformed)?;
+        if !simple_holds(packing.bits, data, self.encoded) {
+            return Err(Refusal::Malformed);
+        }
+        let points = self.raster.points();
+        let bits = self.bitmap.and_then(|bitmap| bitmap.get(6..));
+        let width = usize::from(packing.bits);
+        let (binary, decimal) = (
+            f64::from(packing.binary).exp2(),
+            10_f64.powi(-i32::from(packing.decimal)),
+        );
+        let mut values = vec![None; points];
+        let mut at = 0;
+        for index in 0..points {
+            let present = bits.is_none_or(|bits| {
+                bits.get(index / 8)
+                    .is_some_and(|byte| byte & (0x80 >> (index % 8)) != 0)
+            });
+            if !present {
+                continue;
+            }
+            let mut packed = 0_u64;
+            for bit in at..at + width {
+                let byte = data.get(bit / 8).ok_or(Refusal::Malformed)?;
+                packed = packed << 1 | u64::from(byte >> (7 - bit % 8) & 1);
+            }
+            at += width;
+            // At most 32 bits, so exact; the result is kept as precise as the store holds it.
+            #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+            let value = ((packing.reference + packed as f64 * binary) * decimal) as f32;
+            let value = self.in_unit(value);
+            values[self.raster.place(index)] = value.is_finite().then_some(value);
+        }
+        Ok(values)
     }
 
     /// The value of every point that has one, where nothing is packed: a field with no point that
@@ -347,6 +402,8 @@ impl Packed<'_> {
             Packing::Jpeg2000 => bits == 0 || jpeg2000_holds(data, self.encoded),
             Packing::Png => bits == 0 || png_holds(data, self.encoded, bits),
             Packing::Ccsds => ccsds_holds(five, data),
+            // Not unpacked through here.
+            Packing::Edition1(_) => false,
         };
         if good {
             Ok(())

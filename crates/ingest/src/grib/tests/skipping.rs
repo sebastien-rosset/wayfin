@@ -112,12 +112,6 @@ fn the_report_counts_each_reason() {
 
 /// SPEC-0219, criterion 7.
 #[test]
-fn an_edition_1_file_is_refused_as_edition_1() {
-    assert_eq!(read(&file("edition1.grib")).err(), Some(Refusal::Edition1));
-}
-
-/// SPEC-0219, criterion 7.
-#[test]
 fn a_file_that_is_not_grib_is_refused_as_not_grib() {
     let mut no_magic = file("gfs-atmos.grib2");
     no_magic[0] = b'X';
@@ -131,6 +125,4 @@ fn a_file_that_is_not_grib_is_refused_as_not_grib() {
     for bytes in inputs {
         assert_eq!(read(bytes).err(), Some(Refusal::NotGrib), "{bytes:?}");
     }
-    // The reason tells the two apart.
-    assert_eq!(refusal(&file("edition1.grib")), Some(Refusal::Edition1));
 }

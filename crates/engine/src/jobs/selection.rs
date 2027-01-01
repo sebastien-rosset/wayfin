@@ -271,7 +271,8 @@ impl Files<'_> {
                 // One that is held serves for what it says is due.
                 Outcome::Short(why) if self.data.join(CATALOGUE).exists() => old = Some(why),
                 Outcome::Short(why) | Outcome::Refused(why) => return Outcome::Short(why),
-                Outcome::Complete => {}
+                // Only an email job waits like that.
+                Outcome::Complete | Outcome::Later(_) => {}
             }
         }
         let catalogue = match marked(&self.data) {

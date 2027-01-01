@@ -92,7 +92,14 @@ pub(super) fn walk(bytes: &[u8], limits: Limits) -> Result<Contents<'_>, Refusal
         }
         match rest.get(7) {
             Some(2) => {}
-            Some(1) => return Err(Refusal::Edition1),
+            Some(1) => {
+                let length = super::edition1::read_message(rest, limits, &mut contents)?;
+                rest = &rest[length..];
+                if rest.is_empty() {
+                    return Ok(contents);
+                }
+                continue;
+            }
             Some(_) => return Err(Refusal::NotGrib),
             None => return Err(Refusal::Truncated),
         }
@@ -279,6 +286,18 @@ fn identification(section: Section<'_>) -> Result<(u16, i64), Refusal> {
 fn date_time(section: Section<'_>, at: usize) -> Result<i64, Refusal> {
     let year = i64::from(section.u16(at)?);
     let [month, day, hour, minute, second] = section.bytes::<5>(at + 2)?.map(i64::from);
+    unix_seconds(year, month, day, hour, minute, second)
+}
+
+/// Unix seconds of a Gregorian date and time of day.
+pub(super) fn unix_seconds(
+    year: i64,
+    month: i64,
+    day: i64,
+    hour: i64,
+    minute: i64,
+    second: i64,
+) -> Result<i64, Refusal> {
     if !(1..=12).contains(&month)
         || !(1..=31).contains(&day)
         || hour > 23
@@ -402,9 +421,38 @@ fn grid(section: Section<'_>, limits: Limits) -> Result<(usize, Option<Raster>),
     }
     let columns = usize::try_from(columns).map_err(|_| Refusal::BadPointCount)?;
     let rows = usize::try_from(rows).map_err(|_| Refusal::BadPointCount)?;
-    let scan = Scan(scan);
-    let (first_latitude, first_longitude) = (section.signed(46)?, section.signed(50)?);
-    let (last_latitude, last_longitude) = (section.signed(55)?, section.signed(59)?);
+    let raster = regular(Corners {
+        columns,
+        rows,
+        scan: Scan(scan),
+        first: (section.signed(46)?, section.signed(50)?),
+        last: (section.signed(55)?, section.signed(59)?),
+        increments: (section.u32(63)?, section.u32(67)?),
+    })?;
+    Ok((points, Some(raster)))
+}
+
+/// A regular grid as a file says it: angles in millionths of a degree, latitude first.
+pub(super) struct Corners {
+    pub columns: usize,
+    pub rows: usize,
+    pub scan: Scan,
+    pub first: (i64, i64),
+    pub last: (i64, i64),
+    /// Of longitude and of latitude; `u32::MAX` where the file gives none.
+    pub increments: (u32, u32),
+}
+
+/// The grid between two corners.
+pub(super) fn regular(corners: Corners) -> Result<Raster, Refusal> {
+    let Corners {
+        columns,
+        rows,
+        scan,
+        first: (first_latitude, first_longitude),
+        last: (last_latitude, last_longitude),
+        increments,
+    } = corners;
     let (west, east) = if scan.westward() {
         (last_longitude, first_longitude)
     } else {
@@ -427,8 +475,8 @@ fn grid(section: Section<'_>, limits: Limits) -> Result<(usize, Option<Raster>),
         span => span,
     };
     let latitude_span = (last_latitude - first_latitude).abs();
-    let longitude_step = step(longitude_span, columns, section.u32(63)?);
-    let latitude_step = step(latitude_span, rows, section.u32(67)?);
+    let longitude_step = step(longitude_span, columns, increments.0);
+    let latitude_step = step(latitude_span, rows, increments.1);
     let south = first_latitude.min(last_latitude);
     let north = first_latitude.max(last_latitude);
     let order_fits = rows == 1 || (first_latitude < last_latitude) == scan.northward();
@@ -447,15 +495,12 @@ fn grid(section: Section<'_>, limits: Limits) -> Result<(usize, Option<Raster>),
         rows,
         columns,
     };
-    Ok((
-        points,
-        Some(Raster {
-            grid,
-            scan,
-            lambert: None,
-            cells: None,
-        }),
-    ))
+    Ok(Raster {
+        grid,
+        scan,
+        lambert: None,
+        cells: None,
+    })
 }
 
 /// What section 4 says of a field that is read.

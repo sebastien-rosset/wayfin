@@ -2,7 +2,9 @@
 
 use std::fmt;
 
-use crate::{Area, Download, ForecastModel, ModelKind, Position, TideSource};
+use crate::{
+    Area, Download, EmailRequest, ForecastModel, Imported, ModelKind, Position, TideSource,
+};
 
 /// The shortest interval at which a job repeats.
 pub const SHORTEST_REPEAT_MS: i64 = 15 * 60 * 1_000;
@@ -17,6 +19,30 @@ impl fmt::Display for JobId {
     }
 }
 
+/// A forecast asked of Saildocs by email (SPEC-0287).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EmailForecast {
+    /// What is asked for: GFS or IFS.
+    pub download: Download,
+    /// The grid spacing asked for, degrees.
+    pub spacing: f64,
+}
+
+/// Where an email job stands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MailProgress {
+    /// The request is to be sent: by the engine when a mail account is set, else by the client,
+    /// which then says so with [`JobChange::sent`].
+    ToSend(EmailRequest),
+    /// Sent, and no reply yet.
+    Awaiting {
+        /// What was sent.
+        request: EmailRequest,
+        /// When, in milliseconds of UTC.
+        sent_at: i64,
+    },
+}
+
 /// What a job downloads.
 #[derive(Debug, Clone, PartialEq)]
 pub enum JobRequest {
@@ -26,6 +52,8 @@ pub enum JobRequest {
     TimeZones,
     /// A newer magnetic model (SPEC-0174).
     MagneticModel(ModelKind),
+    /// A forecast by email (SPEC-0287).
+    Email(EmailForecast),
     /// The forecast for the way to a destination (SPEC-0267).
     Passage(Passage),
     /// NOAA's current forecasts of an area (SPEC-0281).
@@ -222,6 +250,8 @@ pub enum Held {
     Situation(String),
     /// It is estimated at this many bytes, more than the connection's budget.
     Budget(u64),
+    /// No mail account is set, so the engine can neither send the request nor collect its reply.
+    NoMailAccount,
 }
 
 /// Where a job stands.
@@ -262,8 +292,10 @@ pub struct Job {
     pub problem: Option<String>,
     /// Whether it runs whatever the download policy says.
     pub regardless: bool,
-    /// What in the policy keeps it from running.
+    /// What keeps it from running.
     pub held: Option<Held>,
+    /// For an email job that is not done, where its request stands.
+    pub mail: Option<MailProgress>,
     /// The forecast it would ask for now: as requested, or planned for a passage (SPEC-0280).
     pub plan: Option<Download>,
     /// The estimated bytes of a run, for a forecast, a passage and a chart set.
@@ -357,6 +389,20 @@ pub trait JobChange {
     ///
     /// When the store fails.
     fn set_policy(&mut self, policy: &DownloadPolicy) -> Result<(), JobError>;
+
+    /// Says that the client has sent the request of an email job itself.
+    ///
+    /// # Errors
+    ///
+    /// When there is no such email job or the store fails.
+    fn sent(&mut self, id: JobId) -> Result<(), JobError>;
+
+    /// Gives the file that came in reply to an email job: it is imported and the job is done.
+    ///
+    /// # Errors
+    ///
+    /// When there is no such email job, or the file is refused; the job is then unchanged.
+    fn reply(&mut self, id: JobId, file: &[u8]) -> Result<Imported, JobError>;
 
     /// Runs the jobs that are due, until none is or `go_on` says no; how many were started, or
     /// `None` when another runner has the data directory.
