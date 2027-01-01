@@ -19,11 +19,12 @@ pub struct Fields {
 }
 
 impl Dataset {
-    /// The file as fields to keep. A file that gives no issue time counts as issued at its first
-    /// step.
+    /// The file as fields to keep. Its run is known by its first step; a file that gives no issue
+    /// time counts as issued then.
     #[must_use]
     pub fn fields(self) -> Fields {
-        let issued = self.issued().or_else(|| self.times().first().copied());
+        let start = self.times().first().copied().unwrap_or_default();
+        let issued = self.issued().unwrap_or(start);
         let product = match self.product() {
             Product::SurfaceCurrent { depth, kind } => WaterProduct::Current {
                 depth: f64::from(depth),
@@ -39,7 +40,8 @@ impl Dataset {
         let source = Source::Water(WaterRun {
             product,
             area: self.area(),
-            issued: millis(issued.unwrap_or_default()),
+            start: millis(start),
+            issued: millis(issued),
         });
         Fields {
             data: self,

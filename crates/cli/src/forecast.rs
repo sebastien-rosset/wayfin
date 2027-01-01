@@ -22,6 +22,8 @@ pub enum Request {
     Import(PathBuf),
     Delete(DatasetId),
     Download(Download),
+    /// NOAA's current forecasts of an area.
+    Currents(Area),
     /// The email that asks for a forecast, on a grid of this many degrees.
     Email(Download, f64),
     /// At a place, at a time or now.
@@ -42,6 +44,9 @@ pub fn request(arguments: &[OsString]) -> Option<Request> {
         return wanted(arguments.get(1..)?, true)
             .map(|(wanted, spacing)| Request::Email(wanted, spacing));
     }
+    if word(0)? == "currents" {
+        return area(arguments.get(1..)?).map(Request::Currents);
+    }
     match (word(0)?, arguments.len()) {
         ("import", 2) => Some(Request::Import(arguments.get(1)?.into())),
         ("delete", 2) => word(1)?
@@ -57,6 +62,23 @@ pub fn request(arguments: &[OsString]) -> Option<Request> {
             };
             Some(Request::At(place, time))
         }
+        _ => None,
+    }
+}
+
+/// `SOUTH WEST NORTH EAST`.
+pub fn area(words: &[OsString]) -> Option<Area> {
+    let degrees: Vec<f64> = words
+        .iter()
+        .map(|word| word.to_str()?.parse().ok())
+        .collect::<Option<_>>()?;
+    match degrees[..] {
+        [south, west, north, east] => Some(Area {
+            south,
+            north,
+            west,
+            east,
+        }),
         _ => None,
     }
 }
@@ -229,6 +251,35 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
             });
             if done.products.iter().any(|product| product.failed.is_some()) {
                 return Err("not all of the forecast was downloaded".to_owned());
+            }
+            written
+        }
+        Request::Currents(area) => {
+            let mut said = None;
+            let done = forecasts
+                .download_currents(*area, &mut |done, total| {
+                    if said.replace(done) != Some(done) {
+                        say(&format!("{done} of {total}"));
+                    }
+                    true
+                })
+                .map_err(failed)?;
+            let written = done.models.iter().try_for_each(|model| {
+                let run = model.run.map_or_else(
+                    || "no run".to_owned(),
+                    |run| format!("run {}", utc_text(run)),
+                );
+                writeln!(
+                    out,
+                    "{}: {run}, {} files kept, {} held before, {} bytes",
+                    model.model, model.files, model.held, model.bytes
+                )?;
+                model.failed.as_ref().map_or(Ok(()), |why| {
+                    writeln!(out, "{}: failed: {why}", model.model)
+                })
+            });
+            if done.models.iter().any(|model| model.failed.is_some()) {
+                return Err("not all of the currents were downloaded".to_owned());
             }
             written
         }

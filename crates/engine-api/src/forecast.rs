@@ -86,7 +86,9 @@ pub struct WaterRun {
     pub product: WaterProduct,
     /// The area's name, as the file gives it.
     pub area: String,
-    /// When it was issued.
+    /// Its first time step, which with the rest identifies the run (SPEC-0261).
+    pub start: i64,
+    /// When it was issued: the earliest of its files.
     pub issued: i64,
 }
 
@@ -328,6 +330,32 @@ pub struct Downloaded {
     pub stopped: bool,
 }
 
+/// What one NOAA model gave of a current download (SPEC-0281).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CurrentModelDownload {
+    /// NOAA's short name of the model, such as `sfbofs`.
+    pub model: String,
+    /// The run taken; `None` when none was found.
+    pub run: Option<i64>,
+    /// Files fetched and kept.
+    pub files: usize,
+    /// Files that were kept before, and not fetched.
+    pub held: usize,
+    /// The bytes of the files received.
+    pub bytes: u64,
+    /// The first thing that failed.
+    pub failed: Option<String>,
+}
+
+/// What a current download did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CurrentsDownloaded {
+    /// One for each model that may cover the area.
+    pub models: Vec<CurrentModelDownload>,
+    /// Whether the caller stopped it.
+    pub stopped: bool,
+}
+
 /// A request for a forecast to send by email (SPEC-0253). The engine sends none.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EmailRequest {
@@ -416,6 +444,20 @@ pub trait ForecastChange {
         request: &Download,
         progress: &mut dyn FnMut(usize, usize) -> bool,
     ) -> Result<Downloaded, ForecastError>;
+
+    /// Downloads NOAA's current forecasts of an area and imports them (SPEC-0281). `progress` is
+    /// told how many files and models are done of how many known, and stops it by returning
+    /// `false`.
+    ///
+    /// # Errors
+    ///
+    /// When no model covers the area or the store fails. A model or file that fails is said in the
+    /// report.
+    fn download_currents(
+        &mut self,
+        area: Area,
+        progress: &mut dyn FnMut(usize, usize) -> bool,
+    ) -> Result<CurrentsDownloaded, ForecastError>;
 
     /// Deletes a dataset.
     ///

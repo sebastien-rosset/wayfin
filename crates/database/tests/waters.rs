@@ -66,6 +66,7 @@ fn currents_are_listed_and_sampled_after_reopening() {
                 kind: CurrentDepth::BelowSurface
             },
             area: "San_Francisco_Bay".to_owned(),
+            start: data.times()[0] * 1000,
             issued: data.issued().unwrap() * 1000,
         })
     );
@@ -190,10 +191,11 @@ fn field(run: &WaterRun, west: f64) -> Field {
 fn issue_depth_and_datum_each_make_a_dataset_and_a_tile_does_not() {
     let directory = directory("waters-identity");
     let mut store = Forecasts::open(&directory).expect("open");
-    let run = |product, issued| WaterRun {
+    let run = |product, start| WaterRun {
         product,
         area: "bay".to_owned(),
-        issued,
+        start,
+        issued: start,
     };
     let current = |depth, kind| WaterProduct::Current { depth, kind };
     let level = |datum, epsg| WaterProduct::Level { datum, epsg };
@@ -219,6 +221,30 @@ fn issue_depth_and_datum_each_make_a_dataset_and_a_tile_does_not() {
         runs.map(Source::Water)
     );
     assert!((listed[0].area.east - 31.0).abs() < 1e-9);
+}
+
+/// Criteria 5 and 6: tiles of one run are written one after another.
+#[test]
+fn tiles_issued_at_other_times_are_one_dataset_aged_from_the_earliest() {
+    let directory = directory("waters-issued");
+    let mut store = Forecasts::open(&directory).expect("open");
+    let run = |issued| WaterRun {
+        product: WaterProduct::Level {
+            datum: 12,
+            epsg: false,
+        },
+        area: "bay".to_owned(),
+        start: 0,
+        issued,
+    };
+    for (issued, west) in [(2_000, 20.0), (1_000, 30.0), (3_000, 40.0)] {
+        store
+            .add([Ok(field(&run(issued), west))].into_iter())
+            .expect("add");
+    }
+    let listed = store.datasets().expect("list");
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].source, Source::Water(run(1_000)));
 }
 
 /// Criterion 1: a file that names no area is known by where it is.

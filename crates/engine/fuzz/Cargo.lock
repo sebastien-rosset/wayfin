@@ -912,6 +912,7 @@ dependencies = [
  "geodesy",
  "grib",
  "navcore",
+ "quick-xml",
 ]
 
 [[package]]

@@ -73,8 +73,8 @@
           ]
         }
       },
-      "tree_sha256": "64c587b44c50f3f3c1fb1f3d8ca8e50c95acee231670ff5e6431e8f95765d1a4",
-      "snapshot_utc": "2026-12-21T04:17:00Z"
+      "tree_sha256": "0c0e4781c248ccb95c7010a775cf3049d5e6262e368c7a65074fc72929e5f6ec",
+      "snapshot_utc": "2027-01-01T02:16:46Z"
     },
     {
       "id": "noaa-enc-ca-coast",
@@ -235,7 +235,7 @@
       "kind": "git",
       "url": "https://github.com/canboat/canboat.git",
       "ref": "master",
-      "commit": "c94a019a4e0304555738ca14da721c1c86488b99",
+      "commit": "9b9a9ae135649e9e75f165968d7df2cbd6689d84",
       "include": [
         "LICENSE",
         "samples/**/*",
@@ -244,7 +244,7 @@
       "exclude": [
         "samples/merrimac-actisense-serial-2011.raw"
       ],
-      "tree_sha256": "52a6a313f4ccebe5b199cdeca653893baa44266675be27d1e6210d3e1f1db6e6"
+      "tree_sha256": "4e7e8bb96340b9ed6924ee83e004c7b74c8f7cbe531fb23938703b6de109d942"
     },
     {
       "id": "go-nmea-client-n2k-recordings",

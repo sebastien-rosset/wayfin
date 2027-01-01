@@ -1124,9 +1124,10 @@ fn signal_k_serves_nothing_of_a_replayed_log() {
         })
         .expect("says where it serves");
     // A position that is printed is in the store.
-    let output = BufReader::new(child.stdout.take().expect("stdout"));
+    // The pipe stays open until the answer is read: the engine ends once it cannot print.
+    let mut output = BufReader::new(child.stdout.take().expect("stdout")).lines();
     let read = output
-        .lines()
+        .by_ref()
         .map_while(Result::ok)
         .any(|line| line.contains("navigation.position"));
     let mut stream = TcpStream::connect(&address).expect("connected");

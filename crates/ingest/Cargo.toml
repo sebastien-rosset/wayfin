@@ -16,6 +16,7 @@ engine-api.workspace = true
 navcore.workspace = true
 geodesy.workspace = true
 grib.workspace = true
+quick-xml.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
