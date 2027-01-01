@@ -149,3 +149,28 @@ fn every_value_has_its_arrow() {
     assert_eq!(picture.arrows, 7);
     std::fs::remove_dir_all(folder).unwrap();
 }
+
+/// SPEC-0277, criterion 2: values of two bands each draw their own arrow.
+#[test]
+fn two_bands_have_two_symbols() {
+    let folder = arrows();
+    std::fs::copy(
+        folder.join("Symbols/SCAROW03.svg"),
+        folder.join("Symbols/SCAROW09.svg"),
+    )
+    .unwrap();
+    let knot = 1852.0 / 3600.0;
+    let picture = picture_of_width(folder.clone(), 240, &|at| {
+        Ok((0..at.len())
+            .map(|place| {
+                Some(Arrow {
+                    speed: if place % 2 == 0 { 1.5 } else { 20.0 } * knot,
+                    towards: 0.0,
+                })
+            })
+            .collect())
+    })
+    .unwrap();
+    assert_eq!(picture.arrows, 9);
+    std::fs::remove_dir_all(folder).unwrap();
+}

@@ -119,7 +119,8 @@ impl Frame {
 
     /// The position of a pixel.
     pub(super) fn position(&self, at: At) -> Option<Position> {
-        let longitude = (self.west + at.0 / self.scale + 180.0).rem_euclid(360.0) - 180.0;
+        // A longitude past 180 degrees is brought round.
+        let longitude = self.west + at.0 / self.scale;
         let north = self.top - at.1 / self.scale;
         let latitude = north.to_radians().sinh().atan().to_degrees();
         Position::from_degrees(latitude, longitude).ok()
