@@ -9,8 +9,9 @@ use super::arrows::Currents;
 use super::canvas::{At, Canvas};
 use super::catalogue::{Catalogue, read_text};
 use super::host::Portrayed;
-use super::instructions::{self, Draw, LineStyle, Place, Symbol};
+use super::instructions::{self, Draw, Label, LineStyle, Place, Symbol};
 use super::linestyles::{self, Style};
+use super::patterns::{self, Pattern};
 use super::placement::{self, Anchor};
 use super::symbols::{self, Part};
 use super::thin;
@@ -18,7 +19,9 @@ use super::{Colours, Sheet};
 use crate::model::{Class, Group, Value};
 use crate::pieces::{EdgeRef, Point, Shape, Topology};
 use crate::query::Stored;
-use engine_api::{Area, ChartPicture, ChartPictureError, MAX_PICTURE_PIXELS, MIN_PICTURE_PIXELS};
+use engine_api::{
+    Area, ChartPicture, ChartPictureError, MAX_PICTURE_PIXELS, MIN_PICTURE_PIXELS, PictureShape,
+};
 
 /// Metres in a degree of longitude at the equator.
 const METRES_A_DEGREE: f64 = 111_319.49;
@@ -107,6 +110,11 @@ impl Frame {
             width,
             height,
         })
+    }
+
+    /// Where 0° east on the equator falls, which the lattices of patterns start at.
+    pub(super) fn origin(&self) -> At {
+        (-self.west * self.scale, self.top * self.scale)
     }
 
     /// The denominator of the scale at the middle of the picture, on a screen of 96 pixels an
@@ -368,6 +376,148 @@ fn stamp(
     drawn
 }
 
+/// The shapes of a symbol about the pivot, upright and at its size.
+fn tile(parts: &[Part], colours: &Colours) -> Vec<PictureShape> {
+    // A canvas wide enough that nothing of a symbol is cut.
+    const MIDDLE: f64 = 8000.0;
+    let mut canvas = Canvas::new(16_000, 16_000, [0; 3]);
+    let upright = Symbol {
+        name: String::new(),
+        at: None,
+        offset: (0.0, 0.0),
+        rotation: 0.0,
+        along: false,
+        scale: 1.0,
+        place: 0.5,
+    };
+    let anchor = Anchor {
+        at: (MIDDLE, MIDDLE),
+        heading: 0.0,
+    };
+    paint(&mut canvas, anchor, &upright, parts, colours);
+    let back = |at: &mut At| {
+        at.0 -= MIDDLE;
+        at.1 -= MIDDLE;
+    };
+    let mut shapes = canvas.shapes;
+    for shape in &mut shapes {
+        match shape {
+            PictureShape::Fill { rings, .. } => rings.iter_mut().flatten().for_each(back),
+            PictureShape::Stroke { segments, .. } => {
+                segments.iter_mut().flatten().for_each(back);
+            }
+            _ => {}
+        }
+    }
+    shapes
+}
+
+/// How far a tile reaches from its place, in pixels.
+fn reach(tile: &[PictureShape]) -> f64 {
+    let far = |at: &At| at.0.abs().max(at.1.abs());
+    tile.iter()
+        .map(|shape| match shape {
+            PictureShape::Fill { rings, .. } => rings.iter().flatten().map(far).fold(0.0, f64::max),
+            PictureShape::Stroke {
+                segments, width, ..
+            } => segments.iter().flatten().map(far).fold(0.0, f64::max) + width / 2.0,
+            _ => 0.0,
+        })
+        .fold(0.0, f64::max)
+}
+
+/// Repeats a pattern over the areas of a feature. Says whether there was an area in the
+/// picture; none when the pattern cannot be drawn.
+fn repeat(
+    picture: &mut Canvas,
+    frame: &Frame,
+    feature: &Stored<'_>,
+    name: &str,
+    files: &mut Catalogued,
+    colours: &Colours,
+) -> Option<bool> {
+    let pattern = files.patterns.get(name)?;
+    let shapes = tile(files.symbols.get(&pattern.symbol)?, colours);
+    // Up is up the picture, where y runs down.
+    let pixels = |(x, y): At| (x * PIXELS_A_MILLIMETRE, -y * PIXELS_A_MILLIMETRE);
+    let lattice = (pixels(pattern.v1), pixels(pattern.v2));
+    let reach = reach(&shapes);
+    let size = (f64::from(frame.width), f64::from(frame.height));
+    let mut drawn = false;
+    for piece in feature.pieces {
+        let Shape::Area(rings) = &piece.shape else {
+            continue;
+        };
+        let rings: Vec<_> = rings.iter().map(|ring| frame.line(ring)).collect();
+        let (mut low, mut high) = ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN));
+        for &(x, y) in rings.iter().flatten() {
+            low = (low.0.min(x), low.1.min(y));
+            high = (high.0.max(x), high.1.max(y));
+        }
+        // The part of the box of the area that the picture shows, and the repeats that reach it.
+        let low = (low.0.max(0.0) - reach, low.1.max(0.0) - reach);
+        let high = (high.0.min(size.0) + reach, high.1.min(size.1) + reach);
+        if low.0 > high.0 || low.1 > high.1 {
+            continue;
+        }
+        let places = patterns::places(frame.origin(), lattice, (low, high), files.repeats)?;
+        if places.is_empty() {
+            continue;
+        }
+        files.repeats -= places.len();
+        picture.pattern(&rings, shapes.clone(), places);
+        drawn = true;
+    }
+    Some(drawn)
+}
+
+/// Writes a text wherever the feature has a place for it. Says whether it has one.
+fn write(
+    picture: &mut Canvas,
+    frame: &Frame,
+    feature: &Stored<'_>,
+    label: &Label,
+    colour: [u8; 3],
+) -> bool {
+    let places: Vec<At> = match &label.ray {
+        Some(ray) => (feature.pieces.iter())
+            .filter_map(|piece| match piece.shape {
+                Shape::Point(at) => ray.line(frame, at).pop(),
+                _ => None,
+            })
+            .collect(),
+        None => {
+            let middle = Symbol {
+                name: String::new(),
+                at: label.at,
+                offset: (0.0, 0.0),
+                rotation: 0.0,
+                along: false,
+                scale: 1.0,
+                place: 0.5,
+            };
+            let anchors = anchors(frame, feature, &middle);
+            anchors.into_iter().map(|anchor| anchor.at).collect()
+        }
+    };
+    let (right, up) = label.offset;
+    for &(x, y) in &places {
+        picture.text(PictureShape::Text {
+            at: (
+                x + right * PIXELS_A_MILLIMETRE,
+                y - up * PIXELS_A_MILLIMETRE,
+            ),
+            text: label.text.clone(),
+            // A point is 1/72 of an inch.
+            size: label.size * 96.0 / 72.0,
+            colour,
+            across: label.across,
+            down: label.down,
+        });
+    }
+    !places.is_empty()
+}
+
 /// Draws the parts of a symbol at an anchor.
 pub(super) fn paint(
     picture: &mut Canvas,
@@ -409,6 +559,9 @@ struct Catalogued {
     hidden: u8,
     symbols: Files<Vec<Part>>,
     styles: Files<Style>,
+    patterns: Files<Pattern>,
+    /// How many more repeats of patterns the picture takes.
+    repeats: usize,
 }
 
 /// Draws one instruction on one feature. Says whether there was anything to draw it on.
@@ -436,7 +589,9 @@ fn draw_one(
             }
         }
         // Drawn by `stamp` and `styled`, which need the files of the catalogue.
-        Draw::Symbol(..) | Draw::Styled(..) => return false,
+        Draw::Symbol(..) | Draw::Styled(..) | Draw::Text(..) | Draw::Pattern(..) => {
+            return false;
+        }
         Draw::Augmented(_, style, figure) => {
             let mut drawn = false;
             for piece in feature.pieces {
@@ -476,7 +631,9 @@ fn place(draw: &Draw) -> Place {
         | Draw::Edges(place, ..)
         | Draw::Symbol(place, _)
         | Draw::Styled(place, ..)
-        | Draw::Augmented(place, ..) => *place,
+        | Draw::Augmented(place, ..)
+        | Draw::Text(place, _)
+        | Draw::Pattern(place, _) => *place,
     }
 }
 
@@ -493,6 +650,8 @@ pub(super) fn draw(
         hidden,
         symbols: Files::new(&catalogue.symbols, "svg", symbols::read),
         styles: Files::new(&catalogue.line_styles, "xml", linestyles::read),
+        patterns: Files::new(&catalogue.area_fills, "xml", patterns::read),
+        repeats: patterns::MOST_REPEATS,
     };
     let no_data = *colours.0.get(NO_DATA).ok_or_else(|| {
         ChartPictureError::Catalogue("the palette has no colour for no data".to_owned())
@@ -523,11 +682,9 @@ pub(super) fn draw(
         None => 0,
     };
 
-    let png = picture
-        .png()
-        .map_err(|why| ChartPictureError::Catalogue(why.to_string()))?;
     Ok(ChartPicture {
-        png,
+        background: picture.background,
+        shapes: picture.shapes,
         width: frame.width,
         height: frame.height,
         features_drawn,
@@ -597,8 +754,10 @@ fn draw_sheet(
         let place = place(draw);
         let kind = match draw {
             Draw::Fill(..) => 0,
-            Draw::Line(..) | Draw::Edges(..) | Draw::Styled(..) | Draw::Augmented(..) => 1,
-            Draw::Symbol(..) => 2,
+            Draw::Pattern(..) => 1,
+            Draw::Line(..) | Draw::Edges(..) | Draw::Styled(..) | Draw::Augmented(..) => 2,
+            Draw::Symbol(..) => 3,
+            Draw::Text(..) => 4,
         };
         (place.plane, place.priority, kind)
     });
@@ -614,6 +773,20 @@ fn draw_sheet(
                     continue;
                 };
                 stamp(picture, frame, feature, symbol, parts, colours)
+            }
+            Draw::Pattern(_, name) => {
+                let Some(done) = repeat(picture, frame, feature, name, files, colours) else {
+                    *left_out.entry("AreaFillReference".to_owned()).or_default() += 1;
+                    continue;
+                };
+                done
+            }
+            Draw::Text(_, label) => {
+                let Some(&colour) = colours.0.get(&label.colour) else {
+                    *left_out.entry("TextInstruction".to_owned()).or_default() += 1;
+                    continue;
+                };
+                write(picture, frame, feature, label, colour)
             }
             Draw::Styled(_, name, named) => {
                 let along = lines(feature, topology, named);

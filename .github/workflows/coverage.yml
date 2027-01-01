@@ -40,6 +40,10 @@ jobs:
         with:
           version: 2026.12.14
           mise_env: coverage          # mise.coverage.toml adds cargo-llvm-cov
+      - name: Software graphics driver for the renderer tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers
       - name: Line coverage
         env:
           MISE_ENV: coverage

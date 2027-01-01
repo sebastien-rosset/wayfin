@@ -9,6 +9,7 @@ use engine_api::{ChartValue, Finding, FindingKind, LegMethod, MAX_FINDINGS};
 use geodesy::Position;
 
 mod boundaries;
+mod water;
 
 use super::*;
 

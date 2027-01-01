@@ -22,3 +22,4 @@ pub mod simplify;
 pub mod timing;
 mod turbulence;
 pub mod vtk;
+pub mod water;

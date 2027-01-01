@@ -13,6 +13,7 @@ mod approach;
 mod arrivals;
 mod beacons;
 mod chart;
+mod chart_catalogue;
 mod chart_picture;
 mod course;
 mod date;
@@ -55,9 +56,11 @@ pub use approach::*;
 pub use arrivals::*;
 pub use beacons::*;
 pub use chart::*;
+pub use chart_catalogue::*;
 pub use chart_picture::{
     ChartCurrents, ChartLayer, ChartPicture, ChartPictureError, ChartPictureRequest, ChartPictures,
-    MAX_PICTURE_CELLS, MAX_PICTURE_PIXELS, MIN_PICTURE_PIXELS, Palette,
+    MAX_PICTURE_CELLS, MAX_PICTURE_PIXELS, MIN_PICTURE_PIXELS, Palette, PictureShape, TextAcross,
+    TextDown,
 };
 pub use course::*;
 pub use date::*;

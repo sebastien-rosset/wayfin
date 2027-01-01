@@ -25,7 +25,7 @@ ALLOWED_INTERNAL = {
     "engine-api": {"config", "geodesy"},
     "geodesy": set(),
     "timezones": {"geodesy"},
-    "cli": {"engine-api", "engine", "signalk"},
+    "cli": {"engine-api", "engine", "signalk", "chart-render"},
     "signalk": {"engine-api"},
     "navcore": {"config", "engine-api", "geodesy"},
     "head": {"engine-api", "engine", "chart-render"},
@@ -36,9 +36,9 @@ ALLOWED_INTERNAL_DEV = {"cli": {"geodesy", "ingest", "navcore"}}
 # External crates restricted to one workspace crate.
 RESTRICTED_EXTERNAL = {"gdal": "chart-compiler", "gdal-sys": "chart-compiler"}
 # Workspace crates only the listed crates may depend on (ADR-0014).
-RESTRICTED_INTERNAL = {"chart-render": {"head"}, "database": {"chart-compiler", "engine"}}
+RESTRICTED_INTERNAL = {"chart-render": {"cli", "head"}, "database": {"chart-compiler", "engine"}}
 # The same, for dev-dependencies only: the engine draws in its conformance tests.
-RESTRICTED_INTERNAL_DEV = {"chart-render": {"engine", "head"}, "database": {"chart-compiler", "engine"}}
+RESTRICTED_INTERNAL_DEV = {"chart-render": {"cli", "engine", "head"}, "database": {"chart-compiler", "engine"}}
 # Crates that must build with no GPU, windowing or UI crate, whatever their tests use (ADR-0003).
 HEADLESS = {"engine"}
 

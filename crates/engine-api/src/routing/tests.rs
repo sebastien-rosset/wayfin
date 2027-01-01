@@ -91,6 +91,7 @@ fn each_point_has_the_set_and_the_warnings_of_the_leg_that_ends_there() {
                 .collect(),
             check: RouteCheck::default(),
             warnings: vec![warning(1, 7.0), warning(0, 3.0), warning(1, 9.0)],
+            water: Vec::new(),
         },
     };
     let kept: Vec<_> = planned

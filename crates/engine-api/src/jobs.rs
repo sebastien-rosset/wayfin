@@ -18,7 +18,7 @@ impl fmt::Display for JobId {
 }
 
 /// What a job downloads.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum JobRequest {
     /// A forecast (SPEC-0221).
     Forecast(Download),
@@ -35,6 +35,12 @@ pub enum JobRequest {
     },
     /// A set of charts that NOAA publishes (SPEC-0269).
     ChartSet(ChartSet),
+    /// NOAA's catalogue of its charts (SPEC-0285).
+    ChartCatalogue,
+    /// Every chart of NOAA whose coverage meets an area (SPEC-0285).
+    ChartArea(Area),
+    /// Charts of NOAA by name (SPEC-0285).
+    Charts(Vec<String>),
     /// The tide stations of an area (SPEC-0271).
     Tides {
         /// Where.
@@ -114,7 +120,7 @@ pub enum PassageEnd {
 }
 
 /// A job to add.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct NewJob {
     /// What to download.
     pub request: JobRequest,

@@ -63,6 +63,10 @@ jobs:
         with:
           version: 2026.12.14
           mise_env: nightly           # mise.nightly.toml adds cargo-mutants
+      - name: Software graphics driver for the renderer tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers
       - name: Mutation testing on the changed lines (one shard)
         env:
           MISE_ENV: nightly

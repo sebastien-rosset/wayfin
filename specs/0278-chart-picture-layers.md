@@ -23,8 +23,11 @@ Portrayal Catalogue:
 | information | 90020, 90021, 90022 | The boxes that say there is more to read |
 | restricted-areas | 26010, 26040 | Restricted areas and submarine transit lanes |
 | caution-areas | 26150 | Caution areas |
+| shallow-pattern | 90000 | The pattern over water shallower than the safety contour |
+| data-quality | 90010 | How well the depths are surveyed |
 
-Nothing is left out unless asked. No layer holds a danger, a buoy or a beacon.
+The catalogue has the last two off until a navigator selects them, so a new request leaves them
+out. Nothing else is left out unless asked. No layer holds a danger, a buoy or a beacon.
 
 The current arrows (SPEC-0277) are drawn only when asked for, so they need no layer.
 
@@ -42,6 +45,8 @@ shallowest is drawn.
 5. **Given** a depth figure left out for its scale minimum, **then** it takes no other one's place.
 6. **Given** the command line, **then** `--hide LAYER,LAYER` names the layers as the table does, and
    another name is refused.
+7. **Given** a new request, **then** the shallow pattern and data quality are left out; on the
+   command line, `--show LAYER,LAYER` draws them.
 
 ## Budgets
 
