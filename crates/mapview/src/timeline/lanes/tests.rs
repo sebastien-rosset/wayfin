@@ -1,7 +1,7 @@
 use engine_api::{
     Amount, Area, CurrentDepth, DatasetId, Download, EmailRequest, ForecastError, ForecastQuality,
     ForecastRead, ForecastSample, Measure, ModelRun, Position, Sampled, Source, TideError,
-    TideKind, TidePrediction, TideRead, TideStation, WaterProduct, WaterRun,
+    TideEvents, TideKind, TidePrediction, TideRead, TideStation, WaterProduct, WaterRun,
 };
 
 use super::{Data, Drawing, LaneFace, LaneKind, Lanes, Station, Times, faces, gutter, place, read};
@@ -329,6 +329,9 @@ fn past_the_horizon_is_hatched_and_no_data_is_said() {
 struct Kept(Vec<TideStation>);
 
 impl TideRead for Kept {
+    fn events(&self, id: &str, _: i64, _: i64) -> Result<TideEvents, TideError> {
+        Err(TideError::NotFound(id.to_owned()))
+    }
     fn stations(&self, _: Area) -> Result<Vec<TideStation>, TideError> {
         Ok(self.0.clone())
     }
@@ -568,6 +571,9 @@ fn lanes_and_drawings_are_named() {
 struct Asked(std::cell::RefCell<Vec<Area>>);
 
 impl TideRead for Asked {
+    fn events(&self, id: &str, _: i64, _: i64) -> Result<TideEvents, TideError> {
+        Err(TideError::NotFound(id.to_owned()))
+    }
     fn stations(&self, area: Area) -> Result<Vec<TideStation>, TideError> {
         self.0.borrow_mut().push(area);
         Ok(Vec::new())
