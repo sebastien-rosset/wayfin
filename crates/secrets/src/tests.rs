@@ -140,6 +140,13 @@ fn without_a_store_a_private_file_keeps_it() {
     let refuses = Fake::new(Holder::SystemdHostKey, Like::Refuses);
     let secrets = with(&data, &[&refuses], true);
     assert_eq!(secrets.put("mail", "a secret"), Ok(Holder::File));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        // The data directory it made on the way is its owner's too (criterion 15).
+        let made = std::fs::metadata(&data.0).expect("there").permissions().mode();
+        assert_eq!(made & 0o777, 0o700);
+    }
     assert_eq!(secrets.holder("mail"), Ok(Some(Holder::File)));
     assert_eq!(read(&secrets, "mail"), Some("a secret".to_owned()));
     assert_eq!(
