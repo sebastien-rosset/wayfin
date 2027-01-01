@@ -66,9 +66,12 @@ impl Controller {
         changed
     }
 
-    pub(crate) fn hide_credit(&mut self) {}
+    pub(crate) fn hide_credit(&mut self) {
+        self.credit_shown = false;
+    }
 
     pub(crate) fn press(&mut self, at: (f64, f64)) {
+        self.hide_credit();
         self.drag = Some(at);
     }
 
@@ -85,10 +88,12 @@ impl Controller {
     }
 
     pub(crate) fn wheel(&mut self, notches: f64, at: (f64, f64)) {
+        self.hide_credit();
         self.view.camera.zoom(NOTCH.powf(notches), at);
     }
 
     pub(crate) fn pinch_start(&mut self) {
+        self.hide_credit();
         self.drag = None;
         self.pinch = NO_PINCH;
     }

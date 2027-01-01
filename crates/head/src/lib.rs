@@ -16,10 +16,15 @@ use engine_api::{MAX_PICTURE_PIXELS, WorldMapRead};
 mod ui {
     slint::slint! {
         #[edition = "1.19"]
+    import { AboutSlint, Button, Palette, ScrollView } from "std-widgets.slint";
+
         export component Screen inherits Window {
             in property <image> map;
             in property <string> credit;
             in property <string> note;
+        in property <bool> credit-shown: true;
+        property <bool> menu-open;
+        property <bool> about-open;
             callback pressed(length, length);
             callback dragged(length, length);
             callback released();
@@ -55,7 +60,7 @@ mod ui {
                 }
             }
             // Texts stay clear of what a phone lays over the window: its bars and its cutout.
-            Text {
+            if root.credit-shown: Text {
                 x: root.safe-area-insets.left + 4px;
                 y: parent.height - self.height - root.safe-area-insets.bottom - 4px;
                 width: parent.width - root.safe-area-insets.left - root.safe-area-insets.right - 8px;
@@ -67,9 +72,87 @@ mod ui {
             }
             Text {
                 x: root.safe-area-insets.left + 4px;
-                y: root.safe-area-insets.top + 4px;
+                y: root.safe-area-insets.top + 64px;
                 text: root.note;
                 color: #282828;
+            }
+
+            // A tap beside the open menu closes it, and does not move the map.
+            if root.menu-open: TouchArea {
+                clicked => { root.menu-open = false; }
+            }
+            Rectangle {
+                x: root.safe-area-insets.left + 8px;
+                y: root.safe-area-insets.top + 8px;
+                width: 48px;
+                height: 48px;
+                border-radius: 24px;
+                background: Palette.background;
+                for line in 3: Rectangle {
+                    x: 14px;
+                    y: 17px + line * 6px;
+                    width: 20px;
+                    height: 2px;
+                    background: Palette.foreground;
+                }
+                TouchArea {
+                    clicked => { root.menu-open = !root.menu-open; }
+                }
+            }
+            if root.menu-open: Rectangle {
+                x: root.safe-area-insets.left + 8px;
+                y: root.safe-area-insets.top + 60px;
+                width: 160px;
+                height: 48px;
+                border-radius: 4px;
+                background: Palette.background;
+                Text {
+                    x: 16px;
+                    text: "About";
+                    color: Palette.foreground;
+                    vertical-alignment: center;
+                    height: 100%;
+                }
+                TouchArea {
+                    clicked => {
+                        root.menu-open = false;
+                        root.about-open = true;
+                    }
+                }
+            }
+            if root.about-open: Rectangle {
+                background: Palette.background;
+                // Nothing under this screen is reached.
+                TouchArea {
+                    scroll-event(event) => { accept }
+                }
+                ScaleRotateGestureHandler { }
+                VerticalLayout {
+                    padding-left: root.safe-area-insets.left + 16px;
+                    padding-right: root.safe-area-insets.right + 16px;
+                    padding-top: root.safe-area-insets.top + 16px;
+                    padding-bottom: root.safe-area-insets.bottom + 16px;
+                    spacing: 16px;
+                    Text {
+                        text: "About";
+                        font-size: 22px;
+                    }
+                    ScrollView {
+                        VerticalLayout {
+                            spacing: 16px;
+                            alignment: start;
+                            Text {
+                                text: root.credit == "" ? root.note : root.credit;
+                                wrap: word-wrap;
+                            }
+                            AboutSlint { }
+                        }
+                    }
+                    Button {
+                        text: "Close";
+                        clicked => { root.about-open = false; }
+                    }
+                }
             }
         }
     }
@@ -79,6 +162,9 @@ use ui::Screen;
 
 /// The logical pixels a wheel reports for one notch.
 const NOTCH: f64 = 60.0;
+
+/// How long the credit stays over the map when nothing is touched.
+const CREDIT_TIME: std::time::Duration = std::time::Duration::from_secs(5);
 
 struct App {
     controller: Controller,
@@ -170,6 +256,8 @@ pub fn run(data: &Path, bundled: Option<&Path>) -> Result<(), Box<dyn std::error
                 f64::from(screen.window().scale_factor()),
             );
             app.stale = true;
+            // Here and not while a frame is drawn: what a frame shows is settled by then.
+            screen.set_credit_shown(app.controller.credit_shown);
             screen.window().request_redraw();
         }
     };
@@ -190,6 +278,9 @@ pub fn run(data: &Path, bundled: Option<&Path>) -> Result<(), Box<dyn std::error
     screen.on_pinched(move |factor, x, y| {
         on(&|map, scale| map.pinch(f64::from(factor), pixels(x, y, scale)));
     });
+
+    let on = input();
+    slint::Timer::single_shot(CREDIT_TIME, move || on(&|map, _| map.hide_credit()));
 
     screen.run()?;
     Ok(())
