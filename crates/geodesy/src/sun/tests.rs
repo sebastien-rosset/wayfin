@@ -2,6 +2,8 @@
 
 #![allow(clippy::unwrap_used)]
 
+use proptest::prelude::*;
+
 use super::*;
 
 /// The height of the sun at the place and time by the NOAA algorithm as the `astral` library
@@ -107,4 +109,23 @@ fn a_crossing_at_an_end_is_found() {
 fn a_backwards_span_has_no_crossings() {
     let height = Angle::from_radians(0.0);
     assert!(crossings(position(0.0, 0.0), HOUR, 0, height).is_empty());
+}
+
+proptest! {
+    // SPEC-0304, criterion 1: in order, inside the span, rising and setting in turn.
+    #[test]
+    fn crossings_are_in_order_within_the_span(
+        latitude in -90.0..=90.0_f64,
+        longitude in -180.0..=180.0_f64,
+        from in 0..4_000_000_000_000_i64,
+        span in 0..(40 * 24 * HOUR),
+        degrees in -20.0..=20.0_f64,
+    ) {
+        let height = Angle::from_radians(degrees.to_radians());
+        let found = crossings(position(latitude, longitude), from, from + span, height);
+        prop_assert!(found.iter().all(|c| (from..=from + span).contains(&c.millis)));
+        prop_assert!(found
+            .windows(2)
+            .all(|pair| pair[0].millis < pair[1].millis && pair[0].rising != pair[1].rising));
+    }
 }

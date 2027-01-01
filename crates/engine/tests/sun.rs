@@ -128,6 +128,10 @@ fn at_high_latitudes_events_do_not_happen() {
         );
         assert_eq!(found.at_start, light, "{latitude} {day}");
     }
+    // Near the pole in autumn the sun stays between the horizon and 6° below it all day.
+    let found = asked(88.0, 0.0, "2027-10-01T00:00:00Z", "2027-10-01T23:59:59Z");
+    assert_eq!(found.at_start, Daylight::Twilight);
+    assert!(found.events.is_empty(), "{:?}", found.events);
 }
 
 // SPEC-0304, criterion 3.

@@ -48,7 +48,8 @@ fn the_tool_lists_the_light_and_the_events() {
     ]);
     assert!(success && out.lines().count() == 2, "{out}");
     let (success, out, _) = run(&["sun", "47.6", "-122.33"]);
-    assert!(success && out.lines().count() >= 4, "{out}");
+    // A day has four events here, and one more or less when one is at an end.
+    assert!(success && (4..=6).contains(&out.lines().count()), "{out}");
 
     let (success, _, errors) = run(&["sun", "47.6", "-122.33", "--hours", "9000"]);
     assert!(!success && errors.contains("366"), "{errors}");

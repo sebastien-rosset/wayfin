@@ -23,7 +23,8 @@ the first, and every dawn, sunrise, sunset and dusk from the first to the last.
 At high latitudes some events do not happen. The list then has none of them, and the light at the
 first time says whether it is all day, all twilight or all night.
 
-The answer is calculated: it needs no data, no connection and no running engine.
+The answer is calculated: it needs no data, no connection and no running engine. The operation is
+in the read group of ADR-0003.
 
 ## Acceptance criteria
 
@@ -35,7 +36,8 @@ The answer is calculated: it needs no data, no connection and no running engine.
 4. **Given** a place and a date of midnight sun or polar night, **then** there are no events and the
    start says day, or night or twilight; where only the civil twilight happens, there are a dawn and
    a dusk and no sunrise or sunset.
-5. **Given** a span asked in parts, **then** the parts give the events of the whole.
+5. **Given** a span asked in parts, **then** the parts give the events of the whole; an event at an
+   instant that two parts share is in both.
 6. **Given** a span that is backwards or longer than 366 days, or a time that names no instant
    (SPEC-0293), **then** it is refused, and the refusal says why.
 7. **Given** a data directory with nothing in it, **then** the query is answered, with times as
