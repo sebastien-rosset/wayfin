@@ -307,6 +307,26 @@ impl Harmonics {
         usable
     }
 
+    /// The lowest and highest that the constants can ever give: each constituent at the largest
+    /// amplitude that the 18.6 years of the moon's node make of it (SPEC-0283).
+    #[must_use]
+    pub fn bounds(&self) -> (f64, f64) {
+        const DAY: i64 = 86_400_000;
+        let mut largest = vec![0.0_f64; self.terms.len()];
+        // Every 30 days over 19 years; the corrections change far more slowly.
+        for step in 0..=231 {
+            let corrections = corrections(&Sky::at(step * 30 * DAY));
+            for (most, term) in largest.iter_mut().zip(&self.terms) {
+                let factor = term.nodal.iter().fold(1.0, |factor, &(base, power)| {
+                    factor * corrections[base as usize].0.powf(power.abs())
+                });
+                *most = most.max(factor * term.amplitude.abs());
+            }
+        }
+        let swing: f64 = largest.iter().sum();
+        (self.mean - swing, self.mean + swing)
+    }
+
     /// The height, or the speed along the flood axis, at a time in milliseconds since 1970 UTC.
     #[must_use]
     pub fn at(&self, time: i64) -> f64 {

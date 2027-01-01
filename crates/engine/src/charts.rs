@@ -1,6 +1,7 @@
 //! The chart queries of SPEC-0191: the store read, and `chart` asked what it says.
 
 pub(crate) mod library;
+mod sea;
 #[cfg(test)]
 mod tests;
 
@@ -15,14 +16,15 @@ use chart::portray::{Arrow, Sheet};
 use chart::query::{AREA_CLASSES, DEPTH_CLASSES, Stored, area_answer, depth, search_box};
 use database::chart::{ChartError, Found};
 use engine_api::{
-    Amount, Area, BoatDimensions, ChartCell, ChartClass, ChartFeatures, ChartPicture,
-    ChartPictureError, ChartPictureRequest, ChartPictures, ChartQueryError, ChartRead, ChartValue,
-    CheckPoint, CheckedRoute, CheckedSimplifyError, DepthAnswer, Distance, ForecastSample,
-    MAX_CHART_FEATURES, MAX_DEPTH_RADIUS_METRES, MAX_PICTURE_CELLS, PlannedRoute, Position,
-    ProfileEntry, ProfileRead, RasterChart, Route, RouteAnswer, RouteTiming, RoutingProblem, Saved,
-    Simplified, Simplify, Source as Forecast, Stop, WaterProduct,
+    Amount, Area, BoatDimensions, ChartCatalogue, ChartCell, ChartClass, ChartFeatures,
+    ChartPicture, ChartPictureError, ChartPictureRequest, ChartPictures, ChartQueryError,
+    ChartRead, ChartValue, CheckPoint, CheckedRoute, CheckedSimplifyError, DepthAnswer, Distance,
+    ForecastSample, MAX_CHART_FEATURES, MAX_DEPTH_RADIUS_METRES, MAX_PICTURE_CELLS, PlannedRoute,
+    Position, ProfileEntry, ProfileRead, RasterChart, Route, RouteAnswer, RouteTiming,
+    RoutingProblem, Saved, Simplified, Simplify, Source as Forecast, Stop, WaterProduct,
 };
 use route::check::{Revision, Source};
+use route::water::Tides;
 
 use crate::routing_profiles;
 
@@ -197,6 +199,22 @@ impl ChartRead for Charts {
         self.store.cells().map_err(told)
     }
 
+    fn catalogue(&self, area: Option<&Area>) -> Result<Option<ChartCatalogue>, ChartQueryError> {
+        if area.is_some_and(|area| !chart::catalogue::is_area(area)) {
+            return Err(ChartQueryError::BadRequest);
+        }
+        let unreadable = ChartQueryError::Unreadable;
+        let Some(mut held) = crate::jobs::selection::held(&self.data).map_err(unreadable)? else {
+            return Ok(None);
+        };
+        crate::jobs::selection::mark(&mut held, &self.installed()?);
+        if let Some(area) = area {
+            held.cells
+                .retain(|cell| chart::catalogue::meets(&cell.coverage, area));
+        }
+        Ok(Some(held))
+    }
+
     fn rasters(&self) -> Result<Vec<RasterChart>, ChartQueryError> {
         self.store.rasters().map_err(told)
     }
@@ -281,17 +299,29 @@ impl ChartRead for Charts {
                 check,
                 warnings,
                 cut_short,
-            } => RouteAnswer::Route(Box::new(PlannedRoute {
-                points,
-                length,
-                cut_short,
-                checked: CheckedRoute {
+            } => {
+                let mut checked = CheckedRoute {
+                    water: vec![None; legs.len()],
                     profile,
                     legs,
                     check,
                     warnings,
-                },
-            })),
+                };
+                // What is said of a route is what a check of it says, tides and all (SPEC-0283).
+                if sea::Sea::open(&self.data)?.is_some() {
+                    let name = problem.profile.as_deref();
+                    let again = self.check_route(&points, Some(&boat), name, &problem.timing)?;
+                    if again.water.iter().any(Option::is_some) {
+                        checked = again;
+                    }
+                }
+                RouteAnswer::Route(Box::new(PlannedRoute {
+                    points,
+                    length,
+                    cut_short,
+                    checked,
+                }))
+            }
         })
     }
 
@@ -312,12 +342,18 @@ impl ChartRead for Charts {
             minimum: profile.minimum,
             close: profile.close_quarters,
         };
-        let judged = route::sets::judge(points, &margins, timing, self)?;
+        let sea = sea::Sea::open(&self.data)?;
+        let tides = sea.as_ref().map(|sea| sea as &dyn Tides);
+        let judged = route::sets::judge_with_tides(points, &margins, timing, self, tides)?;
+        if let Some(sea) = &sea {
+            sea.whole()?;
+        }
         Ok(CheckedRoute {
             profile,
             legs: judged.legs,
             check: judged.check,
             warnings: judged.warnings,
+            water: judged.water,
         })
     }
 

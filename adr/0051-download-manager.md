@@ -3,6 +3,7 @@
 - **Date:** 2026-12-31
 - **Decider:** product owner
 - **Amends:** ADR-0038 (when a download may happen)
+- **Amended by:** ADR-0055 (the engine may send and collect email requests)
 
 ## Context
 

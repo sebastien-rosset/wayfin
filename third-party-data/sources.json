@@ -2,6 +2,7 @@
   "sources": [
     {
       "id": "iho-s101-portrayal-catalogue",
+      "name": "IHO S-101 portrayal catalogue",
       "dest": "third-party-data/iho/s101-portrayal-catalogue-2.0.0",
       "kind": "git",
       "url": "https://github.com/iho-ohi/S-101_Portrayal-Catalogue.git",
@@ -12,6 +13,7 @@
     },
     {
       "id": "iho-s101-test-datasets",
+      "name": "IHO S-101 test datasets",
       "dest": "third-party-data/iho/s101-test-datasets",
       "kind": "git",
       "url": "https://github.com/iho-ohi/S-101-Test-Datasets.git",
@@ -22,6 +24,7 @@
     },
     {
       "id": "noaa-enc-wa",
+      "name": "NOAA Washington charts",
       "dest": "third-party-data/noaa/enc-wa",
       "kind": "http",
       "mode": "snapshot",
@@ -54,6 +57,7 @@
     },
     {
       "id": "noaa-enc-ca",
+      "name": "NOAA California charts",
       "dest": "third-party-data/noaa/enc-ca",
       "kind": "http",
       "mode": "snapshot",
@@ -74,6 +78,7 @@
     },
     {
       "id": "noaa-enc-ca-coast",
+      "name": "NOAA California coast charts",
       "dest": "third-party-data/noaa/enc-ca-coast",
       "kind": "http",
       "mode": "snapshot",
@@ -113,6 +118,7 @@
     },
     {
       "id": "noaa-tides",
+      "name": "NOAA tide data",
       "dest": "third-party-data/noaa/tides",
       "kind": "http",
       "mode": "snapshot",
@@ -171,6 +177,7 @@
     },
     {
       "id": "canboat-pgn-database",
+      "name": "canboat PGN database",
       "dest": "third-party-data/canboat/canboat-10.1.0",
       "kind": "http",
       "files": [
@@ -189,6 +196,7 @@
     },
     {
       "id": "canboat-j1939-database",
+      "name": "canboat J1939 database",
       "dest": "third-party-data/canboat/canboat-j1939-10.1.0",
       "kind": "http",
       "files": [
@@ -207,6 +215,7 @@
     },
     {
       "id": "gpsd-test-logs",
+      "name": "gpsd test logs",
       "dest": "third-party-data/gpsd/gpsd-logs",
       "kind": "git",
       "url": "https://gitlab.com/gpsd/gpsd.git",
@@ -221,6 +230,7 @@
     },
     {
       "id": "canboat-n2k-recordings",
+      "name": "canboat NMEA 2000 recordings",
       "dest": "third-party-data/nmea2000/canboat",
       "kind": "git",
       "url": "https://github.com/canboat/canboat.git",
@@ -238,6 +248,7 @@
     },
     {
       "id": "go-nmea-client-n2k-recordings",
+      "name": "go-nmea-client NMEA 2000 recordings",
       "dest": "third-party-data/nmea2000/go-nmea-client",
       "kind": "git",
       "url": "https://github.com/aldas/go-nmea-client.git",
@@ -252,6 +263,7 @@
     },
     {
       "id": "open-ships-n2k-recordings",
+      "name": "open-ships NMEA 2000 recordings",
       "dest": "third-party-data/nmea2000/open-ships-n2k",
       "kind": "git",
       "url": "https://github.com/open-ships/n2k.git",
@@ -265,6 +277,7 @@
     },
     {
       "id": "signalk-n2k-recordings",
+      "name": "Signal K NMEA 2000 recordings",
       "dest": "third-party-data/nmea2000/signalk-server",
       "kind": "git",
       "url": "https://github.com/SignalK/signalk-server.git",
@@ -278,6 +291,7 @@
     },
     {
       "id": "openskipper-n2k-recordings",
+      "name": "OpenSkipper NMEA 2000 recordings",
       "dest": "third-party-data/nmea2000/openskipper",
       "kind": "git",
       "url": "https://github.com/OpenSkipper/SampleLogs.git",
@@ -293,6 +307,7 @@
     },
     {
       "id": "gdal-s57-catalogue",
+      "name": "GDAL S-57 tables",
       "dest": "third-party-data/gdal-s57/gdal-3.13.4",
       "kind": "http",
       "files": [

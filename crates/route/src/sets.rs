@@ -1,14 +1,15 @@
 //! A line judged leg by leg against the set of margins that each names (SPEC-0203, criterion 9).
 
 use engine_api::{
-    ChartQueryError, CheckLimits, CheckPoint, CheckedLeg, CloseQuarters, Finding, LegSet, Margins,
-    NightBegins, RouteCheck, RouteTiming,
+    ChartQueryError, CheckLimits, CheckPoint, CheckedLeg, CloseQuarters, Finding, LegSet, LegWater,
+    Margins, NightBegins, RouteCheck, RouteTiming,
 };
 use geodesy::Position;
 
-use crate::check::{Source, check_legs, check_legs_within};
+use crate::check::{Sea, Source, allowed, check_sea};
 use crate::router::levels;
 use crate::timing;
+use crate::water::Tides;
 
 /// How far past the length of close quarters a leg of them may reach: the piece that joins an end
 /// to the water (criterion 8).
@@ -38,18 +39,35 @@ pub struct Judged {
     pub check: RouteCheck,
     /// What blocks at the wanted values on a leg that names a set.
     pub warnings: Vec<Finding>,
+    /// The water of each leg; `None` where no tide station is near it (SPEC-0283).
+    pub water: Vec<Option<LegWater>>,
 }
 
-/// Judges the line.
+/// Judges the line with charted depths.
 ///
 /// # Errors
 ///
-/// The line, the timing or the wanted margins are not allowed, or the source cannot be read.
+/// As [`judge_with_tides`].
 pub fn judge(
     points: &[CheckPoint],
     margins: &Margined,
     timing: &RouteTiming,
     source: &dyn Source,
+) -> Result<Judged, ChartQueryError> {
+    judge_with_tides(points, margins, timing, source, None)
+}
+
+/// Judges the line, with the predicted water where `tides` has a station near (SPEC-0283).
+///
+/// # Errors
+///
+/// The line, the timing or the wanted margins are not allowed, or the source cannot be read.
+pub fn judge_with_tides(
+    points: &[CheckPoint],
+    margins: &Margined,
+    timing: &RouteTiming,
+    source: &dyn Source,
+    tides: Option<&dyn Tides>,
 ) -> Result<Judged, ChartQueryError> {
     let mut legs =
         timing::legs(points, timing, margins.night_begins).ok_or(ChartQueryError::BadRequest)?;
@@ -73,13 +91,31 @@ pub fn judge(
         }
     };
     let named = |leg: usize| legs.get(leg).and_then(|leg| leg.set);
+    let windows: Vec<_> = legs
+        .iter()
+        .map(|leg| leg.departs.zip(leg.arrives))
+        .collect();
+    let sea = || {
+        tides.map(|tides| Sea {
+            tides,
+            windows: windows.clone(),
+            told: vec![None; windows.len()],
+        })
+    };
+    let told = |sea: Option<Sea<'_>>| match sea {
+        Some(sea) => sea.told,
+        None => vec![None; windows.len()],
+    };
     // This also refuses wanted values that are not allowed.
-    let at_wanted = check_legs(points, &wanted, source)?;
+    allowed(points, &wanted)?;
+    let mut water = sea();
+    let at_wanted = check_sea(points, &wanted, source, water.as_mut())?;
     if (0..legs.len()).all(|leg| named(leg).is_none()) {
         return Ok(Judged {
             legs,
             check: at_wanted,
             warnings: Vec::new(),
+            water: told(water),
         });
     }
     let used = |leg: usize| {
@@ -91,12 +127,14 @@ pub fn judge(
         };
         levels::lowered(wanted(leg), &margins.minimum, &margins.close.margins, level)
     };
-    let check = check_legs_within(points, &used, source)?;
+    let mut water = sea();
+    let check = check_sea(points, &used, source, water.as_mut())?;
     let mut warnings = at_wanted.findings;
     warnings.retain(|finding| finding.kind.blocks() && named(finding.leg).is_some());
     Ok(Judged {
         legs,
         check,
         warnings,
+        water: told(water),
     })
 }

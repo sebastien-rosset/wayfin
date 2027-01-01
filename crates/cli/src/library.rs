@@ -33,6 +33,8 @@ pub enum Command {
     Describe(crate::describe::Request),
     /// A picture of a chart cell (SPEC-0270).
     Chart(Box<crate::chart::Request>),
+    /// NOAA's catalogue of charts (SPEC-0285).
+    Catalogue(Option<engine_api::Area>),
 }
 
 /// The command of a name and the arguments after it.
@@ -49,6 +51,9 @@ pub fn command(name: &OsStr, rest: Vec<OsString>) -> Result<Command, String> {
             .ok_or_else(wrong),
         Some("variation") => crate::variation::request(&rest)
             .map(|(position, date)| Command::Variation(position, date))
+            .ok_or_else(wrong),
+        Some("catalogue") => crate::catalogue::request(&rest)
+            .map(Command::Catalogue)
             .ok_or_else(wrong),
         Some("chart") => crate::chart::request(&rest)
             .map(|request| Command::Chart(Box::new(request)))
@@ -80,9 +85,11 @@ pub fn command(name: &OsStr, rest: Vec<OsString>) -> Result<Command, String> {
             .map(Command::Job)
             .ok_or_else(wrong),
         Some("policy") => none(Command::Job(crate::job::Request::Policy)),
-        Some(word @ ("connection" | "allow" | "situation")) => crate::job::change(word, &rest)
-            .map(Command::Job)
-            .ok_or_else(wrong),
+        Some(word @ ("connection" | "allow" | "budget" | "situation")) => {
+            crate::job::change(word, &rest)
+                .map(Command::Job)
+                .ok_or_else(wrong)
+        }
         Some("routes") => none(Command::Routes),
         Some("tracks") => none(Command::Tracks),
         Some("import") => Ok(Command::Import(one()?.into())),
@@ -178,7 +185,8 @@ pub fn run(data: &Path, command: &Command) -> Result<(), String> {
         | Command::Job(_)
         | Command::Magnetic(_)
         | Command::Describe(_)
-        | Command::Chart(_) => {
+        | Command::Chart(_)
+        | Command::Catalogue(_) => {
             return Err("not a command of the library".to_owned());
         }
         Command::Delete(id) => {

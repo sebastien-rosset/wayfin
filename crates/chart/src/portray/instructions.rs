@@ -1,6 +1,6 @@
 //! The drawing instructions of S-100 Part 9a: `Name:parameters;Name:parameters`.
 
-use engine_api::ChartLayer;
+use engine_api::{ChartLayer, TextAcross, TextDown};
 
 use super::augmented::{self, Augmented};
 use std::collections::BTreeMap;
@@ -42,6 +42,8 @@ fn layer_of(group: &str) -> u8 {
         "90020" | "90021" | "90022" => bit(ChartLayer::Information),
         "26010" | "26040" => bit(ChartLayer::RestrictedAreas),
         "26150" => bit(ChartLayer::CautionAreas),
+        "90000" => bit(ChartLayer::ShallowPattern),
+        "90010" => bit(ChartLayer::DataQuality),
         _ => 0,
     }
 }
@@ -74,6 +76,64 @@ pub struct Symbol {
     pub scale: f64,
     /// Where on a line it goes, from 0 at its start to 1 at its end.
     pub place: f64,
+}
+
+/// A text and how it is placed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Label {
+    /// What it says.
+    pub text: String,
+    /// The position the rules give, as longitude and latitude; none is the feature's own.
+    pub at: Option<(f64, f64)>,
+    /// The ray from there at whose end it goes.
+    pub ray: Option<Augmented>,
+    /// How far from there, in millimetres to the right and up.
+    pub offset: (f64, f64),
+    /// The size of its font, in points.
+    pub size: f64,
+    /// Its colour token.
+    pub colour: String,
+    /// How it lies across its place.
+    pub across: TextAcross,
+    /// How it lies down from its place.
+    pub down: TextDown,
+}
+
+/// How the rules have set the text that follows.
+#[derive(Debug, Clone)]
+struct Lettering {
+    size: f64,
+    colour: String,
+    across: TextAcross,
+    down: TextDown,
+    /// Millimetres up, beyond the offset.
+    up: f64,
+}
+
+impl Default for Lettering {
+    fn default() -> Self {
+        Self {
+            size: 10.0,
+            colour: "CHBLK".to_owned(),
+            across: TextAcross::Start,
+            down: TextDown::Bottom,
+            up: 0.0,
+        }
+    }
+}
+
+/// The most characters of one text.
+const MAX_TEXT: usize = 256;
+
+/// A text as `EncodeDEFString` of the rules writes it.
+fn decoded(text: &str) -> String {
+    text.replace("&s", ";")
+        .replace("&c", ":")
+        .replace("&m", ",")
+        .replace("&a", "&")
+        .chars()
+        .take(MAX_TEXT)
+        .collect()
 }
 
 /// What the rules have set for the symbols that follow.
@@ -113,6 +173,10 @@ pub enum Draw {
     Styled(Place, String, Vec<u32>),
     /// A line that is not part of the chart, about the point of the feature (SPEC-0279).
     Augmented(Place, LineStyle, Vec<Augmented>),
+    /// The area filled with a pattern of the catalogue (SPEC-0284).
+    Pattern(Place, String),
+    /// A text (SPEC-0289).
+    Text(Place, Label),
 }
 
 /// What the instructions of one feature say.
@@ -148,6 +212,7 @@ pub fn read(text: &str) -> Read {
     // that wait for their path.
     let mut augmented: Vec<Augmented> = Vec::new();
     let mut arcs: Vec<Augmented> = Vec::new();
+    let mut lettering = Lettering::default();
     for instruction in text.split(';').filter(|one| !one.is_empty()) {
         let (name, rest) = instruction.split_once(':').unwrap_or((instruction, ""));
         let mut parts = rest.split(',');
@@ -265,6 +330,64 @@ pub fn read(text: &str) -> Read {
                 read.draws.push(Draw::Symbol(place, symbol));
                 true
             }
+            "FontSize" => {
+                let size = number(rest).filter(|&size| size > 0.0 && size <= 100.0);
+                lettering.size = size.unwrap_or(10.0);
+                true
+            }
+            "FontColor" => {
+                if let Some(colour) = parts.next() {
+                    colour.clone_into(&mut lettering.colour);
+                }
+                true
+            }
+            "TextAlignHorizontal" => {
+                lettering.across = match rest {
+                    "Center" => TextAcross::Centre,
+                    "End" => TextAcross::End,
+                    _ => TextAcross::Start,
+                };
+                true
+            }
+            "TextAlignVertical" => {
+                lettering.down = match rest {
+                    "Top" => TextDown::Top,
+                    "Center" => TextDown::Centre,
+                    _ => TextDown::Bottom,
+                };
+                true
+            }
+            "TextVerticalOffset" => {
+                lettering.up = number(rest).unwrap_or(0.0);
+                true
+            }
+            "TextInstruction" => {
+                // On geometry of its own, only the end of a ray is a place for a text.
+                let ray = match augmented.as_slice() {
+                    [ray @ Augmented::Ray { .. }] => Some(*ray),
+                    _ => None,
+                };
+                let text = decoded(rest);
+                let placed = (!elsewhere || ray.is_some()) && !text.is_empty();
+                if placed {
+                    let label = Label {
+                        text,
+                        at: point,
+                        ray,
+                        offset: (transform.offset.0, transform.offset.1 + lettering.up),
+                        size: lettering.size,
+                        colour: lettering.colour.clone(),
+                        across: lettering.across,
+                        down: lettering.down,
+                    };
+                    read.draws.push(Draw::Text(place, label));
+                }
+                placed
+            }
+            "AreaFillReference" if !elsewhere && !rest.is_empty() => {
+                read.draws.push(Draw::Pattern(place, rest.to_owned()));
+                true
+            }
             // What follows is not drawn on the feature.
             "AugmentedRay" => {
                 elsewhere = true;
@@ -293,8 +416,8 @@ pub fn read(text: &str) -> Read {
                 point = None;
                 true
             }
-            "PointInstruction" | "TextInstruction" | "AreaFillReference" | "PixmapFill"
-            | "SymbolFill" | "HatchFill" | "CoverageFill" => false,
+            "PointInstruction" | "AreaFillReference" | "PixmapFill" | "SymbolFill"
+            | "HatchFill" | "CoverageFill" => false,
             // How a later instruction draws, or what it says of the feature.
             _ => true,
         };

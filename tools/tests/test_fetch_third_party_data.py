@@ -147,6 +147,35 @@ class FetchTests(unittest.TestCase):
         self.assertEqual(tpd.newer_release(*tpd.pinned_release(self.entry)), "v2")
         self.assertIsNone(tpd.newer_release(self.entry["url"], "v2"))
 
+    def test_a_moved_source_is_described_by_its_commits_and_files(self):
+        self.entry["ref"] = "main"
+        tpd.fetch_entry(self.entry, root=self.root)
+        (self.upstream / "data" / "b.txt").write_text("new\n")
+        head = self.commit("data/a.txt", "two\n")
+        lines = "\n".join(tpd.refresh_entry(self.entry, self.root))
+        self.assertIn(f"`{self.v1[:7]}` to `{head[:7]}`", lines)
+        self.assertIn("1 file added: `b.txt`.", lines)
+        self.assertIn("1 file changed: `a.txt`.", lines)
+
+    def test_a_new_chart_edition_is_described(self):
+        for folder, edition in (("old", "1.4"), ("new", "1.5")):
+            (self.tmp / folder).mkdir()
+            cell = {"name": "US1X", "edition": edition, "issued": "2026-12-22"}
+            (self.tmp / folder / "FETCHED.json").write_text(json.dumps({"cells": [cell]}))
+        self.assertEqual(tpd.describe({}, self.tmp / "old", self.tmp / "new", None),
+                         ["- Chart `US1X`: edition 1.4 to 1.5, issued 2026-12-22."])
+
+    def test_the_title_names_what_is_updated(self):
+        self.assertEqual(tpd.pull_request_title(["A"]), "Update A")
+        self.assertEqual(tpd.pull_request_title(["A", "B"]), "Update A and B")
+        self.assertEqual(tpd.pull_request_title(["A", "B", "C"]), "Update A, B and 1 other source")
+
+    def test_the_description_passes_the_pull_request_rules(self):
+        body = tpd.pull_request_body([("A", ["- x"])], ["B: v2 is out, v1 is held"])
+        for line in ("Charter job: None", "Spec: none, third-party data", "Issues: none", "### A",
+                     "- B: v2 is out, v1 is held"):
+            self.assertIn(line, body.splitlines())
+
     def test_manifest_round_trips(self):
         path = self.tmp / "sources.json"
         tpd.save_manifest([self.entry], path)

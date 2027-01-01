@@ -1,6 +1,7 @@
 //! The headless engine as a command-line tool: the connections saved in the data directory, and their
 //! live values printed (SPEC-0051, SPEC-0077). A client of the engine like any other (SPEC-0086).
 
+mod catalogue;
 mod chart;
 mod describe;
 mod forecast;
@@ -51,18 +52,20 @@ commands: waypoints | routes | tracks | import FILE | delete ID
           tide stations [SOUTH WEST NORTH EAST] | tide at ID [TIME] [--hours N] [--step MINUTES]
           jobs | job add [--every HOURS] [--priority N] [--replace ID] [--regardless] forecast ... (as forecast download)
           job add [...] chart-set all|STATE|cgdN
+          catalogue [SOUTH WEST NORTH EAST]  (NOAA's charts, once the catalogue is held)
+          job add [...] chart-catalogue | chart-area SOUTH WEST NORTH EAST | charts NAME...
           job add [...] timezones | job add [...] magnetic [--high]
-          job add [...] passage gfs|ifs|aifs LATITUDE LONGITUDE KNOTS [--wind] [--waves]
+          job add [...] passage gfs|ifs|aifs (LATITUDE LONGITUDE|course) KNOTS [--wind] [--waves]
           job add [...] tides SOUTH WEST NORTH EAST [--source noaa|openwaters]
           job pause ID | job resume ID | job cancel ID | job run  (run the due jobs, then end)
-          policy | connection unmarked|free|metered|expensive | allow CLASS CATEGORIES
+          policy | connection unmarked|free|metered|expensive | allow CLASS CATEGORIES | budget metered|expensive MEGABYTES|none
           situation NAME on|off | situation NAME pause CATEGORIES  (charts,weather,currents,reference)
           replay FILE [--speed N]  (a recorded log beside the boat; nothing is saved, and only
           watches are sent to, marked as replayed, when the boat sends to them)
           describe [KIND [NAME]] | describe find WORD
           chart draw CELL CATALOGUE OUT.png [--area SOUTH WEST NORTH EAST] [--width N]
           [--palette day|dusk|night] [--safety-contour M] [--four-shades]
-          [--shallow-contour M] [--deep-contour M] [--hide LAYER,LAYER]
+          [--shallow-contour M] [--deep-contour M] [--hide LAYER,LAYER] [--show LAYER,LAYER]
           [--currents S111_CATALOGUE TIME]
 with no command, the engine runs and prints the live values
 with --interactive, it also reads commands about alerts, the anchor watch and the course from the input";
@@ -94,6 +97,7 @@ fn main() -> ExitCode {
                 Command::Variation(position, date) => variation::run(&data, *position, *date),
                 Command::Time(request) => time::run(&data, request),
                 Command::Chart(request) => chart::run(&data, request),
+                Command::Catalogue(area) => catalogue::run(&data, area.as_ref()),
                 Command::Magnetic(request) => variation::run_model(&data, request),
                 Command::Forecast(request) => forecast::run(&data, request),
                 Command::Tide(request) => tide::run(&data, request),

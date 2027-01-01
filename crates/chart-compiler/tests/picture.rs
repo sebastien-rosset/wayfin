@@ -53,7 +53,14 @@ fn a_noaa_harbour_cell_is_drawn() {
     assert!(picture.rules_failed < 20, "{}", picture.rules_failed);
     // SPEC-0273, criterion 3: every symbol asked for is in the catalogue.
     assert!(!picture.left_out.contains_key("PointInstruction"));
-    assert!(picture.left_out.contains_key("TextInstruction"));
+    // SPEC-0289, criterion 1, and SPEC-0284, criterion 4: its texts and patterns are drawn.
+    assert!(!picture.left_out.contains_key("TextInstruction"));
+    assert!(!picture.left_out.contains_key("AreaFillReference"));
+    let texts = picture
+        .shapes
+        .iter()
+        .filter(|shape| matches!(shape, engine_api::PictureShape::Text { .. }));
+    assert!(texts.count() > 5);
     assert!(!picture.left_out.contains_key("AreaBoundary"));
     // Depth areas share edges.
     let mut uses = std::collections::HashMap::<u32, usize>::new();

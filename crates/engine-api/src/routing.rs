@@ -44,6 +44,17 @@ pub struct CheckedLeg {
     pub set: Option<LegSet>,
 }
 
+/// The predicted water that a leg was checked with (SPEC-0283), m above the stations' datums.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LegWater {
+    /// The lowest height.
+    pub lowest: f64,
+    /// The highest.
+    pub highest: f64,
+    /// The ids of the tide stations the heights are from.
+    pub stations: Vec<String>,
+}
+
 /// The dimensions of the boat that a route is for, in metres (ADR-0018).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BoatDimensions {
@@ -212,6 +223,8 @@ pub struct CheckedRoute {
     /// Where a leg that names a set does not keep a wanted margin: what is there and how near it
     /// comes.
     pub warnings: Vec<Finding>,
+    /// The water of each leg; `None` where no tide station is near it (SPEC-0283).
+    pub water: Vec<Option<LegWater>>,
 }
 
 /// What a route is wanted for (ADR-0018, SPEC-0199).

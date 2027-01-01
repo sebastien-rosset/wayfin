@@ -53,6 +53,9 @@ fn around_piece<'a, 'b>(
         cells,
         quality,
         level: 5,
+        water: None,
+        sounded_otherwise: Vec::new(),
+        measured_otherwise: Vec::new(),
         zones: HashMap::from([("B", zone)]),
     }
 }

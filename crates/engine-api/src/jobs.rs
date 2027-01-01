@@ -18,7 +18,7 @@ impl fmt::Display for JobId {
 }
 
 /// What a job downloads.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum JobRequest {
     /// A forecast (SPEC-0221).
     Forecast(Download),
@@ -30,6 +30,12 @@ pub enum JobRequest {
     Passage(Passage),
     /// A set of charts that NOAA publishes (SPEC-0269).
     ChartSet(ChartSet),
+    /// NOAA's catalogue of its charts (SPEC-0285).
+    ChartCatalogue,
+    /// Every chart of NOAA whose coverage meets an area (SPEC-0285).
+    ChartArea(Area),
+    /// Charts of NOAA by name (SPEC-0285).
+    Charts(Vec<String>),
     /// The tide stations of an area (SPEC-0271).
     Tides {
         /// Where.
@@ -90,7 +96,7 @@ pub struct Passage {
     /// Whose forecast: a global one.
     pub model: ForecastModel,
     /// Where the boat is bound.
-    pub destination: Position,
+    pub destination: PassageEnd,
     /// The speed it is expected to make, in metres a second.
     pub speed: f64,
     /// Wind, gust and pressure.
@@ -99,8 +105,17 @@ pub struct Passage {
     pub waves: bool,
 }
 
-/// A job to add.
+/// What a passage is bound for.
 #[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PassageEnd {
+    /// A position, by the great circle.
+    Point(Position),
+    /// Every point of the active course still ahead, each leg along its path (SPEC-0280).
+    ActiveCourse,
+}
+
+/// A job to add.
+#[derive(Debug, Clone, PartialEq)]
 pub struct NewJob {
     /// What to download.
     pub request: JobRequest,
@@ -165,6 +180,11 @@ pub struct DownloadPolicy {
     pub expensive: Vec<Category>,
     /// The situations.
     pub situations: Vec<Situation>,
+    /// The most a job may take by itself on a metered connection, in bytes; `None` for any
+    /// (SPEC-0280).
+    pub metered_budget: Option<u64>,
+    /// As `metered_budget`, on an expensive connection.
+    pub expensive_budget: Option<u64>,
 }
 
 impl Default for DownloadPolicy {
@@ -175,6 +195,8 @@ impl Default for DownloadPolicy {
             free: vec![Charts, Weather, CurrentsAndTides, Reference],
             metered: vec![Weather, CurrentsAndTides, Reference],
             expensive: Vec::new(),
+            metered_budget: Some(50_000_000),
+            expensive_budget: Some(2_000_000),
             situations: vec![Situation {
                 name: "ocean race".to_owned(),
                 active: false,
@@ -191,6 +213,8 @@ pub enum Held {
     Connection(ConnectionClass),
     /// An active situation pauses its category.
     Situation(String),
+    /// It is estimated at this many bytes, more than the connection's budget.
+    Budget(u64),
 }
 
 /// Where a job stands.
@@ -233,6 +257,10 @@ pub struct Job {
     pub regardless: bool,
     /// What in the policy keeps it from running.
     pub held: Option<Held>,
+    /// The forecast it would ask for now: as requested, or planned for a passage (SPEC-0280).
+    pub plan: Option<Download>,
+    /// The estimated bytes of a run, for a forecast, a passage and a chart set.
+    pub size: Option<u64>,
 }
 
 /// Why an operation on jobs failed.

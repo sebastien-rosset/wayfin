@@ -6,7 +6,7 @@ use crate::pieces::Shape;
 use crate::portray::{catalogue::read_text, linestyles};
 
 /// A picture of land with rules that draw its outline in a style, with the catalogue's symbols.
-fn picture(style: &str) -> engine_api::ChartPicture {
+fn picture(style: &str) -> super::Painted {
     let body = format!(
         "for _, id in ipairs(HostGetFeatureIDs()) do \
          HostPortrayalEmit(id, 'LineInstruction:{style}', '') end"

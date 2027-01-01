@@ -41,6 +41,10 @@ pub enum ChartLayer {
     RestrictedAreas,
     /// Caution areas.
     CautionAreas,
+    /// The pattern over water shallower than the safety contour; left out unless asked.
+    ShallowPattern,
+    /// How well the depths are surveyed; left out unless asked.
+    DataQuality,
 }
 
 /// The most cells in one picture.
@@ -73,7 +77,8 @@ pub struct ChartPictureRequest {
     pub four_shades: Option<bool>,
     /// The stream to draw over the chart; none when not given.
     pub currents: Option<ChartCurrents>,
-    /// What is left out of the chart; nothing unless asked.
+    /// What is left out of the chart. A new request leaves out the two overlays that the
+    /// catalogue has off until a navigator selects them.
     pub hidden: Vec<ChartLayer>,
 }
 
@@ -103,17 +108,91 @@ impl ChartPictureRequest {
             deep_contour: None,
             four_shades: None,
             currents: None,
-            hidden: Vec::new(),
+            hidden: vec![ChartLayer::ShallowPattern, ChartLayer::DataQuality],
         }
     }
 }
 
-/// A picture and what it leaves out. It is not for navigation: symbols, soundings and text are
-/// not drawn.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// One shape of a picture, in pixels from its north-west corner (SPEC-0282).
+#[derive(Debug, Clone, PartialEq)]
+pub enum PictureShape {
+    /// The places inside an odd number of the rings.
+    Fill {
+        /// The rings; each closes on itself.
+        rings: Vec<Vec<(f64, f64)>>,
+        /// Red, green and blue.
+        colour: [u8; 3],
+        /// How much of the colour covers what is under it, from 0 to 1.
+        cover: f64,
+        /// Whether its edges may be softened: not where an area is cut into pieces.
+        soft: bool,
+    },
+    /// Straight lines with round ends.
+    Stroke {
+        /// Each from one end to the other.
+        segments: Vec<[(f64, f64); 2]>,
+        /// The width, in pixels.
+        width: f64,
+        /// Red, green and blue.
+        colour: [u8; 3],
+    },
+    /// Shapes repeated at places, inside rings only (SPEC-0284).
+    Pattern {
+        /// Where it is drawn: inside an odd number of these.
+        rings: Vec<Vec<(f64, f64)>>,
+        /// One repeat, about its place; no text or pattern among them.
+        tile: Vec<PictureShape>,
+        /// Where the repeats are.
+        places: Vec<(f64, f64)>,
+    },
+    /// A line of text, upright (SPEC-0289).
+    Text {
+        /// The place it is aligned to.
+        at: (f64, f64),
+        /// What it says.
+        text: String,
+        /// The size of its font, in pixels.
+        size: f64,
+        /// Red, green and blue.
+        colour: [u8; 3],
+        /// How it lies across its place.
+        across: TextAcross,
+        /// How it lies down from its place.
+        down: TextDown,
+    },
+}
+
+/// Which part of a text is at its place, across.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum TextAcross {
+    /// Its start: the text runs to the right.
+    #[default]
+    Start,
+    /// Its middle.
+    Centre,
+    /// Its end.
+    End,
+}
+
+/// Which part of a text is at its place, down.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum TextDown {
+    /// Its top: the text hangs below.
+    Top,
+    /// Its middle.
+    Centre,
+    /// Its foot: the text stands on the place.
+    #[default]
+    Bottom,
+}
+
+/// A picture as what is to be drawn, and what it leaves out. It is not for navigation.
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct ChartPicture {
-    /// The picture, as PNG.
-    pub png: Vec<u8>,
+    /// The colour where nothing is drawn.
+    pub background: [u8; 3],
+    /// What is drawn, each over those before it.
+    pub shapes: Vec<PictureShape>,
     /// Its width in pixels.
     pub width: u32,
     /// Its height in pixels.
