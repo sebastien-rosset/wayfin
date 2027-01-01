@@ -129,3 +129,67 @@ proptest! {
             .all(|pair| pair[0].millis < pair[1].millis && pair[0].rising != pair[1].rising));
     }
 }
+
+/// The crossings found by looking every five seconds, as (time, rising).
+fn looked_for(at: Position, from: i64, to: i64, height: Angle) -> Vec<(i64, bool)> {
+    let above = |millis| elevation(at, millis).radians() >= height.radians();
+    let mut found = Vec::new();
+    let mut before = above(from - 1);
+    let mut millis = from;
+    while millis <= to {
+        let now = above(millis);
+        if now != before {
+            found.push((millis, now));
+        }
+        before = now;
+        millis += 5_000;
+    }
+    found
+}
+
+// SPEC-0304, criteria 1 and 4: a sun that only just passes a height, over the top of its day or
+// under the bottom, wherever the turn lies between the hours looked at and the ends of the span.
+#[test]
+fn a_turn_is_found_wherever_it_lies() {
+    for (latitude, longitude) in [(-70.0, 100.0), (-20.0, -35.0), (48.5, -122.6), (65.7, 0.0)] {
+        let at = position(latitude, longitude);
+        for day in [10, 100, 200, 300] {
+            // 2027-01-01 00:00 UTC and `day` days.
+            let start = 1_798_761_600_000 + day * 24 * HOUR;
+            let samples = (0..24 * 360).map(|n| start + n * 10_000);
+            let height_at = |millis: &i64| elevation(at, *millis).radians();
+            let by_height = |a: &i64, b: &i64| height_at(a).total_cmp(&height_at(b));
+            let highest = samples.clone().max_by(by_height).unwrap();
+            let lowest = samples.min_by(by_height).unwrap();
+            for (turn, inside) in [(highest, -0.002_f64), (lowest, 0.002)] {
+                let height = Angle::from_radians(height_at(&turn) + inside.to_radians());
+                for (before, after) in [
+                    (3 * HOUR, 3 * HOUR),
+                    (2 * HOUR + 1_020_000, 2 * HOUR),
+                    (HOUR + 2_460_000, HOUR),
+                    (1_200_000, 5 * HOUR),
+                    (5 * HOUR, 1_200_000),
+                    (900_000, 900_000),
+                    (4 * HOUR, -600_000),
+                    (-600_000, 4 * HOUR),
+                ] {
+                    let (from, to) = (turn - before, turn + after);
+                    let found = crossings(at, from, to, height);
+                    let expected = looked_for(at, from, to, height);
+                    assert_eq!(
+                        found.len(),
+                        expected.len(),
+                        "{latitude} {day} {inside} {before} {after}: {found:?} {expected:?}"
+                    );
+                    for (found, expected) in found.iter().zip(&expected) {
+                        assert_eq!(found.rising, expected.1);
+                        assert!(
+                            (found.millis - expected.0).abs() <= 5_000,
+                            "{latitude} {day}: {found:?} {expected:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}

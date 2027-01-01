@@ -67,6 +67,7 @@ fn the_tool_lists_the_light_and_the_events() {
         &["sun"][..],
         &["sun", "91", "0"],
         &["sun", "0", "0", "--hours", "-1"],
+        &["sun", "0", "0", "2027-06-21T00:00Z", "2027-06-22T00:00Z"],
     ] {
         let (success, _, errors) = run(arguments);
         assert!(!success && errors.contains("usage"), "{errors}");
