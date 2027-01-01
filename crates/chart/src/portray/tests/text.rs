@@ -266,3 +266,14 @@ fn a_text_that_the_rules_rotate_says_how_far() {
         Some(0.0)
     );
 }
+
+/// SPEC-0305, criterion 1: the middle of this area is west of the picture.
+#[test]
+fn an_area_that_reaches_out_of_the_picture_has_its_text_in_what_is_seen() {
+    let found = texts(&of(square(-3.0, 0.5), "TextInstruction:x", |_| {}));
+    assert_eq!(found.len(), 1);
+    assert_place(found[0].1, (25.0, 50.0));
+    // None of it is seen.
+    let away = of(square(-3.0, -2.0), "TextInstruction:x", |_| {});
+    assert_eq!(texts(&away), []);
+}

@@ -328,6 +328,16 @@ fn styled(
 }
 
 /// Where on a feature its symbol goes.
+/// The area of the box about rings; nothing for none.
+fn box_size(rings: &[Vec<At>]) -> f64 {
+    let (mut low, mut high) = ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN));
+    for &(x, y) in rings.iter().flatten() {
+        low = (low.0.min(x), low.1.min(y));
+        high = (high.0.max(x), high.1.max(y));
+    }
+    (high.0 - low.0).max(0.0) * (high.1 - low.1).max(0.0)
+}
+
 fn anchors(frame: &Frame, feature: &Stored<'_>, symbol: &Symbol) -> Vec<Anchor> {
     let upright = |at| Anchor { at, heading: 0.0 };
     if let Some((longitude, latitude)) = symbol.at {
@@ -348,14 +358,15 @@ fn anchors(frame: &Frame, feature: &Stored<'_>, symbol: &Symbol) -> Vec<Anchor> 
             }
             // The pieces of one line follow one another.
             Shape::Line(run) => line.extend(frame.line(run)),
-            // The largest piece stands for the area.
+            // The piece of which most is seen stands for the area, by the box of what is seen.
             Shape::Area(rings) => {
-                let Some(size) = piece.shape.bounds() else {
-                    continue;
-                };
-                let size = f64::from(size.east - size.west) * f64::from(size.north - size.south);
-                if area.is_none_or(|(largest, _)| size > largest) {
-                    let rings: Vec<_> = rings.iter().map(|ring| frame.line(ring)).collect();
+                let picture = (f64::from(frame.width), f64::from(frame.height));
+                let rings: Vec<_> = rings
+                    .iter()
+                    .map(|ring| placement::visible(&frame.line(ring), picture))
+                    .collect();
+                let size = box_size(&rings);
+                if size > 0.0 && area.is_none_or(|(largest, _)| size > largest) {
                     area = placement::inside(&rings).map(|at| (size, at)).or(area);
                 }
             }

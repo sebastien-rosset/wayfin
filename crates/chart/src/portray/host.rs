@@ -128,6 +128,40 @@ fn give_depth(name: &str, attributes: &mut HashMap<String, Vec<String>>) {
     }
 }
 
+/// The feature type that catalogue 2.0.0 has a rule for, of a name from before S-101 2.0
+/// (SPEC-0305).
+fn current_name<'a>(name: &'a str, attributes: &HashMap<String, Vec<String>>) -> &'a str {
+    match name {
+        "BuoyLateral" => "LateralBuoy",
+        "BuoyCardinal" => "CardinalBuoy",
+        "BuoyIsolatedDanger" => "IsolatedDangerBuoy",
+        "BuoySafeWater" => "SafeWaterBuoy",
+        "BuoySpecialPurposeGeneral" => "SpecialPurposeGeneralBuoy",
+        "BuoyInstallation" => "InstallationBuoy",
+        "BuoyNewDangerMarking" => "EmergencyWreckMarkingBuoy",
+        "BeaconLateral" => "LateralBeacon",
+        "BeaconCardinal" => "CardinalBeacon",
+        "BeaconIsolatedDanger" => "IsolatedDangerBeacon",
+        "BeaconSafeWater" => "SafeWaterBeacon",
+        "BeaconSpecialPurposeGeneral" => "SpecialPurposeGeneralBeacon",
+        "RestrictedAreaNavigational" | "RestrictedAreaRegulatory" => "RestrictedArea",
+        "TrafficSeparationZone" => "SeparationZoneOrLine",
+        // One type for each kind now.
+        "MooringWarpingFacility" => {
+            let category = attributes.get("categoryOfMooringWarpingFacility");
+            match category.and_then(|all| all.first()).map(String::as_str) {
+                Some("1" | "2") => "Dolphin",
+                Some("3") => "Bollard",
+                Some("4") => "ShorelineConstruction",
+                Some("5") => "Pile",
+                Some("7") => "MooringBuoy",
+                _ => name,
+            }
+        }
+        _ => name,
+    }
+}
+
 fn feature(stored: &Stored<'_>, topology: &Topology) -> Feature {
     let mut shape = "None";
     let mut points = Vec::new();
@@ -150,9 +184,10 @@ fn feature(stored: &Stored<'_>, topology: &Topology) -> Feature {
         }
     }
     let mut attributes = attributes(&stored.record.values, &stored.record.attributes);
-    give_depth(&stored.record.name, &mut attributes);
+    let name = current_name(&stored.record.name, &attributes);
+    give_depth(name, &mut attributes);
     Feature {
-        name: stored.record.name.clone(),
+        name: name.into(),
         shape,
         attributes,
         points,

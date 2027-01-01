@@ -10,23 +10,14 @@ use engine_api::ChartPictureRequest;
 
 /// The features of each cell that the rules cannot portray, and why. Each is a fault of the test
 /// data against catalogue 2.0.0; a cell not named has none.
-const FAILING: [(&str, usize); 9] = [
+const FAILING: [(&str, usize); 5] = [
     // `UpdateInformation` that does not say what kind of update it is.
     ("101AA00DS0003", 3),
     // Geometry of a kind the feature's rule does not take.
     ("101AA00DS0006", 1),
-    // Feature names from before S-101 2.0, which the catalogue has no rule for (SPEC-0295), and
-    // geometry of the wrong kind.
-    ("101AA00DS0008", 11),
-    ("101AA00DS0013", 8),
-    // Old feature names only.
-    ("101AA00DS0015", 46),
-    // Geometry of the wrong kind.
+    ("101AA00DS0008", 4),
+    ("101AA00DS0013", 2),
     ("101AA00DS0016", 1),
-    // Old feature names only.
-    ("101AA00DS0017", 27),
-    ("101AA00DS0020", 69),
-    ("101AA00DS0021", 2),
 ];
 
 /// SPEC-0302, criterion 1.
