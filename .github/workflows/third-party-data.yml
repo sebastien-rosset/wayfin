@@ -75,6 +75,7 @@ jobs:
       - name: Take what upstream changed
         env:
           IDS: ${{ inputs.ids }}
+          REPORT_DIR: ${{ runner.temp }}
         run: |
           set -o pipefail
           mise run -q data:refresh $IDS | tee "$RUNNER_TEMP/report.txt"
@@ -90,22 +91,14 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -b "$BRANCH"
           git add third-party-data
-          git commit -s -m "Third-party data: what upstream changed" -m "Made by the third-party-data workflow. See sources.json and each FETCHED.json."
+          title=$(cat "$RUNNER_TEMP/title.txt")
+          git commit -s -m "$title" -m "Made by the third-party-data workflow. See sources.json and each FETCHED.json."
           git push --force origin "$BRANCH"
-          {
-            echo "Charter job: None"
-            echo "Spec: none, third-party data"
-            echo "Issues: none"
-            echo
-            echo "Made by the third-party-data workflow. The editions and dates in the folders' READMEs are not updated by it."
-            echo
-            sed -n 's/^changed: /- /p' "$RUNNER_TEMP/report.txt"
-          } > "$RUNNER_TEMP/body.md"
           if [ -n "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')" ]; then
-            gh pr edit "$BRANCH" --body-file "$RUNNER_TEMP/body.md"
+            gh pr edit "$BRANCH" --title "$title" --body-file "$RUNNER_TEMP/body.md"
           else
             gh pr create --head "$BRANCH" --base main --label dependencies \
-              --title "Third-party data: what upstream changed" --body-file "$RUNNER_TEMP/body.md"
+              --title "$title" --body-file "$RUNNER_TEMP/body.md"
           fi
       - name: An issue for each newer release
         run: |
