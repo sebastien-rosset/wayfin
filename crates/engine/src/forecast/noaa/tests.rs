@@ -9,7 +9,10 @@ use engine_api::{
     utc_millis,
 };
 
-use super::{MODELS, Model, estimate, model};
+use super::{
+    DAY_MS, MODELS, MOST_TILE, MOST_WHOLE, Model, WHOLE_WITHIN, checked, estimate, model,
+    reaches_grid,
+};
 use crate::forecast::nomads::Source;
 use crate::forecast::testing::{Answer, Directory, paths, serve};
 
@@ -238,6 +241,7 @@ fn a_whole_file_is_cut_to_the_area() {
             .iter()
             .any(|p| p.ends_with("/09/dcf2/regional/111US00_NGOFS2_20261230T09Z.h5"))
     );
+    assert_eq!(only(&done).bytes, file().len() as u64);
     let listed = directory.open(&source).datasets().expect("list");
     let kept = listed[0].area;
     assert!(kept.north - kept.south < 0.05, "{kept:?}");
@@ -260,4 +264,139 @@ fn the_size_is_estimated_from_what_the_area_shares_with_each_model() {
     };
     assert!(estimate(lake) >= 125_000_000);
     assert_eq!(MODELS.len(), 14);
+}
+
+/// Criterion 1: what is done counts each model and each touching tile.
+#[test]
+fn progress_ends_with_everything_done() {
+    let directory = Directory::new();
+    let (source, _) = server("");
+    let mut told = (0, 0);
+    directory
+        .open(&source)
+        .download_currents(GATE, &mut |done, total| {
+            told = (done, total);
+            true
+        })
+        .expect("downloaded");
+    assert_eq!(told, (3, 3));
+}
+
+/// Criterion 2: yesterday's run, when today has none.
+#[test]
+fn the_days_before_are_looked_at() {
+    let directory = Directory::new();
+    let (mut source, _) = serve(|path| {
+        if let Some((_, prefix)) = path.split_once("prefix=") {
+            let hours: &[u8] = if prefix.ends_with("/2026/12/29/") {
+                &[9]
+            } else {
+                &[]
+            };
+            Answer::Body(200, listing(prefix, hours))
+        } else if path.ends_with("CATALOG.XML") {
+            Answer::Body(200, catalogue())
+        } else {
+            Answer::Body(200, file())
+        }
+    });
+    source.current_models = BAY;
+    let done = run(&directory, &source, GATE);
+    assert_eq!(only(&done).run, utc_millis("2026-12-29T09:00:00Z"));
+}
+
+/// Criteria 3 and 6: NOAA's models, where their tiles are and how large a run is.
+#[test]
+fn the_models_are_those_of_noaa() {
+    const FINE: u64 = 7_000_000;
+    const COARSE: u64 = 20_000;
+    let expected = [
+        ("cbofs", [35.9, -77.5, 39.7, -74.6], FINE, 25, false),
+        ("dbofs", [37.7, -75.7, 40.3, -73.7], FINE, 11, false),
+        ("gomofs", [40.7, -72.1, 45.1, -66.8], FINE, 13, false),
+        ("leofs", [41.3, -83.8, 43.0, -78.5], FINE, 40, false),
+        ("lmhofs", [41.6, -88.1, 46.4, -79.7], FINE, 125, true),
+        ("loofs", [43.1, -79.3, 44.5, -75.8], FINE, 28, false),
+        ("lsofs", [46.1, -92.2, 48.7, -84.2], FINE, 121, false),
+        ("ngofs2", [21.8, -97.9, 30.8, -85.7], FINE, 35, true),
+        ("nyofs", [40.1, -74.5, 41.2, -73.7], FINE, 3, false),
+        ("rtofs_east", [19.1, -100.9, 43.3, -62.3], COARSE, 6, false),
+        ("rtofs_west", [14.3, -163.3, 76.9, -71.9], COARSE, 8, false),
+        ("sfbofs", [37.1, -123.4, 38.5, -121.4], FINE, 8, false),
+        ("tbofs", [26.9, -83.5, 28.3, -82.1], FINE, 6, false),
+        ("wcofs", [28.7, -153.7, 57.7, -115.1], COARSE, 9, false),
+    ];
+    assert_eq!(MODELS.len(), expected.len());
+    for (model, (name, [south, west, north, east], per_degree, most, whole)) in
+        MODELS.iter().zip(expected)
+    {
+        assert_eq!(
+            (
+                model.name,
+                model.area,
+                model.per_degree,
+                model.most,
+                model.whole
+            ),
+            (
+                name,
+                Area {
+                    south,
+                    north,
+                    west,
+                    east
+                },
+                per_degree,
+                most * 1_000_000,
+                whole
+            )
+        );
+    }
+    assert_eq!(
+        (MOST_TILE, MOST_WHOLE, WHOLE_WITHIN.as_secs(), DAY_MS),
+        (20_000_000, 268_435_456, 1800, 86_400_000)
+    );
+}
+
+/// Criteria 3 and 6: an area across 180 degrees is one area.
+#[test]
+fn an_area_across_180_degrees_is_estimated_on_both_sides() {
+    let across = Area {
+        south: 20.0,
+        north: 30.0,
+        west: 170.0,
+        east: -150.0,
+    };
+    assert_eq!(checked(across, MODELS), Ok(()));
+    // 133 square degrees of RTOFS west and 4.81 of WCOFS, at 20 kB.
+    let size = estimate(across);
+    assert!((2_750_000..2_760_000).contains(&size), "{size}");
+    let line = Area {
+        west: -122.5,
+        east: -122.5,
+        ..GATE
+    };
+    assert_eq!(estimate(line), 0);
+}
+
+/// Criterion 1: a whole model's file is kept only for an area its grid reaches.
+#[test]
+fn an_area_reaches_a_grid_only_where_its_points_are() {
+    let grid = s100_grid::Grid {
+        south: 10.0,
+        west: 20.0,
+        latitude_step: 0.1,
+        longitude_step: 0.1,
+        rows: 11,
+        columns: 21,
+    };
+    let area = |south, north, west, east| Area {
+        south,
+        north,
+        west,
+        east,
+    };
+    assert!(reaches_grid(area(10.9, 12.0, 21.9, 23.0), grid));
+    assert!(!reaches_grid(area(11.05, 12.0, 21.0, 23.0), grid));
+    assert!(!reaches_grid(area(10.0, 12.0, 22.05, 23.0), grid));
 }

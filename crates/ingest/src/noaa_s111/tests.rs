@@ -2,7 +2,7 @@
 
 #![allow(clippy::expect_used)]
 
-use super::{Refusal, catalogue, hours};
+use super::{MOST_BYTES, Refusal, catalogue, hours};
 
 fn entry(name: &str, south: &str, west: &str, north: &str, east: &str) -> String {
     format!(
@@ -76,9 +76,20 @@ fn a_listing_gives_the_hours_of_a_day() {
     let listing = b"<ListBucketResult><Prefix>m/2026/12/31/</Prefix>\
         <CommonPrefixes><Prefix>m/2026/12/31/03/</Prefix></CommonPrefixes>\
         <CommonPrefixes><Prefix>m/2026/12/31/21/</Prefix></CommonPrefixes>\
+        <CommonPrefixes><Prefix>m/2026/12/31/24/</Prefix></CommonPrefixes>\
         <CommonPrefixes><Prefix>m/2026/12/31/99/</Prefix></CommonPrefixes>\
         <CommonPrefixes><Prefix>m/2026/12/31/../</Prefix></CommonPrefixes></ListBucketResult>";
     assert_eq!(hours(listing).expect("read"), [3, 21]);
     assert_eq!(hours(b"<ListBucketResult/>").expect("empty"), [] as [u8; 0]);
     assert!(hours(b"<a>").is_err());
+}
+
+/// Criterion 7.
+#[test]
+fn the_size_limit_is_of_the_bytes_read() {
+    let mut most = exchange(&[entry("a.h5", "1", "2", "3", "4")]);
+    most.resize(MOST_BYTES, b' ');
+    assert_eq!(catalogue(&most).map(|tiles| tiles.len()), Ok(1));
+    most.push(b' ');
+    assert_eq!(catalogue(&most), Err(Refusal::TooLarge));
 }
