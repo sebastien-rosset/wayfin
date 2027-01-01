@@ -16,6 +16,7 @@ lockfile_idiomatic_version_files = false             # so a Rust bump edits that
 [tools]
 python = "3.15.3"                        # tools/*.py and their tests
 "aqua:EmbarkStudios/cargo-deny" = "0.22.3"   # licences and advisories (deny.toml)
+"aqua:nextest-rs/nextest/cargo-nextest" = "0.9.155"   # runs the tests of all crates at once (`test:rust`)
 
 [tasks.lock]
 description = "Rewrite the lock files for every environment. Needs network; the mise lock workflow runs it, so you need not"
@@ -48,7 +49,12 @@ run = [{ task = "test:*" }]
 
 [tasks."test:rust"]
 description = "Workspace tests"
-run = "cargo test --workspace"
+# nextest runs the test binaries side by side, and `cargo test` one after another. nextest has no
+# doctests, so those run on their own.
+run = [
+  "cargo nextest run --workspace --no-fail-fast",
+  "cargo test --workspace --doc",
+]
 
 [tasks."test:tools"]
 description = "Tests for the scripts in tools/"
