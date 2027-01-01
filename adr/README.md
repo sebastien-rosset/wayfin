@@ -65,3 +65,4 @@ pull request. Full context for each is in `docs/plan.md`.
 
 Ideas that shaped these records are GitHub issues labelled `idea`; `arch-now` marks the ones that
 affect a data model or interface the basics define now.
+| [0055](0055-email-through-our-own-clients.md) | The engine sends and collects email by our own SMTP, IMAP and POP3 clients, through an account the crew sets |
