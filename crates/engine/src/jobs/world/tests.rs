@@ -118,7 +118,12 @@ fn answered(data: &Directory, status: &'static str, body: Vec<u8>) -> (JobState,
     while queue.run_due(&|| true).expect("run").is_none() {
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    assert!(asked.recv().expect("asked").contains("/world-map.bin"));
+    assert!(
+        asked
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("asked")
+            .contains("/world-map.bin")
+    );
     let jobs = queue.jobs().expect("jobs");
     let job = jobs.into_iter().find(|job| job.id == id).expect("listed");
     assert_eq!(job.request, JobRequest::WorldMap);
@@ -156,4 +161,42 @@ fn a_map_unchanged_on_the_server_is_kept() {
         JobState::Done
     );
     assert_eq!(std::fs::read(&held).expect("held"), map("2027-02-01"));
+}
+
+// Criterion 4: a download of the same day is used.
+#[test]
+fn of_two_maps_of_one_day_the_downloaded_one_is_used() {
+    let data = Directory::new();
+    let bundled = data.0.join("bundled.bin");
+    let mut other = map("2027-02-01");
+    let credit = other
+        .windows(6)
+        .position(|at| at == b"credit")
+        .expect("a credit");
+    other[credit] = b'C';
+    std::fs::write(&bundled, map("2027-02-01")).expect("bundled");
+    std::fs::write(data.0.join("world-map.bin"), other).expect("downloaded");
+    let all = Area {
+        south: -90.0,
+        north: 90.0,
+        west: -180.0,
+        east: 180.0,
+    };
+    let used = crate::world_map(&data.0, Some(&bundled)).world_map(&all, 0);
+    assert_eq!(used.expect("readable").expect("a map").credit, "Credit");
+}
+
+// Criterion 2
+#[test]
+fn a_file_is_over_its_limit_only_past_it() {
+    let data = Directory::new();
+    let path = data.0.join("world-map.bin");
+    let limit = chart::world::MAX_WORLD_BYTES as u64;
+    for (length, over) in [(limit, false), (limit + 1, true)] {
+        std::fs::File::create(&path)
+            .and_then(|file| file.set_len(length))
+            .expect("a file");
+        let why = crate::world::read_file(&path).expect_err("no map");
+        assert_eq!(why.to_string().contains("over its limit"), over, "{why}");
+    }
 }
