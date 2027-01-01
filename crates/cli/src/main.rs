@@ -9,6 +9,7 @@ mod job;
 mod library;
 mod mail;
 mod report;
+mod sun;
 mod tide;
 mod time;
 mod typed;
@@ -45,6 +46,7 @@ commands: waypoints | routes | tracks | import FILE | delete ID
           2027-06-01T14:00-07:00, ...T14:00[America/Los_Angeles], ...T14:00[@47.6,-122.3],
           ...T14:00[display]; --from, --to and variation also take a date alone, in UTC
           time [LAT LON] | timezones status | timezones update
+          sun LAT LON [TIME] [--hours N]  (sunrise, sunset and the three twilights)
           magnetic status | magnetic update [high]
           forecasts | forecast import FILE | forecast delete ID
           forecast at LAT LON [TIME]
@@ -113,6 +115,7 @@ fn main() -> ExitCode {
                     variation::run(&data, *position, date.as_ref())
                 }
                 Command::Time(request) => time::run(&data, request),
+                Command::Sun(request) => sun::run(&data, request),
                 Command::Chart(request) => chart::run(&data, request),
                 Command::Catalogue(area) => catalogue::run(&data, area.as_ref()),
                 Command::WorldMap(area, level) => world::run(&data, area, *level),
