@@ -10,16 +10,31 @@ use engine_api::{
 
 use crate::forecast::testing::{Answer, Asked, Directory, paths, serve_ranges};
 
-/// Category, number, level type, level and whether over the hour before: in the order of an SP1
-/// package, with one field that is not wanted last.
-const PACKAGE: [(u8, u8, u8, u32, bool); 7] = [
-    (2, 0, 103, 10, false),
-    (2, 1, 103, 10, false),
-    (2, 22, 103, 10, true),
-    (2, 2, 103, 10, false),
-    (2, 3, 103, 10, false),
-    (3, 1, 101, 0, false),
-    (0, 0, 103, 2, false),
+/// When a field of a package is for.
+#[derive(Clone, Copy, PartialEq)]
+enum When {
+    /// At each hour.
+    At,
+    /// At each hour but 0.
+    AfterTheStart,
+    /// The largest of the hour before: none at hour 0.
+    HourBefore,
+    /// The total since the run: none at hour 0.
+    SinceTheRun,
+}
+
+/// Category, number, level type, level and time: in the order of an SP1 package, but for the place
+/// of cloud and rain, with one field that is not wanted last.
+const PACKAGE: [(u8, u8, u8, u32, When); 9] = [
+    (2, 0, 103, 10, When::At),
+    (2, 1, 103, 10, When::At),
+    (2, 22, 103, 10, When::HourBefore),
+    (2, 2, 103, 10, When::At),
+    (2, 3, 103, 10, When::At),
+    (3, 1, 101, 0, When::At),
+    (6, 1, 1, 0, When::AfterTheStart),
+    (1, 52, 1, 0, When::SinceTheRun),
+    (0, 0, 103, 2, When::At),
 ];
 
 fn section(number: u8, content: &[u8]) -> Vec<u8> {
@@ -41,7 +56,7 @@ fn date(hour: u32) -> [u8; 7] {
 /// point's value is its place in the file, over `base`.
 fn message(
     run: u32,
-    (category, number, level_type, level, over): (u8, u8, u8, u32, bool),
+    (category, number, level_type, level, when): (u8, u8, u8, u32, When),
     hour: u32,
     base: f32,
 ) -> Vec<u8> {
@@ -63,7 +78,12 @@ fn message(
     grid.extend(1_000_000_u32.to_be_bytes());
     grid.extend(1_000_000_u32.to_be_bytes());
     grid.push(0);
-    let start = if over { hour - 1 } else { hour };
+    let over = matches!(when, When::HourBefore | When::SinceTheRun);
+    let start = match when {
+        When::HourBefore => hour - 1,
+        When::SinceTheRun => 0,
+        _ => hour,
+    };
     let template: u16 = if over { 8 } else { 0 };
     let mut product = vec![0, 0];
     product.extend(template.to_be_bytes());
@@ -74,8 +94,9 @@ fn message(
     product.extend([255, 0, 0, 0, 0, 0]);
     if over {
         product.extend(date(run + hour));
-        // One range, nothing missing, the maximum, of an hour.
-        product.extend([1, 0, 0, 0, 0, 2, 2, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0]);
+        // One range, nothing missing, the maximum or the sum, of an hour.
+        let statistic = if when == When::SinceTheRun { 1 } else { 2 };
+        product.extend([1, 0, 0, 0, 0, statistic, 2, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0]);
     }
     let mut representation = 25_u32.to_be_bytes().to_vec();
     representation.extend([0, 0]);
@@ -95,14 +116,22 @@ fn message(
     message
 }
 
+/// The first hour of a field in a package that starts at `first`.
+fn first_of(when: When, first: u32) -> u32 {
+    if when == When::At {
+        first
+    } else {
+        first.max(1)
+    }
+}
+
 /// A package of the run at `run` hours, for the forecast hours `first` to `last`, and where each
 /// message is in it.
 fn package(run: u32, first: u32, last: u32) -> (Vec<u8>, Vec<(usize, usize)>) {
     let mut bytes = Vec::new();
     let mut at = Vec::new();
     for kind in PACKAGE {
-        // The gust is of the hour before, so hour 0 has none.
-        let from = if kind.4 { first.max(1) } else { first };
+        let from = first_of(kind.4, first);
         for hour in from..=last {
             let message = message(run, kind, hour, 3.0);
             at.push((bytes.len(), bytes.len() + message.len() - 1));
@@ -114,17 +143,16 @@ fn package(run: u32, first: u32, last: u32) -> (Vec<u8>, Vec<(usize, usize)>) {
 
 /// Where in a package the message of a kind and a forecast hour is.
 fn index_of(first: u32, last: u32, kind: usize, hour: u32) -> usize {
-    let from = |over: bool| if over { first.max(1) } else { first };
     let before: u32 = PACKAGE[..kind]
         .iter()
-        .map(|kind| last - from(kind.4) + 1)
+        .map(|kind| last - first_of(kind.4, first) + 1)
         .sum();
-    (before + hour - from(PACKAGE[kind].4)) as usize
+    (before + hour - first_of(PACKAGE[kind].4, first)) as usize
 }
 
-/// The last message wanted of an hour: its pressure.
+/// The last message wanted of an hour: its total of rain, or at hour 0 its pressure.
 fn last_wanted(first: u32, last: u32, hour: u32) -> usize {
-    index_of(first, last, 5, hour)
+    index_of(first, last, if hour == 0 { 5 } else { 7 }, hour)
 }
 
 /// The group of a path of the run of 18 UTC.
@@ -180,7 +208,7 @@ fn count(asked: &Asked) -> usize {
     asked.lock().expect("log").len()
 }
 
-// SPEC-0223, criteria 1, 2, 5 and 6
+// SPEC-0223, criteria 1, 2, 5 and 6; SPEC-0305, criterion 7
 #[test]
 fn arome_is_downloaded_message_by_message_and_cut_to_the_area() {
     let directory = Directory::new();
@@ -194,7 +222,7 @@ fn arome_is_downloaded_message_by_message_and_cut_to_the_area() {
     assert_eq!((&wind.hours[..], &wind.failed), (&[0, 6, 12][..], &None));
 
     // Every request is a range. Each start is read once, in order, up to the last message wanted,
-    // and whole messages are asked for only for u, v, pressure and gust of the hours asked.
+    // and whole messages are asked for only for the fields wanted of the hours asked.
     let asked = asked.lock().expect("log").clone();
     let mut received = 0;
     let mut starts = BTreeMap::new();
@@ -224,9 +252,9 @@ fn arome_is_downloaded_message_by_message_and_cut_to_the_area() {
     whole.sort_unstable();
     let mut wanted = Vec::new();
     for (first, last, hour) in [(0, 6, 0), (0, 6, 6), (7, 12, 12)] {
-        for kind in [2, 3, 4, 5] {
-            // Hour 0 has no gust.
-            if !(hour == 0 && kind == 2) {
+        for kind in [2, 3, 4, 5, 6, 7] {
+            // Hour 0 has no gust, cloud or rain.
+            if !(hour == 0 && matches!(kind, 2 | 6 | 7)) {
                 wanted.push((first, index_of(first, last, kind, hour)));
             }
         }
@@ -248,7 +276,13 @@ fn arome_is_downloaded_message_by_message_and_cut_to_the_area() {
     assert_eq!((dataset.area.west, dataset.area.east), (-5.0, -3.0));
     assert_eq!(
         dataset.measures,
-        [Measure::Wind, Measure::Gust, Measure::Pressure]
+        [
+            Measure::Wind,
+            Measure::Gust,
+            Measure::Pressure,
+            Measure::CloudCover,
+            Measure::Precipitation
+        ]
     );
     assert_eq!(
         dataset.source.attribution(),

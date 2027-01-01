@@ -507,6 +507,8 @@ pub(super) fn regular(corners: Corners) -> Result<Raster, Refusal> {
 #[derive(Clone, Copy)]
 struct Product {
     quantity: Quantity,
+    /// What the file's values are multiplied by to be in the quantity's unit.
+    scale: f32,
     process: u8,
     member: Option<u8>,
     /// Seconds from the reference time to the value, or to the start of its interval.
@@ -536,6 +538,13 @@ fn product(
         (0, 3, 0 | 1) => Quantity::Pressure,
         // NCEP's own number for pressure at mean sea level, as its regional models give it.
         (0, 3, 198) if centre == 7 => Quantity::Pressure,
+        (0, 6, 1) => Quantity::CloudCover,
+        // ECMWF's own number for the total cloud cover, as a part and not percent.
+        (0, 6, 192) if centre == 98 => Quantity::CloudCover,
+        (0, 1, 7) => Quantity::PrecipitationRate,
+        // A rate at one time, or a total over an interval: told apart by the statistic below.
+        (0, 1, 52) => Quantity::PrecipitationRate,
+        (0, 1, 8) => Quantity::Precipitation,
         (10, 0, 3) => Quantity::WaveHeight,
         (10, 0, 10) => Quantity::PrimaryWaveDirection,
         (10, 0, 14) => Quantity::MeanWaveDirection,
@@ -556,6 +565,9 @@ fn product(
         Quantity::WindEastward | Quantity::WindNorthward => ten_metres,
         Quantity::Gust => surface == 1 || ten_metres,
         Quantity::Pressure => surface == 101,
+        // The ground, or the whole atmosphere: a layer of cloud has another level.
+        Quantity::CloudCover => surface == 1 || surface == 10,
+        Quantity::PrecipitationRate | Quantity::Precipitation => surface == 1,
         _ => surface == 1 || surface == 101,
     };
     if !level {
@@ -577,13 +589,33 @@ fn product(
     let statistic = match end_at.map(|at| section.u8(at + 12)).transpose()? {
         None => None,
         Some(0) => Some(Statistic::Average),
+        Some(1) => Some(Statistic::Accumulation),
         Some(2) => Some(Statistic::Maximum),
         Some(3) => Some(Statistic::Minimum),
-        // Accumulations, differences and the rest are not what these quantities are.
+        // Differences and the rest are not what these quantities are.
         Some(_) => return Ok(Err(Skip::Product)),
+    };
+    let total_parameter = section.u8(10)? == 52;
+    let quantity = match (quantity, statistic) {
+        (Quantity::PrecipitationRate, Some(Statistic::Accumulation)) if total_parameter => {
+            Quantity::Precipitation
+        }
+        (Quantity::Precipitation, Some(Statistic::Accumulation)) => Quantity::Precipitation,
+        // A total is accumulated; cloud and a rate are read at one time only.
+        (Quantity::Precipitation, _) => return Ok(Err(Skip::Product)),
+        (Quantity::PrecipitationRate | Quantity::CloudCover, Some(_))
+        | (_, Some(Statistic::Accumulation)) => return Ok(Err(Skip::Product)),
+        _ => quantity,
+    };
+    // Cloud cover is in percent, but for ECMWF's own number.
+    let scale = if quantity == Quantity::CloudCover && section.u8(10)? == 1 {
+        0.01
+    } else {
+        1.0
     };
     Ok(Ok(Product {
         quantity,
+        scale,
         process: section.u8(13)?,
         member: member_at.map(|at| section.u8(at)).transpose()?,
         forecast: section.signed(18)? * unit,
@@ -636,6 +668,7 @@ fn field<'a>(
         Err(_) if position.is_some() => Product {
             // Not used: it says only that the values are taken as they are.
             quantity: Quantity::Pressure,
+            scale: 1.0,
             process: 0,
             member: None,
             forecast: 0,
@@ -666,6 +699,7 @@ fn field<'a>(
             member: product.member,
         },
         quantity: product.quantity,
+        scale: product.scale,
         valid: product.end.unwrap_or(start),
         interval_start: product.end.map(|_| start),
         statistic: product.statistic,

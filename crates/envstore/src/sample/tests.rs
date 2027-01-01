@@ -455,3 +455,138 @@ fn a_current_flows_towards_and_is_interpolated_as_components() {
     memory.values.insert(2, [None; 4]);
     assert_eq!(current(&mut memory, T), None);
 }
+
+const CLOUD: Component = Component::Scalar(Measure::CloudCover);
+const RATE: Component = Component::Scalar(Measure::Precipitation);
+const TOTAL: Component = Component::PrecipitationTotal;
+
+impl Memory {
+    /// A total of the same value at every point, from `T` to `hours` later.
+    fn total(&mut self, hours: i64, value: f64) -> &mut Self {
+        self.add(TOTAL, T + hours * HOUR, Some(T), [Some(value); 4])
+    }
+
+    fn rain(&mut self, time: i64) -> (ForecastQuality, Option<f64>) {
+        let got = self.one(10.0, 20.0, time);
+        assert_eq!(got.measure, Measure::Precipitation);
+        let amount = got.amount.map(|amount| match amount {
+            Amount::Number(value) => value,
+            other => panic!("not a number: {other:?}"),
+        });
+        (got.quality, amount)
+    }
+}
+
+// SPEC-0305, criterion 4
+#[test]
+fn cloud_and_a_rate_are_interpolated_and_come_after_pressure() {
+    let mut memory = Memory::default();
+    memory
+        .all(CLOUD, T, 0.2)
+        .all(CLOUD, T + HOUR, 0.6)
+        .all(RATE, T, 0.001)
+        .all(RATE, T + HOUR, 0.003)
+        .all(PRESSURE, T, 101_000.0);
+    let got = memory.at(10.0, 20.0, T + HOUR / 2);
+    let measures: Vec<_> = got.iter().map(|sampled| sampled.measure).collect();
+    assert_eq!(
+        measures,
+        [
+            Measure::Pressure,
+            Measure::CloudCover,
+            Measure::Precipitation
+        ]
+    );
+    assert!((number(got[1]) - 0.4).abs() < 1e-12, "{got:?}");
+    assert!((number(got[2]) - 0.002).abs() < 1e-12, "{got:?}");
+}
+
+// SPEC-0305, criterion 5: the mean rate between two totals holds for the time between them.
+#[test]
+fn totals_give_the_mean_rate_of_each_period() {
+    let mut memory = Memory::default();
+    // 3.6 kg/m² in the first hour, 14.4 in the two after it.
+    memory.total(3, 18.0).total(1, 3.6);
+    let first = Some(3.6 / 3_600.0);
+    let second = Some(14.4 / 7_200.0);
+    let close = |got: (ForecastQuality, Option<f64>), want: Option<f64>| {
+        assert_eq!(got.0, ForecastQuality::Exact);
+        let (got, want) = (got.1.expect("a rate"), want.expect("a rate"));
+        assert!((got - want).abs() < 1e-12, "{got} {want}");
+    };
+    close(memory.rain(T), first);
+    close(memory.rain(T + HOUR / 2), first);
+    // Where they meet, the one that ends there.
+    close(memory.rain(T + HOUR), first);
+    close(memory.rain(T + HOUR + 1), second);
+    close(memory.rain(T + 3 * HOUR), second);
+    for time in [T - 1, T + 3 * HOUR + 1] {
+        assert_eq!(memory.rain(time), (ForecastQuality::BeyondHorizon, None));
+    }
+}
+
+// SPEC-0305, criterion 5: buckets that do not touch, and one inside another.
+#[test]
+fn totals_of_other_starts_are_periods_of_their_own() {
+    let mut memory = Memory::default();
+    memory.add(TOTAL, T + HOUR, Some(T), [Some(3.6); 4]).add(
+        TOTAL,
+        T + 4 * HOUR,
+        Some(T + 3 * HOUR),
+        [Some(7.2); 4],
+    );
+    assert_eq!(memory.rain(T + 2 * HOUR), (ForecastQuality::Missing, None));
+    assert_eq!(memory.rain(T + 7 * HOUR / 2).1, Some(7.2 / 3_600.0));
+    // A longer total from another start over both: the shorter period answers.
+    memory.add(TOTAL, T + 4 * HOUR, Some(T - HOUR), [Some(100.0); 4]);
+    assert_eq!(memory.rain(T + 7 * HOUR / 2).1, Some(7.2 / 3_600.0));
+    assert_eq!(memory.rain(T + 2 * HOUR).1, Some(100.0 / 18_000.0));
+}
+
+// SPEC-0305, criterion 5: a total over no time says nothing, and a smaller later one no less
+// than none.
+#[test]
+fn totals_never_give_rain_below_zero_or_over_no_time() {
+    let mut memory = Memory::default();
+    memory.add(TOTAL, T, Some(T), [Some(0.0); 4]);
+    assert!(memory.at(10.0, 20.0, T).is_empty());
+    memory.total(1, 5.0).total(2, 4.999);
+    assert_eq!(memory.rain(T + 2 * HOUR).1, Some(0.0));
+}
+
+// SPEC-0305, criterion 5: a point with no total, now or before, has no rate.
+#[test]
+fn a_missing_total_gives_no_rate() {
+    let mut memory = Memory::default();
+    memory
+        .add(TOTAL, T + HOUR, Some(T), [None; 4])
+        .total(2, 7.2);
+    assert_eq!(memory.rain(T + HOUR), (ForecastQuality::Missing, None));
+    assert_eq!(memory.rain(T + 2 * HOUR), (ForecastQuality::Missing, None));
+}
+
+// SPEC-0305, criterion 6
+#[test]
+fn a_rate_answers_before_a_total() {
+    let mut memory = Memory::default();
+    memory.total(1, 36.0).all(RATE, T + HOUR, 0.001);
+    assert_eq!(memory.rain(T + HOUR).1, Some(0.001));
+}
+
+// SPEC-0305, criterion 5: a total is taken only from one on the same grid.
+#[test]
+fn totals_of_two_grids_are_not_taken_from_each_other() {
+    let mut memory = Memory::default();
+    memory.total(1, 50.0);
+    let coarse = Grid {
+        latitude_step: 2.0,
+        longitude_step: 2.0,
+        ..GRID
+    };
+    memory.total(1, 3.6).total(2, 10.8);
+    memory.steps[0].grid = coarse;
+    // The finer grid answers, from its own totals alone.
+    assert_eq!(memory.rain(T + HOUR).1, Some(3.6 / 3_600.0));
+    let later = memory.rain(T + 2 * HOUR).1.expect("a rate");
+    assert!((later - 7.2 / 3_600.0).abs() < 1e-12, "{later}");
+}

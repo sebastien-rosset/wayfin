@@ -290,3 +290,30 @@ fn a_store_that_cannot_be_read_is_said_to_be() {
         Err(ForecastError::Unreadable(_))
     ));
 }
+
+/// SPEC-0305, criterion 5: a total over no time is not kept.
+#[test]
+fn a_total_over_no_time_is_not_kept() {
+    let path = directory("no-time");
+    let mut forecasts = engine::forecasts(&path).expect("open");
+    let all = file("sky-gfs.grib2");
+    // The total is the last message; its start moved to its end, 24 hours after the run.
+    let mut at = 0;
+    for _ in 0..2 {
+        let length = u64::from_be_bytes(all[at + 8..at + 16].try_into().expect("a length"));
+        at += usize::try_from(length).expect("small");
+    }
+    let mut total = all[at..].to_vec();
+    let mut section = 16;
+    while total[section + 4] != 4 {
+        let length = u32::from_be_bytes(total[section..section + 4].try_into().expect("four"));
+        section += length as usize;
+    }
+    total[section + 18..section + 22].copy_from_slice(&24_u32.to_be_bytes());
+    let done = forecasts.import(&total);
+    assert!(
+        matches!(&done, Ok(done) if done.added == 0 && done.skipped == 1),
+        "{done:?}"
+    );
+    let _ = std::fs::remove_dir_all(&path);
+}

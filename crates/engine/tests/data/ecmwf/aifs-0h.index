@@ -3,3 +3,5 @@
 {"domain": "g", "date": "20261230", "time": "1200", "expver": "0001", "class": "ai", "type": "fc", "stream": "oper", "step": "0", "levtype": "sfc", "param": "10v", "model": "aifs-single", "_offset": 16, "_length": 1029}
 {"domain": "g", "date": "20261230", "time": "1200", "expver": "0001", "class": "ai", "type": "fc", "stream": "oper", "step": "0", "levtype": "sfc", "param": "msl", "model": "aifs-single", "_offset": 1045, "_length": 1029}
 {"domain": "g", "date": "20261230", "time": "1200", "expver": "0001", "class": "ai", "type": "fc", "stream": "oper", "step": "0", "levtype": "sfc", "param": "10u", "model": "aifs-single", "_offset": 2074, "_length": 1029}
+{"domain": "g", "date": "20261230", "time": "1200", "expver": "0001", "class": "ai", "type": "fc", "stream": "oper", "step": "0", "levtype": "sfc", "param": "tcc", "model": "aifs-single", "_offset": 3103, "_length": 1046}
+{"domain": "g", "date": "20261230", "time": "1200", "expver": "0001", "class": "ai", "type": "fc", "stream": "oper", "levtype": "sfc", "step": "0", "param": "tp", "model": "aifs-single", "_offset": 4149, "_length": 220}
