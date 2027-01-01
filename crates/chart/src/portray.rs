@@ -25,7 +25,7 @@ mod tests;
 pub use arrows::{Arrow, Flow};
 pub use catalogue::Colours;
 
-use engine_api::{ChartPicture, ChartPictureError, ChartPictureRequest};
+use engine_api::{ChartPicture, ChartPictureError, ChartPictureRequest, utc_text};
 
 use crate::pieces::Topology;
 use crate::query::Stored;
@@ -116,5 +116,17 @@ pub fn draw_cells(
         .hidden
         .iter()
         .fold(0, |all, &layer| all | instructions::bit(layer));
-    picture::draw(&sheets, &frame, &portrayed, &catalogue, currents, hidden)
+    let on = request.at.and_then(day_of);
+    picture::draw(&sheets, &frame, &portrayed, &catalogue, currents, hidden, on)
+}
+
+/// The year, month and day of a time in milliseconds since 1970 UTC.
+fn day_of(at: i64) -> Option<(u16, u8, u8)> {
+    let text = utc_text(at);
+    let part = |from, to| text.get(from..to);
+    Some((
+        part(0, 4)?.parse().ok()?,
+        part(5, 7)?.parse().ok()?,
+        part(8, 10)?.parse().ok()?,
+    ))
 }

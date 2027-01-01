@@ -644,6 +644,7 @@ pub(super) fn draw(
     catalogue: &Catalogue,
     currents: Option<Currents>,
     hidden: u8,
+    on: Option<(u16, u8, u8)>,
 ) -> Result<ChartPicture, ChartPictureError> {
     let colours = &catalogue.colours;
     let mut files = Catalogued {
@@ -672,6 +673,7 @@ pub(super) fn draw(
             portrayed,
             &mut files,
             colours,
+            on,
             &mut left_out,
         );
         rules_failed += portrayed.failed;
@@ -717,6 +719,7 @@ fn draw_sheet(
     portrayed: &Portrayed,
     files: &mut Catalogued,
     colours: &Colours,
+    on: Option<(u16, u8, u8)>,
     left_out: &mut BTreeMap<String, usize>,
 ) -> usize {
     let (features, topology) = (sheet.features, sheet.topology);
@@ -727,6 +730,10 @@ fn draw_sheet(
             continue;
         };
         let read = instructions::read(instructions);
+        if on.is_some_and(|(year, month, day)| !read.in_date(year, month, day)) {
+            *left_out.entry("Date".to_owned()).or_default() += 1;
+            continue;
+        }
         let kept = features
             .get(at)
             .is_some_and(|feature| matches!(feature.class.group(), Group::Mark | Group::Danger));

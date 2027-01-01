@@ -164,6 +164,10 @@ impl ChartPictures for Charts {
                 topology: &whole.topology,
             })
             .collect();
+        // A picture with no day of its own is of now (SPEC-0293).
+        let mut dated = request.clone();
+        dated.at = dated.at.or_else(|| Some(crate::inputs::computer_clock()));
+        let request = &dated;
         let Some(asked) = &request.currents else {
             return chart::portray::draw_cells(&sheets, request, None);
         };

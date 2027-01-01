@@ -75,6 +75,9 @@ pub struct ChartPictureRequest {
     pub deep_contour: Option<Distance>,
     /// Four depth shades instead of two; the catalogue's when not given.
     pub four_shades: Option<bool>,
+    /// The day the picture is of, as milliseconds since 1970 UTC: features outside their dates
+    /// are left out (SPEC-0293). `engine-api` takes the current time when not given.
+    pub at: Option<i64>,
     /// The stream to draw over the chart; none when not given.
     pub currents: Option<ChartCurrents>,
     /// What is left out of the chart. A new request leaves out the two overlays that the
@@ -107,6 +110,7 @@ impl ChartPictureRequest {
             shallow_contour: None,
             deep_contour: None,
             four_shades: None,
+            at: None,
             currents: None,
             hidden: vec![ChartLayer::ShallowPattern, ChartLayer::DataQuality],
         }
