@@ -258,3 +258,12 @@ fn a_pixel_has_its_position() {
         }
     }
 }
+
+/// SPEC-0279, criterion 1: a length on the ground takes more pixels away from the equator.
+#[test]
+fn a_metre_is_longer_on_the_picture_further_north() {
+    // Ten pixels a degree of longitude; a degree of it is half as long at 60°.
+    let at = |latitude| frame().pixels_a_metre(latitude);
+    assert!((at(0.0) * 111_319.49 - 10.0).abs() < 1e-9);
+    assert!((at(60.0) * 111_319.49 - 20.0).abs() < 1e-9);
+}

@@ -41,6 +41,8 @@ fn a_ray_goes_from_the_point_at_its_bearing() {
     );
     assert!(black(&east, 201, 50) && black(&east, 236, 50));
     assert!(!black(&east, 240, 50) && !black(&east, 180, 50));
+    // The light has something in the picture.
+    assert_eq!(east.features_drawn, 1);
     let south = picture(
         &format!("AugmentedRay:GeographicCRS,180,LocalCRS,10;{STYLE}"),
         |_| {},
@@ -115,4 +117,28 @@ fn hidden_lights_have_no_sectors() {
         |request| request.hidden = vec![ChartLayer::Lights],
     );
     assert!(!black(&hidden, 220, 50));
+}
+
+/// SPEC-0279, criterion 2: the centre of an arc is right of the point and above it.
+#[test]
+fn an_arc_is_about_its_centre() {
+    // 10 mm right and 5 mm above (200, 50) is (237.8, 31.1); the radius is 7.6 pixels.
+    let arc = picture(
+        &format!("ArcByRadius:10,5,2,0,360;AugmentedPath:LocalCRS,LocalCRS,LocalCRS;{STYLE}"),
+        |_| {},
+    );
+    for (x, y) in [(245, 31), (230, 31), (237, 23), (237, 38)] {
+        assert!(black(&arc, x, y), "{x} {y}");
+    }
+    assert!(!black(&arc, 200, 50) && !black(&arc, 162, 69));
+}
+
+/// A path holds no more than 64 arcs, and the rest are counted.
+#[test]
+fn a_path_takes_so_many_arcs() {
+    let read = |arcs: usize| {
+        crate::portray::instructions::read(&"ArcByRadius:0,0,1,0,90;".repeat(arcs)).left_out
+    };
+    assert!(read(64).is_empty());
+    assert_eq!(read(65)["ArcByRadius"], 1);
 }
