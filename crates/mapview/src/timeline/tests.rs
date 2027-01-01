@@ -409,3 +409,161 @@ fn a_day_without_a_midnight_is_still_named() {
         "{ticks:?}"
     );
 }
+
+/// SPEC-0310, criteria 5 and 10.
+#[test]
+fn each_zoom_has_its_span_step_and_name() {
+    let all = [
+        Zoom::Hours6,
+        Zoom::Day,
+        Zoom::Days3,
+        Zoom::Days10,
+        Zoom::Year,
+    ];
+    assert_eq!(
+        all.map(Zoom::label),
+        ["6 h", "1 day", "3 days", "10 days", "1 year"]
+    );
+    assert_eq!(
+        all.map(Zoom::span),
+        [6, 24, 72, 240, 8760].map(|hours| hours * HOUR)
+    );
+    assert!(!Timeline::new().is_pinned());
+}
+
+/// SPEC-0310, criteria 2, 5 and 6: the edges of what is taken.
+#[test]
+fn wild_widths_and_ratios_change_nothing_and_a_notch_is_sixty_pixels() {
+    let mut timeline = Timeline::new();
+    timeline.tap(5.0, 0.0, NOW_);
+    timeline.tap(5.0, -900.0, NOW_);
+    assert!(timeline.is_live());
+    assert!(timeline.ruler(0.0, NOW, &utc).is_empty());
+    assert!(timeline.ruler(-1.0, NOW, &utc).is_empty());
+    assert!(timeline.ruler(f64::INFINITY, NOW, &utc).is_empty());
+    timeline.pinch_start();
+    timeline.pinch(0.0);
+    timeline.pinch(-2.0);
+    timeline.pinch(f64::INFINITY);
+    assert_eq!(timeline.zoom(), Zoom::Day);
+    timeline.wheel(-59.0);
+    assert_eq!(timeline.zoom(), Zoom::Day);
+    timeline.wheel(-1.0);
+    assert_eq!(timeline.zoom(), Zoom::Days3);
+    // A turn of nothing keeps what has been turned.
+    timeline.wheel(40.0);
+    timeline.wheel(0.0);
+    timeline.wheel(20.0);
+    assert_eq!(timeline.zoom(), Zoom::Day);
+}
+
+/// A date after `(year, month, day)`, by the rules of the calendar as they are taught.
+fn next(year: i64, month: usize, day: i64) -> (i64, usize, i64) {
+    let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    let lengths = [
+        31,
+        if leap { 29 } else { 28 },
+        31,
+        30,
+        31,
+        30,
+        31,
+        31,
+        30,
+        31,
+        30,
+        31,
+    ];
+    if day < lengths[month] {
+        (year, month, day + 1)
+    } else if month < 11 {
+        (year, month + 1, 1)
+    } else {
+        (year + 1, 0, 1)
+    }
+}
+
+/// SPEC-0310, criterion 7: every day of four centuries and more.
+#[test]
+fn every_day_is_written_and_counted_as_the_calendar_has_it() {
+    const DAYS: [&str; 7] = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"];
+    const NAMES: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let (mut year, mut month, mut day) = (1970, 0, 1);
+    for count in 0..160_000_usize {
+        let days = i64::try_from(count).expect("small");
+        let written = format!("{} {day} {}", DAYS[count % 7], NAMES[month]);
+        assert_eq!(date(days * DAY, 0), written, "day {count}");
+        let number = i64::try_from(month).expect("small") + 1;
+        assert_eq!(super::calendar::civil(days), (year, number, day));
+        if day == 1 {
+            assert_eq!(super::calendar::first_of(year, number), days);
+        }
+        (year, month, day) = next(year, month, day);
+    }
+}
+
+/// SPEC-0310, criterion 7.
+#[test]
+fn a_distance_changes_its_words_at_an_hour_and_a_day() {
+    let away = |minutes: i64| distance(NOW + minutes * MINUTE, NOW);
+    assert_eq!(away(59), "+59 min");
+    assert_eq!(away(60), "+1 h 00 min");
+    assert_eq!(away(25 * 60), "+1 d 1 h");
+    assert_eq!(distance(NOW, NOW), "+0 min");
+}
+
+/// SPEC-0310, criterion 6: each distance between marks.
+#[test]
+fn marks_are_the_least_round_time_apart_that_fits() {
+    let quarter = HOUR / 4;
+    let steps = [
+        quarter,
+        2 * quarter,
+        HOUR,
+        2 * HOUR,
+        3 * HOUR,
+        6 * HOUR,
+        12 * HOUR,
+        DAY,
+        2 * DAY,
+        5 * DAY,
+    ];
+    for step in steps {
+        // 90 pixels for a step, and a ruler of four steps.
+        #[allow(clippy::cast_precision_loss)]
+        let scale = 90.0 / step as f64;
+        let marks = super::marks::marks(0, 4 * step, scale, &utc);
+        let at: Vec<i64> = marks.iter().map(|(at, ..)| *at).collect();
+        assert_eq!(at, [0, step, 2 * step, 3 * step, 4 * step], "{step}");
+    }
+    // A day of June 2027 with clocks two hours ahead, marked from its own midnight.
+    let east = |_: i64| 7200;
+    let midnight = 1_812_060_000_000_i64;
+    #[allow(clippy::cast_precision_loss)]
+    let scale = 90.0 / (6 * HOUR) as f64;
+    let marks = super::marks::marks(midnight, midnight + DAY, scale, &east);
+    assert_eq!(marks.len(), 5);
+    assert!(marks[0].2 && marks[4].2 && !marks[2].2);
+}
+
+/// SPEC-0310, criterion 6: months, each or every second one.
+#[test]
+fn months_are_marked_each_or_every_second_one() {
+    // 2027-01-01 to 2028-01-01.
+    let (first, last) = (1_798_761_600_000_i64, 1_830_297_600_000_i64);
+    let labels = |pixels: f64| {
+        #[allow(clippy::cast_precision_loss)]
+        let scale = pixels / (28 * DAY) as f64;
+        super::marks::marks(first, last, scale, &utc)
+            .into_iter()
+            .map(|(_, label, _)| label)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(labels(50.0).len(), 13);
+    assert_eq!(
+        labels(49.0),
+        ["2027", "Mar", "May", "Jul", "Sep", "Nov", "2028"]
+    );
+}

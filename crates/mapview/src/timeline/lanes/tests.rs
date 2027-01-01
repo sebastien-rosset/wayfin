@@ -538,3 +538,261 @@ fn barbs_are_feathered_on_the_other_side_south_of_the_equator() {
     };
     assert!(tick(&north) > 0.0 && tick(&south) < 0.0);
 }
+
+/// SPEC-0311, criterion 2: each round step, from a second to two months.
+#[test]
+fn symbols_take_the_least_round_step_that_keeps_them_apart() {
+    const MINUTES: [i64; 17] = [
+        1, 2, 5, 10, 15, 30, 60, 120, 180, 360, 720, 1440, 2880, 7200, 14_400, 43_200, 86_400,
+    ];
+    for minutes in MINUTES {
+        let step = minutes * 60_000;
+        // 70 of 700 pixels are a tenth of the span: exactly the step.
+        let times = Times::new(0, 10 * step, 0, 700.0);
+        assert_eq!(times.symbols.first(), Some(&0), "{minutes}");
+        assert_eq!(times.symbols.get(1), Some(&step), "{minutes}");
+        assert_eq!(times.symbols.len(), 11, "{minutes}");
+    }
+}
+
+/// SPEC-0311, criteria 3 to 5.
+#[test]
+fn lanes_and_drawings_are_named() {
+    let names: Vec<_> = LaneKind::ALL.iter().map(|kind| kind.name()).collect();
+    assert_eq!(names, ["Wind", "Waves", "Current", "Tide"]);
+    let drawings = [Drawing::Barbs, Drawing::Curve, Drawing::Arrows];
+    assert_eq!(drawings.map(Drawing::name), ["Barbs", "Curve", "Arrows"]);
+}
+
+/// Remembers the area asked about.
+struct Asked(std::cell::RefCell<Vec<Area>>);
+
+impl TideRead for Asked {
+    fn stations(&self, area: Area) -> Result<Vec<TideStation>, TideError> {
+        self.0.borrow_mut().push(area);
+        Ok(Vec::new())
+    }
+    fn predict(&self, id: &str, _: &[i64]) -> Result<TidePrediction, TideError> {
+        Err(TideError::NotFound(id.to_owned()))
+    }
+}
+
+/// SPEC-0311, criteria 3 and 6.
+#[test]
+fn stations_are_looked_for_around_the_place_and_the_hemisphere_is_kept() {
+    let asked = Asked(std::cell::RefCell::default());
+    let read_at = |latitude: f64, longitude: f64| {
+        let at = Position::from_degrees(latitude, longitude).expect("a position");
+        let data = read(&NoForecasts, &asked, at, &times());
+        let area = asked.0.borrow().last().copied().expect("an area");
+        (data.south, area)
+    };
+    let close = |a: f64, b: f64| assert!((a - b).abs() < 1e-3, "{a} {b}");
+    // 20 miles and a tenth more: 0.3667 degrees down, and twice that across at 60 degrees.
+    let (south, area) = read_at(60.0, 179.9);
+    assert!(!south);
+    close(area.south, 59.6333);
+    close(area.north, 60.3667);
+    close(area.west, 179.1667);
+    close(area.east, -179.3667);
+    let (south, area) = read_at(-60.0, -179.9);
+    assert!(south);
+    close(area.west, 179.3667);
+    close(area.east, -179.1667);
+    assert!(!read_at(0.0, 0.0).0);
+}
+
+fn words(commands: &str) -> Vec<f64> {
+    commands
+        .split(['M', 'L', ' '])
+        .filter_map(|word| word.parse().ok())
+        .collect()
+}
+
+/// SPEC-0311, criteria 3 to 5: a curve is as high as its value.
+#[test]
+fn a_curve_is_as_high_as_its_value_on_the_lanes_scale() {
+    // Heights: 4 to 40 of the lane's 44 pixels, from the scale's top to its bottom.
+    let curve_of = |kind: LaneKind, data: &Data| {
+        let mut lanes = only(kind);
+        if kind != LaneKind::Waves {
+            lanes.next_drawing(kind);
+        }
+        words(&face(&lanes, data).curve)
+    };
+    let winds = |knots: f64| forecast(Measure::Wind, move |_| wind(knots, 0.0));
+    let points = curve_of(LaneKind::Wind, &winds(10.0));
+    let step = times().all[1] - FIRST;
+    #[allow(clippy::cast_precision_loss)]
+    let second_x = step as f64 / (LAST - FIRST) as f64 * WIDTH;
+    assert!(points[0].abs() < 0.05 && (points[2] - second_x).abs() < 0.05);
+    assert!((points[1] - 22.0).abs() < 0.05, "{}", points[1]);
+    assert!((curve_of(LaneKind::Wind, &winds(5.0))[1] - 31.0).abs() < 0.05);
+    assert!((curve_of(LaneKind::Wind, &winds(40.0))[1] - 4.0).abs() < 0.05);
+    let waves = forecast(Measure::WaveHeight, |_| Some(Amount::Number(0.5)));
+    assert!((curve_of(LaneKind::Waves, &waves)[1] - 31.0).abs() < 0.05);
+    let current = forecast(Measure::Current, |_| {
+        Some(Amount::Current {
+            speed: 0.25 * KNOT,
+            towards: 0.0,
+        })
+    });
+    assert!((curve_of(LaneKind::Current, &current)[1] - 31.0).abs() < 0.05);
+    // A stream has the middle of the lane for slack, and one knot at least each way.
+    let stream = Data {
+        stream: Some(station(|_| 0.5 * KNOT)),
+        ..Data::default()
+    };
+    assert!((curve_of(LaneKind::Current, &stream)[1] - 13.0).abs() < 0.05);
+    let ebb = Data {
+        stream: Some(station(|_| -4.0 * KNOT)),
+        ..Data::default()
+    };
+    assert!((curve_of(LaneKind::Current, &ebb)[1] - 40.0).abs() < 0.05);
+}
+
+/// SPEC-0311, criterion 6.
+#[test]
+fn a_tide_fills_the_lane_from_low_to_high_and_still_water_looks_still() {
+    let curve = |low: f64, high: f64| {
+        let data = Data {
+            tide: Some(station(move |t| if t == FIRST { high } else { low })),
+            ..Data::default()
+        };
+        words(&face(&only(LaneKind::Tide), &data).curve)
+    };
+    let tide = curve(1.0, 3.0);
+    assert!((tide[1] - 4.0).abs() < 0.05 && (tide[3] - 40.0).abs() < 0.05);
+    // 0.1 m of half a metre: 0.2 m added above and below.
+    let still = curve(1.0, 1.1);
+    assert!((still[1] - 18.4).abs() < 0.05, "{}", still[1]);
+    assert!((still[3] - 25.6).abs() < 0.05, "{}", still[3]);
+    // At the longest step that shows each tide there is still a curve.
+    let long = Times::new(0, 120 * 3 * HOUR, 0, 960.0);
+    assert!(long.all.contains(&(3 * HOUR)) && !long.all.contains(&HOUR));
+    let data = Data {
+        tide: Some(Station {
+            values: vec![1.0; long.all.len()],
+            ..station(|_| 1.0)
+        }),
+        stream: Some(Station {
+            values: vec![KNOT; long.all.len()],
+            ..station(|_| 0.0)
+        }),
+        ..Data::default()
+    };
+    for kind in [LaneKind::Tide, LaneKind::Current] {
+        let face = faces(&only(kind), &data, &long, NOW, WIDTH);
+        assert!(face[0].curve.starts_with('M'), "{kind:?}");
+    }
+}
+
+/// SPEC-0311, criteria 7 and 9.
+#[test]
+fn ages_are_in_hours_for_two_days_and_the_depth_is_told_to_ten_centimetres() {
+    let run = |hours: i64| {
+        let mut data = forecast(Measure::Wind, |_| wind(10.0, 0.0));
+        for at in &mut data.forecasts {
+            at[0].source = Source::Model(ModelRun {
+                centre: 7,
+                process: 96,
+                run: NOW - hours * HOUR,
+                member: None,
+            });
+        }
+        face(&only(LaneKind::Wind), &data).source
+    };
+    assert_eq!(run(47), "NOAA · 47 h old");
+    assert_eq!(run(48), "NOAA · 2 d old");
+    assert_eq!(run(72), "NOAA · 3 d old");
+
+    let current = |knots: f64| {
+        Some(Amount::Current {
+            speed: knots * KNOT,
+            towards: 0.0,
+        })
+    };
+    let data = Data {
+        forecasts: times()
+            .all
+            .iter()
+            .map(|_| {
+                vec![
+                    water(1, NOW - 2 * HOUR, 1.0, current(1.0)),
+                    water(2, NOW - HOUR, 1.4, current(3.0)),
+                ]
+            })
+            .collect(),
+        ..Data::default()
+    };
+    assert_eq!(face(&only(LaneKind::Current), &data).value, "1.0 kn N");
+}
+
+/// SPEC-0311, criteria 4 and 5: arrows, and where slack ends.
+#[test]
+fn arrows_point_where_the_water_and_waves_go_and_slack_ends_at_a_fifth() {
+    let mut waves = forecast(Measure::WaveHeight, |_| Some(Amount::Number(1.0)));
+    for at in &mut waves.forecasts {
+        at[0].values.push(Sampled {
+            measure: Measure::MeanWaveDirection,
+            quality: ForecastQuality::Exact,
+            amount: Some(Amount::From(0.0)),
+        });
+    }
+    let mut lanes = only(LaneKind::Waves);
+    lanes.next_drawing(LaneKind::Waves);
+    // Waves from the north travel south: down the screen.
+    let shaft = words(&face(&lanes, &waves).lines);
+    assert!(shaft[3] > shaft[1], "{shaft:?}");
+
+    let current = |knots: f64| {
+        forecast(Measure::Current, move |_| {
+            Some(Amount::Current {
+                speed: knots * KNOT,
+                towards: 0.0,
+            })
+        })
+    };
+    let lanes = only(LaneKind::Current);
+    let slack = face(&lanes, &current(0.19));
+    assert_eq!(slack.value, "slack");
+    assert!(slack.numbers.iter().all(|(_, n)| n == "slack"));
+    let slow = face(&lanes, &current(0.21));
+    assert_eq!(slow.value, "0.2 kn N");
+    assert!(slow.numbers.iter().all(|(_, n)| n == "0.2"));
+
+    let stream = |knots: f64| Data {
+        stream: Some(station(move |_| knots * KNOT)),
+        ..Data::default()
+    };
+    // The station floods to the north: an ebb points down.
+    let flood = words(&face(&lanes, &stream(1.0)).lines);
+    let ebb = words(&face(&lanes, &stream(-1.0)).lines);
+    assert!(flood[3] < flood[1] && ebb[3] > ebb[1]);
+    assert_eq!(face(&lanes, &stream(0.19)).value, "slack");
+    assert_eq!(face(&lanes, &stream(0.21)).value, "0.2 kn flood");
+}
+
+/// SPEC-0311, criterion 8.
+#[test]
+fn hatching_runs_from_the_first_time_past_the_end_to_the_ruler_end() {
+    let lanes = only(LaneKind::Wind);
+    let gap = |from: i64, to: i64| {
+        forecast(Measure::Wind, move |t| {
+            (!(from..to).contains(&t))
+                .then(|| wind(10.0, 0.0))
+                .flatten()
+        })
+    };
+    let x = |t: i64| {
+        #[allow(clippy::cast_precision_loss)]
+        let part = (t - FIRST) as f64 / (LAST - FIRST) as f64;
+        part * WIDTH
+    };
+    let hatched = face(&lanes, &gap(FIRST, NOW)).hatched;
+    assert_eq!(hatched.len(), 1);
+    assert!(hatched[0].0.abs() < 0.1 && (hatched[0].1 - x(NOW)).abs() < 0.1);
+    let hatched = face(&lanes, &gap(NOW, NOW + 2 * HOUR)).hatched;
+    assert!((hatched[0].0 - x(NOW)).abs() < 0.1);
+    assert!((hatched[0].1 - x(NOW + 2 * HOUR)).abs() < 0.1);
+}
