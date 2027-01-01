@@ -887,6 +887,7 @@ fn a_set_that_could_not_be_compiled_is_not_fetched_again() {
         here: &|| None,
         from: Some(address),
         compiler: None,
+        bundled: None,
     };
     let mut told = Vec::new();
     let mut progress = |done, total| {
@@ -936,6 +937,7 @@ fn an_old_or_refused_set_is_asked_about() {
             here: &|| None,
             from: Some(address),
             compiler: None,
+            bundled: None,
         };
         let outcome = files.chart_set(set, &mut |_, _| true);
         let Outcome::Short(why) = outcome else {

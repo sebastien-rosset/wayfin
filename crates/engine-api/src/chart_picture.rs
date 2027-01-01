@@ -75,6 +75,9 @@ pub struct ChartPictureRequest {
     pub deep_contour: Option<Distance>,
     /// Four depth shades instead of two; the catalogue's when not given.
     pub four_shades: Option<bool>,
+    /// The day the picture is of, as milliseconds since 1970 UTC: features outside their dates
+    /// are left out (SPEC-0297). `engine-api` takes the current time when not given.
+    pub at: Option<i64>,
     /// The stream to draw over the chart; none when not given.
     pub currents: Option<ChartCurrents>,
     /// What is left out of the chart. A new request leaves out the two overlays that the
@@ -107,6 +110,7 @@ impl ChartPictureRequest {
             shallow_contour: None,
             deep_contour: None,
             four_shades: None,
+            at: None,
             currents: None,
             hidden: vec![ChartLayer::ShallowPattern, ChartLayer::DataQuality],
         }
@@ -145,7 +149,7 @@ pub enum PictureShape {
         /// Where the repeats are.
         places: Vec<(f64, f64)>,
     },
-    /// A line of text, upright (SPEC-0289).
+    /// A line of text, not rotated (SPEC-0289).
     Text {
         /// The place it is aligned to.
         at: (f64, f64),
@@ -159,7 +163,21 @@ pub enum PictureShape {
         across: TextAcross,
         /// How it lies down from its place.
         down: TextDown,
+        /// Its face (SPEC-0298).
+        face: TextFace,
     },
+}
+
+/// The face of a text.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum TextFace {
+    /// Upright, of regular weight.
+    #[default]
+    Regular,
+    /// Slanted.
+    Italic,
+    /// Upright and light.
+    Light,
 }
 
 /// Which part of a text is at its place, across.

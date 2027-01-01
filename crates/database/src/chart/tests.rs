@@ -414,6 +414,11 @@ fn the_edges_of_a_cell_are_kept_once_with_who_runs_along_them() {
     let mut line = corners.map(|(x, y)| Point::new(at(x, y))).to_vec();
     line.push(line[0]);
     assert_eq!(whole.topology.edges, [(0, line)].into_iter().collect());
+    // SPEC-0296, criterion 1: the edge of the cell says its position is approximate.
+    assert_eq!(whole.topology.positions, [(0, 4)].into_iter().collect());
+    dir.sql("UPDATE edge SET position = NULL");
+    let whole = charts.whole_cell("A").unwrap().unwrap();
+    assert!(whole.topology.positions.is_empty());
     assert_eq!(charts.whole_cell("B").unwrap(), None);
     dir.sql("UPDATE boundary SET runs = x'01'");
     assert!(charts.whole_cell("A").is_err());

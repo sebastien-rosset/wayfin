@@ -230,6 +230,11 @@ pub fn default_directory() -> Option<PathBuf> {
 /// Entry points for the fuzz targets of the documents. Not part of the contract.
 #[doc(hidden)]
 pub mod fuzz {
+    /// Reads the SHA-256 published beside a file (SPEC-0292).
+    pub fn published_hash(bytes: &[u8]) {
+        let _ = crate::download::published::hash_in(bytes);
+    }
+
     /// Reads a connection document.
     pub fn connection_file(id: &str, text: &str) {
         let _ = crate::inputs::documents::read(id, text);

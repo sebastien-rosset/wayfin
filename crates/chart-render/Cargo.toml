@@ -16,3 +16,6 @@ engine-api.workspace = true
 flate2.workspace = true
 glyphon.workspace = true
 wgpu.workspace = true
+
+[dev-dependencies]
+wgpu.workspace = true

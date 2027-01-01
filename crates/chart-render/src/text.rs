@@ -3,16 +3,20 @@
 
 use std::sync::Arc;
 
-use engine_api::{ChartPicture, PictureShape, TextAcross, TextDown};
+use engine_api::{ChartPicture, PictureShape, TextAcross, TextDown, TextFace};
 use glyphon::{
     Attrs, Buffer, Cache, Color, ColorMode, Family, FontSystem, Metrics, Resolution, Shaping,
-    SwashCache, TextArea, TextAtlas, TextBounds, TextRenderer, Viewport, fontdb,
+    Style, SwashCache, TextArea, TextAtlas, TextBounds, TextRenderer, Viewport, Weight, fontdb,
 };
 
 use crate::RenderError;
 
-/// Noto Sans, under the SIL Open Font License (`fonts/OFL.txt`).
-const FONT: &[u8] = include_bytes!("../fonts/NotoSans-Regular.ttf");
+/// The faces of Noto Sans, under the SIL Open Font License (`fonts/OFL.txt`).
+const FONTS: [&[u8]; 3] = [
+    include_bytes!("../fonts/NotoSans-Regular.ttf"),
+    include_bytes!("../fonts/NotoSans-Italic.ttf"),
+    include_bytes!("../fonts/NotoSans-Light.ttf"),
+];
 const FAMILY: &str = "Noto Sans";
 
 /// The largest font, in pixels.
@@ -49,7 +53,9 @@ struct Laid {
 
 fn fonts() -> FontSystem {
     let mut db = fontdb::Database::new();
-    db.load_font_source(fontdb::Source::Binary(Arc::new(FONT)));
+    for font in FONTS {
+        db.load_font_source(fontdb::Source::Binary(Arc::new(font)));
+    }
     FontSystem::new_with_locale_and_db("en-US".to_owned(), db)
 }
 
@@ -62,6 +68,7 @@ fn lay(fonts: &mut FontSystem, shape: &PictureShape) -> Option<Laid> {
         colour,
         across,
         down,
+        face,
     } = shape
     else {
         return None;
@@ -75,6 +82,11 @@ fn lay(fonts: &mut FontSystem, shape: &PictureShape) -> Option<Laid> {
     let mut buffer = Buffer::new(fonts, Metrics::new(size, size * 1.2));
     buffer.set_size(None, None);
     let attrs = Attrs::new().family(Family::Name(FAMILY));
+    let attrs = match face {
+        TextFace::Regular => attrs,
+        TextFace::Italic => attrs.style(Style::Italic),
+        TextFace::Light => attrs.weight(Weight::LIGHT),
+    };
     buffer.set_text(&text, &attrs, Shaping::Advanced, None);
     buffer.shape_until_scroll(fonts, false);
     let (width, height) = buffer

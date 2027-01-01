@@ -8,6 +8,7 @@ use engine_api::{
     WorldMapRead as _,
 };
 
+use crate::download::published::{line, serve_published};
 use crate::jobs::Queue;
 
 struct Directory(PathBuf);
@@ -199,4 +200,132 @@ fn a_file_is_over_its_limit_only_past_it() {
         let why = crate::world::read_file(&path).expect_err("no map");
         assert_eq!(why.to_string().contains("over its limit"), over, "{why}");
     }
+}
+
+/// Runs a world map job against a server that publishes `said` beside `body`, with a map beside
+/// the program: what the job came to, and what the server was asked for.
+fn published(
+    data: &Directory,
+    bundled: Option<&std::path::Path>,
+    body: Vec<u8>,
+    said: Vec<u8>,
+) -> (JobState, Option<String>, Vec<String>) {
+    let (address, asked) = serve_published("world-map.bin", body, said);
+    let mut queue = Queue::open(&data.0).expect("a queue");
+    queue.from = Some(address);
+    queue.bundled = bundled.map(std::path::Path::to_owned);
+    let mut policy = queue.policy().expect("a policy");
+    policy.connection = ConnectionClass::Free;
+    queue.set_policy(&policy).expect("set");
+    let id = queue
+        .add(&NewJob {
+            request: JobRequest::WorldMap,
+            priority: 0,
+            not_before: None,
+            every: None,
+            regardless: false,
+        })
+        .expect("added");
+    while queue.run_due(&|| true).expect("run").is_none() {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let jobs = queue.jobs().expect("jobs");
+    let job = jobs.into_iter().find(|job| job.id == id).expect("listed");
+    let asked = asked.lock().expect("lock").clone();
+    (job.state, job.problem, asked)
+}
+
+// SPEC-0292, criterion 1
+#[test]
+fn a_map_already_held_or_beside_the_program_is_not_fetched() {
+    let new = map("2027-02-01");
+    let said = line(&new, "world-map.bin");
+    for at in ["world-map.bin", "bundled.bin"] {
+        let data = Directory::new();
+        std::fs::write(data.0.join(at), &new).expect("held");
+        let bundled = data.0.join("bundled.bin");
+        let (state, _, asked) = published(&data, Some(&bundled), new.clone(), said.clone());
+        assert_eq!(state, JobState::Done, "{at}");
+        assert_eq!(asked, ["world-map.bin.sha256"], "{at}");
+        assert_eq!(
+            data.0.join("world-map.bin").exists(),
+            at == "world-map.bin",
+            "{at}"
+        );
+    }
+}
+
+// SPEC-0292, criteria 3 and 7
+#[test]
+fn a_map_not_held_or_damaged_is_fetched() {
+    let new = map("2027-02-01");
+    let said = line(&new, "world-map.bin");
+    for held in [None, Some(map("2027-01-01")), Some(rotten("2027-02-01"))] {
+        let data = Directory::new();
+        let path = data.0.join("world-map.bin");
+        if let Some(held) = held {
+            std::fs::write(&path, held).expect("held");
+        }
+        std::fs::write(data.0.join("world-map.bin.tag"), "\"a\"").expect("its tag");
+        // A damaged download is fetched again also when the bundled one is the published one.
+        let bundled = data.0.join("bundled.bin");
+        if std::fs::read(&path).is_ok_and(|held| held == rotten("2027-02-01")) {
+            std::fs::write(&bundled, &new).expect("bundled");
+        }
+        let (state, _, asked) = published(&data, Some(&bundled), new.clone(), said.clone());
+        assert_eq!(state, JobState::Done);
+        assert_eq!(asked, ["world-map.bin.sha256", "world-map.bin"]);
+        assert_eq!(std::fs::read(&path).expect("held"), new);
+    }
+}
+
+// SPEC-0292, criteria 4 and 6
+#[test]
+fn a_map_without_the_published_hash_is_not_installed() {
+    let (old, new) = (map("2027-01-01"), map("2027-02-01"));
+    let cases = [
+        line(&map("2027-03-01"), "world-map.bin"),
+        b"<html>sign in</html>".to_vec(),
+    ];
+    for said in cases {
+        let data = Directory::new();
+        let path = data.0.join("world-map.bin");
+        std::fs::write(&path, &old).expect("held");
+        let (state, problem, _) = published(&data, None, new.clone(), said);
+        assert_eq!(state, JobState::Waiting);
+        assert!(problem.expect("why").contains("SHA-256"));
+        assert_eq!(std::fs::read(&path).expect("held"), old);
+    }
+}
+
+// SPEC-0292, criterion 9
+#[test]
+fn a_published_map_older_than_the_held_one_is_fetched_once() {
+    let data = Directory::new();
+    let (newer, older) = (map("2027-03-01"), map("2027-02-01"));
+    std::fs::write(data.0.join("world-map.bin"), &newer).expect("held");
+    let said = line(&older, "world-map.bin");
+    let (state, _, asked) = published(&data, None, older.clone(), said.clone());
+    assert_eq!(state, JobState::Done);
+    assert_eq!(asked, ["world-map.bin.sha256", "world-map.bin"]);
+    let (state, _, asked) = published(&data, None, older, said);
+    assert_eq!(state, JobState::Done);
+    assert_eq!(asked, ["world-map.bin.sha256"]);
+    assert_eq!(
+        std::fs::read(data.0.join("world-map.bin")).expect("held"),
+        newer
+    );
+}
+
+// SPEC-0292, criterion 1: of two copies, the one in use is compared.
+#[test]
+fn a_bundled_map_that_is_not_in_use_does_not_count() {
+    let data = Directory::new();
+    let (held, new) = (map("2027-01-01"), map("2027-02-01"));
+    let bundled = data.0.join("bundled.bin");
+    std::fs::write(data.0.join("world-map.bin"), &new).expect("held");
+    std::fs::write(&bundled, &held).expect("bundled");
+    let said = line(&held, "world-map.bin");
+    let (_, _, asked) = published(&data, Some(&bundled), held, said);
+    assert_eq!(asked, ["world-map.bin.sha256", "world-map.bin"]);
 }

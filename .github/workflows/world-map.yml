@@ -34,9 +34,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Build
-        run: python3 tools/build_world_map.py world-map.bin
+        run: |
+          python3 tools/build_world_map.py world-map.bin
+          # Clients ask for this first, and fetch nothing when they hold that file (SPEC-0292).
+          sha256sum world-map.bin > world-map.bin.sha256
       - name: Publish
         run: |
           notes="Coarse world map. Land (c) OpenStreetMap contributors, available under the Open Database License 1.0 (https://opendatacommons.org/licenses/odbl/1-0/), as is this file. Lakes and names: Natural Earth, public domain. Built by tools/build_world_map.py. Not for navigation."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --latest=false --target "$GITHUB_SHA" --title "World map" --notes "$notes"
+          # The old sum goes first, so that none is published beside a file it is not of.
+          gh release delete-asset "$TAG" world-map.bin.sha256 --yes || true
           gh release upload "$TAG" world-map.bin --clobber
+          gh release upload "$TAG" world-map.bin.sha256 --clobber
