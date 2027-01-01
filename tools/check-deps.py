@@ -28,6 +28,7 @@ ALLOWED_INTERNAL = {
     "mapview": {"engine-api", "geodesy"},
     "cli": {"engine-api", "engine", "signalk", "chart-render"},
     "mail": set(),
+    "secrets": set(),
     "signalk": {"engine-api"},
     "navcore": {"config", "engine-api", "geodesy"},
     "head": {"engine-api", "engine", "chart-render", "mapview"},
@@ -42,12 +43,14 @@ RESTRICTED_INTERNAL = {
     "chart-render": {"cli", "head"},
     "database": {"chart-compiler", "engine"},
     "mail": {"engine"},
+    "secrets": {"engine"},
 }
 # The same, for dev-dependencies only: the engine draws in its conformance tests.
 RESTRICTED_INTERNAL_DEV = {
     "chart-render": {"cli", "engine", "head"},
     "database": {"chart-compiler", "engine"},
     "mail": {"engine"},
+    "secrets": {"engine"},
 }
 # Crates that must build with no GPU, windowing or UI crate, whatever their tests use (ADR-0003).
 HEADLESS = {"engine"}
