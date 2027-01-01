@@ -664,3 +664,14 @@ fn a_model_without_the_published_hash_is_not_installed() {
         assert!(!data.join(FILE).exists(), "{name}");
     }
 }
+
+// SPEC-0292, criterion 2: a built-in copy counts only with no file in the data directory.
+#[test]
+fn a_stale_file_beside_the_built_in_model_is_replaced() {
+    let data = folder("sha-stale");
+    std::fs::write(data.join(FILE), model(2025.0, "OLD", "01/01/2024")).expect("written");
+    let (store, asked) = published(&data, STANDARD, line(STANDARD.as_bytes(), FILE));
+    let done = update(&store).expect("updated");
+    assert!(matches!(done, ModelUpdated::Replaced { .. }), "{done:?}");
+    assert_eq!(asked.lock().expect("lock").len(), 2);
+}

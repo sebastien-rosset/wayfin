@@ -297,3 +297,35 @@ fn a_map_without_the_published_hash_is_not_installed() {
         assert_eq!(std::fs::read(&path).expect("held"), old);
     }
 }
+
+// SPEC-0292, criterion 9
+#[test]
+fn a_published_map_older_than_the_held_one_is_fetched_once() {
+    let data = Directory::new();
+    let (newer, older) = (map("2027-03-01"), map("2027-02-01"));
+    std::fs::write(data.0.join("world-map.bin"), &newer).expect("held");
+    let said = line(&older, "world-map.bin");
+    let (state, _, asked) = published(&data, None, older.clone(), said.clone());
+    assert_eq!(state, JobState::Done);
+    assert_eq!(asked, ["world-map.bin.sha256", "world-map.bin"]);
+    let (state, _, asked) = published(&data, None, older, said);
+    assert_eq!(state, JobState::Done);
+    assert_eq!(asked, ["world-map.bin.sha256"]);
+    assert_eq!(
+        std::fs::read(data.0.join("world-map.bin")).expect("held"),
+        newer
+    );
+}
+
+// SPEC-0292, criterion 1: of two copies, the one in use is compared.
+#[test]
+fn a_bundled_map_that_is_not_in_use_does_not_count() {
+    let data = Directory::new();
+    let (held, new) = (map("2027-01-01"), map("2027-02-01"));
+    let bundled = data.0.join("bundled.bin");
+    std::fs::write(data.0.join("world-map.bin"), &new).expect("held");
+    std::fs::write(&bundled, &held).expect("bundled");
+    let said = line(&held, "world-map.bin");
+    let (_, _, asked) = published(&data, Some(&bundled), held, said);
+    assert_eq!(asked, ["world-map.bin.sha256", "world-map.bin"]);
+}

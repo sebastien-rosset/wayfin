@@ -280,7 +280,7 @@ impl Store {
         let published =
             download::published::of(&address, self.from.1).map_err(ModelUpdateError::Fetch)?;
         // Nothing is fetched that is here already (SPEC-0292).
-        let with_program: &[&[u8]] = if high { &[] } else { &[Model::BUILT_IN_FILE] };
+        let with_program = (!high).then_some(Model::BUILT_IN_FILE);
         let sound = |bytes: &[u8]| Model::read(bytes).is_ok();
         if published.is_some_and(|wanted| {
             download::published::held(&wanted, &path, MOST_BYTES, sound, with_program)

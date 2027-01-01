@@ -27,6 +27,11 @@ class PublishedSums(unittest.TestCase):
                     total = order.find(f"{asset}.sha256")
                     self.assertIsNotNone(file)
                     self.assertGreater(total, file.start())
+                    # The old sum is gone while the file is replaced, so none ever
+                    # disagrees with its file.
+                    gone = text.find(f'delete-asset "$TAG" {asset}.sha256')
+                    self.assertGreaterEqual(gone, 0)
+                    self.assertLess(gone, text.find("gh release upload"))
 
     # SPEC-0292, criterion 8
     def test_the_time_zone_file_is_published_when_its_sum_is_missing(self):

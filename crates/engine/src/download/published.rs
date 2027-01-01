@@ -52,30 +52,27 @@ pub(crate) fn of(address: &str, https_only: bool) -> Result<Option<Hash>, String
     }
 }
 
-/// Whether nothing has to be fetched: the downloaded file at `path`, if there is one, is sound,
-/// and it or one of the copies that came with the program has this SHA-256.
+/// Whether nothing has to be fetched: the downloaded file at `path` is sound and has this SHA-256,
+/// or there is none and the copy that came with the program has it.
 pub(crate) fn held(
     wanted: &Hash,
     path: &Path,
     most: u64,
     sound: impl FnOnce(&[u8]) -> bool,
-    with_program: &[&[u8]],
+    with_program: Option<&[u8]>,
 ) -> bool {
-    let with_program = || with_program.iter().any(|bytes| hash(bytes) == *wanted);
     // Only a file of a size that can be one is read.
     match std::fs::metadata(path) {
-        Err(error) if error.kind() == ErrorKind::NotFound => with_program(),
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            with_program.is_some_and(|bytes| hash(bytes) == *wanted)
+        }
         Ok(file) if file.is_file() && file.len() <= most => {
-            std::fs::read(path).is_ok_and(|bytes| {
-                let same = hash(&bytes) == *wanted;
-                sound(&bytes) && (same || with_program())
-            })
+            std::fs::read(path).is_ok_and(|bytes| hash(&bytes) == *wanted && sound(&bytes))
         }
         _ => false,
     }
 }
 
-/// The line that is published for a file of these bytes.
 #[cfg(test)]
 pub(crate) fn line(bytes: &[u8], name: &str) -> Vec<u8> {
     use std::fmt::Write as _;

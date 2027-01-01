@@ -90,6 +90,8 @@ jobs:
         run: |
           notes="Zone map from timezone-boundary-builder, made from OpenStreetMap data, (c) OpenStreetMap contributors, simplified, under the Open Database License (ODbL) 1.0. Zone rules from the IANA time zone database (public domain). Built by tools/build_zone_file.py."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --latest=false --target "$GITHUB_SHA" --title "Time zone file" --notes "$notes"
+          # The old sum goes first, so that none is published beside a file it is not of.
+          gh release delete-asset "$TAG" timezones.tzf.sha256 --yes || true
           gh release upload "$TAG" "$RUNNER_TEMP/timezones.tzf" --clobber
           # Clients ask for this first, and fetch nothing when they hold that file (SPEC-0292).
           cd "$RUNNER_TEMP"

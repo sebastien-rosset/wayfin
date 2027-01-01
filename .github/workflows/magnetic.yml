@@ -37,6 +37,9 @@ jobs:
         run: |
           notes="World Magnetic Model coefficient files, unchanged from NOAA's National Centers for Environmental Information. NOAA states that the model is in the public domain."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --latest=false --target "$GITHUB_SHA" --title "Magnetic model files" --notes "$notes"
+          # The old sum goes first, so that none is published beside a file it is not of.
+          gh release delete-asset "$TAG" WMM.COF.sha256 --yes || true
+          gh release delete-asset "$TAG" WMMHR.COF.sha256 --yes || true
           gh release upload "$TAG" crates/geodesy/data/WMM.COF crates/geodesy/data/WMMHR.COF --clobber
           # Clients ask for these first, and fetch nothing when they hold that file (SPEC-0292).
           cd crates/geodesy/data

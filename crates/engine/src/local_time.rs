@@ -257,7 +257,7 @@ impl Zones {
         let sound = |bytes: &[u8]| ZoneFile::read(bytes).is_ok();
         let most = MOST_BYTES as u64;
         if published.is_some_and(|wanted| {
-            download::published::held(&wanted, &path, most, sound, &[BUILT_IN])
+            download::published::held(&wanted, &path, most, sound, Some(BUILT_IN))
         }) {
             return Ok(Updated::UpToDate);
         }

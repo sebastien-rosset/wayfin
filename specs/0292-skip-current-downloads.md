@@ -17,10 +17,11 @@ zone file (SPEC-0155) and the magnetic models (SPEC-0174).
 
 - The workflow that publishes a file also publishes `<name>.sha256` beside it: one line in the form
   `sha256sum` writes.
-- A download job or update operation asks for that line first. It computes the SHA-256 of the copies
-  it already has: in the data directory, beside the program and built into it. A damaged file in the
-  data directory is always fetched again.
-- When one of them has the published SHA-256, the answer is "up to date" and the file is not asked
+- A download job or update operation asks for that line first. It computes the SHA-256 of the copy
+  in use: the file in the data directory, or, with none there, the one beside the program or built
+  into it. For the world map it is the later built of the two. A damaged file in the data directory
+  is always fetched again.
+- When that copy has the published SHA-256, the answer is "up to date" and the file is not asked
   for.
 - Otherwise the file is fetched, and is used only if it has the published SHA-256. The checks of its
   own spec still apply.
@@ -34,12 +35,12 @@ by its run and hour (SPEC-0265).
 
 ## Acceptance criteria
 
-1. **Given** a copy in the data directory or beside the program with the published SHA-256, **when**
+1. **Given** the copy in use, in the data directory or beside the program, with the published SHA-256, **when**
    its download runs, **then** it succeeds as up to date, only the `.sha256` file is asked for, and
    nothing is written.
-2. **Given** a built-in magnetic model or time zone file with the published SHA-256, **then** the
-   same.
-3. **Given** no copy with the published SHA-256, **then** the file is fetched, checked as its own
+2. **Given** no file in the data directory and a built-in magnetic model or time zone file with the
+   published SHA-256, **then** the same.
+3. **Given** the copy in use does not have the published SHA-256, **then** the file is fetched, checked as its own
    spec says and installed.
 4. **Given** a fetched file without the published SHA-256, **then** it is not installed, the copy
    held stays, and a job tries again later.
@@ -49,7 +50,10 @@ by its run and hour (SPEC-0265).
    SHA-256, or is over 1 KiB, fails the download and leaves the copy held.
 7. **Given** a downloaded copy that is damaged, **then** it does not count, and the file is fetched.
 8. **Given** the publishing workflows, **then** each uploads the `.sha256` of exactly the file it
-   uploads, after it, and the time zone workflow also publishes when the `.sha256` is missing.
+   uploads, after it, removing the old one before the file is replaced, and the time zone workflow
+   also publishes when the `.sha256` is missing.
+9. **Given** a published world map older than the downloaded one, **then** it is fetched once and not
+   again while the published SHA-256 is the same.
 
 ## Design
 
@@ -67,6 +71,7 @@ None in `goals/budgets.toml`. A download that finds nothing new is one request o
 | 5 | the tests of SPEC-0155, 0174 and 0286, whose server publishes no `.sha256` | integration |
 | 6 | `engine/src/download/published/tests.rs`, fuzz target `published_hash` | unit, property and fuzz |
 | 8 | `tools/tests/test_published_sums.py` | unit |
+| 9 | `engine/src/jobs/world/tests.rs` | integration |
 
 ## Out of scope
 
@@ -91,5 +96,11 @@ Ordered by cost of changing later. Merging accepts them as written.
    somewhere every month, so a crew that repeats the job fetches 7.7 MB each time. Alternatives:
    publish quarterly, or publish per tile and fetch the changed ones. Recommended: keep monthly, as
    the job runs only when asked or configured.
-4. **A file that does not match is refused.** This also catches a file replaced between the two
-   requests. It proves no origin, as both come from the same release.
+4. **A file that does not match its published SHA-256 is refused**, and a job tries again later.
+   Alternative: install it if it reads whole, which takes a newer file a moment early but loses the
+   check. Recommended: refuse. The workflows remove the old `.sha256` before replacing a file, so a
+   mismatch lasts only for a request that straddles a publication. It proves no origin, as both come
+   from the same release. If wrong, one file is fetched twice.
+5. **The line is at most 1 KiB.** A `sha256sum` line is 64 digits and a name, under 100 bytes here;
+   the limit leaves room for a long name and keeps a wrong server from sending much. Each file has
+   its own line, so it does not grow with the number of files.
