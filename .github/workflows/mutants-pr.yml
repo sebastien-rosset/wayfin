@@ -27,7 +27,26 @@ concurrency:
 # and one job, which keeps the name `mutants-on-diff`, judges all of them together.
 
 jobs:
+  # Only the changed lines of crates are mutated, so without a changed Rust file the shards would
+  # each take a runner to find nothing.
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      any: ${{ steps.changed.outputs.any }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - id: changed
+        run: |
+          # HEAD is GitHub's test merge, so its first parent gives this pull request's own changes.
+          files=$(git diff --name-only HEAD^1 HEAD -- 'crates/*.rs')
+          if [ -n "$files" ]; then echo "any=true"; else echo "any=false"; fi >> "$GITHUB_OUTPUT"
+
   mutants-shard:
+    needs: plan
+    if: needs.plan.outputs.any == 'true'
     name: mutants-shard (${{ matrix.shard }} of 24)
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -62,9 +81,10 @@ jobs:
           if-no-files-found: ignore
 
   mutants-on-diff:
-    needs: mutants-shard
+    needs: [plan, mutants-shard]
     # Not always(): a cancelled run must not wait for a runner before the newer run can start.
-    if: ${{ !cancelled() }}
+    # `!= 'false'`, so that a plan job that failed does not skip the judgement, which then fails.
+    if: ${{ !cancelled() && needs.plan.outputs.any != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

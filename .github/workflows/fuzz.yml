@@ -10,7 +10,6 @@ on:
     paths:
       - "crates/**"
       - "tools/fuzz-targets.py"
-      - "mise.toml"
       - "mise.fuzz.toml"
       - ".github/workflows/fuzz.yml"
   schedule:
