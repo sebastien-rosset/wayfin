@@ -115,6 +115,7 @@ fn gap_of(server: &str) -> Duration {
 }
 
 pub(crate) mod file;
+pub(crate) mod published;
 
 /// [`read`], in the server's turn and after the wait it asked for.
 fn gated(
@@ -390,8 +391,29 @@ pub(crate) fn save(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         })
 }
 
+/// The request line a server is asked with next, and the stream to answer on.
+#[cfg(test)]
+fn asked_next(listener: &std::net::TcpListener) -> (std::net::TcpStream, String) {
+    let (mut stream, _) = listener.accept().expect("a request");
+    let mut request = [0; 4096];
+    let read = stream.read(&mut request).unwrap_or(0);
+    let line = String::from_utf8_lossy(&request[..read]);
+    let line = line.lines().next().unwrap_or_default().to_owned();
+    (stream, line)
+}
+
+#[cfg(test)]
+fn answer(mut stream: std::net::TcpStream, status: &str, body: &[u8]) {
+    let head = format!(
+        "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    let _ = stream.write_all(head.as_bytes());
+    let _ = stream.write_all(body);
+}
+
 /// A server that answers one request with a status and a body: its address, and the first line of
-/// that request.
+/// that request. It publishes no SHA-256 beside its file (SPEC-0292).
 #[cfg(test)]
 pub(crate) fn serve(
     status: &'static str,
@@ -401,19 +423,41 @@ pub(crate) fn serve(
     let address = listener.local_addr().expect("address");
     let (asked, was_asked) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let (mut stream, _) = listener.accept().expect("a request");
-        let mut request = [0; 4096];
-        let read = stream.read(&mut request).unwrap_or(0);
-        let line = String::from_utf8_lossy(&request[..read]);
-        let _ = asked.send(line.lines().next().unwrap_or_default().to_owned());
-        let head = format!(
-            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-            body.len()
-        );
-        let _ = stream.write_all(head.as_bytes());
-        let _ = stream.write_all(&body);
+        loop {
+            let (stream, line) = asked_next(&listener);
+            if line.contains(".sha256 ") {
+                answer(stream, "404 Not Found", b"");
+                continue;
+            }
+            let _ = asked.send(line);
+            answer(stream, status, &body);
+            break;
+        }
     });
     (format!("http://{address}"), was_asked)
+}
+
+/// A server of these files, by name, for as long as the test runs: its address, and the names it
+/// was asked for.
+#[cfg(test)]
+pub(crate) fn serve_files(files: Vec<(String, Vec<u8>)>) -> (String, Arc<Mutex<Vec<String>>>) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let address = listener.local_addr().expect("address");
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&asked);
+    std::thread::spawn(move || {
+        loop {
+            let (stream, line) = asked_next(&listener);
+            let name = line.split(' ').nth(1).unwrap_or_default();
+            let name = name.trim_start_matches('/').to_owned();
+            seen.lock().expect("lock").push(name.clone());
+            match files.iter().find(|(held, _)| *held == name) {
+                Some((_, body)) => answer(stream, "200 OK", body),
+                None => answer(stream, "404 Not Found", b""),
+            }
+        }
+    });
+    (format!("http://{address}"), asked)
 }
 
 #[cfg(test)]
