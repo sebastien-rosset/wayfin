@@ -4,7 +4,9 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use engine_api::{Area, TideChange, TideError, TideKind, TideRead, TideSource, utc_millis};
+use engine_api::{
+    Area, TideChange, TideError, TideEventKind, TideKind, TideRead, TideSource, utc_millis,
+};
 
 use super::{Source, Tides};
 use crate::forecast::testing::{Answer, Asked, serve_at};
@@ -526,4 +528,47 @@ fn a_stop_between_a_stations_requests_is_no_failure() {
     assert!(done.stopped && done.failed.is_empty(), "{done:?}");
     // The two lists and the constants; not the datums.
     assert_eq!(asked.lock().expect("log").len(), 3);
+}
+
+// SPEC-0300, criteria 4 and 5
+#[test]
+fn the_events_of_a_kept_station_are_read() {
+    let (mut tides, _, _) = served(noaa);
+    tides
+        .download(SEATTLE, TideSource::Noaa, &mut |_, _| true)
+        .expect("fetched");
+    let from = utc_millis("2026-03-01T00:00:00Z").expect("a time");
+    let to = from + 48 * 3_600_000;
+    let water = tides.events("9447130", from, to).expect("a tide station");
+    assert_eq!(water.station.name, "Seattle");
+    assert!(water.events.len() >= 6, "{water:?}");
+    assert!(
+        water
+            .events
+            .iter()
+            .all(|e| matches!(e.kind, TideEventKind::High | TideEventKind::Low))
+    );
+    let stream = tides
+        .events("PUG1515", from, to)
+        .expect("a current station");
+    for kind in [
+        TideEventKind::Slack,
+        TideEventKind::MaxFlood,
+        TideEventKind::MaxEbb,
+    ] {
+        assert!(stream.events.iter().any(|e| e.kind == kind), "{kind:?}");
+    }
+    // The value of each is the prediction at its instant.
+    for event in &stream.events {
+        let at = tides.predict("PUG1515", &[event.time]).expect("predicted");
+        assert!((at.values[0] - event.value).abs() < 1e-6, "{event:?}");
+    }
+    assert_eq!(
+        tides.events("nowhere", from, to),
+        Err(TideError::NotFound("nowhere".to_owned()))
+    );
+    assert!(matches!(
+        tides.events("9447130", to, from),
+        Err(TideError::BadRequest(_))
+    ));
 }

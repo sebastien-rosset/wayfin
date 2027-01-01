@@ -73,3 +73,29 @@ fn a_database_file_is_imported_and_read() {
     let (success, _, errors) = run(&["tide", "download", "50", "-6", "51", "-5", "--source", "x"]);
     assert!(!success && errors.contains("usage"), "{errors}");
 }
+
+// SPEC-0300, criterion 6
+#[test]
+fn the_tool_lists_the_events() {
+    let file = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../engine/src/tides/testdata/stations.tcdb"
+    );
+    run(&["tide", "import", file]);
+    let (success, out, errors) = run(&[
+        "tide",
+        "events",
+        "ticon/newlyn",
+        "2026-03-20T00:00:00Z",
+        "--hours",
+        "30",
+    ]);
+    assert!(
+        success && out.contains("high water") && out.contains("low water") && out.contains("CC BY"),
+        "{out}{errors}"
+    );
+    let (success, _, errors) = run(&["tide", "events", "ticon/newlyn", "--hours", "9000"]);
+    assert!(!success && errors.contains("366 days"), "{errors}");
+    let (success, _, errors) = run(&["tide", "events", "nowhere"]);
+    assert!(!success && errors.contains("nowhere"), "{errors}");
+}

@@ -1,0 +1,178 @@
+//! SPEC-0300, against the high and low waters, slacks and maxima that NOAA publishes.
+
+#![allow(clippy::expect_used)]
+
+use envstore::harmonic::{Event, Harmonics, Kind};
+
+const MINUTE: i64 = 60_000;
+const HOUR: i64 = 60 * MINUTE;
+
+fn harmonics(text: &str) -> Harmonics {
+    let mut lines = text.lines().map(|line| line.split(' ').collect::<Vec<_>>());
+    let number = |word: &str| word.parse::<f64>().expect("a number");
+    let mean = lines.next().expect("the mean");
+    let mut harmonics = Harmonics::new(number(mean[1])).expect("a mean");
+    for words in lines.filter(|words| words[0] != "at") {
+        let phase = number(words[2]).to_radians();
+        assert!(harmonics.add(words[0], number(words[1]), phase));
+    }
+    harmonics
+}
+
+/// NOAA's runs of days, and its events.
+fn published(text: &str) -> (Vec<(i64, i64)>, Vec<Event>) {
+    let (mut runs, mut events) = (Vec::new(), Vec::new());
+    for line in text.lines() {
+        let words: Vec<_> = line.split(' ').collect();
+        let first: i64 = words[1].parse().expect("a time");
+        let kind = match words[0] {
+            "days" => {
+                runs.push((first, words[2].parse().expect("a time")));
+                continue;
+            }
+            "high" => Kind::High,
+            "low" => Kind::Low,
+            "slack" => Kind::Slack,
+            "flood" => Kind::MaxFlood,
+            "ebb" => Kind::MaxEbb,
+            other => panic!("{other}"),
+        };
+        events.push(Event {
+            time: first,
+            kind,
+            value: words[2].parse().expect("a value"),
+        });
+    }
+    (runs, events)
+}
+
+/// NOAA's events without the weakest points between two floods or two ebbs.
+fn maxima_only(events: &[Event]) -> Vec<Event> {
+    let weak = |at: usize| {
+        let this = events[at];
+        let stronger = |other: Option<&Event>| {
+            other.is_some_and(|o| o.kind == this.kind && o.value.abs() > this.value.abs())
+        };
+        this.kind != Kind::Slack
+            && stronger(at.checked_sub(1).and_then(|before| events.get(before)))
+            && stronger(events.get(at + 1))
+    };
+    (0..events.len())
+        .filter(|&at| !weak(at))
+        .map(|at| events[at])
+        .collect()
+}
+
+/// Every published event has one of ours like it, and ours has no other.
+fn agree(
+    published: &[Event],
+    runs: &[(i64, i64)],
+    ours: impl Fn(i64, i64) -> Vec<Event>,
+    near: i64,
+    off: f64,
+) {
+    assert!(!runs.is_empty() && published.len() > 20);
+    let like = |a: &Event, b: &Event| {
+        a.kind == b.kind && (a.time - b.time).abs() <= near && (a.value - b.value).abs() <= off
+    };
+    for &(from, to) in runs {
+        let found = ours(from - HOUR, to + HOUR);
+        for noaa in published.iter().filter(|e| (from..to).contains(&e.time)) {
+            assert!(found.iter().any(|e| like(e, noaa)), "not found: {noaa:?}");
+        }
+        for event in &found {
+            if (from + HOUR..to - HOUR).contains(&event.time) {
+                assert!(
+                    published.iter().any(|e| like(e, event)),
+                    "not NOAA's: {event:?}"
+                );
+            }
+        }
+    }
+}
+
+const HEIGHTS: [(&str, &str); 4] = [
+    (
+        include_str!("data/tides/9447130.txt"),
+        include_str!("data/tides/9447130-events.txt"),
+    ),
+    (
+        include_str!("data/tides/9414290.txt"),
+        include_str!("data/tides/9414290-events.txt"),
+    ),
+    (
+        include_str!("data/tides/8443970.txt"),
+        include_str!("data/tides/8443970-events.txt"),
+    ),
+    (
+        include_str!("data/tides/8761724.txt"),
+        include_str!("data/tides/8761724-events.txt"),
+    ),
+];
+
+// SPEC-0300, criterion 1
+#[test]
+fn high_and_low_waters_agree_with_noaas() {
+    for (constants, events) in HEIGHTS {
+        let station = harmonics(constants);
+        let (runs, noaa) = published(events);
+        let ours = |from, to| station.highs_and_lows(from, to).expect("a span");
+        agree(&noaa, &runs, ours, 15 * MINUTE, 0.03);
+    }
+}
+
+// SPEC-0300, criterion 2
+#[test]
+fn slacks_and_maxima_agree_with_noaas() {
+    let station = harmonics(include_str!("data/tides/PUG1515.txt"));
+    let (runs, noaa) = published(include_str!("data/tides/PUG1515-events.txt"));
+    let ours = |from, to| station.slacks_and_maxima(from, to).expect("a span");
+    let maxima = maxima_only(&noaa);
+    assert!(maxima.len() < noaa.len(), "the data has a weak point");
+    agree(&maxima, &runs, ours, 15 * MINUTE, 0.05);
+}
+
+// SPEC-0300, criterion 3
+#[test]
+fn a_span_gives_what_is_in_it_in_order() {
+    let station = harmonics(include_str!("data/tides/9414290.txt"));
+    let all = station.highs_and_lows(0, 240 * HOUR).expect("a span");
+    assert!(all.windows(2).all(|pair| pair[0].time < pair[1].time));
+    assert!(all.iter().all(|e| (0..=240 * HOUR).contains(&e.time)));
+    // An event's own instant is a span, and halves give what the whole gives.
+    let first = all[0];
+    assert_eq!(
+        station.highs_and_lows(first.time, first.time),
+        Some(vec![first])
+    );
+    let mut halves = station.highs_and_lows(0, first.time).expect("a span");
+    halves.extend(
+        station
+            .highs_and_lows(first.time + 1, 240 * HOUR)
+            .expect("a span"),
+    );
+    assert_eq!(halves, all);
+}
+
+// SPEC-0300, criterion 4
+#[test]
+fn a_span_that_is_backwards_or_too_long_is_refused() {
+    const YEAR: i64 = 366 * 24 * HOUR;
+    let station = harmonics(include_str!("data/tides/PUG1515.txt"));
+    for (from, to) in [(1, 0), (0, YEAR + 1), (i64::MIN, i64::MAX)] {
+        assert_eq!(station.highs_and_lows(from, to), None);
+        assert_eq!(station.slacks_and_maxima(from, to), None);
+    }
+    assert!(station.slacks_and_maxima(0, YEAR).expect("a year").len() > 2000);
+    // The ends of time, and a station whose water does not move.
+    for at in [i64::MIN, i64::MAX - YEAR] {
+        assert!(
+            station
+                .slacks_and_maxima(at, at.saturating_add(YEAR))
+                .is_some()
+        );
+    }
+    let still = Harmonics::new(0.0).expect("a mean");
+    assert_eq!(still.highs_and_lows(0, YEAR), Some(Vec::new()));
+    assert_eq!(still.slacks_and_maxima(0, YEAR), Some(Vec::new()));
+}
