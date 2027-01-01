@@ -8,20 +8,22 @@ use std::sync::{Arc, mpsc};
 use std::time::Duration;
 use std::time::UNIX_EPOCH;
 
+use self::selection::Selection;
 use database::jobs::{self as store, Jobs, Stored};
 use database::library::Library;
 use engine_api::{
     Area, Category, ChartChange, ChartImportError, ChartSet, Download, DownloadPolicy, Downloaded,
     ForecastError, ForecastModel, Held, Job, JobChange, JobError, JobId, JobRead, JobRequest,
-    JobState, LegMethod, ModelKind, ModelUpdateError, ModelUpdated, NewJob, Passage, PassageEnd,
-    Position, SHORTEST_REPEAT_MS, Stop, TideError, TideSource, TidesDownloaded, UpdateError,
-    Updated,
+    JobState, LegMethod, MAX_JOB_CELLS, ModelKind, ModelUpdateError, ModelUpdated, NewJob, Passage,
+    PassageEnd, Position, SHORTEST_REPEAT_MS, Stop, TideError, TideSource, TidesDownloaded,
+    UpdateError, Updated, is_cell_name,
 };
 use serde_json::{Value, json};
 
 use crate::inputs::computer_clock;
 
 mod passage;
+pub(crate) mod selection;
 use crate::download::{Failed, file};
 mod policy;
 mod size;
@@ -64,6 +66,9 @@ pub(crate) struct Queue {
     /// Where the tests have the reference files fetched from.
     #[cfg(test)]
     from: Option<String>,
+    /// The chart compiler of the tests.
+    #[cfg(test)]
+    compiler: Option<PathBuf>,
 }
 
 impl Queue {
@@ -74,6 +79,8 @@ impl Queue {
             here: None,
             #[cfg(test)]
             from: None,
+            #[cfg(test)]
+            compiler: None,
         })
     }
 
@@ -121,7 +128,8 @@ impl Queue {
                 while result.is_ok() && running < AT_ONCE && go_on() {
                     let claimed = self.policy().and_then(|policy| {
                         let is_chart = |job: &Stored| {
-                            matches!(read_request(&job.request), Some(JobRequest::ChartSet(_)))
+                            read_request(&job.request)
+                                .is_some_and(|request| category(&request) == Category::Charts)
                         };
                         // One chart set at a time: they come from one server, and each that
                         // waited for it would keep another job from starting.
@@ -317,7 +325,10 @@ pub(crate) fn tracked<T>(
 fn category(request: &JobRequest) -> Category {
     match request {
         JobRequest::Forecast(_) | JobRequest::Passage(_) => Category::Weather,
-        JobRequest::ChartSet(_) => Category::Charts,
+        JobRequest::ChartSet(_)
+        | JobRequest::ChartCatalogue
+        | JobRequest::ChartArea(_)
+        | JobRequest::Charts(_) => Category::Charts,
         JobRequest::Tides { .. } => Category::CurrentsAndTides,
         JobRequest::TimeZones | JobRequest::MagneticModel(_) => Category::Reference,
     }
@@ -378,6 +389,19 @@ fn end(job: &mut Stored, outcome: Outcome, now: i64) {
 impl JobRead for Queue {
     fn jobs(&self) -> Result<Vec<Job>, JobError> {
         let policy = self.policy()?;
+        // Read once for all jobs, and only when one asks for cells: it is large. One that cannot
+        // be read gives no sizes, and the run says what is wrong with it.
+        let mut catalogue = None;
+        let mut cells_size = |request: &JobRequest| {
+            let selection = match request {
+                JobRequest::ChartArea(area) => Selection::Area(area),
+                JobRequest::Charts(names) => Selection::Named(names),
+                _ => return None,
+            };
+            let held =
+                catalogue.get_or_insert_with(|| selection::marked(&self.data).ok().flatten());
+            held.as_ref().map(|held| selection::size(held, selection))
+        };
         self.store
             .all()
             .map_err(failed)?
@@ -395,7 +419,8 @@ impl JobRead for Queue {
                     };
                     let size = plan
                         .map(|wanted| size::forecast(&wanted))
-                        .or_else(|| estimated(&job.request));
+                        .or_else(|| estimated(&job.request))
+                        .or_else(|| cells_size(&job.request));
                     Job {
                         held,
                         plan,
@@ -435,6 +460,20 @@ fn checked_passage(of: &Passage) -> Result<(), JobError> {
 fn checked(new: &NewJob) -> Result<(), JobError> {
     if let JobRequest::Passage(of) = &new.request {
         checked_passage(of)?;
+    }
+    match &new.request {
+        JobRequest::ChartArea(area) if !chart::catalogue::is_area(area) => {
+            return Err(JobError::BadRequest("that is not an area".to_owned()));
+        }
+        JobRequest::Charts(names)
+            if !(1..=MAX_JOB_CELLS).contains(&names.len())
+                || !names.iter().all(|name| is_cell_name(name)) =>
+        {
+            return Err(JobError::BadRequest(format!(
+                "a job takes 1 to {MAX_JOB_CELLS} cells, each named with capital letters and digits"
+            )));
+        }
+        _ => {}
     }
     if let JobRequest::Tides { area, .. } = new.request {
         crate::tides::checked(area).map_err(|error| JobError::BadRequest(error.to_string()))?;
@@ -528,6 +567,8 @@ impl Queue {
             here,
             #[cfg(test)]
             from: self.from.clone(),
+            #[cfg(test)]
+            compiler: self.compiler.clone(),
         };
         let download =
             move |request: &JobRequest,
@@ -545,6 +586,9 @@ struct Files<'a> {
     here: &'a Here<'a>,
     #[cfg(test)]
     from: Option<String>,
+    /// The chart compiler of the tests.
+    #[cfg(test)]
+    compiler: Option<PathBuf>,
 }
 
 impl Files<'_> {
@@ -585,6 +629,9 @@ impl Files<'_> {
                 model_ended(&models.update_and(*kind, today, |_| {}))
             }
             JobRequest::ChartSet(set) => self.chart_set(*set, progress),
+            JobRequest::ChartCatalogue => self.chart_catalogue(progress),
+            JobRequest::ChartArea(area) => self.cells(Selection::Area(area), budget, progress),
+            JobRequest::Charts(names) => self.cells(Selection::Named(names), budget, progress),
             JobRequest::Tides { area, source } => self.tides(*area, *source, progress),
         }
     }
@@ -887,6 +934,17 @@ fn written(request: &JobRequest) -> String {
     let wanted = match request {
         JobRequest::Forecast(wanted) => wanted,
         JobRequest::TimeZones => return json!({ "kind": "time zones" }).to_string(),
+        JobRequest::ChartCatalogue => return json!({ "kind": "chart catalogue" }).to_string(),
+        JobRequest::ChartArea(area) => {
+            return json!({
+                "kind": "chart area",
+                "area": [area.south, area.west, area.north, area.east],
+            })
+            .to_string();
+        }
+        JobRequest::Charts(names) => {
+            return json!({ "kind": "charts", "names": names }).to_string();
+        }
         JobRequest::Tides { area, source } => {
             let from = match source {
                 TideSource::Noaa => "noaa",
@@ -949,6 +1007,21 @@ fn read_request(text: &str) -> Option<JobRequest> {
     match value.get("kind")?.as_str()? {
         "forecast" => {}
         "time zones" => return Some(JobRequest::TimeZones),
+        "chart catalogue" => return Some(JobRequest::ChartCatalogue),
+        "chart area" => {
+            let edge = |at: usize| value.get("area")?.get(at)?.as_f64();
+            return Some(JobRequest::ChartArea(Area {
+                south: edge(0)?,
+                west: edge(1)?,
+                north: edge(2)?,
+                east: edge(3)?,
+            }));
+        }
+        "charts" => {
+            let names = value.get("names")?.as_array()?;
+            let names = names.iter().map(|name| name.as_str().map(str::to_owned));
+            return names.collect::<Option<_>>().map(JobRequest::Charts);
+        }
         "magnetic model" => {
             let high = value.get("high")?.as_bool()?;
             let kind = if high {
