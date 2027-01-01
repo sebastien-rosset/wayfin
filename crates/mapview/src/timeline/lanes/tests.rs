@@ -4,7 +4,7 @@ use engine_api::{
     TidePrediction, TideRead, TideStation,
 };
 
-use super::{Data, Drawing, LaneFace, LaneKind, Lanes, Station, Times, faces, read};
+use super::{Data, Drawing, LaneFace, LaneKind, Lanes, Station, Times, faces, gutter, place, read};
 use crate::timeline::{DAY, HOUR, Timeline};
 
 const KNOT: f64 = 1852.0 / 3600.0;
@@ -409,4 +409,15 @@ fn a_long_span_draws_no_tide_and_no_date_reads_nothing() {
     let faces = faces(&only(LaneKind::Tide), &data, &year, NOW, WIDTH);
     assert!(faces[0].curve.is_empty());
     assert_eq!(faces[0].source, "Seattle · 3 nm · MLLW");
+}
+
+/// SPEC-0311, criteria 10 and 12.
+#[test]
+fn the_place_is_written_and_a_wide_window_has_a_column_for_names() {
+    let here = Position::from_degrees(48.5, -122.7).expect("a position");
+    assert_eq!(place(here), "Map centre 48.50° N 122.70° W");
+    let there = Position::from_degrees(-33.856, 151.2).expect("a position");
+    assert_eq!(place(there), "Map centre 33.86° S 151.20° E");
+    assert!((gutter(1280.0) - 200.0).abs() < f64::EPSILON);
+    assert!((gutter(899.0)).abs() < f64::EPSILON);
 }

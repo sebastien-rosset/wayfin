@@ -133,6 +133,18 @@ pub fn read(
     Data::default()
 }
 
+/// The place the lanes are read at, in words.
+#[must_use]
+pub fn place(_at: Position) -> String {
+    String::new()
+}
+
+/// The width of the column that holds the lanes' names in a window `width` logical pixels wide.
+#[must_use]
+pub fn gutter(_width: f64) -> f64 {
+    0.0
+}
+
 /// What a screen writes and draws for one lane. Paths are SVG path commands in the lane's own
 /// pixels, [`LANE_HEIGHT`] high.
 #[derive(Debug, Clone, PartialEq)]
