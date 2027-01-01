@@ -18,17 +18,17 @@ fn wanted(model: ForecastModel, waves: bool, hours: u32, step: u32) -> Download 
     }
 }
 
-// SPEC-0280, criterion 3
+// SPEC-0280, criterion 3; SPEC-0304, criterion 8
 #[test]
 fn a_forecast_is_estimated_by_its_source() {
     use ForecastModel::{Aifs, Arome, Gfs, Hrrr, IconEu, Ifs};
-    // 41 by 41 points, seven fields, 41 times; the area crosses 180.
-    assert_eq!(forecast(&wanted(Gfs, true, 120, 3)), 636_279);
-    assert_eq!(forecast(&wanted(Ifs, true, 120, 6)), 95_550_000);
-    assert_eq!(forecast(&wanted(Aifs, false, 120, 6)), 54_600_000);
-    assert_eq!(forecast(&wanted(Arome, false, 48, 3)), 40_800_000);
-    assert_eq!(forecast(&wanted(Hrrr, false, 18, 3)), 5_628_000);
-    assert_eq!(forecast(&wanted(IconEu, false, 48, 3)), 69_500_000);
+    // 41 by 41 points, eleven fields, 41 times; the area crosses 180.
+    assert_eq!(forecast(&wanted(Gfs, true, 120, 3)), 999_867);
+    assert_eq!(forecast(&wanted(Ifs, true, 120, 6)), 122_850_000);
+    assert_eq!(forecast(&wanted(Aifs, false, 120, 6)), 68_250_000);
+    assert_eq!(forecast(&wanted(Arome, false, 48, 3)), 61_200_000);
+    assert_eq!(forecast(&wanted(Hrrr, false, 18, 3)), 7_035_000);
+    assert_eq!(forecast(&wanted(IconEu, false, 48, 3)), 93_300_000);
 }
 
 // SPEC-0280, criterion 3

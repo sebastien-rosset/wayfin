@@ -134,7 +134,7 @@ pub struct Passage {
     pub destination: PassageEnd,
     /// The speed it is expected to make, in metres a second.
     pub speed: f64,
-    /// Wind, gust and pressure.
+    /// Wind, gust, pressure, cloud cover and precipitation.
     pub wind: bool,
     /// Wave height, direction and period.
     pub waves: bool,

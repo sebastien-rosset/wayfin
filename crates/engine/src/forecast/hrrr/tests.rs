@@ -76,7 +76,7 @@ fn run(directory: &Directory, source: &crate::forecast::nomads::Source) -> Downl
         .expect("a download")
 }
 
-// SPEC-0224, criteria 3 and 4
+// SPEC-0224, criteria 3 and 4; SPEC-0304, criterion 7
 #[test]
 fn hrrr_is_downloaded_from_the_filter_and_cut_to_the_area() {
     let directory = Directory::new();
@@ -95,8 +95,9 @@ fn hrrr_is_downloaded_from_the_filter_and_cut_to_the_area() {
     assert_eq!(
         asked[2],
         "/filter_hrrr_2d.pl?dir=%2Fhrrr.20261231%2Fconus&file=hrrr.t00z.wrfsfcf12.grib2\
-         &var_UGRD=on&var_VGRD=on&var_GUST=on&var_MSLMA=on&lev_10_m_above_ground=on\
-         &lev_surface=on&lev_mean_sea_level=on&subregion=&leftlon=-124.1&rightlon=-122.9\
+         &var_UGRD=on&var_VGRD=on&var_GUST=on&var_MSLMA=on&var_TCDC=on&var_PRATE=on\
+         &lev_10_m_above_ground=on&lev_surface=on&lev_mean_sea_level=on\
+         &lev_entire_atmosphere=on&subregion=&leftlon=-124.1&rightlon=-122.9\
          &toplat=48.6&bottomlat=47.4"
     );
 
@@ -111,7 +112,13 @@ fn hrrr_is_downloaded_from_the_filter_and_cut_to_the_area() {
     assert!(area.east >= -123.0 && area.east < -122.96, "{area:?}");
     assert_eq!(
         dataset.measures,
-        [Measure::Wind, Measure::Gust, Measure::Pressure]
+        [
+            Measure::Wind,
+            Measure::Gust,
+            Measure::Pressure,
+            Measure::CloudCover,
+            Measure::Precipitation
+        ]
     );
     // The margin asked for leaves values at the corners of the area.
     let at = utc_millis("2026-12-31T06:00:00Z").expect("a time");

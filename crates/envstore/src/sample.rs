@@ -17,6 +17,8 @@ pub enum Component {
     CurrentEastward,
     /// Current towards the north, m/s.
     CurrentNorthward,
+    /// Precipitation accumulated over the step's interval, kg/m² (SPEC-0304).
+    PrecipitationTotal,
     /// Any measure but the wind and the current. Directions are in radians.
     Scalar(Measure),
 }
@@ -66,6 +68,9 @@ pub fn sample<V: Values>(
         let kind = Kind::of(measure);
         let times = times_of(steps, measure, position);
         if times.is_empty() {
+            if measure == Measure::Precipitation {
+                sampled.extend(from_totals(steps, values, position, time)?);
+            }
             continue;
         }
         let (mut quality, mut amount) = (ForecastQuality::Missing, None);
@@ -106,10 +111,12 @@ pub fn sample<V: Values>(
 }
 
 /// Every measure, in their order.
-const MEASURES: [Measure; 11] = [
+const MEASURES: [Measure; 13] = [
     Measure::Wind,
     Measure::Gust,
     Measure::Pressure,
+    Measure::CloudCover,
+    Measure::Precipitation,
     Measure::WaveHeight,
     Measure::PrimaryWaveDirection,
     Measure::MeanWaveDirection,
@@ -217,6 +224,103 @@ fn times_of(steps: &[Step], measure: Measure, position: Position) -> Vec<At<'_>>
     });
     times.dedup_by_key(|at| key(at.first));
     times
+}
+
+/// The part of a total after the latest earlier one of the same start.
+struct Period<'a> {
+    from: i64,
+    to: i64,
+    total: At<'a>,
+    before: Option<At<'a>>,
+}
+
+/// The mean rate of the period of a dataset's totals that holds the time (SPEC-0304, "Sampling");
+/// `None` when no total covers the place.
+fn from_totals<V: Values>(
+    steps: &[Step],
+    values: &mut V,
+    position: Position,
+    time: i64,
+) -> Result<Option<Sampled>, V::Error> {
+    let mut totals: Vec<&Step> = steps
+        .iter()
+        .filter(|step| {
+            step.component == Component::PrecipitationTotal && step.grid.stencil(position).is_some()
+        })
+        .collect();
+    // By start and end; of several, the finest and then the one kept last comes first.
+    let size = |grid: Grid| grid.latitude_step * grid.longitude_step;
+    totals.sort_by(|a, b| {
+        (a.interval_start, a.valid)
+            .cmp(&(b.interval_start, b.valid))
+            .then_with(|| size(a.grid).total_cmp(&size(b.grid)))
+            .then_with(|| b.field.cmp(&a.field))
+    });
+    totals.dedup_by_key(|step| (step.interval_start, step.valid));
+    let mut periods = Vec::new();
+    let mut earlier: Option<&Step> = None;
+    for total in totals {
+        let Some(start) = total.interval_start else {
+            continue;
+        };
+        let before = earlier.filter(|before| before.interval_start == Some(start));
+        earlier = Some(total);
+        let from = before.map_or(start, |before| before.valid);
+        if from < total.valid {
+            let at = |first| At { first, north: None };
+            periods.push(Period {
+                from,
+                to: total.valid,
+                total: at(total),
+                before: before.map(at),
+            });
+        }
+    }
+    if periods.is_empty() {
+        return Ok(None);
+    }
+    // Where two periods meet, the one that ends there; of periods over one another, the shortest.
+    let held = periods
+        .iter()
+        .filter(|period| period.from <= time && time <= period.to)
+        .min_by_key(|period| {
+            let length = period.to.saturating_sub(period.from);
+            (period.from == time, length, period.to)
+        });
+    let mut sampled = Sampled {
+        measure: Measure::Precipitation,
+        quality: ForecastQuality::Missing,
+        amount: None,
+    };
+    let Some(period) = held else {
+        let first = periods.iter().map(|period| period.from).min();
+        let last = periods.iter().map(|period| period.to).max();
+        if first.is_some_and(|first| time < first) || last.is_some_and(|last| time > last) {
+            sampled.quality = ForecastQuality::BeyondHorizon;
+        }
+        return Ok(Some(sampled));
+    };
+    let Some((total, on_point)) = in_space(period.total, Kind::Number, values, position)? else {
+        return Ok(Some(sampled));
+    };
+    let before = match period.before {
+        None => 0.0,
+        Some(before) => match in_space(before, Kind::Number, values, position)? {
+            Some((before, _)) => before[0],
+            None => return Ok(Some(sampled)),
+        },
+    };
+    // Times are far nearer to each other than 2^52 ms.
+    #[allow(clippy::cast_precision_loss)]
+    let seconds = period.to.saturating_sub(period.from) as f64 / 1_000.0;
+    // A total can be packed a little under the one before it.
+    sampled.amount = Some(Amount::Number(((total[0] - before) / seconds).max(0.0)));
+    sampled.quality = if on_point {
+        ForecastQuality::Exact
+    } else {
+        ForecastQuality::Interpolated
+    };
+    Ok(Some(sampled))
 }
 
 enum Chosen<'a> {

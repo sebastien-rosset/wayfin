@@ -111,5 +111,6 @@ recorded as for other third-party data.
 ## Out of scope
 
 - GRIB1: #984. Lambert grids are read by SPEC-0224; polar stereographic and Mercator: #1118.
-- Other quantities (rain, cloud, temperature, currents, sea temperature): added when a spec needs them,
+- Cloud cover and precipitation: SPEC-0304. Other quantities (temperature, currents, sea
+  temperature): added when a spec needs them,
   tracked in #988.

@@ -12,7 +12,7 @@ use super::{Directory, Outcome, of, only, policy, run};
 
 const KNOT: f64 = 1852.0 / 3600.0;
 
-/// 636 279 bytes as estimated.
+/// 999 867 bytes as estimated.
 const FORECAST: JobRequest = JobRequest::Forecast(Download {
     model: ForecastModel::Gfs,
     area: Area {
@@ -51,9 +51,9 @@ fn a_job_over_the_budget_waits_for_it() {
         p.connection = ConnectionClass::Metered;
         p.metered_budget = Some(600_000);
     });
-    assert_eq!(only(&queue).held, Some(Held::Budget(636_279)));
+    assert_eq!(only(&queue).held, Some(Held::Budget(999_867)));
     assert_eq!(run(&mut queue, 0, Outcome::Complete), Some(0));
-    for budget in [Some(636_279), None] {
+    for budget in [Some(999_867), None] {
         policy(&mut queue, |p| p.metered_budget = budget);
         assert_eq!(only(&queue).held, None);
     }
@@ -62,7 +62,7 @@ fn a_job_over_the_budget_waits_for_it() {
         p.expensive = vec![Category::Weather];
         p.expensive_budget = Some(1);
     });
-    assert_eq!(only(&queue).held, Some(Held::Budget(636_279)));
+    assert_eq!(only(&queue).held, Some(Held::Budget(999_867)));
     // A free connection has no budget.
     policy(&mut queue, |p| p.connection = ConnectionClass::Free);
     assert_eq!(run(&mut queue, 0, Outcome::Complete), Some(1));
@@ -107,7 +107,7 @@ fn a_running_job_stops_when_the_smaller_budget_holds_it() {
                 assert!(progress(1, 9));
                 // Still within it.
                 policy(&mut data.open_as_it_is(), |p| {
-                    p.metered_budget = Some(700_000);
+                    p.metered_budget = Some(1_100_000);
                 });
                 assert!(progress(2, 9));
                 policy(&mut data.open_as_it_is(), |p| p.metered_budget = Some(1));
@@ -187,7 +187,7 @@ fn a_client_reads_what_a_job_would_ask_and_its_size() {
     let mut queue = data.open();
     let id = queue.add(&of(FORECAST)).expect("added");
     let kept = only(&queue);
-    assert_eq!(kept.size, Some(636_279));
+    assert_eq!(kept.size, Some(999_867));
     assert!(matches!(FORECAST, JobRequest::Forecast(wanted) if kept.plan == Some(wanted)));
     queue.cancel(id).expect("cancelled");
 

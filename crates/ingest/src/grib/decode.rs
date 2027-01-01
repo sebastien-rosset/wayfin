@@ -150,6 +150,8 @@ pub(super) struct WindKey {
 pub(super) struct Packed<'a> {
     pub identity: Identity,
     pub quantity: Quantity,
+    /// What the file's values are multiplied by.
+    pub scale: f32,
     pub valid: i64,
     pub interval_start: Option<i64>,
     pub statistic: Option<Statistic>,
@@ -353,10 +355,16 @@ impl Packed<'_> {
         values
     }
 
-    /// Directions are in degrees in the file.
+    /// Directions are in degrees in the file, and most cloud cover in percent. Packing can put a
+    /// part of the sky or an amount of rain just outside what it can be.
     fn in_unit(&self, value: f32) -> f32 {
+        if !value.is_finite() {
+            return value;
+        }
         match self.quantity {
             Quantity::PrimaryWaveDirection | Quantity::MeanWaveDirection => value.to_radians(),
+            Quantity::CloudCover => (value * self.scale).clamp(0.0, 1.0),
+            Quantity::PrecipitationRate | Quantity::Precipitation => value.max(0.0),
             _ => value,
         }
     }

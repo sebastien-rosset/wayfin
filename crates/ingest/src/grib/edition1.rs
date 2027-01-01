@@ -241,6 +241,7 @@ fn field<'a>(
             member: None,
         },
         quantity,
+        scale: 1.0,
         valid,
         interval_start: None,
         statistic: None,

@@ -381,6 +381,8 @@ fn name(measure: Measure) -> &'static str {
         Measure::Wind => "wind",
         Measure::Gust => "gust",
         Measure::Pressure => "pressure",
+        Measure::CloudCover => "cloud cover",
+        Measure::Precipitation => "precipitation",
         Measure::WaveHeight => "wave height",
         Measure::PrimaryWaveDirection => "primary wave direction",
         Measure::MeanWaveDirection => "mean wave direction",
@@ -417,7 +419,12 @@ fn shown(value: &Sampled) -> String {
     let unit = value.measure.unit();
     match value.amount {
         None => format!("- ({quality})"),
-        Some(Amount::Number(number)) => format!("{number:.1} {unit} ({quality})"),
+        Some(Amount::Number(number)) => match value.measure {
+            Measure::CloudCover => format!("{:.0} % ({quality})", number * 100.0),
+            // 1 kg/m² of water is 1 mm deep.
+            Measure::Precipitation => format!("{:.1} mm/h ({quality})", number * 3_600.0),
+            _ => format!("{number:.1} {unit} ({quality})"),
+        },
         Some(Amount::From(from)) => {
             format!("from {:.0} deg ({quality})", from.to_degrees())
         }
