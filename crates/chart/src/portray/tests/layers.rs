@@ -1,6 +1,6 @@
 //! SPEC-0278, criteria 1 to 5. The picture of these tests is about 1:4,200,000.
 
-use engine_api::{ChartLayer, ChartPicture, ChartPictureRequest};
+use engine_api::{ChartLayer, ChartPictureRequest};
 
 use super::{drawn, land, made, point, request, rules_of};
 use crate::model::{Class, Values};
@@ -13,7 +13,7 @@ fn picture(
     features: &[super::Made],
     body: &str,
     ask: impl FnOnce(&mut ChartPictureRequest),
-) -> ChartPicture {
+) -> super::Painted {
     let directory = rules_of(&format!(
         "for _, id in ipairs(HostGetFeatureIDs()) do HostPortrayalEmit(id, {body}, '') end"
     ));
@@ -40,10 +40,12 @@ fn a_hidden_layer_is_not_drawn() {
         (ChartLayer::RestrictedAreas, "26010"),
         (ChartLayer::RestrictedAreas, "26040"),
         (ChartLayer::CautionAreas, "26150"),
+        (ChartLayer::ShallowPattern, "90000"),
+        (ChartLayer::DataQuality, "90010"),
     ];
     for (layer, groups) in layers {
         let body = format!("'ViewingGroup:{groups};ColorFill:LANDA'");
-        let shown = picture(&[land(0.0)], &body, |_| {});
+        let shown = picture(&[land(0.0)], &body, |request| request.hidden.clear());
         assert_eq!(shown.features_drawn, 1, "{groups}");
         let hidden = picture(&[land(0.0)], &body, |request| request.hidden = vec![layer]);
         assert_eq!(hidden.features_drawn, 0, "{groups}");
@@ -75,7 +77,7 @@ fn a_hidden_layer_is_not_drawn() {
 }
 
 /// Depth figures at these longitudes and depths, as the rules of S-101 place them.
-fn figures(at: &[(f64, f64)], minimum: &str) -> ChartPicture {
+fn figures(at: &[(f64, f64)], minimum: &str) -> super::Painted {
     let soundings = at
         .iter()
         .map(|&(longitude, depth)| (point(longitude, 0.5), depth))

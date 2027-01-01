@@ -3,7 +3,7 @@
 //! The rules are Lua, read from a catalogue directory that the caller names. They give drawing
 //! instructions for each feature; [`instructions`] reads them and the picture draws the area
 //! fills, simple lines and point symbols. Everything else is counted and left out, so a picture is
-//! **not for navigation**: it shows no text or area pattern.
+//! **not for navigation**: it is not a navigation display.
 
 mod arrows;
 mod augmented;
@@ -12,6 +12,7 @@ mod catalogue;
 mod host;
 pub mod instructions;
 mod linestyles;
+mod patterns;
 mod picture;
 mod placement;
 mod symbols;

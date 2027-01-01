@@ -1,6 +1,6 @@
 //! SPEC-0279. The picture of these tests is 100 pixels a degree, about 1:4,200,000.
 
-use engine_api::{ChartLayer, ChartPicture, ChartPictureRequest, Palette};
+use engine_api::{ChartLayer, ChartPictureRequest, Palette};
 
 use super::{colours, drawn, made, pixel, point, request, rules_of};
 use crate::model::{Class, Values};
@@ -10,7 +10,7 @@ use crate::portray::instructions::{self, Draw};
 const STYLE: &str = "LineStyle:_simple_,,1,CHBLK;LineInstruction:_simple_;";
 
 /// A picture of a light at 2° east, half a degree north: pixel (200, 50).
-fn picture(instructions: &str, ask: impl FnOnce(&mut ChartPictureRequest)) -> ChartPicture {
+fn picture(instructions: &str, ask: impl FnOnce(&mut ChartPictureRequest)) -> super::Painted {
     let directory = rules_of(&format!(
         "for _, id in ipairs(HostGetFeatureIDs()) do \
          HostPortrayalEmit(id, 'ViewingGroup:27070;{instructions}', '') end"
@@ -29,7 +29,7 @@ fn picture(instructions: &str, ask: impl FnOnce(&mut ChartPictureRequest)) -> Ch
     picture
 }
 
-fn black(picture: &ChartPicture, x: u32, y: u32) -> bool {
+fn black(picture: &super::Painted, x: u32, y: u32) -> bool {
     pixel(picture, x, y) == colours(Palette::Day).0["CHBLK"]
 }
 

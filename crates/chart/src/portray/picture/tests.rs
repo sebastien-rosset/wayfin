@@ -2,7 +2,9 @@
 
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
-use super::{Frame, anchors, lines, stamp};
+use engine_api::PictureShape;
+
+use super::{Frame, anchors, lines, reach, stamp, tile};
 use crate::model::{Class, Code, FeatureId, Quality, Values};
 use crate::pieces::{EdgeRef, Piece, Point, Shape, Topology};
 use crate::portray::Colours;
@@ -266,4 +268,46 @@ fn a_metre_is_longer_on_the_picture_further_north() {
     let at = |latitude| frame().pixels_a_metre(latitude);
     assert!((at(0.0) * 111_319.49 - 10.0).abs() < 1e-9);
     assert!((at(60.0) * 111_319.49 - 20.0).abs() < 1e-9);
+}
+
+/// SPEC-0284, criterion 1: the repeats that can touch an area are those within reach of it.
+#[test]
+fn a_tile_reaches_as_far_as_its_farthest_shape() {
+    let fill = PictureShape::Fill {
+        rings: vec![vec![(-3.0, 1.0), (2.0, 2.0)]],
+        colour: [0; 3],
+        cover: 1.0,
+        soft: true,
+    };
+    let stroke = PictureShape::Stroke {
+        segments: vec![[(1.0, -5.0), (2.0, 2.0)]],
+        width: 4.0,
+        colour: [0; 3],
+    };
+    assert!((reach(std::slice::from_ref(&fill)) - 3.0).abs() < 1e-9);
+    assert!((reach(std::slice::from_ref(&stroke)) - 7.0).abs() < 1e-9);
+    assert!((reach(&[fill, stroke]) - 7.0).abs() < 1e-9);
+    assert!(reach(&[]).abs() < 1e-9);
+}
+
+/// SPEC-0284, criterion 1: the shapes of a tile are about its place.
+#[test]
+fn a_tile_is_about_its_pivot() {
+    let svg = r#"<svg><path d="M -1,-2 L 1,2" class="sCHBLK" stroke-width="1"/>
+        <rect class="fCHBLK" x="-1" y="-1" width="2" height="2"/></svg>"#;
+    let colours = Colours([("CHBLK".to_owned(), [0; 3])].into());
+    let shapes = tile(&symbols::read(svg).unwrap(), &colours);
+    let millimetre = 96.0 / 25.4;
+    let near = |found: (f64, f64), x: f64, y: f64| {
+        (found.0 - x * millimetre).abs() < 1e-6 && (found.1 - y * millimetre).abs() < 1e-6
+    };
+    let [
+        PictureShape::Stroke { segments, .. },
+        PictureShape::Fill { rings, .. },
+    ] = shapes.as_slice()
+    else {
+        panic!("{shapes:?}");
+    };
+    assert!(near(segments[0][0], -1.0, -2.0) && near(segments[0][1], 1.0, 2.0));
+    assert!(near(rings[0][0], -1.0, -1.0) && near(rings[0][2], 1.0, 1.0));
 }

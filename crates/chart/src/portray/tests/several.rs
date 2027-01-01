@@ -1,6 +1,6 @@
 //! SPEC-0276, criteria 1 and 2: cells over one another.
 
-use engine_api::{ChartPicture, Palette};
+use engine_api::Palette;
 
 use super::{Made, colour_at, colours, depth_area, land, made, request, square};
 use crate::model::{Class, Value, Values};
@@ -38,7 +38,7 @@ fn stored<'a>(cell: &'a str, features: &'a [Made]) -> Vec<Stored<'a>> {
 
 /// A coarse cell of land over two squares, and a fine one that covers the western square with
 /// deep water.
-fn picture(coarse_first: bool) -> ChartPicture {
+fn picture(coarse_first: bool) -> super::Painted {
     let coarse_features = [land(0.0), land(1.0)];
     let fine_features = [coverage(0.0), depth_area(0.0, 30.0, 40.0)];
     let topology = Topology::default();
@@ -63,7 +63,9 @@ fn picture(coarse_first: bool) -> ChartPicture {
     };
     let mut request = request();
     request.area = None;
-    draw_cells(&sheets, &request, None).unwrap()
+    draw_cells(&sheets, &request, None)
+        .map(super::Painted::of)
+        .unwrap()
 }
 
 /// SPEC-0276, criteria 1 and 2.
@@ -107,7 +109,9 @@ fn a_covered_place_is_cleared_of_the_coarser_cell() {
     ];
     let mut request = request();
     request.area = None;
-    let picture = draw_cells(&sheets, &request, None).unwrap();
+    let picture = draw_cells(&sheets, &request, None)
+        .map(super::Painted::of)
+        .unwrap();
     let day = colours(Palette::Day);
     assert_eq!(colour_at(&picture, 0), day.0["NODTA"]);
     assert_eq!(colour_at(&picture, 2), day.0["LANDA"]);

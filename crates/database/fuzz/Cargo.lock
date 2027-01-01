@@ -71,7 +71,6 @@ name = "chart"
 version = "0.0.0"
 dependencies = [
  "engine-api",
- "flate2",
  "geodesy",
  "mlua",
  "navcore",

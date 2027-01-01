@@ -16,7 +16,14 @@ workspace = true
 name = "engine"
 path = "src/main.rs"
 
+[features]
+default = ["graphics"]
+# Drawing pictures of charts, which needs a graphics adapter or Mesa (ADR-0053). A server without
+# graphics is built without it.
+graphics = ["dep:chart-render"]
+
 [dependencies]
+chart-render = { workspace = true, optional = true }
 engine-api.workspace = true
 engine.workspace = true
 signalk.workspace = true

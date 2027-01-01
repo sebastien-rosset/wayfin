@@ -23,10 +23,7 @@ fn arrows() -> PathBuf {
     directory
 }
 
-fn picture(
-    folder: PathBuf,
-    flow: &Flow<'_>,
-) -> Result<engine_api::ChartPicture, ChartPictureError> {
+fn picture(folder: PathBuf, flow: &Flow<'_>) -> Result<super::Painted, ChartPictureError> {
     picture_of_width(folder, 80, flow)
 }
 
@@ -34,7 +31,7 @@ fn picture_of_width(
     folder: PathBuf,
     width: u32,
     flow: &Flow<'_>,
-) -> Result<engine_api::ChartPicture, ChartPictureError> {
+) -> Result<super::Painted, ChartPictureError> {
     let made = land(0.0);
     let features = [Stored {
         cell: "TEST",
@@ -62,7 +59,7 @@ fn picture_of_width(
         features: &features,
         topology: &Topology::default(),
     };
-    draw_cells(&[sheet], &request, Some(flow))
+    draw_cells(&[sheet], &request, Some(flow)).map(super::Painted::of)
 }
 
 /// SPEC-0277, criteria 2 and 3.

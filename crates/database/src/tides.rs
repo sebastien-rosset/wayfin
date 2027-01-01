@@ -33,12 +33,14 @@ pub struct Kept {
     pub mean: f64,
     /// Its constituents.
     pub constituents: Vec<Term>,
+    /// Mean high water above the datum, m, where the source states it (SPEC-0283).
+    pub high_water: Option<f64>,
 }
 
 const STORE: Store = Store {
     file: FILE,
     backup: "tides.backup.sqlite",
-    version: 2,
+    version: 3,
     shrinks: false,
     checked: true,
     // `flood` is null for a tide station.
@@ -54,7 +56,8 @@ const STORE: Store = Store {
             flood REAL,
             depth REAL,
             datum TEXT,
-            attribution TEXT);
+            attribution TEXT,
+            high_water REAL);
         CREATE TABLE constituent (
             station TEXT NOT NULL REFERENCES station ON DELETE CASCADE,
             name TEXT NOT NULL,
@@ -133,6 +136,7 @@ fn put_one(transaction: &Transaction<'_>, kept: &Kept) -> Result<(), Failure> {
         station,
         mean,
         constituents,
+        high_water,
     } = kept;
     let (flood, depth) = match station.kind {
         TideKind::Height => (None, None),
@@ -141,7 +145,8 @@ fn put_one(transaction: &Transaction<'_>, kept: &Kept) -> Result<(), Failure> {
     transaction.execute("DELETE FROM station WHERE id = ?1", [&station.id])?;
     transaction
         .prepare(&format!(
-            "INSERT INTO station ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)"
+            "INSERT INTO station ({COLUMNS}, high_water)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)"
         ))?
         .execute(params![
             station.id,
@@ -152,7 +157,8 @@ fn put_one(transaction: &Transaction<'_>, kept: &Kept) -> Result<(), Failure> {
             flood,
             depth,
             station.datum,
-            station.attribution
+            station.attribution,
+            high_water
         ])?;
     let mut insert = transaction.prepare("INSERT INTO constituent VALUES (?1, ?2, ?3, ?4, ?5)")?;
     for term in constituents {
@@ -193,6 +199,28 @@ impl Tides {
         .map_err(|error: Failure| error.0)
     }
 
+    /// Every height station with its mean high water, by id.
+    ///
+    /// # Errors
+    ///
+    /// When the store fails.
+    pub fn heights(&self) -> Result<Vec<(TideStation, Option<f64>)>, TideError> {
+        let read = || -> Result<Vec<(TideStation, Option<f64>)>, Failure> {
+            let mut query = self.connection.prepare(&format!(
+                "SELECT {COLUMNS}, high_water FROM station WHERE flood IS NULL ORDER BY id"
+            ))?;
+            query
+                .query_map([], |found| Ok((row(found)?, found.get(9)?)))?
+                .map(|found| {
+                    let (station, high_water) = found?;
+                    let (station, _) = station.ok_or_else(damaged)?;
+                    Ok((station, high_water))
+                })
+                .collect()
+        };
+        read().map_err(|error| error.0)
+    }
+
     /// Every station, by id.
     ///
     /// # Errors
@@ -230,6 +258,11 @@ impl Tides {
                 return Ok(None);
             };
             let (station, mean) = found.ok_or_else(damaged)?;
+            let high_water = self.connection.query_row(
+                "SELECT high_water FROM station WHERE id = ?1",
+                [id],
+                |row| row.get(0),
+            )?;
             let mut query = self.connection.prepare(
                 "SELECT name, amplitude, phase, line FROM constituent WHERE station = ?1
                  ORDER BY name",
@@ -252,6 +285,7 @@ impl Tides {
                 station,
                 mean,
                 constituents,
+                high_water,
             }))
         };
         read().map_err(|error| error.0)

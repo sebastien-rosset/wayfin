@@ -41,12 +41,12 @@ fn a_picture_of_an_installed_cell_is_drawn_and_nothing_is_saved() {
     request.width = 200;
     let day = charts.draw_chart(&request).unwrap();
     assert_eq!(day.width, 200);
-    assert!(day.png.starts_with(b"\x89PNG"));
+    assert!(!day.shapes.is_empty());
     assert_eq!(day.features_drawn, 1);
     assert_eq!(day.rules_failed, 0);
 
     request.palette = Palette::Night;
-    assert_ne!(charts.draw_chart(&request).unwrap().png, day.png);
+    assert_ne!(charts.draw_chart(&request).unwrap().shapes, day.shapes);
     assert_eq!(std::fs::read(dir.0.join("charts.db")).unwrap(), before);
 
     request.cells = vec!["OTHER".to_owned()];
@@ -127,7 +127,7 @@ fn the_stream_of_the_forecasts_is_drawn_at_the_time_asked_for() {
     let with = charts.draw_chart(&request).unwrap();
     assert!(with.arrows > 0);
     assert_eq!(with.issued, [issued * 1000]);
-    assert_ne!(with.png, without.png);
+    assert_ne!(with.shapes, without.shapes);
 
     // Before the first time of the forecast there is nothing to draw.
     request.currents = Some(ChartCurrents {
@@ -136,5 +136,5 @@ fn the_stream_of_the_forecasts_is_drawn_at_the_time_asked_for() {
     });
     let before = charts.draw_chart(&request).unwrap();
     assert_eq!(before.arrows, 0);
-    assert_eq!(before.png, without.png);
+    assert_eq!(before.shapes, without.shapes);
 }
