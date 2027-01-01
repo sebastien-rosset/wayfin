@@ -276,8 +276,24 @@ impl Store {
             ModelKind::High => (HIGH_FILE, "WMMHR", true),
         };
         let address = format!("{}/{name}", self.from.0);
+        let path = self.data.join(name);
+        let published =
+            download::published::of(&address, self.from.1).map_err(ModelUpdateError::Fetch)?;
+        // Nothing is fetched that is here already (SPEC-0292).
+        let with_program = (!high).then_some(Model::BUILT_IN_FILE);
+        let sound = |bytes: &[u8]| Model::read(bytes).is_ok();
+        if published.is_some_and(|wanted| {
+            download::published::held(&wanted, &path, MOST_BYTES, sound, with_program)
+        }) {
+            return Ok(ModelUpdated::UpToDate);
+        }
         let bytes =
             download::fetch(&address, self.from.1, MOST_BYTES).map_err(ModelUpdateError::Fetch)?;
+        if published.is_some_and(|wanted| download::published::hash(&bytes) != wanted) {
+            return Err(ModelUpdateError::Refused(
+                "it does not have the published SHA-256".to_owned(),
+            ));
+        }
         let found =
             Model::read(&bytes).map_err(|error| ModelUpdateError::Refused(error.to_string()))?;
         if (found.degree() > STANDARD_DEGREE) != high {
@@ -286,7 +302,6 @@ impl Store {
                 found.degree()
             )));
         }
-        let path = self.data.join(name);
         // A file that cannot be read is no model to compare with: it is replaced.
         let there = read(&path);
         let built_in = Model::built_in().ok();

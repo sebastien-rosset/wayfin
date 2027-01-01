@@ -70,6 +70,9 @@ pub(crate) struct Queue {
     /// The chart compiler of the tests.
     #[cfg(test)]
     compiler: Option<PathBuf>,
+    /// The world map the tests have beside the program.
+    #[cfg(test)]
+    bundled: Option<PathBuf>,
 }
 
 impl Queue {
@@ -82,6 +85,8 @@ impl Queue {
             from: None,
             #[cfg(test)]
             compiler: None,
+            #[cfg(test)]
+            bundled: None,
         })
     }
 
@@ -588,6 +593,8 @@ impl Queue {
             from: self.from.clone(),
             #[cfg(test)]
             compiler: self.compiler.clone(),
+            #[cfg(test)]
+            bundled: self.bundled.clone(),
         };
         let download =
             move |request: &JobRequest,
@@ -608,6 +615,8 @@ struct Files<'a> {
     /// The chart compiler of the tests.
     #[cfg(test)]
     compiler: Option<PathBuf>,
+    #[cfg(test)]
+    bundled: Option<PathBuf>,
 }
 
 impl Files<'_> {
@@ -632,7 +641,7 @@ impl Files<'_> {
                 let zones = crate::local_time::Zones::load(&self.data).0;
                 #[cfg(test)]
                 let zones = match &self.from {
-                    Some(from) => zones.fetching_from(from.clone(), false),
+                    Some(from) => zones.fetching_from(format!("{from}/timezones.tzf"), false),
                     None => zones,
                 };
                 zones_ended(&zones.update())

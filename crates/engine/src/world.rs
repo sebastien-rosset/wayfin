@@ -18,19 +18,21 @@ pub(crate) fn read_file(path: &Path) -> Result<World, WorldMapError> {
     World::open(std::fs::read(path).map_err(unread)?)
 }
 
+/// Where the map that came with the program is.
+pub(crate) fn beside_program() -> Option<PathBuf> {
+    let program = std::env::current_exe().ok()?;
+    Some(program.with_file_name(FILE))
+}
+
 /// The map in use: the later built of the downloaded one and the one that came with the program.
 #[derive(Debug)]
 pub(crate) struct WorldMaps(Result<Option<World>, WorldMapError>);
 
 impl WorldMaps {
     pub(crate) fn open(data: &Path, bundled: Option<&Path>) -> Self {
-        let beside = || {
-            let program = std::env::current_exe().ok()?;
-            Some(program.with_file_name(FILE))
-        };
         let paths = [
             Some(data.join(FILE)),
-            bundled.map(PathBuf::from).or_else(beside),
+            bundled.map(PathBuf::from).or_else(beside_program),
         ];
         let (mut best, mut why) = (None::<World>, None);
         for path in paths.into_iter().flatten().filter(|path| path.exists()) {
