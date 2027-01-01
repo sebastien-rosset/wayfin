@@ -294,3 +294,167 @@ fn collections_that_go_round_are_read() {
     chain.push(object(85, &[]));
     assert_eq!(read(chain).len(), 39);
 }
+
+/// SPEC-0312, criterion 1: without its phrase, a class keeps its own type.
+#[test]
+fn a_class_without_the_phrase_keeps_its_type() {
+    let found = read(vec![object(73, &[]), object(27, &[]), object(1, &[])]);
+    for feature in &found {
+        for name in [
+            "IslandGroup",
+            "DiscolouredWater",
+            "CollisionRegulationsLimit",
+            "MarinePollutionRegulationsArea",
+            "VesselTrafficServiceArea",
+            "PilotageDistrict",
+        ] {
+            assert_ne!(&*feature.name, name);
+        }
+        assert_eq!(given(feature, "inDispute"), None);
+    }
+}
+
+/// A collection of the features before it, each linked with the code given.
+fn over(attributes: &[(u16, &'static str)], links: &[(u32, u8)]) -> Feature {
+    let mut all = object(400, attributes);
+    all.links = links.to_vec();
+    all
+}
+
+/// SPEC-0312, criteria 3 and 8: nested collections are followed eight deep.
+#[test]
+fn nested_collections_are_followed_eight_deep() {
+    for (collections, name) in [(9, "FairwaySystem"), (10, "C_AGGR")] {
+        let mut chain: Vec<_> = (2..=collections)
+            .map(|next| over(&[], &[(next, 3)]))
+            .collect();
+        chain.push(over(&[], &[(collections + 1, 3)]));
+        chain.push(object(51, &[]));
+        assert_eq!(&*read(chain)[0].name, name, "{collections}");
+    }
+}
+
+/// SPEC-0312, criterion 3.
+#[test]
+fn what_a_system_takes_and_leaves() {
+    // Lights alone range; with a fairway they are no association that the guidance converts.
+    assert_eq!(&*collection(400, &[75, 75])[2].name, "RangeSystem");
+    assert_eq!(&*collection(401, &[51, 75])[2].name, "C_ASSO");
+
+    // A route that the IMO adopted says so; a fairway does not.
+    const CATTSS: u16 = 67;
+    for (member, cattss, adopted) in [
+        (148, "1", Some("1")),
+        (148, "2", None),
+        (41, "1", Some("1")),
+        (51, "1", None),
+    ] {
+        let found = read(vec![
+            object(member, &[(CATTSS, cattss)]),
+            over(&[], &[(1, 3)]),
+        ]);
+        assert_eq!(given(&found[1], "iMOAdopted"), adopted, "{member} {cattss}");
+    }
+
+    // A link that already says what it is stays so.
+    let found = read(vec![
+        object(51, &[]),
+        object(17, &[]),
+        over(&[], &[(1, 3), (2, 2)]),
+    ]);
+    let to = links(&found, &found[2]);
+    assert_eq!(to[0].0, "FairwayAggregation");
+    assert_ne!(to[1].0, "FairwayAggregation");
+}
+
+fn has(feature: &Charted, root: &str) -> bool {
+    feature.attributes.iter().any(|a| match &a.code {
+        Code::Name(name) => name.starts_with(root),
+        Code::Number(_) => false,
+    })
+}
+
+/// SPEC-0312, criterion 4: what the bridge takes of its span, and what the span keeps.
+#[test]
+fn a_bridge_and_its_span_divide_what_was_written() {
+    let span = &[
+        (OBJNAM, "Swing"),
+        (86, "20270101"),
+        (98, "20"),
+        (133, "25000"),
+        (182, "5"),
+        (183, "30"),
+        (185, "3"),
+    ];
+    let found = read(vec![object(11, span)]);
+    let [span, bridge] = &found[..] else {
+        panic!("{found:?}");
+    };
+    assert_eq!((&*span.name, &*bridge.name), ("SpanOpening", "Bridge"));
+    assert_eq!(given(bridge, "openingBridge"), Some("1"));
+    assert_eq!(given(bridge, "featureName.name"), Some("Swing"));
+    assert_eq!(bridge.values.scale_minimum, span.values.scale_minimum);
+    assert_ne!(bridge.values.scale_minimum, Value::Absent);
+    // The clearances are typed values of the span; the rest goes to the bridge.
+    assert_ne!(span.values.horizontal_clearance, Value::Absent);
+    assert_eq!(bridge.values.horizontal_clearance, Value::Absent);
+    assert!(has(span, "fixedDateRange"));
+    assert!(has(bridge, "fixedDateRange"));
+    assert!(!has(span, "featureName"));
+    // A fixed span makes no opening bridge.
+    let found = read(vec![object(11, &[(VERCLR, "12")])]);
+    assert_eq!(given(&found[1], "openingBridge"), None);
+}
+
+/// SPEC-0312, criteria 3 and 4: a bridge that the cell has is the one over its spans.
+#[test]
+fn a_collection_of_spans_is_their_bridge() {
+    let found = read(vec![
+        object(11, &[(OBJNAM, "Swing"), (182, "5"), (183, "30")]),
+        over(&[(OBJNAM, "Sound")], &[(1, 3)]),
+    ]);
+    let [span, bridge] = &found[..] else {
+        panic!("{found:?}");
+    };
+    assert_eq!((&*span.name, &*bridge.name), ("SpanOpening", "Bridge"));
+    assert_eq!(given(bridge, "openingBridge"), Some("1"));
+    let names: Vec<_> = bridge
+        .attributes
+        .iter()
+        .filter(|a| a.code == Code::Name("featureName.name".into()))
+        .map(|a| a.text.as_str())
+        .collect();
+    assert_eq!(names, ["Sound"]);
+}
+
+/// SPEC-0312, criterion 5: one group of sectors for each rhythm.
+#[test]
+fn sectors_of_two_rhythms_are_two_groups() {
+    const SIGPER: u16 = 142;
+    let light = |colour, period| {
+        at(
+            1,
+            75,
+            &[
+                (COLOUR, colour),
+                (SECTR1, "0"),
+                (SECTR2, "90"),
+                (SIGPER, period),
+            ],
+        )
+    };
+    let found = read(vec![light("3", "5"), light("4", "6"), light("1", "5")]);
+    let of = |path| given(&found[0], path);
+    assert_eq!(of("sectorCharacteristics.signalPeriod"), Some("5"));
+    assert_eq!(of("sectorCharacteristics[2].signalPeriod"), Some("6"));
+    assert_eq!(of("sectorCharacteristics.lightSector.colour"), Some("3"));
+    assert_eq!(of("sectorCharacteristics.lightSector[2].colour"), Some("1"));
+    assert_eq!(of("sectorCharacteristics[2].lightSector.colour"), Some("4"));
+}
+
+/// SPEC-0312, criterion 6: half a wavelength is not written.
+#[test]
+fn a_radar_wavelength_needs_its_length_and_band() {
+    let found = read(vec![object(103, &[(RADWAL, "x-X,0.03-")])]);
+    assert!(!has(&found[0], "radarWaveLength"));
+}
