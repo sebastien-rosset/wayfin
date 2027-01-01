@@ -137,6 +137,10 @@ pub enum Measure {
     Gust,
     /// Pressure at mean sea level, Pa.
     Pressure,
+    /// The part of the sky that cloud of all heights covers, 0 to 1 (SPEC-0305).
+    CloudCover,
+    /// Rain, snow and hail together as liquid water, kg/m²/s: 1 is 3600 mm/h.
+    Precipitation,
     /// Significant height of wind waves and swell together, m.
     WaveHeight,
     /// Direction the primary waves come from.
@@ -162,6 +166,8 @@ impl Measure {
         match self {
             Self::Wind | Self::Gust | Self::Current => "m/s",
             Self::Pressure => "Pa",
+            Self::CloudCover => "1",
+            Self::Precipitation => "kg/m²/s",
             Self::WaveHeight | Self::WaterLevel => "m",
             Self::PrimaryWaveDirection | Self::MeanWaveDirection => "rad",
             Self::PrimaryWavePeriod | Self::MeanWavePeriod | Self::PeakWavePeriod => "s",
@@ -270,7 +276,7 @@ pub struct Download {
     pub model: ForecastModel,
     /// The area wanted.
     pub area: Area,
-    /// Wind, gust and pressure.
+    /// Wind, gust, pressure, cloud cover and precipitation.
     pub wind: bool,
     /// Wave height, direction and period.
     pub waves: bool,
@@ -357,7 +363,7 @@ pub struct CurrentsDownloaded {
     pub stopped: bool,
 }
 
-/// A request for a forecast to send by email (SPEC-0253). The engine sends none.
+/// A request for a forecast to send by email (SPEC-0253).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EmailRequest {
     /// Whom to send it to.

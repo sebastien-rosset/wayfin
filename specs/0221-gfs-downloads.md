@@ -17,7 +17,7 @@ A change operation on the forecasts of SPEC-0220. A request holds:
 | Field | Meaning | When not given |
 | --- | --- | --- |
 | area | south, west, north and east, in degrees; west may be greater than east across the antimeridian | required |
-| what | wind (10 m wind, gust, pressure at sea level: GFS 0.25°), waves (height, primary direction and period: GFS-Wave 0.25°), or both | both |
+| what | wind (10 m wind, gust, pressure at sea level, cloud cover and precipitation (SPEC-0305): GFS 0.25°), waves (height, primary direction and period: GFS-Wave 0.25°), or both | both |
 | hours | how far ahead of the run, at most 384 | 120 |
 | step | hours between forecast times: 1, 3, 6 or 12; 1 only up to 120 hours | 3 |
 
@@ -66,7 +66,7 @@ requests: SPEC-0254.
 ## Budgets
 
 The reference download (a 10° by 10° area, wind and waves, 120 hours in steps of 3) is 82 requests,
-620 KB received and 137 s, measured on 2026-12-30 from a cloud container. The store then takes 1.3 MB.
+970 KB received and 136 s, measured on 2027-01-01 from a cloud container. The store then takes 1.6 MB.
 
 ## Tests
 

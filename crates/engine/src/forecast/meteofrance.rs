@@ -32,12 +32,15 @@ const MOST_MESSAGES: usize = 1_000;
 
 /// The quantities asked of a forecast hour.
 pub(super) fn wanted(hour: u32) -> &'static [Quantity] {
-    // The gust is the maximum of the hour before, so hour 0 has none.
-    const ALL: [Quantity; 4] = [
+    // The gust and the total of rain are of the hours before, so hour 0 has none; nor has it
+    // cloud.
+    const ALL: [Quantity; 6] = [
         Quantity::WindEastward,
         Quantity::WindNorthward,
         Quantity::Pressure,
         Quantity::Gust,
+        Quantity::CloudCover,
+        Quantity::Precipitation,
     ];
     if hour == 0 { &ALL[..3] } else { &ALL }
 }

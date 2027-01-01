@@ -33,6 +33,7 @@ timezones = { path = "crates/timezones" }
 engine = { path = "crates/engine" }
 transport = { path = "crates/transport" }
 signalk = { path = "crates/signalk" }
+mail = { path = "crates/mail" }
 # External crates (tools/allowed-deps.txt).
 # ADR-0022: geodesic direct and inverse (geodesy crate). Default features off (area calculations).
 geographiclib-rs = { version = "0.2", default-features = false }
@@ -48,6 +49,8 @@ proptest = { version = "1.12", default-features = false, features = ["std"] }
 jiff = { version = "1.1", default-features = false, features = ["alloc"] }
 # ADR-0037: the name of the computer's time zone (engine).
 iana-time-zone = "0.1"
+# ADR-0055: reading the messages of a mailbox (mail crate).
+mail-parser = "1.1.2"
 # ADR-0038, ADR-0044: downloads (engine). TLS by rustls with aws-lc-rs, the system's roots; no defaults.
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
 ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider"] }

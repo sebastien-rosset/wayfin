@@ -97,8 +97,9 @@ fn the_newest_published_run_is_downloaded_and_kept() {
     assert_eq!(
         paths[0],
         "/filter_gfs_0p25.pl?dir=%2Fgfs.20261230%2F18%2Fatmos&file=gfs.t18z.pgrb2.0p25.f006\
-         &var_UGRD=on&var_VGRD=on&var_GUST=on&var_PRMSL=on&lev_10_m_above_ground=on\
-         &lev_surface=on&lev_mean_sea_level=on&subregion=&leftlon=235&rightlon=238&toplat=49\
+         &var_UGRD=on&var_VGRD=on&var_GUST=on&var_PRMSL=on&var_TCDC=on&var_PRATE=on\
+         &lev_10_m_above_ground=on&lev_surface=on&lev_mean_sea_level=on\
+         &lev_entire_atmosphere=on&subregion=&leftlon=235&rightlon=238&toplat=49\
          &bottomlat=47"
     );
     assert_eq!(

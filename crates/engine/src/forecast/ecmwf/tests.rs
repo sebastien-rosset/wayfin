@@ -138,11 +138,13 @@ fn ifs_is_downloaded_by_byte_range_and_cut_to_the_area() {
         .filter_map(|line| {
             let line: serde_json::Value = serde_json::from_str(line).expect("json");
             let param = line["param"].as_str().expect("param");
-            ["10u", "10v", "10fg", "msl"].contains(&param).then(|| {
-                let offset = line["_offset"].as_u64().expect("offset") as usize;
-                let length = line["_length"].as_u64().expect("length") as usize;
-                (offset, offset + length - 1)
-            })
+            ["10u", "10v", "10fg", "msl", "tcc", "tprate"]
+                .contains(&param)
+                .then(|| {
+                    let offset = line["_offset"].as_u64().expect("offset") as usize;
+                    let length = line["_length"].as_u64().expect("length") as usize;
+                    (offset, offset + length - 1)
+                })
         })
         .collect();
     let mut ranged: Vec<(usize, usize)> = asked
@@ -205,7 +207,8 @@ fn ifs_is_downloaded_by_byte_range_and_cut_to_the_area() {
     assert!((got - 101_048.0).abs() < 0.1, "{got}");
 }
 
-/// SPEC-0222, criterion 4: AIFS has wind and pressure, and no waves.
+/// SPEC-0222, criterion 4, and SPEC-0305, criterion 7: AIFS has wind, pressure, cloud and
+/// precipitation, and no waves.
 #[test]
 fn aifs_gives_wind_and_pressure() {
     let (forecasts, done, asked, _directory) = downloaded(ForecastModel::Aifs);
@@ -213,7 +216,29 @@ fn aifs_gives_wind_and_pressure() {
     assert_eq!(done.products[0].hours, [0, 6, 12]);
     assert!(paths(&asked).iter().all(|p| p.contains("/aifs-single/")));
     let datasets = forecasts.datasets().expect("list");
-    assert_eq!(datasets[0].measures, [Measure::Wind, Measure::Pressure]);
+    assert_eq!(
+        datasets[0].measures,
+        [
+            Measure::Wind,
+            Measure::Pressure,
+            Measure::CloudCover,
+            Measure::Precipitation
+        ]
+    );
+    // SPEC-0305, criterion 5: AIFS gives a total, and the rate is the difference between hours.
+    let at = Position::from_degrees(48.0, -124.0).expect("a place");
+    let later = twelve() + 9 * 3_600_000;
+    let samples = forecasts.sample(&[(at, When::Utc(later))]).expect("sample");
+    let rain = samples[0][0]
+        .values
+        .iter()
+        .find(|value| value.measure == Measure::Precipitation)
+        .expect("precipitation");
+    // The totals cut for the test are the hour in kg/m²: 6 kg/m² in the six hours from 6 to 12.
+    let Some(Amount::Number(rate)) = rain.amount else {
+        panic!("{rain:?}");
+    };
+    assert!((rate - 1.0 / 3_600.0).abs() < 1e-7, "{rate}");
 }
 
 /// SPEC-0222, criterion 4: what a model cannot do is refused before anything is asked.
@@ -556,4 +581,32 @@ fn a_stop_within_an_hour_keeps_the_hours_before_it() {
         done.products[0].bytes
     };
     assert!(stopped(true) > stopped(false));
+}
+
+/// SPEC-0305, criterion 7: an answer without cloud or precipitation is a failed one.
+#[test]
+fn an_answer_without_cloud_or_precipitation_is_refused() {
+    for missing in ["tcc", "tprate"] {
+        let (source, _) = serve_ranges(move |path, range| {
+            let answer = published(path, range);
+            match answer {
+                Answer::Body(status, body) if path.ends_with(".index") => {
+                    let text = String::from_utf8(body).expect("an index");
+                    let quoted = format!("\"{missing}\"");
+                    let kept: String = text
+                        .lines()
+                        .filter(|line| !line.contains(&quoted))
+                        .map(|line| format!("{line}\n"))
+                        .collect();
+                    Answer::Body(status, kept.into_bytes())
+                }
+                other => other,
+            }
+        });
+        let directory = Directory::new();
+        let mut forecasts = directory.open(&source);
+        let done = run(&mut forecasts, &request(ForecastModel::Ifs));
+        let wind = &done.products[0];
+        assert!(wind.failed.is_some(), "{missing}: {wind:?}");
+    }
 }

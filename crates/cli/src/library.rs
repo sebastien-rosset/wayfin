@@ -23,6 +23,8 @@ pub enum Command {
     Tide(crate::tide::Request),
     /// The download jobs (SPEC-0263).
     Job(crate::job::Request),
+    /// The mail account.
+    Mail(crate::mail::Request),
     Waypoints,
     Routes,
     Tracks,
@@ -84,6 +86,9 @@ pub fn command(name: &OsStr, rest: Vec<OsString>) -> Result<Command, String> {
             .ok_or_else(wrong),
         Some("tide") => crate::tide::request(&rest)
             .map(Command::Tide)
+            .ok_or_else(wrong),
+        Some("mail") => crate::mail::request(&rest)
+            .map(Command::Mail)
             .ok_or_else(wrong),
         Some("jobs") => none(Command::Job(crate::job::Request::List)),
         Some("job") => crate::job::request(&rest)
@@ -188,6 +193,7 @@ pub fn run(data: &Path, command: &Command) -> Result<(), String> {
         | Command::Forecast(_)
         | Command::Tide(_)
         | Command::Job(_)
+        | Command::Mail(_)
         | Command::Magnetic(_)
         | Command::Describe(_)
         | Command::Chart(_)

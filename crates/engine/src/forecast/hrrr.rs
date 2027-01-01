@@ -37,11 +37,13 @@ fn longitudes(area: Area) -> (f64, f64) {
 }
 
 /// The quantities asked for.
-pub(super) const WANTED: [Quantity; 4] = [
+pub(super) const WANTED: [Quantity; 6] = [
     Quantity::WindEastward,
     Quantity::WindNorthward,
     Quantity::Gust,
     Quantity::Pressure,
+    Quantity::CloudCover,
+    Quantity::PrecipitationRate,
 ];
 
 /// The program of the filter and what it is asked.
@@ -54,8 +56,9 @@ pub(super) fn query(run: i64, hour: u32, area: Area) -> String {
     let (west, east) = longitudes(area);
     format!(
         "filter_hrrr_2d.pl?dir=%2Fhrrr.{day}%2Fconus&file=hrrr.t{cycle}z.wrfsfcf{hour:02}.grib2\
-         &var_UGRD=on&var_VGRD=on&var_GUST=on&var_MSLMA=on&lev_10_m_above_ground=on\
-         &lev_surface=on&lev_mean_sea_level=on&subregion=&leftlon={}&rightlon={}&toplat={}\
+         &var_UGRD=on&var_VGRD=on&var_GUST=on&var_MSLMA=on&var_TCDC=on&var_PRATE=on\
+         &lev_10_m_above_ground=on&lev_surface=on&lev_mean_sea_level=on\
+         &lev_entire_atmosphere=on&subregion=&leftlon={}&rightlon={}&toplat={}\
          &bottomlat={}",
         degrees(west),
         degrees(east),
