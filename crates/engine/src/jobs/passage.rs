@@ -85,11 +85,19 @@ fn span(hours: f64, model: ForecastModel) -> (u32, u32) {
 
 #[cfg(test)]
 mod tests {
-    use engine_api::ForecastModel;
+    use engine_api::{ForecastModel, PassageEnd};
 
     use super::*;
 
     const KNOT: f64 = 1852.0 / 3600.0;
+
+    /// The plan for a passage to a position.
+    fn plan(from: Position, passage: &Passage) -> Option<Download> {
+        let PassageEnd::Point(to) = passage.destination else {
+            panic!("a position")
+        };
+        super::plan(from, &[(to, LegMethod::GreatCircle)], passage)
+    }
 
     fn at(latitude: f64, longitude: f64) -> Position {
         Position::from_degrees(latitude, longitude).expect("a position")
@@ -98,7 +106,7 @@ mod tests {
     fn passage(model: ForecastModel, destination: Position, knots: f64) -> Passage {
         Passage {
             model,
-            destination,
+            destination: PassageEnd::Point(destination),
             speed: knots * KNOT,
             wind: true,
             waves: false,
@@ -167,7 +175,7 @@ mod tests {
 
 #[cfg(test)]
 mod edges {
-    use engine_api::ForecastModel;
+    use engine_api::{ForecastModel, PassageEnd};
 
     use super::*;
 
@@ -175,10 +183,18 @@ mod edges {
         Position::from_degrees(latitude, longitude).expect("a position")
     }
 
+    /// The plan for a passage to a position.
+    fn plan(from: Position, passage: &Passage) -> Option<Download> {
+        let PassageEnd::Point(to) = passage.destination else {
+            panic!("a position")
+        };
+        super::plan(from, &[(to, LegMethod::GreatCircle)], passage)
+    }
+
     fn to(destination: Position) -> Passage {
         Passage {
             model: ForecastModel::Gfs,
-            destination,
+            destination: PassageEnd::Point(destination),
             speed: 3.0,
             wind: true,
             waves: false,
@@ -205,5 +221,111 @@ mod edges {
             .area;
         assert_eq!((got.south, got.north), (-42.0, -28.0));
         assert_eq!((got.west, got.east), (8.0, 12.0));
+    }
+}
+
+#[cfg(test)]
+mod course {
+    use engine_api::{ForecastModel, PassageEnd};
+
+    use super::*;
+
+    fn at(latitude: f64, longitude: f64) -> Position {
+        Position::from_degrees(latitude, longitude).expect("a position")
+    }
+
+    const PASSAGE: Passage = Passage {
+        model: ForecastModel::Gfs,
+        destination: PassageEnd::ActiveCourse,
+        speed: 6.0 * 1852.0 / 3600.0,
+        wind: true,
+        waves: true,
+    };
+
+    fn rhumb(positions: &[(f64, f64)]) -> Vec<(Position, LegMethod)> {
+        positions
+            .iter()
+            .map(|&(latitude, longitude)| (at(latitude, longitude), LegMethod::Rhumb))
+            .collect()
+    }
+
+    // SPEC-0280, criterion 1
+    #[test]
+    fn the_area_holds_every_leg_still_ahead() {
+        // East along the equator, then north: 1200 nautical miles, so a margin of just under 3
+        // degrees, which the direct line to the last point would not reach.
+        let got =
+            plan(at(0.0, 0.0), &rhumb(&[(0.0, 10.0), (10.0, 10.0)]), &PASSAGE).expect("a download");
+        let area = got.area;
+        assert_eq!(
+            (area.south, area.north, area.west, area.east),
+            (-3.0, 13.0, -3.0, 13.0)
+        );
+        // 200 hours and a quarter.
+        assert_eq!((got.hours, got.step), (252, 6));
+    }
+
+    // SPEC-0280, criterion 1
+    #[test]
+    fn a_leg_is_followed_along_its_path() {
+        let north = |method| {
+            plan(at(50.0, -60.0), &[(at(50.0, -10.0), method)], &PASSAGE)
+                .expect("a download")
+                .area
+                .north
+        };
+        assert!(north(LegMethod::GreatCircle) >= north(LegMethod::Rhumb) + 2.0);
+    }
+
+    // SPEC-0280, criterion 1
+    #[test]
+    fn legs_across_180_are_one_area() {
+        let got = plan(
+            at(0.0, 176.0),
+            &rhumb(&[(0.0, 179.0), (0.0, -176.0)]),
+            &PASSAGE,
+        )
+        .expect("a download")
+        .area;
+        assert_eq!((got.west, got.east), (173.0, -173.0));
+    }
+
+    // SPEC-0280, criterion 2
+    #[test]
+    fn with_nothing_ahead_there_is_nothing_to_get() {
+        assert_eq!(plan(at(0.0, 0.0), &[], &PASSAGE), None);
+    }
+
+    fn wanted(hours: u32) -> Download {
+        Download {
+            model: ForecastModel::Gfs,
+            area: Area {
+                south: 0.0,
+                north: 10.0,
+                west: 0.0,
+                east: 10.0,
+            },
+            wind: true,
+            waves: true,
+            hours,
+            step: 3,
+        }
+    }
+
+    // SPEC-0280, criterion 5
+    #[test]
+    fn a_passage_over_the_budget_takes_longer_steps_then_reaches_less_far() {
+        // About 636 kB as asked, 326 kB every 6 hours and 171 kB every 12.
+        let got = |budget| fit(wanted(120), budget).map(|got| (got.hours, got.step));
+        assert_eq!(got(700_000), Some((120, 3)));
+        assert_eq!(got(400_000), Some((120, 6)));
+        assert_eq!(got(200_000), Some((120, 12)));
+        assert_eq!(got(100_000), Some((60, 12)));
+        assert_eq!(got(63_000), Some((36, 12)));
+        // Four forecast times are the fewest.
+        assert_eq!(got(60_000), None);
+        // A short passage keeps its step rather than end with fewer times.
+        let short = fit(wanted(12), 60_000).map(|got| (got.hours, got.step));
+        assert_eq!(short, None);
     }
 }

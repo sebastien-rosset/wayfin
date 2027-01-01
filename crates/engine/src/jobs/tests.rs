@@ -8,11 +8,12 @@ use std::time::Duration;
 use engine_api::{
     Area, Category, ChartSet, ConnectionClass, Download, DownloadPolicy, ForecastModel, Held, Job,
     JobChange, JobError, JobId, JobRead, JobRequest, JobState, ModelKind, NewJob, Passage,
-    Position, Situation,
+    PassageEnd, Position, Situation,
 };
 
 use super::{Outcome, Queue, written};
 
+mod budget;
 mod tides;
 
 const MINUTE: i64 = 60_000;
@@ -45,6 +46,11 @@ impl Directory {
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path).expect("directory");
         Self(path, watchdog())
+    }
+
+    /// The queue, with the policy as it is.
+    fn open_as_it_is(&self) -> Queue {
+        Queue::open(&self.0).expect("open")
     }
 
     /// The queue, on a free connection.
@@ -110,7 +116,7 @@ fn run(queue: &mut Queue, now: i64, outcome: Outcome) -> Option<usize> {
     queue
         .run_with(
             &move || now,
-            &|_, progress| {
+            &|_, _, progress| {
                 // A job that is due again at once would be run for ever.
                 assert!(runs.fetch_add(1, SeqCst) < 8, "run again and again");
                 progress(2, 2);
@@ -167,7 +173,7 @@ fn due_jobs_start_by_priority_then_age() {
     let ran = queue
         .run_with(
             &|| 0,
-            &|wanted, progress| {
+            &|wanted, _, progress| {
                 started.lock().expect("lock").push(hours(wanted));
                 most.fetch_max(open.fetch_add(1, SeqCst) + 1, SeqCst);
                 super::wait(Duration::from_millis(100));
@@ -227,7 +233,7 @@ fn a_paused_job_is_not_run_until_resumed() {
     queue
         .run_with(
             &|| 0,
-            &|_, progress| {
+            &|_, _, progress| {
                 assert!(progress(1, 4));
                 other.lock().expect("lock").pause(id).expect("paused");
                 assert!(!progress(2, 4));
@@ -259,7 +265,7 @@ fn a_cancelled_job_is_gone_and_stops() {
     queue
         .run_with(
             &|| 0,
-            &|_, progress| {
+            &|_, _, progress| {
                 other.lock().expect("lock").cancel(id).expect("cancelled");
                 assert!(!progress(1, 4));
                 Outcome::Stopped
@@ -316,7 +322,7 @@ fn one_runner_has_a_directory_and_stops_when_told() {
     queue
         .run_with(
             &|| 0,
-            &|_, progress| {
+            &|_, _, progress| {
                 let mut other = other.lock().expect("lock");
                 // A runner that goes on when told to stop takes the job again, and would for
                 // ever: the job is taken away, so that the test ends and fails below.
@@ -386,7 +392,7 @@ fn a_job_is_replaced_by_a_newer_one() {
     queue
         .run_with(
             &|| 0,
-            &|wanted, progress| {
+            &|wanted, _, progress| {
                 if hours(wanted) == 12 {
                     let mut other = other.lock().expect("lock");
                     other.replace(new, &job(3)).expect("replaced");
@@ -509,7 +515,7 @@ fn a_running_job_stops_when_it_comes_to_be_held() {
     queue
         .run_with(
             &|| 0,
-            &|_, progress| {
+            &|_, _, progress| {
                 assert!(progress(1, 4));
                 policy(&mut other.lock().expect("lock"), |p| {
                     p.connection = ConnectionClass::Expensive;
@@ -597,7 +603,9 @@ fn nothing_newer_is_a_success_and_anything_else_is_tried_again() {
 fn to(latitude: f64, longitude: f64) -> Passage {
     Passage {
         model: ForecastModel::Gfs,
-        destination: Position::from_degrees(latitude, longitude).expect("a position"),
+        destination: PassageEnd::Point(
+            Position::from_degrees(latitude, longitude).expect("a position"),
+        ),
         speed: 3.0,
         wind: true,
         waves: true,
@@ -771,7 +779,7 @@ fn a_job_that_panics_does_not_hang_the_runner() {
     let data = Directory::new();
     let mut queue = data.open();
     queue.add(&job(6)).expect("added");
-    let _ = queue.run_with(&|| 0, &|_, _| panic!("a job"), &|| true);
+    let _ = queue.run_with(&|| 0, &|_, _, _| panic!("a job"), &|| true);
 }
 
 // SPEC-0267, criterion 5
@@ -946,7 +954,7 @@ fn one_chart_set_runs_at_a_time() {
     let ran = queue
         .run_with(
             &|| 0,
-            &|_, _| {
+            &|_, _, _| {
                 most.fetch_max(now.fetch_add(1, SeqCst) + 1, SeqCst);
                 std::thread::park_timeout(Duration::from_millis(50));
                 now.fetch_sub(1, SeqCst);
