@@ -18,8 +18,8 @@ mod ui {
     slint::slint! {
         #[edition = "1.19"]
     import { AboutSlint, Button, Palette, ScrollView } from "std-widgets.slint";
-    import { TimeSlider, Mark } from "slider.slint";
-    export { Mark }
+    import { TimeSlider, Mark, Label, Band, Lane } from "slider.slint";
+    export { Mark, Label, Band, Lane }
 
         export component Screen inherits Window {
             in property <image> map;
@@ -53,6 +53,14 @@ mod ui {
         callback slider-pinch-started <=> slider.pinch-started;
         callback slider-pinched <=> slider.pinched;
         callback slider-ruler-settled <=> slider.ruler-settled;
+        in property <[Lane]> slider-lanes <=> slider.lanes;
+        in property <[bool]> slider-offered <=> slider.offered;
+        in property <string> slider-place <=> slider.place;
+        in property <string> slider-credits <=> slider.credits;
+        in property <length> slider-gutter <=> slider.gutter;
+        in-out property <bool> slider-sheet <=> slider.sheet;
+        callback slider-lane-toggled <=> slider.lane-toggled;
+        callback slider-lane-redrawn <=> slider.lane-redrawn;
         callback slider-resized();
         property <bool> about-open;
             callback pressed(length, length);
@@ -354,9 +362,13 @@ pub fn run(data: &Path, bundled: Option<&Path>) -> Result<(), Box<dyn std::error
         })
         .map_err(|error| format!("the window cannot show the map: {error}"))?;
 
+    let slider = slider::wire(&screen, data);
+    let looker = slider.looker();
+    looker(app.borrow().controller.middle());
+
     // Each input changes the map and asks for a frame, which draws it.
     let input = || {
-        let (weak, app) = (screen.as_weak(), app.clone());
+        let (weak, app, looker) = (screen.as_weak(), app.clone(), looker.clone());
         move |change: &dyn Fn(&mut Controller, f64)| {
             let Some(screen) = weak.upgrade() else {
                 return;
@@ -367,6 +379,7 @@ pub fn run(data: &Path, bundled: Option<&Path>) -> Result<(), Box<dyn std::error
                 f64::from(screen.window().scale_factor()),
             );
             app.stale = true;
+            looker(app.controller.middle());
             // Here and not while a frame is drawn: what a frame shows is settled by then.
             screen.set_credit_shown(app.controller.credit_shown);
             screen.window().request_redraw();
@@ -392,8 +405,6 @@ pub fn run(data: &Path, bundled: Option<&Path>) -> Result<(), Box<dyn std::error
 
     let on = input();
     slint::Timer::single_shot(CREDIT_TIME, move || on(&|map, _| map.hide_credit()));
-
-    let _slider = slider::wire(&screen, data);
 
     screen.run()?;
     Ok(())

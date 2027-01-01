@@ -5,17 +5,30 @@ use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
 
-use engine_api::{DisplayZone, LocalTimes};
+use engine_api::{DisplayZone, ForecastRead, LocalTimes, Position, TideRead};
+use mapview::timeline::lanes::{self, Data, LaneKind, Lanes, Times};
 use mapview::timeline::{IDLE_SECONDS, Timeline};
 use slint::{ComponentHandle as _, Timer, TimerMode};
 
-use crate::ui::{Mark, Screen};
+use crate::ui::{Band, Label, Lane, Mark, Screen};
 
 /// How often now is read again.
 const TICK: Duration = Duration::from_secs(1);
 /// How many ticks between two readings of the display zone, which may open the library. An offset
 /// that changes with daylight saving time needs no new reading.
 const ZONE_TICKS: u32 = 60;
+
+/// How long the map must rest before the lanes are read at its new middle.
+const REST: Duration = Duration::from_millis(300);
+/// How many ticks before what the lanes read is read again, for what was downloaded since.
+const DATA_TICKS: u32 = 60;
+
+/// What the lanes were last read for.
+struct Read {
+    at: Position,
+    times: Times,
+    data: Data,
+}
 
 /// The slider of one window.
 struct Slider<T> {
@@ -25,6 +38,12 @@ struct Slider<T> {
     /// The zone shown, read once a second: reading it may open the library.
     zone: Option<DisplayZone>,
     now: Option<i64>,
+    lanes: Lanes,
+    /// The middle of the map.
+    at: Option<Position>,
+    forecasts: Option<Box<dyn ForecastRead>>,
+    tides: Option<Box<dyn TideRead>>,
+    read: Option<Read>,
 }
 
 impl<T: LocalTimes> Slider<T> {
@@ -36,7 +55,70 @@ impl<T: LocalTimes> Slider<T> {
         self.now = self.times.as_ref().and_then(LocalTimes::now);
     }
 
-    fn show(&self, screen: &Screen) {
+    /// What the lanes draw now, reading it when the place or the times have changed.
+    fn lanes(&mut self, width: f64) -> Vec<lanes::LaneFace> {
+        let (Some(now), Some(at)) = (self.now, self.at) else {
+            return Vec::new();
+        };
+        if !self.timeline.is_open() || self.lanes.shown().is_empty() {
+            return Vec::new();
+        }
+        let Some(times) = self.timeline.times(width, Some(now)) else {
+            return Vec::new();
+        };
+        // While it is now the view time moves each second: the lanes are read once a minute.
+        let moved = |old: &Read| {
+            old.at != at
+                || old.times.symbols != times.symbols
+                || old.times.all.len() != times.all.len()
+                || old.times.view.abs_diff(times.view) >= 60_000
+        };
+        if self.read.as_ref().is_none_or(moved) {
+            let data = match (&self.forecasts, &self.tides) {
+                (Some(forecasts), Some(tides)) => {
+                    lanes::read(forecasts.as_ref(), tides.as_ref(), at, &times)
+                }
+                _ => Data {
+                    forecasts_unread: Some(String::new()),
+                    tides_unread: Some(String::new()),
+                    ..Data::default()
+                },
+            };
+            self.read = Some(Read { at, times, data });
+        }
+        self.read.as_ref().map_or_else(Vec::new, |read| {
+            lanes::faces(&self.lanes, &read.data, &read.times, now, width)
+        })
+    }
+
+    fn show_lanes(&mut self, screen: &Screen) {
+        let width = f64::from(screen.get_slider_ruler_width());
+        let faces = self.lanes(width);
+        let mut credits: Vec<&str> = faces
+            .iter()
+            .map(|face| face.credit.as_str())
+            .filter(|credit| !credit.is_empty())
+            .collect();
+        credits.sort_unstable();
+        credits.dedup();
+        screen.set_slider_credits(credits.join(" · ").into());
+        screen.set_slider_place(self.at.map_or_else(String::new, lanes::place).into());
+        let offered: Vec<bool> = LaneKind::ALL.map(|kind| self.lanes.has(kind)).to_vec();
+        screen.set_slider_offered(model(offered));
+        screen.set_slider_lanes(model(faces.into_iter().map(drawn).collect()));
+        let window = screen.window();
+        let across = f64::from(window.size().width) / f64::from(window.scale_factor());
+        let gutter = if self.lanes.shown().is_empty() {
+            0.0
+        } else {
+            lanes::gutter(across)
+        };
+        #[allow(clippy::cast_possible_truncation)]
+        screen.set_slider_gutter(gutter as f32);
+    }
+
+    fn show(&mut self, screen: &Screen) {
+        self.show_lanes(screen);
         let offset = |at: i64| {
             let Some(zone) = &self.zone else { return 0 };
             match (&zone.zone, &self.times) {
@@ -56,7 +138,7 @@ impl<T: LocalTimes> Slider<T> {
                 major: tick.major,
             })
             .collect();
-        screen.set_slider_marks(slint::ModelRc::new(slint::VecModel::from(marks)));
+        screen.set_slider_marks(model(marks));
         screen.set_slider_open(self.timeline.is_open());
         screen.set_slider_pinned(self.timeline.is_pinned());
         screen.set_slider_live(self.timeline.is_live() || self.now.is_none());
@@ -69,10 +151,67 @@ impl<T: LocalTimes> Slider<T> {
     }
 }
 
+fn model<T: Clone + 'static>(items: Vec<T>) -> slint::ModelRc<T> {
+    slint::ModelRc::new(slint::VecModel::from(items))
+}
+
+/// Diagonal lines over a lane's height and `width` pixels.
+fn hatch(width: f64) -> String {
+    let mut commands = String::new();
+    let mut x = -lanes::LANE_HEIGHT;
+    while x < width {
+        let (top, end) = (x + lanes::LANE_HEIGHT, lanes::LANE_HEIGHT);
+        commands.push_str(&format!("M{x:.0} {end:.0} L{top:.0} 0 "));
+        x += 8.0;
+    }
+    commands
+}
+
+/// A lane as the screen takes it.
+#[allow(clippy::cast_possible_truncation)]
+fn drawn(face: lanes::LaneFace) -> Lane {
+    let drawing = if face.kind.drawings().len() > 1 {
+        face.drawing.name()
+    } else {
+        ""
+    };
+    let numbers = face.numbers.into_iter().map(|(x, text)| Label {
+        x: x as f32,
+        text: text.into(),
+    });
+    let hatched = face.hatched.into_iter().map(|(from, to)| Band {
+        from: from as f32,
+        to: to as f32,
+        hatch: hatch(to - from).into(),
+    });
+    Lane {
+        name: face.name.into(),
+        value: face.value.into(),
+        source: face.source.into(),
+        drawing: drawing.into(),
+        curve: face.curve.into(),
+        lines: face.lines.into(),
+        fills: face.fills.into(),
+        numbers: model(numbers.collect()),
+        hatched: model(hatched.collect()),
+    }
+}
+
+/// Told the middle of the map when it may have moved.
+pub(crate) type Looker = Rc<dyn Fn(Option<Position>)>;
+
 /// The timers of a slider, which must live as long as its window.
 pub(crate) struct Timers {
     _tick: Rc<Timer>,
     _idle: Rc<Timer>,
+    looker: Looker,
+}
+
+impl Timers {
+    /// What to tell the middle of the map.
+    pub(crate) fn looker(&self) -> Looker {
+        self.looker.clone()
+    }
 }
 
 /// Connects the slider of `screen` to the local time of a data directory.
@@ -84,6 +223,15 @@ pub(crate) fn wire(screen: &Screen, data: &Path) -> Timers {
         times: engine::local_times(data).ok(),
         zone: None,
         now: None,
+        lanes: Lanes::new(),
+        at: None,
+        forecasts: engine::forecasts(data)
+            .ok()
+            .map(|store| Box::new(store) as Box<dyn ForecastRead>),
+        tides: engine::tides(data)
+            .ok()
+            .map(|store| Box::new(store) as Box<dyn TideRead>),
+        read: None,
     };
     slider.read();
     slider.read_zone();
@@ -100,6 +248,10 @@ pub(crate) fn wire(screen: &Screen, data: &Path) -> Timers {
                 Duration::from_secs(IDLE_SECONDS),
                 move || {
                     let Some(screen) = weak.upgrade() else { return };
+                    // Not while the lanes are being chosen.
+                    if screen.get_slider_sheet() {
+                        return;
+                    }
                     let mut slider = slider.borrow_mut();
                     slider.timeline.idle();
                     slider.show(&screen);
@@ -169,18 +321,62 @@ pub(crate) fn wire(screen: &Screen, data: &Path) -> Timers {
     let on = input();
     screen.on_slider_pinched(move |ratio| on(&|time, _, _| time.pinch(f64::from(ratio))));
 
+    let on = input();
+    let chosen = slider.clone();
+    screen.on_slider_lane_toggled(move |index| {
+        let kind = usize::try_from(index)
+            .ok()
+            .and_then(|index| LaneKind::ALL.get(index));
+        if let Some(&kind) = kind {
+            chosen.borrow_mut().lanes.toggle(kind);
+            on(&|_, _, _| {});
+        }
+    });
+    let on = input();
+    let chosen = slider.clone();
+    screen.on_slider_lane_redrawn(move |index| {
+        let shown = usize::try_from(index)
+            .ok()
+            .and_then(|index| chosen.borrow().lanes.shown().get(index).copied());
+        if let Some((kind, _)) = shown {
+            chosen.borrow_mut().lanes.next_drawing(kind);
+            on(&|_, _, _| {});
+        }
+    });
+
+    // The map's middle is taken once it has rested there.
+    let looker: Looker = {
+        let (weak, slider) = (screen.as_weak(), slider.clone());
+        let (rest, seen) = (Timer::default(), RefCell::new(None));
+        Rc::new(move |at| {
+            if *seen.borrow() == at {
+                return;
+            }
+            *seen.borrow_mut() = at;
+            let (weak, slider) = (weak.clone(), slider.clone());
+            rest.start(TimerMode::SingleShot, REST, move || {
+                let mut slider = slider.borrow_mut();
+                slider.at = at;
+                if let Some(screen) = weak.upgrade() {
+                    slider.show(&screen);
+                }
+            });
+        })
+    };
+
     // A new width wants new marks, which is no input of the user's.
     let (weak, shared) = (screen.as_weak(), slider.clone());
     screen.on_slider_resized(move || {
         if let Some(screen) = weak.upgrade() {
-            shared.borrow().show(&screen);
+            shared.borrow_mut().show(&screen);
         }
     });
-    slider.borrow().show(screen);
+    slider.borrow_mut().show(screen);
 
     let tick = Rc::new(Timer::default());
     let weak = screen.as_weak();
     let mut ticks = 0;
+    let mut data_ticks = 0;
     tick.start(TimerMode::Repeated, TICK, move || {
         if let Some(screen) = weak.upgrade() {
             let mut slider = slider.borrow_mut();
@@ -189,11 +385,16 @@ pub(crate) fn wire(screen: &Screen, data: &Path) -> Timers {
                 slider.read_zone();
             }
             slider.read();
+            data_ticks = (data_ticks + 1) % DATA_TICKS;
+            if data_ticks == 0 {
+                slider.read = None;
+            }
             slider.show(&screen);
         }
     });
     Timers {
         _tick: tick,
         _idle: idle,
+        looker,
     }
 }

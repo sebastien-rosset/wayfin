@@ -8,6 +8,79 @@ export struct Mark {
     major: bool,
 }
 
+export struct Label {
+    // Where its middle is, in logical pixels from the ruler's left.
+    x: length,
+    text: string,
+}
+
+export struct Band {
+    from: length,
+    to: length,
+    // Diagonal lines across it, as path commands.
+    hatch: string,
+}
+
+export struct Lane {
+    name: string,
+    value: string,
+    source: string,
+    // The way it is drawn; empty when there is only one.
+    drawing: string,
+    curve: string,
+    lines: string,
+    fills: string,
+    numbers: [Label],
+    hatched: [Band],
+}
+
+// A path whose commands are in the pixels of a lane. Slint fits the view box inside the stroke,
+// so the view box leaves out the stroke too: then a command's pixel is the screen's.
+component Drawn inherits Path {
+    viewbox-x: self.stroke-width / 2px;
+    viewbox-y: self.stroke-width / 2px;
+    viewbox-width: (self.width - self.stroke-width) / 1px;
+    viewbox-height: (self.height - self.stroke-width) / 1px;
+}
+
+// The symbols and curve of one lane.
+component Track inherits Rectangle {
+    in property <Lane> lane;
+    clip: true;
+    height: 44px;
+    for band in root.lane.hatched: Rectangle {
+        x: band.from;
+        width: band.to - band.from;
+        background: #e6ebef;
+        Drawn {
+            commands: band.hatch;
+            stroke: #9aabb8;
+            stroke-width: 1px;
+        }
+    }
+    Drawn {
+        commands: root.lane.curve;
+        stroke: #16648f;
+        stroke-width: 2px;
+    }
+    Drawn {
+        commands: root.lane.lines;
+        stroke: #0d2230;
+        stroke-width: 1.5px;
+    }
+    Drawn {
+        commands: root.lane.fills;
+        fill: #0d2230;
+    }
+    for number in root.lane.numbers: Text {
+        x: number.x - self.width / 2;
+        y: 30px;
+        text: number.text;
+        color: #0d2230;
+        font-size: 10px;
+    }
+}
+
 // A control at least 44 pixels each way.
 component Key inherits Rectangle {
     in property <string> text;
@@ -71,8 +144,21 @@ export component TimeSlider inherits Rectangle {
     in property <string> span;
     in property <[Mark]> marks;
 
-    // The ruler's width, which the marks are made for.
-    out property <length> ruler-width: root.width - root.inset-left - root.inset-right - 16px;
+    in property <[Lane]> lanes;
+    // Which of wind, waves, current and tide have a lane.
+    in property <[bool]> offered;
+    // Where the lanes are read, in words.
+    in property <string> place;
+    in property <string> credits;
+    // The column for the lanes' names, beside the ruler.
+    in property <length> gutter;
+    in-out property <bool> sheet;
+
+    // The ruler's width, which the marks and lanes are made for.
+    out property <length> ruler-width: root.width - root.inset-left - root.inset-right - 16px - root.gutter;
+
+    callback lane-toggled(int);
+    callback lane-redrawn(int);
 
     callback go-live();
     callback step(bool);
@@ -103,8 +189,11 @@ export component TimeSlider inherits Rectangle {
     }
 
     // How much of the window's bottom it covers.
-    out property <length> cover: root.inset-bottom
-        + (!root.open ? 64px : root.narrow ? 180px : 124px);
+    out property <length> cover: !root.open ? root.inset-bottom + 64px : panel-height;
+    // What the open panel takes: its rows, the spaces between them and the margins.
+    property <length> panel-height: root.inset-bottom + 12px + 48px + 4px + 60px
+        + (root.known ? 48px + root.lanes.length * 44px + (root.credits == "" ? 0px : 16px) : 0px)
+        + (root.narrow ? 48px : 0px);
 
     // The folded pill.
     if !root.open: HorizontalLayout {
@@ -203,79 +292,169 @@ export component TimeSlider inherits Rectangle {
                 if !root.narrow: Key { text: "⌄"; name: "Fold the time slider"; clicked => { root.fold(true); } }
             }
 
-            Rectangle {
-                height: 60px;
-                clip: true;
-                background: #ffffff;
-                if !root.known: Text {
-                    text: "No time can be chosen while the date is unknown.";
+            // Where the lanes are read.
+            if root.known: HorizontalLayout {
+                height: 44px;
+                spacing: 8px;
+                Text {
+                    text: root.lanes.length > 0 ? root.place : "";
                     color: #4a5d6c;
-                    horizontal-alignment: center;
+                    font-size: 12px;
                     vertical-alignment: center;
-                    wrap: word-wrap;
+                    horizontal-stretch: 1;
+                    overflow: elide;
                 }
-                for mark in root.marks: Rectangle {
-                    x: mark.x;
-                    width: 0px;
+                Key { text: "Lanes"; on: root.sheet; clicked => { root.sheet = !root.sheet; } }
+            }
+
+            // The lanes over the ruler, which are all dragged and tapped as one.
+            Rectangle {
+                height: root.lanes.length * 44px + 60px;
+                for lane[index] in root.lanes: Rectangle {
+                    y: index * 44px;
+                    height: 44px;
                     Rectangle {
-                        x: 0px;
-                        y: mark.major ? 8px : 20px;
-                        width: 1px;
-                        height: mark.major ? 28px : 16px;
-                        background: #6b7f8e;
-                    }
-                    Text {
-                        x: -self.width / 2;
-                        y: 40px;
-                        text: mark.label;
-                        color: #0f2233;
-                        font-size: 12px;
-                        font-weight: mark.major ? 700 : 400;
+                        y: 0px;
+                        height: 1px;
+                        background: #d3dde4;
                     }
                 }
-                // The playhead, a third along.
-                if root.known: Rectangle {
-                    x: parent.width / 3 - 1px;
-                    y: 0px;
-                    width: 2px;
-                    height: 38px;
-                    background: root.live ? #0f6b52 : #b36b00;
-                }
-                touch := TouchArea {
-                    property <bool> moved-far;
-                    pointer-event(event) => {
-                        if (event.button != PointerEventButton.left && event.kind != PointerEventKind.cancel) {
-                            return;
+                area := Rectangle {
+                    x: root.gutter;
+                    width: parent.width - root.gutter;
+                    clip: true;
+                    for lane[index] in root.lanes: Track {
+                        y: index * 44px;
+                        width: parent.width;
+                        lane: lane;
+                    }
+                    Rectangle {
+                        y: root.lanes.length * 44px;
+                        height: 60px;
+                        background: #ffffff;
+                        if !root.known: Text {
+                            text: "No time can be chosen while the date is unknown.";
+                            color: #4a5d6c;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            wrap: word-wrap;
                         }
-                        if (event.kind == PointerEventKind.down) {
-                            self.moved-far = false;
-                            root.ruler-pressed();
-                        } else if (event.kind == PointerEventKind.up) {
-                            if (!self.moved-far && !root.pinching) {
-                                root.ruler-tapped(self.mouse-x);
+                        for mark in root.marks: Rectangle {
+                            x: mark.x;
+                            width: 0px;
+                            Rectangle {
+                                x: 0px;
+                                y: mark.major ? 8px : 20px;
+                                width: 1px;
+                                height: mark.major ? 28px : 16px;
+                                background: #6b7f8e;
                             }
-                            root.ruler-released();
-                            root.settling = true;
-                        } else if (event.kind == PointerEventKind.cancel) {
-                            root.ruler-released();
+                            Text {
+                                x: -self.width / 2;
+                                y: 40px;
+                                text: mark.label;
+                                color: #0f2233;
+                                font-size: 12px;
+                                font-weight: mark.major ? 700 : 400;
+                            }
                         }
                     }
-                    moved => {
-                        if (!self.pressed || root.pinching) {
-                            return;
-                        }
-                        if (abs(self.mouse-x - self.pressed-x) > 6px) {
-                            self.moved-far = true;
-                        }
-                        if (self.moved-far) {
-                            root.ruler-dragged(self.mouse-x - self.pressed-x);
-                        }
+                    // The playhead, a third along.
+                    if root.known: Rectangle {
+                        x: parent.width / 3 - 1px;
+                        y: 0px;
+                        width: 2px;
+                        height: parent.height - 22px;
+                        background: root.live ? #0f6b52 : #b36b00;
                     }
-                    scroll-event(event) => {
-                        root.wheeled(event.delta-y);
-                        accept
+                    touch := TouchArea {
+                        property <bool> moved-far;
+                        pointer-event(event) => {
+                            if (event.button != PointerEventButton.left && event.kind != PointerEventKind.cancel) {
+                                return;
+                            }
+                            if (event.kind == PointerEventKind.down) {
+                                self.moved-far = false;
+                                root.ruler-pressed();
+                            } else if (event.kind == PointerEventKind.up) {
+                                if (!self.moved-far && !root.pinching) {
+                                    root.ruler-tapped(self.mouse-x);
+                                }
+                                root.ruler-released();
+                                root.settling = true;
+                            } else if (event.kind == PointerEventKind.cancel) {
+                                root.ruler-released();
+                            }
+                        }
+                        moved => {
+                            if (!self.pressed || root.pinching) {
+                                return;
+                            }
+                            if (abs(self.mouse-x - self.pressed-x) > 6px) {
+                                self.moved-far = true;
+                            }
+                            if (self.moved-far) {
+                                root.ruler-dragged(self.mouse-x - self.pressed-x);
+                            }
+                        }
+                        scroll-event(event) => {
+                            root.wheeled(event.delta-y);
+                            accept
+                        }
                     }
                 }
+                // Each lane's name: beside it, or over it where there is no room beside.
+                for lane[index] in root.lanes: Rectangle {
+                    x: 0px;
+                    y: index * 44px;
+                    width: root.narrow ? name-text.preferred-width + 12px : root.gutter - 8px;
+                    height: 44px;
+                    Rectangle {
+                        y: root.narrow ? 0px : 2px;
+                        height: root.narrow ? 28px : 40px;
+                        background: root.narrow ? #f7f9fbe0 : transparent;
+                        border-radius: 6px;
+                    }
+                    name-text := VerticalLayout {
+                        x: 4px;
+                        width: root.narrow ? self.preferred-width : parent.width - (lane.drawing == "" ? 8px : 60px);
+                        height: root.narrow ? 28px : 44px;
+                        alignment: center;
+                        Text {
+                            text: lane.source == "" ? lane.name : lane.name + " · " + lane.source;
+                            color: #4a5d6c;
+                            font-size: 10px;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: lane.value + (root.narrow && lane.drawing != "" ? "  ▾" : "");
+                            color: #0d2230;
+                            font-size: 13px;
+                            font-weight: 700;
+                            overflow: elide;
+                        }
+                    }
+                    if root.narrow && lane.drawing != "": TouchArea {
+                        accessible-role: button;
+                        accessible-label: "Draw " + lane.name + " another way";
+                        accessible-action-default => { root.lane-redrawn(index); }
+                        clicked => { root.lane-redrawn(index); }
+                    }
+                    if !root.narrow && lane.drawing != "": Key {
+                        x: parent.width - self.width;
+                        width: 56px;
+                        text: lane.drawing;
+                        name: "Draw " + lane.name + " another way";
+                        clicked => { root.lane-redrawn(index); }
+                    }
+                }
+            }
+            if root.known && root.credits != "": Text {
+                height: 12px;
+                text: root.credits;
+                color: #4a5d6c;
+                font-size: 9px;
+                overflow: elide;
             }
 
             if root.narrow: HorizontalLayout {
@@ -292,6 +471,40 @@ export component TimeSlider inherits Rectangle {
                 Key { text: "⌄"; name: "Fold the time slider"; clicked => { root.fold(true); } }
             }
         }
+        }
+    }
+
+    if root.open && root.sheet: Rectangle {
+        x: root.width - root.inset-right - self.width - 8px;
+        y: max(8px, root.height - root.cover - self.height - 4px);
+        width: 240px;
+        height: 252px;
+        background: #f7f9fb;
+        border-width: 1px;
+        border-color: #b9c6cf;
+        border-radius: 8px;
+        // Nothing under the sheet is reached.
+        ScaleRotateGestureHandler {
+            TouchArea {
+                scroll-event(event) => { accept }
+            }
+        }
+        VerticalLayout {
+            padding: 8px;
+            spacing: 4px;
+            HorizontalLayout {
+                Text { text: "Lanes"; color: #0d2230; font-size: 16px; font-weight: 700; vertical-alignment: center; }
+                Key { text: "Done"; clicked => { root.sheet = false; } }
+            }
+            for name[index] in ["Wind", "Waves", "Current", "Tide"]: HorizontalLayout {
+                Text { text: name; color: #0d2230; vertical-alignment: center; horizontal-stretch: 1; }
+                Key {
+                    width: 88px;
+                    text: root.offered[index] ? "Remove" : "Add";
+                    name: self.text + " " + name;
+                    clicked => { root.lane-toggled(index); }
+                }
+            }
         }
     }
 }

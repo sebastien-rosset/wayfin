@@ -421,3 +421,36 @@ fn the_place_is_written_and_a_wide_window_has_a_column_for_names() {
     assert!((gutter(1280.0) - 200.0).abs() < f64::EPSILON);
     assert!((gutter(899.0)).abs() < f64::EPSILON);
 }
+
+/// SPEC-0311, criterion 5.
+#[test]
+fn arrows_too_far_apart_to_show_each_turn_give_way_to_a_curve() {
+    let three_days = Times::new(NOW - DAY, NOW + 2 * DAY, NOW, WIDTH);
+    let forecasts = three_days
+        .all
+        .iter()
+        .map(|_| {
+            let current = Amount::Current {
+                speed: KNOT,
+                towards: 0.0,
+            };
+            vec![sample(1, NOW, Measure::Current, Some(current))]
+        })
+        .collect();
+    let forecast = Data {
+        forecasts,
+        ..Data::default()
+    };
+    let stream = Data {
+        stream: Some(Station {
+            values: vec![KNOT; three_days.all.len()],
+            ..station(|_| 0.0)
+        }),
+        ..Data::default()
+    };
+    for data in [forecast, stream] {
+        let face = faces(&only(LaneKind::Current), &data, &three_days, NOW, WIDTH);
+        assert!(face[0].curve.starts_with('M'), "{:?}", face[0]);
+        assert!(face[0].lines.is_empty() && face[0].numbers.is_empty());
+    }
+}
