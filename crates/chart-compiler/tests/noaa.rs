@@ -2,7 +2,7 @@
 //!
 //! SPEC-0186, criterion 10: and with its updates, none is behind or refused.
 //!
-//! The figures are those of the snapshot fetched on 2026-12-21; a new snapshot updates them.
+//! The figures are those of the snapshot fetched on 2027-01-01; a new snapshot updates them.
 
 // Helpers of a test file are not inside a test function, where `unwrap` is allowed.
 #![allow(clippy::unwrap_used)]
@@ -130,7 +130,7 @@ fn every_noaa_cell_takes_its_updates() {
     assert_eq!(warnings, []);
     assert_eq!(
         (cells, applied, features, soundings),
-        (226, 128, 173_373, 125_327)
+        (226, 130, 173_367, 125_327)
     );
 }
 
@@ -260,7 +260,7 @@ fn the_noaa_cells_compile_into_a_store_that_holds_them() {
             );
         }
     }
-    assert_eq!((features, soundings), (173_373, 125_327));
+    assert_eq!((features, soundings), (173_367, 125_327));
     let held: usize = charts
         .find(
             &Area {
@@ -294,7 +294,7 @@ fn the_noaa_cells_compile_into_a_store_that_holds_them() {
         .iter()
         .filter(|(cell, place)| charts.feature(cell, *place).unwrap().is_some())
         .count();
-    assert_eq!(somewhere + nowhere, 173_373);
+    assert_eq!(somewhere + nowhere, 173_367);
 
     let step = (places.len() / 1000).max(1);
     let (mut asked, mut inside) = (0, 0);
