@@ -244,7 +244,7 @@ fn added(mut arguments: &[OsString]) -> Option<(NewJob, Option<JobId>)> {
             "--priority" => priority = rest.first()?.to_str()?.parse().ok()?,
             "--replace" => old = Some(JobId(rest.first()?.to_str()?.parse().ok()?)),
             "forecast" | "timezones" | "magnetic" | "passage" | "chart-set" | "tides"
-            | "chart-catalogue" | "chart-area" | "charts" => break,
+            | "chart-catalogue" | "chart-area" | "charts" | "world-map" => break,
             _ => return None,
         }
         arguments = rest.get(1..)?;
@@ -287,6 +287,7 @@ fn added(mut arguments: &[OsString]) -> Option<(NewJob, Option<JobId>)> {
         }
         ("chart-set", [Some(set)]) => JobRequest::ChartSet(set.parse().ok()?),
         ("chart-catalogue", []) => JobRequest::ChartCatalogue,
+        ("world-map", []) => JobRequest::WorldMap,
         ("chart-area", edges) => JobRequest::ChartArea(area(edges)?),
         ("charts", names @ [_, ..]) => JobRequest::Charts(
             names
@@ -413,6 +414,7 @@ fn write_job(out: &mut impl Write, job: &Job) -> io::Result<()> {
         JobRequest::TimeZones => write!(out, ": time zones")?,
         JobRequest::ChartSet(set) => write!(out, ": {set} chart set")?,
         JobRequest::ChartCatalogue => write!(out, ": chart catalogue")?,
+        JobRequest::WorldMap => write!(out, ": world map")?,
         JobRequest::ChartArea(area) => write!(
             out,
             ": charts of {} {} {} {}",

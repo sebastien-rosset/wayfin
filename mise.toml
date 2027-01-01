@@ -121,6 +121,12 @@ run = [
   "cargo test -p chart-compiler --test s63 -- --include-ignored",
 ]
 
+# The engine reads `world-map.bin` beside the program (SPEC-0286).
+[tasks."data:world-map"]
+description = "Download the sources and build the coarse world map beside the debug build"
+usage = 'arg "[out]" default="target/debug/world-map.bin"'
+run = "python3 tools/build_world_map.py ${usage_out}"
+
 [tasks."data:snapshot-dry-run"]
 description = "Report what a NOAA snapshot would keep, changing nothing"
 run = "python3 tools/fetch_third_party_data.py snapshot --dry-run"

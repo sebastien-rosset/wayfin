@@ -1,0 +1,42 @@
+name: World map
+
+# Builds the coarse world map (SPEC-0286) from its sources and publishes it as the asset of the
+# release tagged `world-map`, which the `world-map` download job fetches. OpenStreetMap's land
+# polygons are rebuilt daily, coasts move slowly: monthly, and when the builder changes on `main`.
+
+on:
+  schedule:
+    - cron: "41 4 3 * *"
+  push:
+    branches: [main]
+    paths:
+      - "tools/build_world_map.py"
+      - ".github/workflows/world-map.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: world-map
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      TAG: world-map
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        run: python3 tools/build_world_map.py world-map.bin
+      - name: Publish
+        run: |
+          notes="Coarse world map. Land (c) OpenStreetMap contributors, available under the Open Database License 1.0 (https://opendatacommons.org/licenses/odbl/1-0/), as is this file. Lakes and names: Natural Earth, public domain. Built by tools/build_world_map.py. Not for navigation."
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --latest=false --target "$GITHUB_SHA" --title "World map" --notes "$notes"
+          gh release upload "$TAG" world-map.bin --clobber

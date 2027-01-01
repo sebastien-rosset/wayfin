@@ -35,6 +35,8 @@ pub enum Command {
     Chart(Box<crate::chart::Request>),
     /// NOAA's catalogue of charts (SPEC-0285).
     Catalogue(Option<engine_api::Area>),
+    /// The coarse world map of an area (SPEC-0286).
+    WorldMap(engine_api::Area, u8),
 }
 
 /// The command of a name and the arguments after it.
@@ -54,6 +56,9 @@ pub fn command(name: &OsStr, rest: Vec<OsString>) -> Result<Command, String> {
             .ok_or_else(wrong),
         Some("catalogue") => crate::catalogue::request(&rest)
             .map(Command::Catalogue)
+            .ok_or_else(wrong),
+        Some("world-map") => crate::world::request(&rest)
+            .map(|(area, level)| Command::WorldMap(area, level))
             .ok_or_else(wrong),
         Some("chart") => crate::chart::request(&rest)
             .map(|request| Command::Chart(Box::new(request)))
@@ -186,7 +191,8 @@ pub fn run(data: &Path, command: &Command) -> Result<(), String> {
         | Command::Magnetic(_)
         | Command::Describe(_)
         | Command::Chart(_)
-        | Command::Catalogue(_) => {
+        | Command::Catalogue(_)
+        | Command::WorldMap(..) => {
             return Err("not a command of the library".to_owned());
         }
         Command::Delete(id) => {

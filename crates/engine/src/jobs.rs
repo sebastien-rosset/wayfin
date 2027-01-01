@@ -24,6 +24,7 @@ use crate::inputs::computer_clock;
 
 mod passage;
 pub(crate) mod selection;
+mod world;
 use crate::download::{Failed, file};
 mod policy;
 mod size;
@@ -334,7 +335,9 @@ fn category(request: &JobRequest) -> Category {
         | JobRequest::ChartArea(_)
         | JobRequest::Charts(_) => Category::Charts,
         JobRequest::Tides { .. } => Category::CurrentsAndTides,
-        JobRequest::TimeZones | JobRequest::MagneticModel(_) => Category::Reference,
+        JobRequest::TimeZones | JobRequest::MagneticModel(_) | JobRequest::WorldMap => {
+            Category::Reference
+        }
     }
 }
 
@@ -358,6 +361,7 @@ fn estimated(request: &JobRequest) -> Option<u64> {
         JobRequest::Forecast(wanted) => Some(size::forecast(wanted)),
         JobRequest::ChartSet(set) => Some(size::chart_set(*set)),
         JobRequest::ChartCatalogue => Some(selection::CATALOGUE_BYTES),
+        JobRequest::WorldMap => Some(world::BYTES),
         _ => None,
     }
 }
@@ -640,6 +644,7 @@ impl Files<'_> {
             }
             JobRequest::ChartSet(set) => self.chart_set(*set, progress),
             JobRequest::ChartCatalogue => self.chart_catalogue(progress),
+            JobRequest::WorldMap => self.world_map(progress),
             JobRequest::ChartArea(area) => self.cells(Selection::Area(area), budget, progress),
             JobRequest::Charts(names) => self.cells(Selection::Named(names), budget, progress),
             JobRequest::Tides { area, source } => self.tides(*area, *source, progress),
@@ -945,6 +950,7 @@ fn written(request: &JobRequest) -> String {
         JobRequest::Forecast(wanted) => wanted,
         JobRequest::TimeZones => return json!({ "kind": "time zones" }).to_string(),
         JobRequest::ChartCatalogue => return json!({ "kind": "chart catalogue" }).to_string(),
+        JobRequest::WorldMap => return json!({ "kind": "world map" }).to_string(),
         JobRequest::ChartArea(area) => {
             return json!({
                 "kind": "chart area",
@@ -1018,6 +1024,7 @@ fn read_request(text: &str) -> Option<JobRequest> {
         "forecast" => {}
         "time zones" => return Some(JobRequest::TimeZones),
         "chart catalogue" => return Some(JobRequest::ChartCatalogue),
+        "world map" => return Some(JobRequest::WorldMap),
         "chart area" => {
             let edge = |at: usize| value.get("area")?.get(at)?.as_f64();
             return Some(JobRequest::ChartArea(Area {

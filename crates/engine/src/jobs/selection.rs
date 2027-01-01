@@ -172,26 +172,45 @@ impl Files<'_> {
         (CHART_SETS.to_owned(), true)
     }
 
-    /// Fetches the catalogue, unless the server's is the one held. The held one is replaced
-    /// only by a file that reads as a catalogue.
+    /// Fetches the catalogue, unless the server's is the one held.
     pub(super) fn chart_catalogue(
         &self,
         progress: &mut dyn FnMut(usize, usize) -> bool,
     ) -> Outcome {
         let (from, https) = self.server();
-        let held = self.data.join(CATALOGUE);
-        let into = file::beside(&held, ".new");
-        let (held_tag, new_tag) = (file::beside(&held, ".tag"), file::beside(&into, ".tag"));
+        self.replace_whole(
+            &format!("{from}/{PUBLISHED}"),
+            https,
+            &self.data.join(CATALOGUE),
+            catalogue::MAX_CATALOGUE_BYTES as u64,
+            &|new| read_catalogue(new).map(|_| true),
+            progress,
+        )
+    }
+
+    /// Fetches the file at an address in place of the held one, unless the server's is the one
+    /// held. The held one is replaced only by a file that `check` reads and wants.
+    pub(super) fn replace_whole(
+        &self,
+        address: &str,
+        https: bool,
+        held: &Path,
+        most: u64,
+        check: &dyn Fn(&Path) -> Result<bool, String>,
+        progress: &mut dyn FnMut(usize, usize) -> bool,
+    ) -> Outcome {
+        let into = file::beside(held, ".new");
+        let (held_tag, new_tag) = (file::beside(held, ".tag"), file::beside(&into, ".tag"));
         let known = held
             .exists()
             .then(|| std::fs::read_to_string(&held_tag).ok())
             .flatten();
         let got = file::get_file(
             &crate::download::agent(https),
-            &format!("{from}/{PUBLISHED}"),
+            address,
             &into,
             known.as_deref(),
-            catalogue::MAX_CATALOGUE_BYTES as u64,
+            most,
             &mut throttled(|| progress(0, 1)),
         );
         match got {
@@ -199,21 +218,30 @@ impl Files<'_> {
                 // What cannot be written here is asked about again, which costs little.
                 let _ = File::options()
                     .write(true)
-                    .open(&held)
+                    .open(held)
                     .and_then(|file| file.set_modified(now()));
             }
             Ok(file::Got::File(_)) => {
-                if let Err(why) = read_catalogue(&into) {
-                    let _ = std::fs::remove_file(&into);
-                    let _ = std::fs::remove_file(&new_tag);
-                    return Outcome::Short(why);
-                }
-                if let Err(error) = std::fs::rename(&into, &held) {
+                let wanted = check(&into);
+                if wanted == Ok(true)
+                    && let Err(error) = std::fs::rename(&into, held)
+                {
                     return Outcome::Short(format!("{}: {error}", held.display()));
                 }
-                // Without its tag the next run fetches it again, which only costs the data.
-                if std::fs::rename(&new_tag, &held_tag).is_err() {
-                    let _ = std::fs::remove_file(&held_tag);
+                match wanted {
+                    // Without its tag the next run fetches it again, which only costs the data.
+                    Ok(true) => {
+                        if std::fs::rename(&new_tag, &held_tag).is_err() {
+                            let _ = std::fs::remove_file(&held_tag);
+                        }
+                    }
+                    unwanted => {
+                        let _ = std::fs::remove_file(&into);
+                        let _ = std::fs::remove_file(&new_tag);
+                        if let Err(why) = unwanted {
+                            return Outcome::Short(why);
+                        }
+                    }
                 }
             }
             Err(Failed::Stopped) => return Outcome::Stopped,

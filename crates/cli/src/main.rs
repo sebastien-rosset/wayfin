@@ -13,6 +13,7 @@ mod time;
 mod typed;
 mod values;
 mod variation;
+mod world;
 
 use std::ffi::OsString;
 use std::io::{self, Write};
@@ -53,6 +54,7 @@ commands: waypoints | routes | tracks | import FILE | delete ID
           jobs | job add [--every HOURS] [--priority N] [--replace ID] [--regardless] forecast ... (as forecast download)
           job add [...] chart-set all|STATE|cgdN
           catalogue [SOUTH WEST NORTH EAST]  (NOAA's charts, once the catalogue is held)
+          world-map SOUTH WEST NORTH EAST [--level 0|1|2] | job add [...] world-map
           job add [...] chart-catalogue | chart-area SOUTH WEST NORTH EAST | charts NAME...
           job add [...] timezones | job add [...] magnetic [--high]
           job add [...] passage gfs|ifs|aifs (LATITUDE LONGITUDE|course) KNOTS [--wind] [--waves]
@@ -98,6 +100,7 @@ fn main() -> ExitCode {
                 Command::Time(request) => time::run(&data, request),
                 Command::Chart(request) => chart::run(&data, request),
                 Command::Catalogue(area) => catalogue::run(&data, area.as_ref()),
+                Command::WorldMap(area, level) => world::run(&data, area, *level),
                 Command::Magnetic(request) => variation::run_model(&data, request),
                 Command::Forecast(request) => forecast::run(&data, request),
                 Command::Tide(request) => tide::run(&data, request),
