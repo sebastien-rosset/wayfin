@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>13 · Along the active route (try the switch)</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#14648f}a:hover{color:#0d4664}
+</style>
+</helmet>
+<div style="width:1280px;height:760px;position:relative;overflow:hidden;font-family:system-ui,sans-serif;color:#0d2230;background:#b9d8e4;user-select:none">
+<svg aria-hidden="true" width="1280" height="760" style="position:absolute;inset:0">
+<rect width="1280" height="760" fill="#b9d8e4"></rect><path d="M0 0H435.20000000000005L384.0 76.0L460.79999999999995 136.79999999999998L345.6 205.20000000000002L281.6 190.0L153.6 273.59999999999997L0 258.40000000000003Z" fill="#ece0b8" stroke="#8d815c"></path><path d="M1280 45.6L1024.0 91.2L921.5999999999999 182.4L998.4000000000001 250.8L896.0 334.4L1049.6 440.79999999999995L985.6 547.1999999999999L1152.0 653.6L1280 684.0Z" fill="#ece0b8" stroke="#8d815c"></path>
+<sc-if value="{{ route }}" hint-placeholder-val="{{ false }}"><path d="M666 258L448 114" stroke="#0d2230" stroke-width="2" stroke-dasharray="8 6" fill="none"></path>
+<circle cx="448" cy="114" r="6" fill="none" stroke="#0d2230" stroke-width="2"></circle></sc-if>
+<circle cx="666" cy="258" r="9" fill="#0b6a57" stroke="#fbfcfd" stroke-width="3"></circle>
+<sc-if value="{{ ghost }}" hint-placeholder-val="{{ false }}"><circle cx="{{ ghostX }}" cy="{{ ghostY }}" r="10" fill="#fbfcfd" stroke="#a85f00" stroke-width="3" stroke-dasharray="4 3"></circle></sc-if>
+<sc-if value="{{ point }}" hint-placeholder-val="{{ true }}"><circle cx="{{ pinX }}" cy="{{ pinY }}" r="16" fill="none" stroke="#a85f00" stroke-width="3"></circle><circle cx="{{ pinX }}" cy="{{ pinY }}" r="2.5" fill="#a85f00"></circle></sc-if>
+</svg>
+<div style="position:absolute;top:10px;left:10px;font-size:12px;background:#fbfcfd;border:1px solid #c3ced6;border-radius:8px;padding:5px 9px">Sample data · boat and AIS stay live</div>
+<sc-if value="{{ scrubbed }}" hint-placeholder-val="{{ false }}"><div aria-hidden="true" style="position:absolute;inset:0;border:4px solid #a85f00;pointer-events:none"></div></sc-if>
+<sc-if value="{{ open }}" hint-placeholder-val="{{ true }}"><div style="position:absolute;left:12px;right:12px;bottom:12px;background:#fbfcfd;border:1px solid #c3ced6;border-radius:16px;box-shadow:0 -4px 24px rgba(0,0,0,.22);overflow:hidden"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 12px"><div style="display:flex;align-items:center;gap:8px"><span aria-hidden="true" style="width:10px;height:10px;border-radius:5px;background:#0b6a57"></span><div style="line-height:1.2"><div style="font-size:15px;font-weight:700">Now {{ nowClock }}</div><div style="font-size:11px;color:#4a6170">PST · device clock, GPS agrees</div></div></div><div style="display:flex;align-items:center;gap:10px">
+<sc-if value="{{ scrubbed }}" hint-placeholder-val="{{ true }}"><div style="background:#ffb52e;color:#231600;border:2px solid #a85f00;border-radius:10px;padding:3px 12px;line-height:1.2"><div style="font-size:16px;font-weight:700;white-space:nowrap">{{ viewClock }}</div><div style="font-size:11px;white-space:nowrap">Viewing {{ offset }} · {{ utc }}</div></div><button onClick="{{ goNow }}" aria-label="Back to now" style="min-width:44px;height:44px;padding:0 12px;border-radius:10px;border:1px solid #c3ced6;background:#eef2f5;color:#0d2230;font:600 14px system-ui,sans-serif;cursor:pointer;border:2px solid #0b6a57;color:#0b6a57">⟲ Now</button></sc-if>
+<sc-if value="{{ live }}" hint-placeholder-val="{{ false }}"><div style="background:#0b6a57;color:#ffffff;border-radius:10px;padding:10px 14px;font-weight:700;font-size:14px">● LIVE</div></sc-if></div><div style="display:flex;gap:12px;align-items:center"><div style="display:flex;gap:6px"><button onClick="{{ back }}" aria-label="Step back" style="min-width:44px;height:44px;padding:0 12px;border-radius:10px;border:1px solid #c3ced6;background:#eef2f5;color:#0d2230;font:600 14px system-ui,sans-serif;cursor:pointer;">‹</button><button onClick="{{ play }}" aria-label="Play or pause" style="min-width:44px;height:44px;padding:0 12px;border-radius:10px;border:1px solid #c3ced6;background:#eef2f5;color:#0d2230;font:600 14px system-ui,sans-serif;cursor:pointer;min-width:64px">{{ playLabel }}</button><button onClick="{{ fwd }}" aria-label="Step forward" style="min-width:44px;height:44px;padding:0 12px;border-radius:10px;border:1px solid #c3ced6;background:#eef2f5;color:#0d2230;font:600 14px system-ui,sans-serif;cursor:pointer;">›</button></div><div style="display:flex;align-items:center;gap:4px"><button onClick="{{ zoomIn }}" aria-label="Zoom in" style="min-width:44px;height:44px;padding:0 12px;border-radius:10px;border:1px solid #c3ced6;background:#eef2f5;color:#0d2230;font:600 14px system-ui,sans-serif;cursor:pointer;">+</button><div style="min-width:58px;text-align:center;font-size:13px;font-weight:600">{{ spanLabel }}</div><button onClick="{{ zoomOut }}" aria-label="Zoom out" style="min-width:44px;height:44px;padding:0 12px;border-radius:10px;border:1px solid #c3ced6;background:#eef2f5;color:#0d2230;font:600 14px system-ui,sans-serif;cursor:pointer;">−</button></div><button onClick="{{ openSheet }}" aria-label="Add or remove lanes" style="min-width:44px;height:44px;padding:0 12px;border-radius:10px;border:1px solid #c3ced6;background:#eef2f5;color:#0d2230;font:600 14px system-ui,sans-serif;cursor:pointer;">＋ Lanes</button><button onClick="{{ pin }}" aria-label="Pin the slider open" style="min-width:44px;height:44px;padding:0 12px;border-radius:10px;border:1px solid #c3ced6;background:#eef2f5;color:#0d2230;font:600 14px system-ui,sans-serif;cursor:pointer;">{{ pinLabel }}</button><button onClick="{{ hide }}" aria-label="Hide the time slider" style="min-width:44px;height:44px;padding:0 12px;border-radius:10px;border:1px solid #c3ced6;background:#eef2f5;color:#0d2230;font:600 14px system-ui,sans-serif;cursor:pointer;">⌄</button></div></div><div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:4px 12px;border-top:1px solid #c3ced6"><div style="display:flex;gap:2px;border:1px solid #c3ced6;border-radius:10px;padding:2px"><button onClick="{{ atPoint }}" style="{{ segPoint }}">At a point</button><button onClick="{{ atRoute }}" style="{{ segRoute }}">Along a route</button></div>
+<sc-if value="{{ point }}" hint-placeholder-val="{{ true }}"><div style="display:flex;gap:2px;align-items:center"><button onClick="{{ placeBoat }}" style="{{ boatStyle }}">Boat</button><button onClick="{{ placeCentre }}" style="{{ centreStyle }}">Map centre</button><button onClick="{{ placePin }}" style="{{ pinStyle }}">Pin</button></div></sc-if>
+<sc-if value="{{ route }}" hint-placeholder-val="{{ false }}"><button onClick="{{ nextRoute }}" aria-label="Choose another route" style="height:36px;padding:0 10px;border-radius:8px;border:1px solid #c3ced6;background:#eef2f5;color:#0d2230;font:700 13px system-ui,sans-serif;cursor:pointer;white-space:nowrap">{{ routeName }} <span style="font-weight:500;color:#4a6170">{{ routeBadge }}</span> ▾</button><sc-if value="{{ planned }}" hint-placeholder-val="{{ false }}"><div style="display:flex;gap:4px"><button onClick="{{ earlier }}" aria-label="Depart one hour earlier" style="height:36px;min-width:36px;padding:0 10px;border-radius:8px;border:1px solid #c3ced6;background:#eef2f5;color:#0d2230;font:700 13px system-ui,sans-serif;cursor:pointer">−1 h</button><button onClick="{{ later }}" aria-label="Depart one hour later" style="height:36px;min-width:36px;padding:0 10px;border-radius:8px;border:1px solid #c3ced6;background:#eef2f5;color:#0d2230;font:700 13px system-ui,sans-serif;cursor:pointer">+1 h</button></div></sc-if><button onClick="{{ fit }}" aria-label="Show the whole passage" style="height:36px;min-width:36px;padding:0 10px;border-radius:8px;border:1px solid #c3ced6;background:#eef2f5;color:#0d2230;font:700 13px system-ui,sans-serif;cursor:pointer">Fit passage</button><div style="font-size:13px;white-space:nowrap">{{ routeText }}</div></sc-if></div><div role="slider" tabindex="0" aria-label="View time" aria-valuetext="{{ viewClock }}, {{ offset }}" onKeyDown="{{ key }}" style="position:relative">
+<sc-if value="{{ route }}" hint-placeholder-val="{{ false }}"><div style="display:flex;border-top:1px solid #c3ced6"><div style="width:214px;font-size:11px;color:#4a6170;padding:6px 12px;box-sizing:border-box">Where the boat will be</div><div style="position:relative;width:1040px;height:28px;overflow:hidden">
+<sc-for list="{{ passage }}" as="z" hint-placeholder-count="1"><div style="position:absolute;top:19px;height:5px;left:{{ z.x }}px;width:{{ z.w }}px;background:#0d2230;border-radius:3px"></div></sc-for>
+<sc-for list="{{ wps }}" as="w" hint-placeholder-count="4"><div style="position:absolute;top:16px;left:{{ w.x }}px;width:11px;height:11px;margin-left:-6px;border-radius:6px;background:#fbfcfd;border:2px solid #0d2230;box-sizing:border-box"></div><div style="position:absolute;top:1px;left:{{ w.x }}px;transform:translateX({{ w.shift }});font-size:11px;font-weight:700;white-space:nowrap">{{ w.name }}</div></sc-for>
+</div></div></sc-if>
+<sc-for list="{{ lanes }}" as="l" hint-placeholder-count="3"><div style="display:flex;border-top:1px solid #c3ced6"><div style="width:214px;display:flex;align-items:center;gap:6px">
+<button onClick="{{ l.remove }}" aria-label="Remove lane" style="width:28px;height:44px;border:0;background:transparent;color:#4a6170;font-size:16px;cursor:pointer">×</button>
+<button onClick="{{ l.pickStyle }}" aria-label="Choose how this lane is drawn" style="flex:1;min-width:0;border:0;background:transparent;padding:0;text-align:left;color:#0d2230;font-family:system-ui,sans-serif;line-height:1.2;cursor:pointer"><div style="font-size:11px;color:#4a6170;white-space:nowrap">{{ l.name }} · {{ l.source }}</div><div style="display:flex;justify-content:space-between;gap:4px;white-space:nowrap"><b style="font-size:14px">{{ l.value }}</b><span style="font-size:11px;color:#4a6170;padding-right:6px">{{ l.styleName }}</span></div></button></div><div style="position:relative;width:1040px;height:44px;overflow:hidden"><svg aria-hidden="true" width="1040" height="44" style="display:block"><path d="{{ l.area }}" fill="{{ l.fa }}"></path><path d="{{ l.area2 }}" fill="rgba(194,90,0,0.45)"></path><path d="{{ l.line }}" fill="none" stroke="#14648f" stroke-width="2"></path><path d="{{ l.ink }}" fill="none" stroke="#0d2230" stroke-width="1.6" stroke-linecap="round"></path><path d="{{ l.solid }}" fill="#0d2230"></path><path d="{{ l.up }}" fill="none" stroke="#1668b0" stroke-width="2.2" stroke-linecap="round"></path><path d="{{ l.down }}" fill="none" stroke="#c25a00" stroke-width="2.2" stroke-linecap="round"></path><path d="{{ l.sunp }}" fill="none" stroke="#a87400" stroke-width="1.8" stroke-linecap="round"></path><path d="{{ l.wet }}" fill="none" stroke="#1668b0" stroke-width="2" stroke-linecap="round"></path></svg>
+<sc-for list="{{ l.nums }}" as="m" hint-placeholder-count="0"><div style="position:absolute;bottom:0;left:{{ m.x }}px;transform:translateX(-50%);font-size:10px;line-height:12px;white-space:nowrap">{{ m.text }}</div></sc-for>
+<sc-if value="{{ l.showHorizon }}" hint-placeholder-val="{{ false }}"><div style="position:absolute;top:0;bottom:0;left:{{ l.hx }}px;width:{{ l.hw }}px;background:repeating-linear-gradient(45deg,transparent 0 6px,#c3ced6 6px 8px);font-size:11px;padding:2px 6px;box-sizing:border-box;white-space:nowrap;overflow:hidden">beyond forecast</div></sc-if>
+<div style="position:absolute;left:8px;top:8px;font-size:12px;color:#4a6170">{{ l.note }}</div>
+<sc-for list="{{ off }}" as="o" hint-placeholder-count="0"><div style="position:absolute;top:0;bottom:0;left:{{ o.x }}px;width:{{ o.w }}px;background:#fbfcfd;opacity:.94;font-size:11px;text-align:center;line-height:44px;white-space:nowrap;overflow:hidden">{{ o.text }}</div></sc-for></div></div></sc-for>
+<div style="display:flex;border-top:1px solid #c3ced6"><div style="width:214px;font-size:12px;color:#4a6170;padding:8px 12px;box-sizing:border-box;line-height:1.4">drag to scrub<br>pinch to zoom</div><div style="position:relative;width:1040px;height:62px;overflow:hidden">
+<sc-for list="{{ nights }}" as="n" hint-placeholder-count="4"><div style="position:absolute;top:0;bottom:0;left:{{ n.x }}px;width:{{ n.w }}px;background:{{ n.bg }};border-top:5px solid {{ n.bg }};box-sizing:border-box"></div><div style="position:absolute;top:19px;left:{{ n.x }}px;width:{{ n.w }}px;text-align:center;font-size:10px;font-weight:700;color:#4a6170;overflow:hidden;white-space:nowrap">{{ n.name }}</div></sc-for>
+<sc-for list="{{ season }}" as="z" hint-placeholder-count="0"><div style="position:absolute;top:0;height:18px;left:{{ z.x }}px;width:{{ z.w }}px;border:1px dashed #14648f;background:rgba(20,100,150,0.13);font-size:11px;white-space:nowrap;overflow:hidden;padding-left:4px">{{ z.text }}</div></sc-for>
+<sc-for list="{{ events }}" as="e" hint-placeholder-count="4"><div style="position:absolute;top:2px;left:{{ e.x }}px;transform:translateX(-50%);font-size:11px;color:#4a6170;white-space:nowrap">{{ e.text }}</div></sc-for>
+<sc-for list="{{ ticks }}" as="k" hint-placeholder-count="20"><div style="position:absolute;bottom:20px;left:{{ k.x }}px;width:1px;height:{{ k.h }}px;background:#4a6170"></div><div style="position:absolute;bottom:3px;left:{{ k.x }}px;transform:translateX(-50%);font-size:12px;font-weight:{{ k.w }};white-space:nowrap">{{ k.label }}</div></sc-for>
+<sc-if value="{{ showNow }}" hint-placeholder-val="{{ true }}"><div style="position:absolute;top:18px;bottom:20px;left:{{ nowX }}px;width:3px;margin-left:-1px;background:#0b6a57"></div></sc-if>
+</div></div>
+<div onPointerDown="{{ down }}" onPointerMove="{{ move }}" onPointerUp="{{ up }}" onWheel="{{ wheel }}" style="position:absolute;top:0;bottom:0;left:242px;width:1012px;cursor:grab;touch-action:none;"></div>
+<div aria-hidden="true" style="position:absolute;top:0;bottom:0;left:214px;width:1040px;pointer-events:none"><div style="position:absolute;top:0;bottom:0;left:{{ playX }}px;width:2px;margin-left:-1px;background:#a85f00"></div><div style="position:absolute;bottom:-1px;left:{{ playX }}px;margin-left:-7px;border-left:7px solid transparent;border-right:7px solid transparent;border-bottom:9px solid #a85f00"></div></div>
+</div><div aria-hidden="true" style="position:relative;height:8px;margin-left:214px;width:1040px;background:#eef2f5;border-radius:4px">
+<div style="position:absolute;top:0;bottom:0;left:{{ ovViewL }}%;width:{{ ovViewW }}%;border:1px solid #4a6170;box-sizing:border-box;border-radius:4px"></div>
+<div style="position:absolute;top:-1px;bottom:-1px;left:{{ ovNow }}%;width:3px;background:#0b6a57"></div>
+<div style="position:absolute;top:-1px;bottom:-1px;left:{{ ovT }}%;width:3px;background:#a85f00"></div></div><div style="height:6px"></div></div></sc-if>
+<sc-if value="{{ closed }}" hint-placeholder-val="{{ false }}"><div style="position:absolute;left:0;right:0;bottom:14px;display:flex;justify-content:center;gap:8px">
+<sc-if value="{{ live }}" hint-placeholder-val="{{ true }}"><button onClick="{{ show }}" aria-label="Show the time slider" style="height:48px;padding:0 20px;border-radius:24px;border:1px solid #c3ced6;background:#fbfcfd;color:#0d2230;font:700 15px system-ui,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.25);cursor:pointer">● Now {{ nowClock }}  ⌃</button></sc-if>
+<sc-if value="{{ scrubbed }}" hint-placeholder-val="{{ false }}"><button onClick="{{ show }}" aria-label="Show the time slider" style="height:48px;padding:0 18px;border-radius:24px;border:2px solid #a85f00;background:#ffb52e;color:#231600;font:700 15px system-ui,sans-serif;cursor:pointer">{{ viewClock }} · {{ offset }}  ⌃</button><button onClick="{{ goNow }}" aria-label="Back to now" style="min-width:44px;height:44px;padding:0 12px;border-radius:10px;border:1px solid #c3ced6;background:#eef2f5;color:#0d2230;font:600 14px system-ui,sans-serif;cursor:pointer;height:48px;border-radius:24px;border:2px solid #0b6a57">⟲ Now</button></sc-if></div></sc-if>
+<sc-if value="{{ sheet }}" hint-placeholder-val="{{ false }}"><div style="position:absolute;right:24px;top:24px;width:300px;background:#fbfcfd;border:1px solid #c3ced6;border-radius:16px;box-shadow:0 10px 30px rgba(0,0,0,.3);padding:12px">
+<div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:16px">Lanes</b><button onClick="{{ closeSheet }}" aria-label="Close" style="min-width:44px;height:44px;padding:0 12px;border-radius:10px;border:1px solid #c3ced6;background:#eef2f5;color:#0d2230;font:600 14px system-ui,sans-serif;cursor:pointer;">Done</button></div>
+<sc-for list="{{ library }}" as="w" hint-placeholder-count="6"><div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-top:1px solid #c3ced6"><span style="font-size:15px">{{ w.name }}</span><button onClick="{{ w.toggle }}" aria-label="Add or remove this lane" style="min-width:44px;height:44px;padding:0 12px;border-radius:10px;border:1px solid #c3ced6;background:#eef2f5;color:#0d2230;font:600 14px system-ui,sans-serif;cursor:pointer;min-width:84px">{{ w.state }}</button></div></sc-for>
+</div></sc-if>
+<sc-if value="{{ styling }}" hint-placeholder-val="{{ false }}"><div style="position:absolute;z-index:3;left:24px;top:24px;width:320px;background:#fbfcfd;border:1px solid #c3ced6;border-radius:16px;box-shadow:0 10px 30px rgba(0,0,0,.3);padding:12px">
+<div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:16px">{{ styleTitle }}</b><button onClick="{{ closeStyle }}" aria-label="Close" style="min-width:44px;height:44px;padding:0 12px;border-radius:10px;border:1px solid #c3ced6;background:#eef2f5;color:#0d2230;font:600 14px system-ui,sans-serif;cursor:pointer;">Done</button></div>
+<sc-for list="{{ choices }}" as="o" hint-placeholder-count="3"><div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-top:1px solid #c3ced6"><span style="font-size:15px">{{ o.name }}</span><button onClick="{{ o.pick }}" aria-label="Use this drawing" style="min-width:44px;height:44px;padding:0 12px;border-radius:10px;border:1px solid #c3ced6;background:#eef2f5;color:#0d2230;font:600 14px system-ui,sans-serif;cursor:pointer;min-width:96px">{{ o.mark }}</button></div></sc-for>
+<div style="font-size:12px;color:#4a6170;padding-top:8px;line-height:1.4">{{ styleNote }}</div></div></sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":760}}'>
+
+const CFG = {"W": 1280, "trackW": 1040, "gutter": 214, "phone": false, "t": 1.5, "span": 6, "lanes": ["wind", "current", "waves"], "open": true, "sheet": false, "autohide": false, "fill": "rgba(20,100,150,0.13)", "flood": "rgba(22,104,176,0.45)", "sky": {"night": "rgba(34,48,100,0.30)", "dawn": "linear-gradient(90deg,rgba(34,48,100,0.30),rgba(255,150,150,0.38),rgba(255,214,90,0.28))", "day": "rgba(255,214,90,0.10)", "dusk": "linear-gradient(90deg,rgba(255,214,90,0.28),rgba(150,90,190,0.38),rgba(34,48,100,0.30))"}, "laneH": 44, "boat": [666, 258], "ghost": [-218, -144], "mode": "route", "route": "active", "styles": {}, "styleFor": "", "ink": "#0d2230", "panel": "#fbfcfd"};
+const BASE = Date.UTC(2027,0,1);   // Fri 1 Jan 2027 00:00, shown as local (PST)
+const NOW_H = 14 + 32/60;
+const HORIZON = 240;
+const SUN = {dawn:6+56/60, rise:7+25/60, set:17+2/60, dusk:17+31/60};
+const SPANS = [[6,'6 h'],[24,'1 day'],[72,'3 days'],[240,'10 days'],[8760,'1 year']];
+const DOW = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const ROUTES = {
+  active:{name:'Drakes Bay',badge:'Active',dep:-1.37,dur:5.2,wps:[[0,'Marina'],[0.28,'Golden Gate'],[0.5,'Bonita'],[0.78,'Duxbury'],[1,'Drakes Bay']]},
+  planned:{name:'Half Moon Bay',badge:'Not active',dep:17+28/60,dur:6.5,wps:[[0,'Marina'],[0.22,'Golden Gate'],[0.55,'Rockaway'],[1,'Half Moon Bay']]}
+};
+const ALL = {
+  wind:{name:'Wind',unit:'kn',kind:'fc',lo:0,hi:32,f:(a)=>14+7*Math.sin(a/11)+4*Math.sin(a/4.3),txt:(v,a)=>Math.round(v)+' kn · '+compass(270+50*Math.sin(a/17))},
+  waves:{name:'Waves',unit:'m',kind:'fc',lo:0,hi:4,f:(a)=>1.7+0.9*Math.sin((a-9)/15)+0.25*Math.sin(a/5),txt:(v,a)=>v.toFixed(1)+' m · '+Math.round(11+2*Math.sin(a/19))+' s'},
+  tide:{name:'Tide',unit:'m',kind:'pred',lo:-0.4,hi:2.2,f:(a)=>0.9+0.75*Math.sin(2*Math.PI*(a-6)/12.42)+0.25*Math.sin(2*Math.PI*a/25.8),txt:(v,a)=>v.toFixed(1)+' m '+(ALL.tide.f(a+0.2)>v?'rising':'falling')},
+  current:{name:'Current',unit:'kn',kind:'pred',lo:-3,hi:3,f:(a)=>2.4*Math.sin(2*Math.PI*(a-8.5)/12.42),txt:(v)=>Math.abs(v)<0.2?'slack':Math.abs(v).toFixed(1)+' kn '+(v>0?'flood':'ebb')},
+  cloud:{name:'Sky',unit:'%',kind:'fc',lo:0,hi:100,f:(a)=>Math.max(0,Math.min(100,55+55*Math.sin((a-20)/3.7))),txt:(v)=>Math.round(v)+' %'},
+  pressure:{name:'Pressure',unit:'hPa',kind:'fc',lo:1000,hi:1030,f:(a)=>1016+8*Math.sin((a+30)/31),txt:(v)=>Math.round(v)+' hPa'}
+};
+function compass(d){return ['N','NE','E','SE','S','SW','W','NW'][Math.round(((d%360)+360)%360/45)%8];}
+function p2(n){return (n<10?'0':'')+n;}
+function at(h){return new Date(BASE+h*3600000);}
+function hm(h){const d=at(h);return p2(d.getUTCHours())+':'+p2(d.getUTCMinutes());}
+function day(h){const d=at(h);return DOW[d.getUTCDay()]+' '+d.getUTCDate()+' '+MON[d.getUTCMonth()];}
+function offset(t){const m=Math.round(Math.abs(t)*60);const d=Math.floor(m/1440),h=Math.floor(m%1440/60),mm=m%60;
+  let s=d?d+' d '+h+' h':(h?h+' h '+p2(mm)+' min':mm+' min');return (t>0?'+':'−')+s;}
+
+const STYLES={wind:[['barbs','Barbs'],['curve','Curve']],current:[['arrows','Arrows'],['curve','Curve']],
+  waves:[['curve','Curve'],['arrows','Arrows']],cloud:[['icons','Icons'],['curve','Cloud cover']]};
+const NOTES={wind:'A barb points to where the wind comes from. Half tick 5 kn, full tick 10, flag 50.',
+  current:'Arrows point where the water goes, with the speed below each.',
+  waves:'Arrows point where the waves go, with their height.',cloud:'Rain or snow first, then fog, then cloud cover.'};
+const f1=(n)=>n.toFixed(1);
+function vec(deg){const r=deg*Math.PI/180;return [Math.sin(r),-Math.cos(r)];}
+const seg=(a,b)=>'M'+f1(a[0])+' '+f1(a[1])+'L'+f1(b[0])+' '+f1(b[1]);
+const add=(p,u,k,v,m)=>[p[0]+u[0]*k+(v?v[0]*m:0),p[1]+u[1]*k+(v?v[1]*m:0)];
+function arrow(c,deg,len){const u=vec(deg),v=[-u[1],u[0]],tip=add(c,u,len/2),tail=add(c,u,-len/2);
+  return seg(tail,tip)+seg(tip,add(tip,u,-6,v,4.5))+seg(tip,add(tip,u,-6,v,-4.5));}
+// units: speed in ticks of one half (5 kn of wind, 0.5 kn of current)
+function barb(c,deg,halves){const u=vec(deg),v=[-u[1],u[0]],tip=add(c,u,11),tail=add(c,u,-11);let line='',solid='',at=tip;
+  if(halves===0)return {line:'M'+f1(c[0]-4)+' '+f1(c[1])+'a4 4 0 1 0 8 0a4 4 0 1 0 -8 0',solid:''};
+  line=seg(tail,tip)+'M'+f1(tail[0]-2)+' '+f1(tail[1])+'a2 2 0 1 0 4 0a2 2 0 1 0 -4 0';let n=halves;
+  while(n>=10){const b=add(at,u,-5);solid+=seg(at,add(at,u,-1,v,9))+'L'+f1(b[0])+' '+f1(b[1])+'Z';at=add(at,u,-6);n-=10;}
+  while(n>=2){line+=seg(at,add(at,u,3,v,9));at=add(at,u,-4);n-=2;}
+  if(n){if(halves===1)at=add(at,u,-4);line+=seg(at,add(at,u,1.5,v,4.5));}
+  return {line,solid};}
+const cloudAt=(x,y)=>'M'+f1(x-9)+' '+f1(y+6)+'h16a5 5 0 0 0 0 -10a7 7 0 0 0 -13 -1a5.5 5.5 0 0 0 -3 11z';
+const sunAt=(x,y,r)=>{let d='M'+f1(x-r)+' '+f1(y)+'a'+r+' '+r+' 0 1 0 '+2*r+' 0a'+r+' '+r+' 0 1 0 '+(-2*r)+' 0';for(let i=0;i<8;i++){const u=vec(i*45);d+=seg(add([x,y],u,r+2),add([x,y],u,r+5));}return d;};
+const moonAt=(x,y)=>'M'+f1(x+2)+' '+f1(y-8)+'a8 8 0 1 0 6 12a7 7 0 0 1 -6 -12z';
+// one icon per kind; ink is drawn in the text colour, sun in amber, wet in blue
+function skyIcon(out,k,X,y,night){const orb=(x,yy,r)=>night?moonAt(x,yy):sunAt(x,yy,r);
+  const flake=(x,yy)=>seg([x-3,yy],[x+3,yy])+seg([x-1.5,yy-2.6],[x+1.5,yy+2.6])+seg([x+1.5,yy-2.6],[x-1.5,yy+2.6]);
+  const drop=(x,yy)=>seg([x,yy],[x-2,yy+5]);
+  if(k==='clear'){out.sunp+=orb(X,y,5);return;}
+  if(k==='veiled'){out.sunp+=orb(X,y-1,5);out.ink+=seg([X-11,y+3],[X+9,y+3])+seg([X-7,y+8],[X+12,y+8]);return;}
+  if(k==='part'){out.sunp+=night?moonAt(X-5,y-3):sunAt(X-5,y-4,4);out.ink+=cloudAt(X+2,y+1);return;}
+  if(k==='fog'){for(let i=0;i<4;i++)out.ink+=seg([X-10+(i%2)*3,y-7+i*5],[X+7+(i%2)*3,y-7+i*5]);return;}
+  out.ink+=cloudAt(X,y-(k==='cloud'?0:2));
+  if(k==='rain')for(let i=-1;i<2;i+=2)out.wet+=drop(X+i*4,y+8);
+  if(k==='heavy')for(let i=-1.5;i<2;i++)out.wet+=seg([X+i*5+1,y+7],[X+i*5-3,y+15]);
+  if(k==='snow')out.wet+=flake(X-5,y+11)+flake(X+5,y+11);
+  if(k==='sleet')out.wet+=drop(X-5,y+8)+flake(X+4,y+11);
+  if(k==='freezing')out.wet+=drop(X-3,y+7)+drop(X+5,y+7)+seg([X-9,y+15],[X+9,y+15]);}
+function glyphs(id,L,x,first,end,pph,H,route){
+  const out={ink:'',solid:'',up:'',down:'',sunp:'',wet:'',nums:[]};
+  const st=[0.5,1,2,3,6,12,24,48].find(k=>k*pph>=46)||48;
+  for(let a=Math.ceil((first+NOW_H)/st)*st;a<=end+NOW_H;a+=st){const h=a-NOW_H,X=x(h),v=L.f(a),cy=CFG.phone?H-28:(H-14)/2+2;let num='';
+    if(id==='cloud'){const hr=a%24,night=hr<SUN.rise||hr>=SUN.set;
+      const k=v>96?'heavy':v>85?'rain':(v<30&&hr>=3&&hr<=8)?'fog':(v>75&&Math.sin(a/11)>0.3)?'veiled':v>75?'cloud':v>=25?'part':'clear';
+      skyIcon(out,k,X,cy,night);
+      num=k==='heavy'?'heavy':k==='rain'?'rain':k==='fog'?'fog':Math.round(v)+'%';}
+    else if(id==='current'){const c=ALL.current.f(a+(route?3:0)),sp=Math.abs(c),set=c>0?45:225,key=v>0?'up':'down';
+      if(sp<0.2)out.ink+='M'+f1(X-4)+' '+f1(cy)+'l4 -4l4 4l-4 4z'; else out[key]+=arrow([X,cy],set,10+sp*6);
+      num=sp<0.2?'slack':sp.toFixed(1);}
+    else if(id==='wind'){const dir=270+50*Math.sin(a/17);
+      if(L.style==='barbs'){const b=barb([X,cy],dir,Math.round(v/5));out.ink+=b.line;out.solid+=b.solid;}else out.ink+=arrow([X,cy],dir+180,12+v/3);
+      num=String(Math.round(v));}
+    else{out.ink+=arrow([X,cy],105+20*Math.sin(a/23),12+v*3);num=v.toFixed(1)+' m';}
+    out.nums.push({x:X,text:num});}
+  return out;
+}
+class Component extends DCLogic {
+  constructor(p){super(p);this.state={t:CFG.t,span:CFG.span,lanes:CFG.lanes.slice(),open:CFG.open,sheet:CFG.sheet,styles:Object.assign({},CFG.styles),styleFor:CFG.styleFor,mode:CFG.mode,route:CFG.route,shift:0,place:'boat',playing:false,pinned:false};this.drag=null;}
+  componentDidMount(){this.arm();}
+  componentWillUnmount(){clearTimeout(this.idle);clearInterval(this.timer);}
+  arm(){clearTimeout(this.idle);if(!CFG.autohide)return;this.idle=setTimeout(()=>{const s=this.state;if(s.open&&!s.pinned&&!s.playing&&!s.sheet&&s.t===0&&!this.drag)this.setState({open:false});},8000);}
+  set(o){this.setState(o);this.arm();}
+  snap(t){return Math.abs(t)<this.state.span/150?0:Math.max(-48,Math.min(8760,t));}
+  play(){const on=!this.state.playing;clearInterval(this.timer);this.set({playing:on});
+    if(on)this.timer=setInterval(()=>{const s=this.state;const n=s.t+s.span/240;if(n>Math.min(HORIZON,8760)){clearInterval(this.timer);this.setState({playing:false});}else this.setState({t:n});},60);}
+  zoom(k){const i=SPANS.findIndex(x=>x[0]===this.state.span);this.set({span:SPANS[Math.max(0,Math.min(SPANS.length-1,i+k))][0]});}
+  renderVals(){
+    const s=this.state, t=s.t, span=s.span, live=t===0;
+    const route=s.mode==='route', R=ROUTES[s.route], active=s.route==='active';
+    const dep=R.dep+(active?0:s.shift), arr=dep+R.dur;
+    const prog=(h)=>Math.max(0,Math.min(1,(h-dep)/R.dur));
+    const W=CFG.trackW, playX=Math.round(W*0.33), pph=W/span;
+    const x=(h)=>playX+(h-t)*pph;           // h = hours from now
+    const first=t-playX/pph, last=first+span;
+    const abs=NOW_H+t;
+    // ruler ticks
+    const step= span<=6?0.5: span<=24?3: span<=72?6: span<=240?24: 0;
+    const labelEvery= span<=6?1: span<=24?(CFG.phone?6:3): span<=72?(CFG.phone?24:12): 24;
+    const ticks=[];
+    if(step){for(let a=Math.ceil((first+NOW_H)/step)*step;a<=last+NOW_H;a+=step){
+      const X=x(a-NOW_H), midnight=Math.abs(a%24)<1e-6, lab=Math.abs(a%labelEvery)<1e-6;
+      let label='';
+      if(span<=72){if(lab)label=midnight?day(a):hm(a);}
+      else{const d=at(a);label=CFG.phone?String(d.getUTCDate()):(DOW[d.getUTCDay()]+' '+d.getUTCDate());}
+      ticks.push({x:X,h:midnight?22:(lab?12:6),label,w:midnight?700:500});
+    }} else {
+      for(let m=-2;m<26;m++){const a=(Date.UTC(2027,m,1)-BASE)/3600000;const X=x(a-NOW_H);if(X<-40||X>W+40)continue;
+        const d=at(a);ticks.push({x:X,h:d.getUTCMonth()===0?22:12,label:MON[d.getUTCMonth()],w:d.getUTCMonth()===0?700:500});}
+    }
+    const nights=[];
+    if(span<=240){for(let d=Math.floor((first+NOW_H)/24)-1;d<=(last+NOW_H)/24;d++){
+      const band=(from,to,bg,name)=>{const a=x(d*24+from-NOW_H),w=x(d*24+to-NOW_H)-a;nights.push({x:a,w,bg,name:w>34?name:''});};
+        band(SUN.dawn,SUN.rise,CFG.sky.dawn,'Dawn');band(SUN.rise,SUN.set,CFG.sky.day,'Day');band(SUN.set,SUN.dusk,CFG.sky.dusk,'Dusk');band(SUN.dusk,24+SUN.dawn,CFG.sky.night,'Night');}}
+    // events
+    const ev=[];
+    if(!route&&span<=72&&!CFG.phone&&s.lanes.indexOf('tide')<0){[[6,'high','HW'],[12.2,'low','LW'],[18.4,'high','HW'],[24.6,'low','LW'],[30.9,'high','HW'],[37.1,'low','LW'],[43.3,'high','HW']].forEach(e=>ev.push({x:x(e[0]-NOW_H),text:e[2]+' '+hm(e[0])}));}
+    
+    const season= span===8760?[{x:x((Date.UTC(2027,4,1)-BASE)/3600000),w:pph*24*184,text:'Seasonal area in force · May to Oct'}]:[];
+    // lanes
+    const H=CFG.laneH;
+    const passage=[],wps=[],off=[];
+    if(route){const a=x(dep),b=x(arr);passage.push({x:a,w:b-a});let lastX=-1e9;
+      R.wps.forEach((w,i)=>{const X=x(dep+w[0]*R.dur);const end=i===R.wps.length-1;const room=X-lastX>(CFG.phone?78:96);
+        if(end&&!room)wps.forEach((p,j)=>{if(j>0&&X-p.x<=(CFG.phone?110:130))p.name='';});
+        wps.push({x:X,name:room||end?w[1]:'',shift:i===0?'-100%':(end?'0':'-50%')});if(room)lastX=X;});
+      if(a>0)off.push({x:0,w:Math.min(W,a),text:active?'':'before departure'});
+      if(b<W)off.push({x:Math.max(0,b),w:W-Math.max(0,b),text:'after arrival'});}
+    const lanes=s.lanes.map((id)=>{let L=ALL[id];
+      if(route){const moved=(a)=>a+7*prog(a-NOW_H);
+        if(id==='current')L=Object.assign({},L,{name:'Current on course',f:(a)=>ALL.current.f(moved(a))*(-0.8+1.4/(1+Math.exp(-(prog(a-NOW_H)-0.4)*18))),txt:(v)=>Math.abs(v)<0.2?'none':Math.abs(v).toFixed(1)+' kn '+(v>0?'fair':'foul')});
+        else if(id==='wind')L=Object.assign({},L,{f:(a)=>ALL.wind.f(moved(a)),txt:(v,a)=>Math.round(v)+' kn · '+(prog(a-NOW_H)<0.3?'beating':(prog(a-NOW_H)<0.7?'close reach':'beam reach'))});
+        else if(id!=='tide')L=Object.assign({},L,{f:(a)=>ALL[id].f(moved(a))});}
+      const fc=L.kind==='fc';
+      const end= fc? Math.min(last,HORIZON): last;
+      const usable= span<8760;
+      let line='',area='';
+      if(usable&&end>first){const N=120;for(let i=0;i<=N;i++){const h=first+(end-first)*i/N;const v=L.f(NOW_H+h);
+        const Y=H-4-(H-10)*(Math.max(L.lo,Math.min(L.hi,v))-L.lo)/(L.hi-L.lo);line+=(i?'L':'M')+x(h).toFixed(1)+' '+Y.toFixed(1);}
+        area=line+'L'+x(end).toFixed(1)+' '+H+'L'+x(first).toFixed(1)+' '+H+'Z';}
+      let area2='';
+      if(usable&&(id==='tide'||id==='current')){const zero=H-4-(H-10)*(0-L.lo)/(L.hi-L.lo);const base=id==='current'?zero:H;let up='',dn='';const N=160,dh=(end-first)/N;
+        for(let i=0;i<N;i++){const h=first+dh*i;const v=L.f(NOW_H+h),w=L.f(NOW_H+h+dh);
+          const yy=(q)=>(H-4-(H-10)*(Math.max(L.lo,Math.min(L.hi,q))-L.lo)/(L.hi-L.lo)).toFixed(1);
+          const piece='M'+x(h).toFixed(1)+' '+base+'L'+x(h).toFixed(1)+' '+yy(v)+'L'+(x(h+dh)+0.4).toFixed(1)+' '+yy(w)+'L'+(x(h+dh)+0.4).toFixed(1)+' '+base+'Z';
+          if(id==='current'?(v+w)>0:w>v)up+=piece;else dn+=piece;}
+        area=up;area2=dn;}
+      const style=s.styles[id]||(STYLES[id]?STYLES[id][0][0]:'curve');
+      let G={ink:'',solid:'',up:'',down:'',sunp:'',wet:'',nums:[]};
+      if(usable&&style!=='curve'&&end>first){const g0=route&&!active?Math.max(first,dep):first,g1=route?Math.min(end,arr):end;G=glyphs(id,Object.assign({},L,{style}),x,g0,g1,pph,H,route);area='';area2='';line='';}
+      const beyond= fc&&t>HORIZON;
+      const value= !usable?'—':(beyond?'no forecast':(route&&t<dep&&!active?'not departed':(route&&t>arr?'arrived':L.txt(L.f(abs),abs))));
+      const hx=x(HORIZON);
+      return {id,ink:G.ink,solid:G.solid,up:G.up,down:G.down,sunp:G.sunp,wet:G.wet,nums:G.nums,
+        styleName:STYLES[id]?(STYLES[id].find(o=>o[0]===style)||STYLES[id][0])[1]+' ▾':'',
+        pickStyle:()=>{if(STYLES[id])this.set({styleFor:s.styleFor===id?'':id,sheet:false});},
+        name:L.name,value,line,area,area2,fa:(id==='tide'||id==='current')?CFG.flood:CFG.fill,showHorizon:usable&&fc&&hx<W,hx:Math.max(0,hx),hw:W-Math.max(0,hx),
+        note:!usable?(fc?'Forecast reaches 10 days. Zoom in to see it.':'Zoom in to see the curve.'):'',
+        source: fc?'GFS · 6 h old':'predicted',
+        remove:()=>this.set({lanes:s.lanes.filter(k=>k!==id)})};});
+    const library=Object.keys(ALL).map((id)=>{const on=s.lanes.indexOf(id)>=0;return {name:ALL[id].name,state:on?'Added':'Add',on,off:!on,
+      toggle:()=>this.set({lanes:on?s.lanes.filter(k=>k!==id):s.lanes.concat(id)})};});
+    // overview strip: -2 d to +10 d
+    const ov=(h)=>Math.max(0,Math.min(100,(h+48)/288*100));
+    const ahead=prog(t);
+    const viewClock=(live?day(NOW_H)+' '+hm(NOW_H):day(abs)+' '+hm(abs));
+    const seg=(on)=>'height:36px;padding:0 12px;border:0;border-radius:8px;cursor:pointer;font:700 13px system-ui,sans-serif;background:'+(on?CFG.ink:'transparent')+';color:'+(on?CFG.panel:CFG.ink);
+    const clock=(h)=>(Math.floor((NOW_H+h)/24)===0?'':DOW[at(NOW_H+h).getUTCDay()]+' ')+hm(NOW_H+h);
+    const sf=s.styleFor;
+    const choices=sf&&STYLES[sf]?STYLES[sf].map(o=>{const cur=(s.styles[sf]||STYLES[sf][0][0])===o[0];return {name:o[1],mark:cur?'✓ Shown':'Use',pick:()=>this.set({styles:Object.assign({},s.styles,{[sf]:o[0]})})};}):[];
+    return {
+      styling:!!choices.length, choices, styleTitle:choices.length?ALL[sf].name+', show as':'', styleNote:NOTES[sf]||'', closeStyle:()=>this.set({styleFor:''}),
+      route, point:!route, passage, wps, off, routeName:R.name, routeBadge:R.badge, planned:route&&!active,
+      routeText: active?'Left '+clock(dep)+' · arrive ≈ '+clock(arr):'Depart '+clock(dep)+' · arrive ≈ '+clock(arr),
+      atPoint:()=>this.set({mode:'point'}), atRoute:()=>this.set({mode:'route'}), segPoint:seg(!route), segRoute:seg(route),
+      nextRoute:()=>{const k=active?'planned':'active';this.set({route:k,shift:0,t:k==='planned'?Math.round((ROUTES[k].dep+2)*4)/4:1.5,span:24});},
+      earlier:()=>this.set({shift:s.shift-1,t:t-1}), later:()=>this.set({shift:s.shift+1,t:t+1}),
+      fit:()=>this.set({span:R.dur<=5?6:24,t:this.snap(dep+(playX/W)*(R.dur<=5?6:24)-0.2)}),
+      boatStyle:seg(s.place==='boat'), centreStyle:seg(s.place==='centre'), pinStyle:seg(s.place==='pin'),
+      placeBoat:()=>this.set({place:'boat'}), placeCentre:()=>this.set({place:'centre'}), placePin:()=>this.set({place:'pin'}),
+      pinX:s.place==='boat'?CFG.boat[0]:(s.place==='centre'?CFG.boat[0]-90:CFG.boat[0]+110), pinY:s.place==='boat'?CFG.boat[1]:(s.place==='centre'?CFG.boat[1]-20:CFG.boat[1]-60),
+      open:s.open, closed:!s.open, sheet:s.sheet, live, scrubbed:!live, ghost:route&&!live, playX, trackW:W, ticks, nights, events:ev, season, lanes, library,
+      nowX:x(0), showNow:x(0)>=0&&x(0)<=W,
+      viewClock, viewTime:hm(live?NOW_H:abs), viewDay:day(live?NOW_H:abs), utc:hm((live?NOW_H:abs)+8)+' UTC',
+      offset: live?'Live':offset(t), nowClock:hm(NOW_H),
+      spanLabel: SPANS.find(x=>x[0]===span)[1],
+      ovNow:ov(0), ovViewL:ov(first), ovViewW:Math.max(2,ov(last)-ov(first)), ovT:ov(t),
+      ghostX:CFG.boat[0]+CFG.ghost[0]*ahead, ghostY:CFG.boat[1]+CFG.ghost[1]*ahead,
+      playLabel:s.playing?'Pause':'Play', playing:s.playing, paused:!s.playing,
+      pinLabel:s.pinned?'Pinned':'Pin',
+      goNow:()=>{clearInterval(this.timer);this.set({t:0,playing:false});},
+      play:()=>this.play(),
+      back:()=>this.set({t:this.snap(t-(span<=24?1:span<=72?3:24))}),
+      fwd:()=>this.set({t:this.snap(t+(span<=24?1:span<=72?3:24))}),
+      zoomIn:()=>this.zoom(-1), zoomOut:()=>this.zoom(1),
+      hide:()=>this.set({open:false,sheet:false}), show:()=>this.set({open:true}),
+      pin:()=>this.set({pinned:!s.pinned}),
+      openSheet:()=>this.set({sheet:!s.sheet}), closeSheet:()=>this.set({sheet:false}),
+      down:(e)=>{e.currentTarget.setPointerCapture(e.pointerId);const r=e.currentTarget.getBoundingClientRect();this.drag={x:e.clientX,t:this.state.t,k:r.width/(CFG.gutter?W-28:W),left:r.left,moved:false};},
+      move:(e)=>{if(!this.drag)return;const dx=(e.clientX-this.drag.x)/this.drag.k;if(Math.abs(dx)>3)this.drag.moved=true;if(this.drag.moved)this.set({t:this.snap(this.drag.t-dx/pph)});},
+      up:(e)=>{const d=this.drag;this.drag=null;if(d&&!d.moved){const X=(e.clientX-d.left)/d.k+(CFG.gutter?28:0);this.set({t:this.snap(this.state.t+(X-playX)/pph)});}},
+      wheel:(e)=>{if(Math.abs(e.deltaX)>Math.abs(e.deltaY))this.set({t:this.snap(this.state.t+e.deltaX/pph)});else this.zoom(e.deltaY>0?1:-1);},
+      key:(e)=>{const u=span<=24?1:span<=72?3:24;if(e.key==='ArrowLeft'){this.set({t:this.snap(t-u)});}else if(e.key==='ArrowRight'){this.set({t:this.snap(t+u)});}else if(e.key==='Home'){this.set({t:0});}else return;e.preventDefault();}
+    };
+  }
+}
+
+</script>
+</body>
+</html>

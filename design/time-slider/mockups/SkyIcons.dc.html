@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sky icons</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<div style="width:560px;height:670px;overflow:hidden;box-sizing:border-box;padding:20px 24px;font-family:system-ui,sans-serif;color:#0d2230;background:#fbfcfd">
+<div style="font-size:18px;font-weight:700;padding-bottom:4px">Sky icons: the first rule that matches wins</div>
+<div style="font-size:13px;color:#4a6170;padding-bottom:10px">An icon covering several hours shows the worst precipitation and the average cloud.</div>
+<div style="display:grid;grid-template-columns:70px 1fr;align-items:center;border-top:1px solid #c3ced6;height:54px"><svg width="70" height="48" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="{{ snow.sunp }}" stroke="#a36a00"></path><path d="{{ snow.ink }}" stroke="#0d2230"></path><path d="{{ snow.wet }}" stroke="#14648f"></path></svg><div><div style="font-size:15px;font-weight:700">Snow</div><div style="font-size:13px;color:#4a6170">Precipitation type says so</div></div></div><div style="display:grid;grid-template-columns:70px 1fr;align-items:center;border-top:1px solid #c3ced6;height:54px"><svg width="70" height="48" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="{{ sleet.sunp }}" stroke="#a36a00"></path><path d="{{ sleet.ink }}" stroke="#0d2230"></path><path d="{{ sleet.wet }}" stroke="#14648f"></path></svg><div><div style="font-size:15px;font-weight:700">Sleet or mixed</div><div style="font-size:13px;color:#4a6170">Precipitation type says so</div></div></div><div style="display:grid;grid-template-columns:70px 1fr;align-items:center;border-top:1px solid #c3ced6;height:54px"><svg width="70" height="48" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="{{ freezing.sunp }}" stroke="#a36a00"></path><path d="{{ freezing.ink }}" stroke="#0d2230"></path><path d="{{ freezing.wet }}" stroke="#14648f"></path></svg><div><div style="font-size:15px;font-weight:700">Freezing rain</div><div style="font-size:13px;color:#4a6170">Precipitation type says so</div></div></div><div style="display:grid;grid-template-columns:70px 1fr;align-items:center;border-top:1px solid #c3ced6;height:54px"><svg width="70" height="48" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="{{ heavy.sunp }}" stroke="#a36a00"></path><path d="{{ heavy.ink }}" stroke="#0d2230"></path><path d="{{ heavy.wet }}" stroke="#14648f"></path></svg><div><div style="font-size:15px;font-weight:700">Heavy rain</div><div style="font-size:13px;color:#4a6170">7.5 mm/h or more</div></div></div><div style="display:grid;grid-template-columns:70px 1fr;align-items:center;border-top:1px solid #c3ced6;height:54px"><svg width="70" height="48" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="{{ rain.sunp }}" stroke="#a36a00"></path><path d="{{ rain.ink }}" stroke="#0d2230"></path><path d="{{ rain.wet }}" stroke="#14648f"></path></svg><div><div style="font-size:15px;font-weight:700">Rain</div><div style="font-size:13px;color:#4a6170">0.1 mm/h or more</div></div></div><div style="display:grid;grid-template-columns:70px 1fr;align-items:center;border-top:1px solid #c3ced6;height:54px"><svg width="70" height="48" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="{{ fog.sunp }}" stroke="#a36a00"></path><path d="{{ fog.ink }}" stroke="#0d2230"></path><path d="{{ fog.wet }}" stroke="#14648f"></path></svg><div><div style="font-size:15px;font-weight:700">Fog</div><div style="font-size:13px;color:#4a6170">Visibility under 1 km</div></div></div><div style="display:grid;grid-template-columns:70px 1fr;align-items:center;border-top:1px solid #c3ced6;height:54px"><svg width="70" height="48" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="{{ cloud.sunp }}" stroke="#a36a00"></path><path d="{{ cloud.ink }}" stroke="#0d2230"></path><path d="{{ cloud.wet }}" stroke="#14648f"></path></svg><div><div style="font-size:15px;font-weight:700">Cloud</div><div style="font-size:13px;color:#4a6170">Cover over 75 %</div></div></div><div style="display:grid;grid-template-columns:70px 1fr;align-items:center;border-top:1px solid #c3ced6;height:54px"><svg width="70" height="48" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="{{ veiled.sunp }}" stroke="#a36a00"></path><path d="{{ veiled.ink }}" stroke="#0d2230"></path><path d="{{ veiled.wet }}" stroke="#14648f"></path></svg><div><div style="font-size:15px;font-weight:700">Veiled sun or moon</div><div style="font-size:13px;color:#4a6170">Total over 75 %, low and middle cloud under 25 %</div></div></div><div style="display:grid;grid-template-columns:70px 1fr;align-items:center;border-top:1px solid #c3ced6;height:54px"><svg width="70" height="48" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="{{ part.sunp }}" stroke="#a36a00"></path><path d="{{ part.ink }}" stroke="#0d2230"></path><path d="{{ part.wet }}" stroke="#14648f"></path></svg><div><div style="font-size:15px;font-weight:700">Sun or moon with cloud</div><div style="font-size:13px;color:#4a6170">Cover 25 to 75 %</div></div></div><div style="display:grid;grid-template-columns:70px 1fr;align-items:center;border-top:1px solid #c3ced6;height:54px"><svg width="70" height="48" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="{{ clear.sunp }}" stroke="#a36a00"></path><path d="{{ clear.ink }}" stroke="#0d2230"></path><path d="{{ clear.wet }}" stroke="#14648f"></path></svg><div><div style="font-size:15px;font-weight:700">Sun or moon</div><div style="font-size:13px;color:#4a6170">Cover under 25 %</div></div></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":560,"height":670}}'>
+const f1=(n)=>n.toFixed(1);
+function vec(deg){const r=deg*Math.PI/180;return [Math.sin(r),-Math.cos(r)];}
+const seg=(a,b)=>'M'+f1(a[0])+' '+f1(a[1])+'L'+f1(b[0])+' '+f1(b[1]);
+const add=(p,u,k,v,m)=>[p[0]+u[0]*k+(v?v[0]*m:0),p[1]+u[1]*k+(v?v[1]*m:0)];
+function arrow(c,deg,len){const u=vec(deg),v=[-u[1],u[0]],tip=add(c,u,len/2),tail=add(c,u,-len/2);
+  return seg(tail,tip)+seg(tip,add(tip,u,-6,v,4.5))+seg(tip,add(tip,u,-6,v,-4.5));}
+// units: speed in ticks of one half (5 kn of wind, 0.5 kn of current)
+function barb(c,deg,halves){const u=vec(deg),v=[-u[1],u[0]],tip=add(c,u,11),tail=add(c,u,-11);let line='',solid='',at=tip;
+  if(halves===0)return {line:'M'+f1(c[0]-4)+' '+f1(c[1])+'a4 4 0 1 0 8 0a4 4 0 1 0 -8 0',solid:''};
+  line=seg(tail,tip)+'M'+f1(tail[0]-2)+' '+f1(tail[1])+'a2 2 0 1 0 4 0a2 2 0 1 0 -4 0';let n=halves;
+  while(n>=10){const b=add(at,u,-5);solid+=seg(at,add(at,u,-1,v,9))+'L'+f1(b[0])+' '+f1(b[1])+'Z';at=add(at,u,-6);n-=10;}
+  while(n>=2){line+=seg(at,add(at,u,3,v,9));at=add(at,u,-4);n-=2;}
+  if(n){if(halves===1)at=add(at,u,-4);line+=seg(at,add(at,u,1.5,v,4.5));}
+  return {line,solid};}
+const cloudAt=(x,y)=>'M'+f1(x-9)+' '+f1(y+6)+'h16a5 5 0 0 0 0 -10a7 7 0 0 0 -13 -1a5.5 5.5 0 0 0 -3 11z';
+const sunAt=(x,y,r)=>{let d='M'+f1(x-r)+' '+f1(y)+'a'+r+' '+r+' 0 1 0 '+2*r+' 0a'+r+' '+r+' 0 1 0 '+(-2*r)+' 0';for(let i=0;i<8;i++){const u=vec(i*45);d+=seg(add([x,y],u,r+2),add([x,y],u,r+5));}return d;};
+const moonAt=(x,y)=>'M'+f1(x+2)+' '+f1(y-8)+'a8 8 0 1 0 6 12a7 7 0 0 1 -6 -12z';
+// one icon per kind; ink is drawn in the text colour, sun in amber, wet in blue
+function skyIcon(out,k,X,y,night){const orb=(x,yy,r)=>night?moonAt(x,yy):sunAt(x,yy,r);
+  const flake=(x,yy)=>seg([x-3,yy],[x+3,yy])+seg([x-1.5,yy-2.6],[x+1.5,yy+2.6])+seg([x+1.5,yy-2.6],[x-1.5,yy+2.6]);
+  const drop=(x,yy)=>seg([x,yy],[x-2,yy+5]);
+  if(k==='clear'){out.sunp+=orb(X,y,5);return;}
+  if(k==='veiled'){out.sunp+=orb(X,y-1,5);out.ink+=seg([X-11,y+3],[X+9,y+3])+seg([X-7,y+8],[X+12,y+8]);return;}
+  if(k==='part'){out.sunp+=night?moonAt(X-5,y-3):sunAt(X-5,y-4,4);out.ink+=cloudAt(X+2,y+1);return;}
+  if(k==='fog'){for(let i=0;i<4;i++)out.ink+=seg([X-10+(i%2)*3,y-7+i*5],[X+7+(i%2)*3,y-7+i*5]);return;}
+  out.ink+=cloudAt(X,y-(k==='cloud'?0:2));
+  if(k==='rain')for(let i=-1;i<2;i+=2)out.wet+=drop(X+i*4,y+8);
+  if(k==='heavy')for(let i=-1.5;i<2;i++)out.wet+=seg([X+i*5+1,y+7],[X+i*5-3,y+15]);
+  if(k==='snow')out.wet+=flake(X-5,y+11)+flake(X+5,y+11);
+  if(k==='sleet')out.wet+=drop(X-5,y+8)+flake(X+4,y+11);
+  if(k==='freezing')out.wet+=drop(X-3,y+7)+drop(X+5,y+7)+seg([X-9,y+15],[X+9,y+15]);}
+class Component extends DCLogic{renderVals(){const v={};for(const k of ["snow", "sleet", "freezing", "heavy", "rain", "fog", "cloud", "veiled", "part", "clear"]){const o={ink:'',sunp:'',wet:''};skyIcon(o,k,35,22,false);v[k]=o;}return v;}}
+</script>
+</body>
+</html>

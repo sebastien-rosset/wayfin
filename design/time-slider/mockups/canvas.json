@@ -1,0 +1,202 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2027-01-01T17:10:00Z"
+ },
+ "title": "Time slider UX design",
+ "launch": {
+  "view": "canvas"
+ },
+ "pages": [],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 760,
+   "title": "1 \u00b7 Nav station, looking ahead (try it)",
+   "is_interactive": true
+  },
+  "Live.dc.html": {
+   "x": 1360,
+   "y": 0,
+   "w": 1280,
+   "h": 760,
+   "title": "2 \u00b7 Live, hides itself after 8 s",
+   "is_interactive": true
+  },
+  "Lanes.dc.html": {
+   "x": 2720,
+   "y": 0,
+   "w": 1280,
+   "h": 760,
+   "title": "3 \u00b7 Choosing lanes",
+   "is_interactive": true
+  },
+  "Phone.dc.html": {
+   "x": 0,
+   "y": 880,
+   "w": 390,
+   "h": 844,
+   "title": "4 \u00b7 Phone portrait",
+   "is_interactive": true
+  },
+  "PhonePill.dc.html": {
+   "x": 470,
+   "y": 880,
+   "w": 390,
+   "h": 844,
+   "title": "5 \u00b7 Hidden while live",
+   "is_interactive": true
+  },
+  "PhonePillAway.dc.html": {
+   "x": 940,
+   "y": 880,
+   "w": 390,
+   "h": 844,
+   "title": "6 \u00b7 Hidden while looking ahead",
+   "is_interactive": true
+  },
+  "Helm.dc.html": {
+   "x": 1410,
+   "y": 880,
+   "w": 800,
+   "h": 480,
+   "title": "7 \u00b7 7 inch helm, night",
+   "is_interactive": true
+  },
+  "Season.dc.html": {
+   "x": 2290,
+   "y": 880,
+   "w": 1280,
+   "h": 560,
+   "title": "8 \u00b7 Zoomed out to a year",
+   "is_interactive": true
+  },
+  "AtPoint.dc.html": {
+   "x": 0,
+   "y": 2720,
+   "w": 1280,
+   "h": 760,
+   "title": "12 \u00b7 At a point",
+   "is_interactive": true
+  },
+  "AlongActive.dc.html": {
+   "x": 1360,
+   "y": 2720,
+   "w": 1280,
+   "h": 760,
+   "title": "13 \u00b7 Along the active route (try the switch)",
+   "is_interactive": true
+  },
+  "AlongPlanned.dc.html": {
+   "x": 2720,
+   "y": 2720,
+   "w": 1280,
+   "h": 760,
+   "title": "14 \u00b7 Along a route that is not active",
+   "is_interactive": true
+  },
+  "AlongPhone.dc.html": {
+   "x": 0,
+   "y": 3560,
+   "w": 390,
+   "h": 844,
+   "title": "15 \u00b7 Along a route, phone",
+   "is_interactive": true
+  },
+  "Glyphs.dc.html": {
+   "x": 0,
+   "y": 4480,
+   "w": 1280,
+   "h": 760,
+   "title": "16 \u00b7 Barbs, arrows and sky icons",
+   "is_interactive": true
+  },
+  "ShowAs.dc.html": {
+   "x": 1360,
+   "y": 4480,
+   "w": 1280,
+   "h": 760,
+   "title": "17 \u00b7 Choosing how a lane is drawn (press a lane name)",
+   "is_interactive": true
+  },
+  "GlyphsPhone.dc.html": {
+   "x": 2720,
+   "y": 4480,
+   "w": 390,
+   "h": 844,
+   "title": "18 \u00b7 Lane drawings on a phone",
+   "is_interactive": true
+  },
+  "SkyIcons.dc.html": {
+   "x": 3170,
+   "y": 4480,
+   "w": 560,
+   "h": 670,
+   "title": "19 \u00b7 Sky icons and rules",
+   "is_interactive": true
+  },
+  "Tides.dc.html": {
+   "x": 0,
+   "y": 1880,
+   "w": 1280,
+   "h": 640,
+   "title": "9 \u00b7 Tide and current, detail (drag it)",
+   "is_interactive": true
+  },
+  "TidesPhone.dc.html": {
+   "x": 1360,
+   "y": 1880,
+   "w": 390,
+   "h": 760,
+   "title": "10 \u00b7 Tides on a phone",
+   "is_interactive": true
+  },
+  "TidesNight.dc.html": {
+   "x": 1830,
+   "y": 1880,
+   "w": 800,
+   "h": 480,
+   "title": "11 \u00b7 Tides at night",
+   "is_interactive": true
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "Live.dc.html",
+  "Lanes.dc.html",
+  "Phone.dc.html",
+  "PhonePill.dc.html",
+  "PhonePillAway.dc.html",
+  "Helm.dc.html",
+  "Season.dc.html",
+  "AtPoint.dc.html",
+  "AlongActive.dc.html",
+  "AlongPlanned.dc.html",
+  "AlongPhone.dc.html",
+  "Glyphs.dc.html",
+  "ShowAs.dc.html",
+  "GlyphsPhone.dc.html",
+  "SkyIcons.dc.html",
+  "Tides.dc.html",
+  "TidesPhone.dc.html",
+  "TidesNight.dc.html"
+ ],
+ "designSystems": [],
+ "notes": {
+  "n1": {
+   "x": 0,
+   "y": -220,
+   "w": 620,
+   "text": "Artboards are clickable (press Play). Drag the ruler or a lane to scrub, tap to jump, wheel to zoom, arrows to step, Home for now. Weather, tide and chart values are made up."
+  },
+  "n2": {
+   "x": 1360,
+   "y": -220,
+   "w": 620,
+   "text": "Two times, never mixed: NOW (green, drives alarms and autopilot) and VIEW TIME (amber, only what is drawn). Whenever they differ the screen gets an amber frame and a ghost boat, even with the slider hidden."
+  }
+ }
+}
