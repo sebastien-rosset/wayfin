@@ -1,6 +1,8 @@
 //! SPEC-0289. The picture of these tests is 100 pixels a degree, about 1:4,200,000.
 
-use engine_api::{ChartLayer, ChartPictureRequest, Palette, PictureShape, TextAcross, TextDown, TextFace};
+use engine_api::{
+    ChartLayer, ChartPictureRequest, Palette, PictureShape, TextAcross, TextDown, TextFace,
+};
 
 use super::{colours, drawn, made, point, request, rules_of, square};
 use crate::model::{Class, Values};

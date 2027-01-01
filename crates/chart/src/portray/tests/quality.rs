@@ -45,10 +45,13 @@ fn rock(quality: Option<u8>) -> Painted {
         Shape::Point(point(2.0, 0.5)),
         Values::default(),
     );
-    feature.record.qualities.extend(quality.map(|quality| Quality {
-        position: Value::Given(quality),
-        accuracy: Value::Absent,
-    }));
+    feature
+        .record
+        .qualities
+        .extend(quality.map(|quality| Quality {
+            position: Value::Given(quality),
+            accuracy: Value::Absent,
+        }));
     super::drawn(&[feature], &request()).unwrap()
 }
 

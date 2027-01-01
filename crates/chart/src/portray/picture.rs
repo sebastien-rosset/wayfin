@@ -558,6 +558,8 @@ pub(super) fn paint(
 struct Catalogued {
     /// The layers left out, a bit each.
     hidden: u8,
+    /// The day the picture is of: year, month and day (SPEC-0293).
+    on: Option<(u16, u8, u8)>,
     symbols: Files<Vec<Part>>,
     styles: Files<Style>,
     patterns: Files<Pattern>,
@@ -650,6 +652,7 @@ pub(super) fn draw(
     let colours = &catalogue.colours;
     let mut files = Catalogued {
         hidden,
+        on,
         symbols: Files::new(&catalogue.symbols, "svg", symbols::read),
         styles: Files::new(&catalogue.line_styles, "xml", linestyles::read),
         patterns: Files::new(&catalogue.area_fills, "xml", patterns::read),
@@ -674,7 +677,6 @@ pub(super) fn draw(
             portrayed,
             &mut files,
             colours,
-            on,
             &mut left_out,
         );
         rules_failed += portrayed.failed;
@@ -720,7 +722,6 @@ fn draw_sheet(
     portrayed: &Portrayed,
     files: &mut Catalogued,
     colours: &Colours,
-    on: Option<(u16, u8, u8)>,
     left_out: &mut BTreeMap<String, usize>,
 ) -> usize {
     let (features, topology) = (sheet.features, sheet.topology);
@@ -731,7 +732,10 @@ fn draw_sheet(
             continue;
         };
         let read = instructions::read(instructions);
-        if on.is_some_and(|(year, month, day)| !read.in_date(year, month, day)) {
+        if files
+            .on
+            .is_some_and(|(year, month, day)| !read.in_date(year, month, day))
+        {
             *left_out.entry("Date".to_owned()).or_default() += 1;
             continue;
         }

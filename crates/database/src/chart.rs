@@ -13,8 +13,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use chart::model::{Behind, Cell, Class, Code, Header, Signing, Staleness, Value};
 use chart::pieces::{
-    Piece, Shape, Topology, decode, decode_runs, edge_line, edge_quality, encode, encode_runs, pieces, qualities,
-    runs,
+    Piece, Shape, Topology, decode, decode_runs, edge_line, edge_quality, encode, encode_runs,
+    pieces, qualities, runs,
 };
 use chart::record::{self, Record};
 use engine_api::{Area, RasterChart};
@@ -1290,7 +1290,8 @@ impl Charts {
             }
         }
         let mut topology = Topology::default();
-        let mut statement = view.prepare("SELECT number, shape, position FROM edge WHERE cell=?1")?;
+        let mut statement =
+            view.prepare("SELECT number, shape, position FROM edge WHERE cell=?1")?;
         let mut rows = statement.query([id])?;
         while let Some(row) = rows.next()? {
             let number = u32::try_from(row.get::<_, i64>(0)?).map_err(|_| damaged("edge"))?;

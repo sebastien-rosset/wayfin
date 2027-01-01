@@ -17,6 +17,10 @@ fn the_only_fonts_are_the_committed_ones() {
     faces.sort_unstable();
     assert_eq!(
         faces,
-        [(Weight::LIGHT.0, false), (Weight::NORMAL.0, false), (Weight::NORMAL.0, true)]
+        [
+            (Weight::LIGHT.0, false),
+            (Weight::NORMAL.0, false),
+            (Weight::NORMAL.0, true)
+        ]
     );
 }

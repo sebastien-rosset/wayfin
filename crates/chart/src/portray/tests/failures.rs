@@ -15,7 +15,12 @@ fn what_s101_does_not_chart_is_neither_drawn_nor_counted_as_failed() {
         made(Class::Other, "C_AGGR", at(0.5), Values::default()),
         made(Class::Other, "C_ASSO", at(1.0), Values::default()),
         made(Class::Other, "C_STAC", at(1.5), Values::default()),
-        made(Class::Coverage, "M_COVR", square(2.0, 3.0), Values::default()),
+        made(
+            Class::Coverage,
+            "M_COVR",
+            square(2.0, 3.0),
+            Values::default(),
+        ),
         made(Class::Other, "CTRPNT", at(3.5), Values::default()),
     ];
     let mut nowhere = made(Class::Other, "Obstruction", at(0.5), Values::default());

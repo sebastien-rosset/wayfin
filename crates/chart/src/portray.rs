@@ -117,7 +117,9 @@ pub fn draw_cells(
         .iter()
         .fold(0, |all, &layer| all | instructions::bit(layer));
     let on = request.at.and_then(day_of);
-    picture::draw(&sheets, &frame, &portrayed, &catalogue, currents, hidden, on)
+    picture::draw(
+        &sheets, &frame, &portrayed, &catalogue, currents, hidden, on,
+    )
 }
 
 /// The year, month and day of a time in milliseconds since 1970 UTC.
