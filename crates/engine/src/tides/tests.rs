@@ -352,6 +352,9 @@ fn stations_of_an_open_waters_file_are_kept_and_predicted() {
             .iter()
             .all(|(_, high)| high.is_some_and(|high| high > 2.0))
     );
+    let seattle = heights.iter().find(|(s, _)| s.id == "ticon/seattle");
+    let high = seattle.and_then(|(_, high)| *high).expect("Seattle's");
+    assert!((2.8..3.5).contains(&high), "{high}");
     // Newlyn's range is large: heights above LAT stay between it and HAT.
     let day: Vec<_> = (0..48)
         .map(|hour| utc_millis("2026-03-20T00:00:00Z").expect("a time") + hour * 3_600_000)

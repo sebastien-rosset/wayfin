@@ -184,3 +184,17 @@ fn an_area_of_another_datum_takes_the_credit_and_the_allowance_of_high_water() {
     things.push(area(Class::VerticalDatumArea, 3));
     assert!(too_low(&checked(things, &tides, None).0));
 }
+
+// SPEC-0283, criterion 4
+#[test]
+fn an_area_of_another_datum_away_from_the_leg_changes_nothing() {
+    let away = thing(
+        "B",
+        Class::SoundingDatumArea,
+        square(900.0, 700.0, 1100.0, 900.0),
+    )
+    .values(|v| v.vertical_datum = Value::Given(3));
+    let mut things = shoal(1.0);
+    things.push(away);
+    assert!(!shallow(&checked(things, &tide(3.0, 3.5), None).0));
+}

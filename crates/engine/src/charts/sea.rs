@@ -11,6 +11,9 @@ use route::water::{Station, Tides};
 
 use crate::tides::harmonics;
 
+#[cfg(test)]
+mod tests;
+
 /// How often within the time of a leg the height is looked at.
 const STEP: i64 = 600_000;
 
