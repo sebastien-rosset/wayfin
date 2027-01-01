@@ -393,8 +393,10 @@ pub(super) fn paint(
     drawn
 }
 
-/// The files of the catalogue that drawing reads.
+/// The files of the catalogue that drawing reads, and what is not to be drawn.
 struct Catalogued {
+    /// The layers left out, a bit each.
+    hidden: u8,
     symbols: Files<Vec<Part>>,
     styles: Files<Style>,
 }
@@ -466,6 +468,7 @@ pub(super) fn draw(
 ) -> Result<ChartPicture, ChartPictureError> {
     let colours = &catalogue.colours;
     let mut files = Catalogued {
+        hidden,
         symbols: Files::new(&catalogue.symbols, "svg", symbols::read),
         styles: Files::new(&catalogue.line_styles, "xml", linestyles::read),
     };
@@ -488,7 +491,6 @@ pub(super) fn draw(
             portrayed,
             &mut files,
             colours,
-            hidden,
             &mut left_out,
         );
         rules_failed += portrayed.failed;
@@ -536,7 +538,6 @@ fn draw_sheet(
     portrayed: &Portrayed,
     files: &mut Catalogued,
     colours: &Colours,
-    hidden: u8,
     left_out: &mut BTreeMap<String, usize>,
 ) -> usize {
     let (features, topology) = (sheet.features, sheet.topology);
@@ -560,7 +561,7 @@ fn draw_sheet(
         let shown = read
             .draws
             .into_iter()
-            .filter(|draw| place(draw).layers & hidden == 0);
+            .filter(|draw| place(draw).layers & files.hidden == 0);
         draws.extend(shown.map(|draw| (at, draw)));
     }
     let crowded = thin::crowded(frame, features, &draws);

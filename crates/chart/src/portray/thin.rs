@@ -12,8 +12,8 @@ use crate::query::Stored;
 /// The viewing group of depth figures.
 const SOUNDINGS: i32 = 33010;
 
-/// The room of one figure, in pixels: two digits and a subscript across, and one high.
-const ROOM: (f64, f64) = (22.0, 14.0);
+/// The room of one figure, in pixels: three digits and a subscript across, and one high.
+const ROOM: (f64, f64) = (28.0, 16.0);
 
 /// Where the depth figure of a drawing is; none when it is not one.
 pub(super) fn figure(draw: &Draw) -> Option<Point> {

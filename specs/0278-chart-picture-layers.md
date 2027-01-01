@@ -17,7 +17,7 @@ Portrayal Catalogue:
 
 | Layer | Viewing groups | What goes |
 | --- | --- | --- |
-| soundings | 33010 | Depth figures |
+| soundings | 33010 | Spot soundings; the labels of depth contours stay |
 | lights | 27070 | Light flares and sectors |
 | information | 90020, 90021, 90022 | The boxes that say there is more to read |
 | restricted-areas | 26010, 26040 | Restricted areas and submarine transit lanes |
