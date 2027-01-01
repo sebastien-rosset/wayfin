@@ -1,4 +1,4 @@
-# SPEC-0294: Italic and light text in chart pictures
+# SPEC-0298: Italic and light text in chart pictures
 
 - **Charter job:** Plan, Navigate
 - **Owner:** product owner

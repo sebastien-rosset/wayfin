@@ -200,7 +200,7 @@ impl ChartPictures for Charts {
             })
             .collect();
         // A picture with no time of its own is of now, and its day is the local one where the
-        // chart is (SPEC-0293).
+        // chart is (SPEC-0297).
         let at = request.at.unwrap_or_else(crate::inputs::computer_clock);
         let (zones, _) = Zones::load(&self.data);
         let middle = middle(

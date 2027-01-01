@@ -1,4 +1,4 @@
-//! SPEC-0291.
+//! SPEC-0295.
 
 use super::{drawn, made, point, request, square};
 use crate::model::{Attribute, Class, Code, Values};
@@ -8,7 +8,7 @@ fn at(longitude: f64) -> Shape {
     Shape::Point(point(longitude, 0.5))
 }
 
-/// SPEC-0291, criterion 1.
+/// SPEC-0295, criterion 1.
 #[test]
 fn what_s101_does_not_chart_is_neither_drawn_nor_counted_as_failed() {
     let mut features = vec![
@@ -30,7 +30,7 @@ fn what_s101_does_not_chart_is_neither_drawn_nor_counted_as_failed() {
     assert_eq!((picture.features_drawn, picture.rules_failed), (0, 0));
 }
 
-/// SPEC-0291, criterion 2.
+/// SPEC-0295, criterion 2.
 #[test]
 fn a_hazard_with_no_depth_is_portrayed_and_not_given_the_default_symbol() {
     for name in ["Obstruction", "Wreck", "UnderwaterAwashRock"] {

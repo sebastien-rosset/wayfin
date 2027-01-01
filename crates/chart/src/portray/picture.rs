@@ -558,7 +558,7 @@ pub(super) fn paint(
 struct Catalogued {
     /// The layers left out, a bit each.
     hidden: u8,
-    /// The day the picture is of: year, month and day (SPEC-0293).
+    /// The day the picture is of: year, month and day (SPEC-0297).
     on: Option<(u16, u8, u8)>,
     symbols: Files<Vec<Part>>,
     styles: Files<Style>,

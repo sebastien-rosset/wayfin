@@ -116,7 +116,7 @@ const STORE: Store = Store {
             cell INTEGER NOT NULL,
             number INTEGER NOT NULL,
             shape BLOB NOT NULL,
-            -- How good its positions are (QUAPOS), where the cell says (SPEC-0292).
+            -- How good its positions are (QUAPOS), where the cell says (SPEC-0296).
             position INTEGER,
             PRIMARY KEY (cell, number)) WITHOUT ROWID;
         CREATE TABLE boundary(

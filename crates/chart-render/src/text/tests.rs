@@ -1,4 +1,4 @@
-//! SPEC-0289, criterion 8, and SPEC-0294, criterion 2: text is drawn from the committed fonts
+//! SPEC-0289, criterion 8, and SPEC-0298, criterion 2: text is drawn from the committed fonts
 //! alone.
 
 use glyphon::fontdb::{Style, Weight};

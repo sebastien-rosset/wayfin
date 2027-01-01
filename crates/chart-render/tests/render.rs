@@ -282,7 +282,7 @@ fn inked_over(shapes: Vec<PictureShape>) -> bool {
     (0..64).all(|x| (0..64).all(|y| at(x, y) == BLACK))
 }
 
-/// SPEC-0294, criterion 2.
+/// SPEC-0298, criterion 2.
 #[test]
 fn each_face_has_letters_of_its_own() {
     let drawn = |wanted| {

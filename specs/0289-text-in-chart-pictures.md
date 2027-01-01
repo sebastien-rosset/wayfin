@@ -42,6 +42,6 @@ None of `goals/budgets.toml` applies.
 
 ## Out of scope
 
-- Bold and underlined faces: #1248. Italic and light ones: SPEC-0294.
+- Bold and underlined faces: #1248. Italic and light ones: SPEC-0298.
 - Rotated text: text is upright: #1248.
 - Scripts that Noto Sans does not have, such as Chinese: #1248.

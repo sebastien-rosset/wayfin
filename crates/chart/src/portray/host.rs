@@ -97,7 +97,7 @@ fn attributes(
 }
 
 /// Whether S-101 charts the feature. An S-57 object that it does not chart keeps its S-57 name:
-/// the collections, the meta objects and a control point that is no landmark (SPEC-0291).
+/// the collections, the meta objects and a control point that is no landmark (SPEC-0295).
 fn charted(stored: &Stored<'_>) -> bool {
     let name = stored.record.name.as_ref();
     let uncharted =
@@ -110,7 +110,7 @@ fn charted(stored: &Stored<'_>) -> bool {
 const UNKNOWN_CLEARANCE: &str = "-15";
 
 /// Gives a hazard with no depth the one that the rules need: the guide gives none to one that is
-/// always dry or floating, where the depths around are charted (SPEC-0291).
+/// always dry or floating, where the depths around are charted (SPEC-0295).
 fn give_depth(name: &str, attributes: &mut HashMap<String, Vec<String>>) {
     let hazard = matches!(name, "Obstruction" | "Wreck" | "UnderwaterAwashRock");
     let depth = |key| {
@@ -411,7 +411,7 @@ fn feature_functions(lua: &Lua, features: &Rc<Vec<Feature>>) -> mlua::Result<()>
 const QUALITY: &str = "Q/";
 
 /// How good positions are, as the rules ask: a `SpatialQuality` information type of a point or an
-/// edge (SPEC-0292).
+/// edge (SPEC-0296).
 fn quality_functions(
     lua: &Lua,
     features: &Rc<Vec<Feature>>,

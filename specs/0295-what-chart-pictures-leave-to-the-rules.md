@@ -1,4 +1,4 @@
-# SPEC-0291: Objects that the portrayal rules cannot take
+# SPEC-0295: Objects that the portrayal rules cannot take
 
 - **Charter job:** Plan, Navigate
 - **Owner:** product owner

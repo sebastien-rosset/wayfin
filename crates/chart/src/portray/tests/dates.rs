@@ -1,4 +1,4 @@
-//! SPEC-0293, criteria 1 to 4.
+//! SPEC-0297, criteria 1 to 4.
 
 use engine_api::utc_millis;
 use proptest::prelude::*;
@@ -40,7 +40,7 @@ fn there(attributes: &[(&str, &str)], day: &str) -> bool {
     picture.features_drawn == 1
 }
 
-/// SPEC-0293, criteria 1 and 3.
+/// SPEC-0297, criteria 1 and 3.
 #[test]
 fn fixed_dates_bound_a_feature() {
     let both = [
@@ -63,7 +63,7 @@ fn fixed_dates_bound_a_feature() {
     assert!(!there(&until, "2027-04-01"));
 }
 
-/// SPEC-0293, criteria 2 and 3.
+/// SPEC-0297, criteria 2 and 3.
 #[test]
 fn a_season_returns_every_year() {
     let summer = [
@@ -82,7 +82,7 @@ fn a_season_returns_every_year() {
     assert!(!there(&winter, "2027-06-15"));
 }
 
-/// SPEC-0293, criterion 4.
+/// SPEC-0297, criterion 4.
 #[test]
 fn a_date_that_cannot_be_read_hides_nothing() {
     let damaged = [("fixedDateRange.dateStart", "soon")];
@@ -90,7 +90,7 @@ fn a_date_that_cannot_be_read_hides_nothing() {
 }
 
 proptest! {
-    /// SPEC-0293, criterion 4.
+    /// SPEC-0297, criterion 4.
     #[test]
     fn any_dates_are_read_without_a_panic(a in "\\PC*", b in "[-0-9]{0,10}") {
         for (a, b) in [(&a, &b), (&b, &a)] {

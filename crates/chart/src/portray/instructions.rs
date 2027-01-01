@@ -283,7 +283,7 @@ pub struct Read {
 
 impl Read {
     /// Whether the feature is there on a day: within each of its fixed periods, and in one of its
-    /// seasons if it has any (SPEC-0293).
+    /// seasons if it has any (SPEC-0297).
     #[must_use]
     pub fn in_date(&self, year: u16, month: u8, day: u8) -> bool {
         let holds = |period: &Period| period.holds(year, month, day);

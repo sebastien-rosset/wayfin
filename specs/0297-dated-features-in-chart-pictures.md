@@ -1,4 +1,4 @@
-# SPEC-0293: Dated and seasonal features in chart pictures
+# SPEC-0297: Dated and seasonal features in chart pictures
 
 - **Charter job:** Plan, Navigate
 - **Owner:** product owner

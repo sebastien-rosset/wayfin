@@ -217,7 +217,7 @@ fn a_size_out_of_range_and_a_pattern_without_a_place_are_not_taken() {
     }
 }
 
-/// SPEC-0294, criterion 1.
+/// SPEC-0298, criterion 1.
 #[test]
 fn a_text_has_the_face_that_the_rules_set() {
     let picture = at_point(

@@ -1,4 +1,4 @@
-# SPEC-0292: Approximate positions in chart pictures
+# SPEC-0296: Approximate positions in chart pictures
 
 - **Charter job:** Plan, Navigate
 - **Owner:** product owner

@@ -83,7 +83,7 @@ pub fn draw(
 /// Draws several cells in one picture, the most detailed over the others (SPEC-0276).
 ///
 /// `local` is the local time where the chart is, as milliseconds since 1970 on the clocks there:
-/// its day is the one that dated features are judged by (SPEC-0293). The store knows no time
+/// its day is the one that dated features are judged by (SPEC-0297). The store knows no time
 /// zones, so the caller converts. None leaves no feature out for its date.
 ///
 /// # Errors

@@ -1,4 +1,4 @@
-//! SPEC-0292.
+//! SPEC-0296.
 
 use super::{Painted, made, point, request};
 use crate::model::{Class, Quality, Value, Values};
@@ -55,7 +55,7 @@ fn rock(quality: Option<u8>) -> Painted {
     super::drawn(&[feature], &request()).unwrap()
 }
 
-/// SPEC-0292, criteria 2 and 4.
+/// SPEC-0296, criteria 2 and 4.
 #[test]
 fn an_approximate_coastline_is_drawn_as_a_low_accuracy_line() {
     let plain = coast(None);
@@ -67,7 +67,7 @@ fn an_approximate_coastline_is_drawn_as_a_low_accuracy_line() {
     assert_eq!(approximate.features_drawn, 1);
 }
 
-/// SPEC-0292, criteria 3 and 4.
+/// SPEC-0296, criteria 3 and 4.
 #[test]
 fn an_approximate_danger_has_the_low_accuracy_symbol() {
     let plain = rock(None);

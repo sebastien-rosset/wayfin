@@ -36,7 +36,7 @@ fn every_option_is_read() {
     assert_eq!(picture.shallow_contour, metres(2.0));
     assert_eq!(picture.deep_contour, metres(30.0));
     assert_eq!(picture.four_shades, Some(true));
-    // SPEC-0293, criterion 5.
+    // SPEC-0297, criterion 5.
     assert_eq!(picture.at, engine_api::utc_millis("2027-07-01T00:00:00Z"));
     for (word, palette) in [("day", Palette::Day), ("night", Palette::Night)] {
         let read = of(&format!("draw a b c --palette {word}")).unwrap();

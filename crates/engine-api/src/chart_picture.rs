@@ -76,7 +76,7 @@ pub struct ChartPictureRequest {
     /// Four depth shades instead of two; the catalogue's when not given.
     pub four_shades: Option<bool>,
     /// The day the picture is of, as milliseconds since 1970 UTC: features outside their dates
-    /// are left out (SPEC-0293). `engine-api` takes the current time when not given.
+    /// are left out (SPEC-0297). `engine-api` takes the current time when not given.
     pub at: Option<i64>,
     /// The stream to draw over the chart; none when not given.
     pub currents: Option<ChartCurrents>,
@@ -163,7 +163,7 @@ pub enum PictureShape {
         across: TextAcross,
         /// How it lies down from its place.
         down: TextDown,
-        /// Its face (SPEC-0294).
+        /// Its face (SPEC-0298).
         face: TextFace,
     },
 }

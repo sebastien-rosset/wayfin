@@ -1,4 +1,4 @@
-//! SPEC-0191, criterion 12, and SPEC-0293, criterion 6.
+//! SPEC-0191, criterion 12, and SPEC-0297, criterion 6.
 
 #![allow(clippy::unwrap_used)]
 
@@ -22,7 +22,7 @@ fn what_the_store_says_is_told_as_it_is() {
     }
 }
 
-/// SPEC-0293, criterion 6.
+/// SPEC-0297, criterion 6.
 #[test]
 fn the_day_of_a_picture_is_the_local_one_where_the_chart_is() {
     let file = ZoneFile::read(crate::local_time::BUILT_IN).unwrap();
