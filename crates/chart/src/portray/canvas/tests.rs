@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 #![allow(clippy::float_cmp)]
 
-use super::{dashes, inside};
+use super::{Canvas, dashes, inside};
 
 /// SPEC-0270, criterion 7.
 #[test]
@@ -71,4 +71,16 @@ fn a_dash_without_length_is_solid() {
     for dash in [(0.0, 10.0), (4.0, 0.5)] {
         assert_eq!(dashes(&line, Some(dash), (30, 10), 1.0), whole);
     }
+}
+
+/// SPEC-0270, criterion 7: a line just past the edge is kept while its width reaches the picture.
+#[test]
+fn a_line_is_kept_while_its_width_reaches_the_picture() {
+    let kept = |x: f64| {
+        let mut canvas = Canvas::new(10, 10, [0; 3]);
+        canvas.stroke(&[(x, 1.0), (x, 9.0)], 4.0, None, [0; 3]);
+        canvas.shapes.len()
+    };
+    assert_eq!(kept(-2.4), 1);
+    assert_eq!(kept(-2.6), 0);
 }
