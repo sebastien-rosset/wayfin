@@ -140,7 +140,7 @@ impl TideRead for Tides {
 }
 
 /// The prediction of these constants, or what is wrong with them.
-fn harmonics(mean: f64, constituents: &[Term]) -> Result<Harmonics, String> {
+pub(crate) fn harmonics(mean: f64, constituents: &[Term]) -> Result<Harmonics, String> {
     if constituents.is_empty() {
         return Err("no constants".to_owned());
     }
@@ -383,16 +383,16 @@ fn fetched(line: &mut Line<'_>, source: &Source, station: &Listed) -> Result<Kep
         })
     };
     let id = &station.id;
-    let (mean, kind, constants) = if let Some((bin, depth)) = station.bin {
+    let (mean, kind, constants, high_water) = if let Some((bin, depth)) = station.bin {
         let answer = ask(format!("{id}/harcon.json?units=metric&bin={bin}"))?;
         let constants = noaa::current_constants(&answer, bin)?;
         let (mean, flood) = constants.flow.ok_or_else(|| "no constants".to_owned())?;
-        (mean, TideKind::Stream { flood, depth }, constants)
+        (mean, TideKind::Stream { flood, depth }, constants, None)
     } else {
         let constants: Constants =
             noaa::tide_constants(&ask(format!("{id}/harcon.json?units=metric"))?)?;
-        let mean = noaa::mean_level(&ask(format!("{id}/datums.json?units=metric"))?)?;
-        (mean, TideKind::Height, constants)
+        let (mean, high) = noaa::levels(&ask(format!("{id}/datums.json?units=metric"))?)?;
+        (mean, TideKind::Height, constants, high)
     };
     let constituents: Vec<Term> = constants
         .constituents
@@ -417,5 +417,6 @@ fn fetched(line: &mut Line<'_>, source: &Source, station: &Listed) -> Result<Kep
         },
         mean,
         constituents,
+        high_water,
     })
 }

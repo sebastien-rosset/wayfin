@@ -160,8 +160,9 @@ pub(crate) fn current_constants(bytes: &[u8], bin: i64) -> Result<Constants, Str
     Ok(Constants { constituents, flow })
 }
 
-/// The height of mean sea level above mean lower low water, m.
-pub(crate) fn mean_level(bytes: &[u8]) -> Result<f64, String> {
+/// The heights of mean sea level and, where it is stated, of mean high water above mean lower low
+/// water, m.
+pub(crate) fn levels(bytes: &[u8]) -> Result<(f64, Option<f64>), String> {
     let value = parsed(bytes)?;
     units(&value, "meters")?;
     let datums = list(&value, "datums")?;
@@ -172,7 +173,9 @@ pub(crate) fn mean_level(bytes: &[u8]) -> Result<f64, String> {
             .and_then(|datum| datum["value"].as_f64())
             .ok_or_else(|| format!("no datum {name}"))
     };
-    Ok(datum("MSL")? - datum("MLLW")?)
+    let low = datum("MLLW")?;
+    let high = datum("MHW").ok().map(|high| high - low);
+    Ok((datum("MSL")? - low, high))
 }
 
 /// Every parser over the same bytes, for the fuzz target.
@@ -181,5 +184,5 @@ pub(crate) fn fuzz(bytes: &[u8]) {
     let _ = current_stations(bytes);
     let _ = tide_constants(bytes);
     let _ = current_constants(bytes, 1);
-    let _ = mean_level(bytes);
+    let _ = levels(bytes);
 }

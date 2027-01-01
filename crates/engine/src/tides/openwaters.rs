@@ -491,6 +491,10 @@ pub(crate) fn stations(
             let attribution = attribution
                 .filter(|text| !text.is_empty())
                 .ok_or("no credit, which its licence requires")?;
+            let high_water = level("MHW")
+                .ok()
+                .zip(level(chart).ok())
+                .map(|(high, low)| high - low);
             Ok(Kept {
                 station: TideStation {
                     id: id.to_owned(),
@@ -502,6 +506,7 @@ pub(crate) fn stations(
                 },
                 mean: level("MSL")? - level(chart)?,
                 constituents,
+                high_water,
             })
         };
         found.push(judged().map_err(|why| (id.to_owned(), why)));

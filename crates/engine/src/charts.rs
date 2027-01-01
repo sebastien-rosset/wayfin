@@ -1,6 +1,7 @@
 //! The chart queries of SPEC-0191: the store read, and `chart` asked what it says.
 
 pub(crate) mod library;
+mod sea;
 #[cfg(test)]
 mod tests;
 
@@ -23,6 +24,7 @@ use engine_api::{
     Simplified, Simplify, Source as Forecast, Stop, WaterProduct,
 };
 use route::check::{Revision, Source};
+use route::water::Tides;
 
 use crate::routing_profiles;
 
@@ -281,17 +283,29 @@ impl ChartRead for Charts {
                 check,
                 warnings,
                 cut_short,
-            } => RouteAnswer::Route(Box::new(PlannedRoute {
-                points,
-                length,
-                cut_short,
-                checked: CheckedRoute {
+            } => {
+                let mut checked = CheckedRoute {
+                    water: vec![None; legs.len()],
                     profile,
                     legs,
                     check,
                     warnings,
-                },
-            })),
+                };
+                // What is said of a route is what a check of it says, tides and all (SPEC-0283).
+                if sea::Sea::open(&self.data)?.is_some() {
+                    let name = problem.profile.as_deref();
+                    let again = self.check_route(&points, Some(&boat), name, &problem.timing)?;
+                    if again.water.iter().any(Option::is_some) {
+                        checked = again;
+                    }
+                }
+                RouteAnswer::Route(Box::new(PlannedRoute {
+                    points,
+                    length,
+                    cut_short,
+                    checked,
+                }))
+            }
         })
     }
 
@@ -312,12 +326,18 @@ impl ChartRead for Charts {
             minimum: profile.minimum,
             close: profile.close_quarters,
         };
-        let judged = route::sets::judge(points, &margins, timing, self)?;
+        let sea = sea::Sea::open(&self.data)?;
+        let tides = sea.as_ref().map(|sea| sea as &dyn Tides);
+        let judged = route::sets::judge_with_tides(points, &margins, timing, self, tides)?;
+        if let Some(sea) = &sea {
+            sea.whole()?;
+        }
         Ok(CheckedRoute {
             profile,
             legs: judged.legs,
             check: judged.check,
             warnings: judged.warnings,
+            water: judged.water,
         })
     }
 

@@ -154,6 +154,7 @@ fn a_planned_route_is_kept_with_its_sets_and_warnings() {
             legs,
             check,
             warnings,
+            water: Vec::new(),
         },
     };
     let kept = planned.route_points();
