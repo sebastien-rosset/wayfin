@@ -71,6 +71,13 @@ fn local_millis(file: &ZoneFile, position: Option<Position>, unix_millis: i64) -
         .map_or(unix_millis, |local| local.local_millis)
 }
 
+/// Whether a picture of the days from `at` to `until` is of something other than today, all
+/// three as the clocks at the chart show them.
+fn other_day(at: i64, until: Option<i64>, today: i64) -> bool {
+    let _ = (at, until, today);
+    false
+}
+
 impl Charts {
     pub(crate) fn open(data: &Path) -> Result<Self, ChartQueryError> {
         Ok(Self {

@@ -23,6 +23,8 @@ the regular face.
    until the rules set another; italic wins where both are set.
 2. **Given** a text of each face, **then** `chart-render` draws it with the committed font of that
    face, on a machine with no fonts too.
+3. **Given** a text that the rules rotate, **then** it is drawn upright and counted as
+   `TextRotation`.
 
 ## Budgets
 
@@ -31,5 +33,6 @@ None of `goals/budgets.toml` applies.
 ## Out of scope
 
 - Bold and underlined text, which the rules of catalogue 2.0.0 do not ask for.
-- Rotated text, which only a `TextPlacement` asks for, and scripts that Noto Sans does not have:
-  #1248.
+- Drawing rotated text, which only a `TextPlacement` of a native S-101 cell asks for (no test
+  cell does, and the text renderer cannot turn a line), and scripts that Noto Sans does not have,
+  whose fonts are tens of megabytes: #1248.

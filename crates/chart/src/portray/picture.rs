@@ -707,6 +707,7 @@ pub(super) fn draw(
         features_drawn,
         rules_failed,
         overscale: scales::enlarged(frame, sheets),
+        other_day: false,
         arrows,
         issued: Vec::new(),
         left_out,

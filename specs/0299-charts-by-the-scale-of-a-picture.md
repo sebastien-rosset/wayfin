@@ -3,7 +3,7 @@
 - **Charter job:** Navigate
 - **Owner:** product owner
 - **Decision records:** ADR-0011, ADR-0052
-- **Issues:** #1175 (part of #712)
+- **Issues:** #1175, #1264 (part of #712)
 
 ## User story
 
@@ -33,6 +33,8 @@ least half of it. The picture itself says the enlargement as a number; the comma
    one that suits is seen. Of two that suit, the more detailed is seen.
 5. **Given** places covered only by cells that do not suit, **then** the one whose scale is nearest
    the picture's, by ratio, is seen; a cell alone is always seen.
+6. **Given** a cell seen over one more than three steps of the S-101 scale list coarser
+   (S-98 C-12.1.4), **then** a line bounds the area the finer one covers.
 
 ## Budgets
 
@@ -40,6 +42,5 @@ None of `goals/budgets.toml` applies.
 
 ## Out of scope
 
-- The scale boundary line between data of very different scales (S-98 C-12.1.4): #1264.
 - Choosing the cells of an area without being told their names, and tiles: #1176.
 - Showing the indication on a screen: #712.

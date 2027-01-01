@@ -244,3 +244,13 @@ fn a_text_has_the_face_that_the_rules_set() {
         ]
     );
 }
+
+/// SPEC-0298, criterion 5.
+#[test]
+fn a_rotated_text_is_drawn_upright_and_counted() {
+    let turned = at_point("Rotation:GeographicCRS,45;TextInstruction:x");
+    assert_eq!(turned.left_out.get("TextRotation"), Some(&1));
+    assert_eq!(texts(&turned).len(), 1);
+    let upright = at_point("Rotation:PortrayalCRS,0;TextInstruction:x");
+    assert_eq!(upright.left_out.get("TextRotation"), None);
+}

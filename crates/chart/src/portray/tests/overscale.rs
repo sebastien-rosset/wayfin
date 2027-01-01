@@ -164,3 +164,26 @@ fn of_cells_that_do_not_suit_the_nearest_is_seen() {
     let alone = picture(&[("F", Some(12_000), &water)]);
     assert_eq!(colour_at(&alone, 0), colours(Palette::Day).0["DEPDW"]);
 }
+
+/// The strokes in the colour of the scale boundary.
+fn boundaries(coarse: u32, fine: u32) -> usize {
+    let wide = [coverage(0.0, 2.0), land(0.0), land(1.0)];
+    let within = cell(0.0, true);
+    let picture = picture(&[("C", Some(coarse), &wide), ("F", Some(fine), &within)]);
+    let grey = colours(Palette::Day).0["CHGRD"];
+    picture
+        .shapes
+        .iter()
+        .filter(|shape| matches!(shape, PictureShape::Stroke { colour, .. } if *colour == grey))
+        .count()
+}
+
+/// SPEC-0299, criterion 6.
+#[test]
+fn a_great_jump_of_scale_is_bounded_by_a_line() {
+    // More than three steps of the scale list between them, the finer on top.
+    assert!(boundaries(100_000_000, 600_000) > 0);
+    // Three steps, and none.
+    assert_eq!(boundaries(100_000_000, 800_000), 0);
+    assert_eq!(boundaries(4_000_000, 3_000_000), 0);
+}

@@ -78,6 +78,9 @@ pub struct ChartPictureRequest {
     /// The day the picture is of, as milliseconds since 1970 UTC: features outside their dates
     /// are left out (SPEC-0297). `engine-api` takes the current time when not given.
     pub at: Option<i64>,
+    /// The last day of a range that starts with `at`: a feature there on any day of it is drawn
+    /// (SPEC-0297). None, or a day before `at`, is that one day.
+    pub until: Option<i64>,
     /// The stream to draw over the chart; none when not given.
     pub currents: Option<ChartCurrents>,
     /// What is left out of the chart. A new request leaves out the two overlays that the
@@ -111,6 +114,7 @@ impl ChartPictureRequest {
             deep_contour: None,
             four_shades: None,
             at: None,
+            until: None,
             currents: None,
             hidden: vec![ChartLayer::ShallowPattern, ChartLayer::DataQuality],
         }
@@ -225,6 +229,9 @@ pub struct ChartPicture {
     /// How many times the chart seen at the middle of the picture is enlarged beyond the scale
     /// it was made for (SPEC-0299); none when it is not, or that cannot be told.
     pub overscale: Option<f64>,
+    /// Whether the days whose features are shown are other than today alone (SPEC-0297): S-98
+    /// asks a display to say that it is not of now.
+    pub other_day: bool,
     /// How many current arrows were drawn.
     pub arrows: usize,
     /// When the forecasts of those arrows were issued, earliest first, in milliseconds since

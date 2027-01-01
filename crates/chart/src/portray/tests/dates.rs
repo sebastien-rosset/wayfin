@@ -99,3 +99,39 @@ proptest! {
         }
     }
 }
+
+/// Whether a buoy of the summer season is there between two days.
+fn between(from: &str, until: &str) -> bool {
+    let mut feature = made(
+        Class::Other,
+        "SpecialPurposeGeneralBuoy",
+        Shape::Point(point(2.0, 0.5)),
+        Values::default(),
+    );
+    feature.record.attributes = [
+        ("periodicDateRange.dateStart", "--0401"),
+        ("periodicDateRange.dateEnd", "--1031"),
+    ]
+    .iter()
+    .map(|&(name, text)| Attribute {
+        code: Code::Name(name.into()),
+        text: text.to_owned(),
+        national: false,
+    })
+    .collect();
+    let mut request = request();
+    request.at = utc_millis(&format!("{from}T12:00:00Z"));
+    request.until = utc_millis(&format!("{until}T12:00:00Z"));
+    drawn(&[feature], &request).unwrap().features_drawn == 1
+}
+
+/// SPEC-0297, criterion 7.
+#[test]
+fn a_feature_there_on_any_day_of_a_range_is_drawn() {
+    assert!(!between("2027-03-01", "2027-03-31"));
+    assert!(between("2027-03-01", "2027-04-01"));
+    assert!(between("2027-10-31", "2027-12-31"));
+    assert!(between("2027-01-01", "2030-01-01"));
+    // An end before the start asks for the one day.
+    assert!(!between("2027-03-01", "2026-06-01"));
+}
