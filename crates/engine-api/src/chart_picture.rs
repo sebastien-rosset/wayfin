@@ -26,11 +26,15 @@ pub enum Palette {
     Night,
 }
 
+/// The most cells in one picture.
+pub const MAX_PICTURE_CELLS: usize = 16;
+
 /// What picture is asked for.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChartPictureRequest {
-    /// The installed cell to draw.
-    pub cell: String,
+    /// The installed cells to draw, one or more. Where two cover a place, the more detailed is
+    /// seen.
+    pub cells: Vec<String>,
     /// The IHO portrayal catalogue: the directory that holds `portrayal_catalogue.xml`, `Rules`
     /// and `ColorProfiles`.
     pub catalogue: PathBuf,
@@ -53,11 +57,11 @@ pub struct ChartPictureRequest {
 }
 
 impl ChartPictureRequest {
-    /// A picture of a whole cell, 1024 pixels wide, in day colours.
+    /// A picture of a whole cell (add more to [`Self::cells`]), 1024 pixels wide, in day colours.
     #[must_use]
     pub fn new(cell: impl Into<String>, catalogue: impl Into<PathBuf>) -> Self {
         Self {
-            cell: cell.into(),
+            cells: vec![cell.into()],
             catalogue: catalogue.into(),
             area: None,
             width: 1024,
@@ -85,7 +89,8 @@ pub struct ChartPicture {
     pub features_drawn: usize,
     /// How many features the rules could not portray.
     pub rules_failed: usize,
-    /// How many drawing instructions of each kind were not drawn.
+    /// How many drawing instructions of each kind were not drawn; under `ScaleMinimum`, how many
+    /// features were left out as not meant for so small a scale.
     pub left_out: BTreeMap<String, usize>,
 }
 
@@ -94,7 +99,7 @@ pub struct ChartPicture {
 pub enum ChartPictureError {
     /// No cell of that name is installed.
     UnknownCell(String),
-    /// The area has no extent, or the size is out of range.
+    /// The area has no extent, or the size or the number of cells is out of range.
     Size,
     /// The catalogue cannot be read, and why.
     Catalogue(String),
@@ -108,7 +113,7 @@ impl fmt::Display for ChartPictureError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::UnknownCell(name) => write!(f, "no chart {name} is installed"),
-            Self::Size => f.write_str("the area or the size of the picture is out of range"),
+            Self::Size => f.write_str("the area, the size or the number of cells is out of range"),
             Self::Catalogue(why) => write!(f, "portrayal catalogue: {why}"),
             Self::Rules(why) => write!(f, "portrayal rules: {why}"),
             Self::Store(why) => why.fmt(f),

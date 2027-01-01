@@ -5,8 +5,6 @@
 - **Decision records:** ADR-0011, ADR-0014, ADR-0052
 - **Issues:** #1174 (part of #712)
 
-Not implemented: #1174
-
 ## User story
 
 As a developer of the chart display, I want the picture of a cell (SPEC-0270) to draw the point
@@ -44,5 +42,5 @@ request.
 
 ## Out of scope
 
-- Text, complex line styles and area patterns: #1192.
+- Text and area patterns: #1192. Complex line styles: SPEC-0274.
 - Keeping symbols apart at small scales: scale minima and decluttering are for the display.

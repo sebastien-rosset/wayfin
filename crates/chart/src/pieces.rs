@@ -4,6 +4,7 @@
 
 mod area;
 pub(crate) mod bytes;
+mod topology;
 
 #[cfg(test)]
 mod tests;
@@ -16,6 +17,7 @@ use crate::model::{Cell, EdgeUse, Feature, Geometry, Quality, Value};
 
 pub use area::{covers, cut_area};
 pub use bytes::{decode, encode};
+pub use topology::{EdgeRef, Runs, Topology, decode_runs, edge_line, encode_runs, runs};
 
 /// The most positions of a piece of a line, and the most soundings of a piece.
 pub const LINE_POSITIONS: usize = 64;

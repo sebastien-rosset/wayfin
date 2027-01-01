@@ -34,6 +34,47 @@ pub struct LineStyle {
     pub colour: String,
 }
 
+/// A point symbol and how it is placed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Symbol {
+    /// Its name in the catalogue.
+    pub name: String,
+    /// The position the rules give, as longitude and latitude; none is the feature's own.
+    pub at: Option<(f64, f64)>,
+    /// How far from there, in millimetres to the right and up.
+    pub offset: (f64, f64),
+    /// Degrees clockwise: from up, or from the direction of the line when `along`.
+    pub rotation: f64,
+    /// Whether the rotation is from the direction of the line the symbol is on.
+    pub along: bool,
+    /// How many times its size.
+    pub scale: f64,
+    /// Where on a line it goes, from 0 at its start to 1 at its end.
+    pub place: f64,
+}
+
+/// What the rules have set for the symbols that follow.
+#[derive(Debug, Clone, Copy)]
+struct Transform {
+    offset: (f64, f64),
+    rotation: f64,
+    along: bool,
+    scale: f64,
+    place: f64,
+}
+
+impl Default for Transform {
+    fn default() -> Self {
+        Self {
+            offset: (0.0, 0.0),
+            rotation: 0.0,
+            along: false,
+            scale: 1.0,
+            place: 0.5,
+        }
+    }
+}
+
 /// Something to draw on the geometry of a feature.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Draw {
@@ -41,6 +82,12 @@ pub enum Draw {
     Fill(Place, String, f64),
     /// The line, or the outline, stroked.
     Line(Place, LineStyle),
+    /// Edges that the rules name, stroked.
+    Edges(Place, LineStyle, Vec<u32>),
+    /// A point symbol.
+    Symbol(Place, Symbol),
+    /// The line, the outline or the named edges, drawn in a line style of the catalogue.
+    Styled(Place, String, Vec<u32>),
 }
 
 /// What the instructions of one feature say.
@@ -48,6 +95,8 @@ pub enum Draw {
 pub struct Read {
     /// What is drawn, in the order of the instructions.
     pub draws: Vec<Draw>,
+    /// The smallest scale at which the feature is meant to be read, as its denominator.
+    pub scale_minimum: Option<f64>,
     /// How many drawing instructions of each name are not drawn. Instructions that only set
     /// how a later one draws are not counted.
     pub left_out: BTreeMap<String, usize>,
@@ -63,14 +112,23 @@ pub fn read(text: &str) -> Read {
     let mut place = Place::default();
     let mut style: Option<LineStyle> = None;
     let mut dash: Option<f64> = None;
-    // Whether lines are drawn on other geometry than the feature's own.
+    // The geometry that lines are drawn on, when it is not the feature's own: edges that the
+    // rules name, or something that cannot be drawn.
+    let mut named = Vec::new();
     let mut elsewhere = false;
+    // The position that symbols are drawn at, when the rules give one.
+    let mut point = None;
+    let mut transform = Transform::default();
     for instruction in text.split(';').filter(|one| !one.is_empty()) {
         let (name, rest) = instruction.split_once(':').unwrap_or((instruction, ""));
         let mut parts = rest.split(',');
         let done = match name {
             "ViewingGroup" => set(&mut place.viewing_group, parts.next()),
             "DrawingPriority" => set(&mut place.priority, parts.next()),
+            "ScaleMinimum" => {
+                read.scale_minimum = number(rest).filter(|&scale| scale > 0.0);
+                true
+            }
             "DisplayPlane" => {
                 match rest {
                     "OverRadar" => place.plane = Plane::OverRadar,
@@ -101,17 +159,78 @@ pub fn read(text: &str) -> Read {
             }
             "LineInstruction" | "LineInstructionUnsuppressed" => match &style {
                 Some(style) if rest == SIMPLE && !elsewhere => {
-                    read.draws.push(Draw::Line(place, style.clone()));
+                    read.draws.push(if named.is_empty() {
+                        Draw::Line(place, style.clone())
+                    } else {
+                        Draw::Edges(place, style.clone(), named.clone())
+                    });
+                    true
+                }
+                _ if rest != SIMPLE && !rest.is_empty() && !elsewhere => {
+                    let styles = rest.split(',').map(str::to_owned);
+                    read.draws
+                        .extend(styles.map(|style| Draw::Styled(place, style, named.clone())));
                     true
                 }
                 _ => false,
             },
-            "SpatialReference" | "AugmentedRay" | "AugmentedPath" | "ArcByRadius" => {
+            "SpatialReference" => {
+                match edge(parts.next()) {
+                    Some(edge) => named.push(edge),
+                    None => elsewhere = true,
+                }
+                true
+            }
+            "AugmentedPoint" => {
+                let crs = parts.next();
+                match (parts.next().and_then(number), parts.next().and_then(number)) {
+                    (Some(x), Some(y)) if crs == Some("GeographicCRS") => point = Some((x, y)),
+                    _ => elsewhere = true,
+                }
+                true
+            }
+            "LocalOffset" => {
+                let mut part = || parts.next().and_then(number).unwrap_or(0.0);
+                transform.offset = (part(), part());
+                true
+            }
+            "Rotation" => {
+                transform.along = parts.next() == Some("LineCRS");
+                transform.rotation = parts.next().and_then(number).unwrap_or(0.0);
+                true
+            }
+            "ScaleFactor" => {
+                let scale = number(rest).filter(|&scale| scale > 0.0 && scale <= 100.0);
+                transform.scale = scale.unwrap_or(1.0);
+                true
+            }
+            "LinePlacement" => {
+                let relative = parts.next() == Some("Relative");
+                let place = parts.next().and_then(number).filter(|_| relative);
+                transform.place = place.unwrap_or(0.5).clamp(0.0, 1.0);
+                true
+            }
+            "PointInstruction" if !elsewhere && !rest.is_empty() => {
+                let symbol = Symbol {
+                    name: rest.to_owned(),
+                    at: point,
+                    offset: transform.offset,
+                    rotation: transform.rotation,
+                    along: transform.along,
+                    scale: transform.scale,
+                    place: transform.place,
+                };
+                read.draws.push(Draw::Symbol(place, symbol));
+                true
+            }
+            "AugmentedRay" | "AugmentedPath" | "ArcByRadius" => {
                 elsewhere = true;
                 true
             }
             "ClearGeometry" => {
+                named.clear();
                 elsewhere = false;
+                point = None;
                 true
             }
             "PointInstruction" | "TextInstruction" | "AreaFillReference" | "PixmapFill"
@@ -126,6 +245,11 @@ pub fn read(text: &str) -> Read {
     read
 }
 
+/// The number of the edge of a spatial reference to `Curve/eN`.
+fn edge(id: Option<&str>) -> Option<u32> {
+    id?.strip_prefix("Curve/e")?.parse().ok()
+}
+
 fn set(to: &mut i32, text: Option<&str>) -> bool {
     if let Some(number) = text.and_then(|text| text.parse().ok()) {
         *to = number;
@@ -138,7 +262,7 @@ fn number(text: &str) -> Option<f64> {
 }
 
 /// `_simple_,interval,width,colour`, as `SimpleLineStyle` of the rules writes it, after its
-/// `Dash` when the line is dashed. Any other style is a named one, which is not drawn.
+/// `Dash` when the line is dashed. Any other style is named at the line instruction.
 fn line_style(rest: &str, dash: Option<f64>) -> Option<LineStyle> {
     let mut parts = rest.split(',');
     if parts.next()? != SIMPLE {

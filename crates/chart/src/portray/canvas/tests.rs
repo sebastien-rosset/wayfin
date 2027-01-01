@@ -196,3 +196,47 @@ fn a_png_has_its_header_and_end() {
     assert_eq!(&png[16..29], [0, 0, 0, 3, 0, 0, 0, 2, 8, 2, 0, 0, 0]);
     assert!(png.ends_with(b"\0\0\0\0IEND\xae\x42\x60\x82"));
 }
+
+/// SPEC-0273, criterion 3: a symbol's fill covers each pixel by the share inside.
+#[test]
+fn a_soft_fill_covers_by_share() {
+    let mut canvas = Canvas::new(8, 8, BLACK);
+    let square = vec![(1.5, 2.0), (5.25, 2.0), (5.25, 4.5), (1.5, 4.5)];
+    canvas.fill_soft(&[square], INK, 1.0);
+    let wide = [0.0, 0.5, 1.0, 1.0, 1.0, 0.25, 0.0, 0.0];
+    let high = [0.0, 0.0, 1.0, 1.0, 0.5, 0.0, 0.0, 0.0];
+    for (y, high) in high.into_iter().enumerate() {
+        for (x, wide) in wide.into_iter().enumerate() {
+            assert_eq!(at(&canvas, x, y), mixed(wide * high), "{x},{y}");
+        }
+    }
+}
+
+/// SPEC-0273, criterion 3: the share is right along slanted edges too.
+#[test]
+fn a_soft_fill_follows_slanted_edges() {
+    let corners = [(2.31, 1.73), (27.87, 8.09), (9.23, 22.61)];
+    let mut canvas = Canvas::new(32, 24, BLACK);
+    canvas.fill_soft(&[corners.to_vec()], INK, 1.0);
+    for y in 0..24 {
+        for x in 0..32 {
+            let mut share = 0.0;
+            for row in 0..4 {
+                let line = y as f64 + (f64::from(row) + 0.5) / 4.0;
+                let mut ends: Vec<f64> = (0..3)
+                    .map(|i| (corners[i], corners[(i + 1) % 3]))
+                    .filter(|(a, b)| (a.1 > line) != (b.1 > line))
+                    .map(|(a, b)| a.0 + (line - a.1) / (b.1 - a.1) * (b.0 - a.0))
+                    .collect();
+                ends.sort_by(f64::total_cmp);
+                if let [from, to] = ends[..] {
+                    share += (to.min(x as f64 + 1.0) - from.max(x as f64)).max(0.0) / 4.0;
+                }
+            }
+            let got = at(&canvas, x, y);
+            for (got, expected) in got.into_iter().zip(mixed(share)) {
+                assert!(got.abs_diff(expected) <= 1, "{x},{y}: {got} {expected}");
+            }
+        }
+    }
+}

@@ -12,7 +12,10 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use chart::model::{Behind, Cell, Class, Code, Header, Signing, Staleness, Value};
-use chart::pieces::{Piece, decode, encode, pieces, qualities};
+use chart::pieces::{
+    Piece, Shape, Topology, decode, decode_runs, edge_line, encode, encode_runs, pieces, qualities,
+    runs,
+};
 use chart::record::{self, Record};
 use engine_api::{Area, RasterChart};
 use flate2::Compression;
@@ -40,7 +43,8 @@ const STORE: Store = Store {
     // 9: a protected cell has its data server and its permit's last day.
     // 10: a cell says whether who signed it was established.
     // 11: raster charts and their tiles.
-    version: 11,
+    // 12: the shared edges of each cell are kept.
+    version: 12,
     shrinks: true,
     checked: true,
     schema: "
@@ -106,6 +110,18 @@ const STORE: Store = Store {
             shape BLOB NOT NULL,
             quality BLOB NOT NULL);
         CREATE INDEX piece_feature ON piece(cell, place);
+        -- The edges that lines and areas run along, each once, and who runs along them
+        -- (SPEC-0272).
+        CREATE TABLE edge(
+            cell INTEGER NOT NULL,
+            number INTEGER NOT NULL,
+            shape BLOB NOT NULL,
+            PRIMARY KEY (cell, number)) WITHOUT ROWID;
+        CREATE TABLE boundary(
+            cell INTEGER NOT NULL,
+            place INTEGER NOT NULL,
+            runs BLOB NOT NULL,
+            PRIMARY KEY (cell, place)) WITHOUT ROWID;
         CREATE VIRTUAL TABLE box USING rtree_i32(id, west, east, south, north);
         CREATE TABLE raster(
             number TEXT PRIMARY KEY,
@@ -218,6 +234,15 @@ pub struct Found {
     pub record: Record,
     /// Its pieces: those asked for, in the order of the feature.
     pub pieces: Vec<Piece>,
+}
+
+/// All of one cell.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WholeCell {
+    /// Its features with their pieces.
+    pub features: Vec<Found>,
+    /// The edges they share.
+    pub topology: Topology,
 }
 
 /// The permit that a protected cell was last opened by (SPEC-0218).
@@ -471,6 +496,8 @@ fn delete(connection: &Connection, name: &str) -> Result<bool, ChartError> {
     for sql in [
         "DELETE FROM box WHERE id IN (SELECT id FROM piece WHERE cell = ?1)",
         "DELETE FROM piece WHERE cell = ?1",
+        "DELETE FROM edge WHERE cell = ?1",
+        "DELETE FROM boundary WHERE cell = ?1",
         "DELETE FROM feature WHERE cell = ?1",
         "DELETE FROM source WHERE cell = ?1",
         "DELETE FROM cell WHERE id = ?1",
@@ -548,6 +575,23 @@ fn insert(
         .prepare("INSERT INTO piece(cell, place, shape, quality) VALUES (?1,?2,?3,?4)")?;
     let mut box_row = connection
         .prepare("INSERT INTO box(id, west, east, south, north) VALUES (?1,?2,?3,?4,?5)")?;
+    let mut boundary_row =
+        connection.prepare("INSERT INTO boundary(cell, place, runs) VALUES (?1,?2,?3)")?;
+    let mut edge_row =
+        connection.prepare("INSERT OR IGNORE INTO edge(cell, number, shape) VALUES (?1,?2,?3)")?;
+    let mut edges = BTreeSet::new();
+    for (place, feature) in cell.features().iter().enumerate() {
+        let Some(runs) = runs(feature) else {
+            continue;
+        };
+        let at = i64::try_from(place).map_err(|_| damaged("place"))?;
+        boundary_row.execute(params![id, at, encode_runs(&runs)])?;
+        edges.extend(runs.iter().flatten().map(|used| used.edge));
+    }
+    for edge in edges {
+        let shape = encode(&Shape::Line(edge_line(cell, edge)));
+        edge_row.execute(params![id, edge, shape])?;
+    }
     let taken = cell.depths_taken();
     let beside = cell.water_beside();
     for (place, feature) in cell.features().iter().enumerate() {
@@ -1202,13 +1246,13 @@ impl Charts {
         Ok((found, cells))
     }
 
-    /// Every feature of one cell with all its pieces, in the order of places, or none when the
-    /// cell is not installed.
+    /// Every feature of one cell with all its pieces, in the order of places, and the edges they
+    /// share; none when the cell is not installed.
     ///
     /// # Errors
     ///
     /// A stored value is damaged, or the database failed.
-    pub fn whole_cell(&self, cell: &str) -> Result<Option<Vec<Found>>, ChartError> {
+    pub fn whole_cell(&self, cell: &str) -> Result<Option<WholeCell>, ChartError> {
         // One view of the store for all that is read.
         let view = self.connection.unchecked_transaction()?;
         let id: Option<i64> = view
@@ -1242,7 +1286,26 @@ impl Charts {
                 one.pieces.push(piece_of(&shape, &quality)?);
             }
         }
-        Ok(Some(features))
+        let mut topology = Topology::default();
+        let mut statement = view.prepare("SELECT number, shape FROM edge WHERE cell=?1")?;
+        let mut rows = statement.query([id])?;
+        while let Some(row) = rows.next()? {
+            let number = u32::try_from(row.get::<_, i64>(0)?).map_err(|_| damaged("edge"))?;
+            let shape: Vec<u8> = row.get(1)?;
+            let Some(Shape::Line(line)) = decode(&shape) else {
+                return Err(damaged("edge"));
+            };
+            topology.edges.insert(number, line);
+        }
+        let mut statement = view.prepare("SELECT place, runs FROM boundary WHERE cell=?1")?;
+        let mut rows = statement.query([id])?;
+        while let Some(row) = rows.next()? {
+            let place = usize::try_from(row.get::<_, i64>(0)?).map_err(|_| damaged("place"))?;
+            let runs: Vec<u8> = row.get(1)?;
+            let runs = decode_runs(&runs).ok_or_else(|| damaged("boundary"))?;
+            topology.features.insert(place, runs);
+        }
+        Ok(Some(WholeCell { features, topology }))
     }
 
     /// One feature with all its pieces.

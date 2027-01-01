@@ -38,6 +38,15 @@ impl Canvas {
         }
     }
 
+    /// The colour of a pixel.
+    #[cfg(test)]
+    pub(super) fn pixel(&self, x: usize, y: usize) -> [u8; 3] {
+        self.pixels
+            .get(y * self.width + x)
+            .copied()
+            .unwrap_or_default()
+    }
+
     /// Lays a colour over a pixel, `cover` from 0 to 1 of it.
     fn blend(&mut self, x: usize, y: usize, colour: [u8; 3], cover: f64) {
         let Some(pixel) = self.pixels.get_mut(y * self.width + x) else {
@@ -78,6 +87,49 @@ impl Canvas {
                 for x in span(from, to, self.width) {
                     self.blend(x, y, colour, cover);
                 }
+            }
+        }
+    }
+
+    /// Fills as [`Canvas::fill`] does, with the edges softened: each pixel is covered by the
+    /// share of it that is inside, taken on four rows across it. For shapes that are not cut
+    /// into pieces.
+    pub(super) fn fill_soft(&mut self, rings: &[Vec<At>], colour: [u8; 3], cover: f64) {
+        const ROWS: u32 = 4;
+        let edges: Vec<(At, At)> = rings
+            .iter()
+            .flat_map(|ring| ring.iter().zip(ring.iter().cycle().skip(1)))
+            .map(|(&a, &b)| (a, b))
+            .collect();
+        let rows = edges.iter().fold((f64::MAX, f64::MIN), |(low, high), e| {
+            (low.min(e.0.1), high.max(e.0.1))
+        });
+        let mut crossings = Vec::new();
+        let mut shares = std::collections::HashMap::<usize, f64>::new();
+        for y in span(rows.0 - 0.5, rows.1 + 0.5, self.height) {
+            shares.clear();
+            for row in 0..ROWS {
+                #[allow(clippy::cast_precision_loss)]
+                let at = y as f64 + (f64::from(row) + 0.5) / f64::from(ROWS);
+                crossings.clear();
+                crossings.extend(
+                    edges
+                        .iter()
+                        .filter(|(a, b)| (a.1 > at) != (b.1 > at))
+                        .map(|(a, b)| a.0 + (at - a.1) / (b.1 - a.1) * (b.0 - a.0)),
+                );
+                crossings.sort_by(f64::total_cmp);
+                for &[from, to] in crossings.as_chunks::<2>().0 {
+                    for x in span(from - 0.5, to + 0.5, self.width) {
+                        #[allow(clippy::cast_precision_loss)]
+                        let left = x as f64;
+                        let share = (to.min(left + 1.0) - from.max(left)).clamp(0.0, 1.0);
+                        *shares.entry(x).or_default() += share / f64::from(ROWS);
+                    }
+                }
+            }
+            for (&x, &share) in &shares {
+                self.blend(x, y, colour, share.min(1.0) * cover);
             }
         }
     }

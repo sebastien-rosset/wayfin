@@ -8,7 +8,7 @@ use chart::model::{
     Attribute, Code, Edge, EdgeUse, Feature, FeatureId, Geometry, Node, Quality, Sounding,
     SoundingGroup, Staleness, Value, Values,
 };
-use chart::pieces::{Point, Shape, pieces, qualities};
+use chart::pieces::{EdgeRef, Point, Shape, pieces, qualities};
 use geodesy::Position;
 
 use super::*;
@@ -371,6 +371,7 @@ fn a_mark_is_cleared_by_a_good_copy_but_not_the_news_of_a_new_edition() {
     );
 }
 
+/// SPEC-0272, criterion 2.
 #[test]
 fn a_removed_cell_leaves_nothing() {
     let dir = Dir::new();
@@ -382,12 +383,40 @@ fn a_removed_cell_leaves_nothing() {
     assert_eq!(charts.find(&everywhere(), None).unwrap().len(), 3);
     assert!(charts.remove("B").unwrap());
     let connection = Connection::open(dir.0.join(FILE)).unwrap();
-    for table in ["cell", "feature", "piece", "box"] {
+    for table in ["cell", "feature", "piece", "box", "edge", "boundary"] {
         let rows: i64 = connection
             .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
             .unwrap();
         assert_eq!(rows, 0, "{table}");
     }
+}
+
+/// SPEC-0272, criterion 1.
+#[test]
+fn the_edges_of_a_cell_are_kept_once_with_who_runs_along_them() {
+    let dir = Dir::new();
+    let mut charts = dir.open();
+    charts.add(&cell("A", 1, 0), &Sources::new()).unwrap();
+    charts.add(&cell("A", 2, 0), &Sources::new()).unwrap();
+    let whole = charts.whole_cell("A").unwrap().unwrap();
+    assert_eq!(places(&whole.features).len(), 4);
+    let used = EdgeRef {
+        edge: 0,
+        reversed: false,
+        data_limit: false,
+        masked: false,
+    };
+    assert_eq!(
+        whole.topology.features,
+        [(0, vec![vec![used]])].into_iter().collect()
+    );
+    let corners = [(20.0, 10.0), (21.0, 10.0), (21.0, 11.0), (20.0, 11.0)];
+    let mut line = corners.map(|(x, y)| Point::new(at(x, y))).to_vec();
+    line.push(line[0]);
+    assert_eq!(whole.topology.edges, [(0, line)].into_iter().collect());
+    assert_eq!(charts.whole_cell("B").unwrap(), None);
+    dir.sql("UPDATE boundary SET runs = x'01'");
+    assert!(charts.whole_cell("A").is_err());
 }
 
 #[test]
