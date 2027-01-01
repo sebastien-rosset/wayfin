@@ -121,3 +121,6 @@ pub(super) fn places(
     }
     (found.len() <= most).then_some(found)
 }
+
+#[cfg(test)]
+mod tests;

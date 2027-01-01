@@ -84,3 +84,27 @@ fn a_line_is_kept_while_its_width_reaches_the_picture() {
     assert_eq!(kept(-2.4), 1);
     assert_eq!(kept(-2.6), 0);
 }
+
+/// SPEC-0283, criterion 9: a text is held while it could reach the picture.
+#[test]
+fn a_text_is_kept_while_it_could_reach_the_picture() {
+    let kept = |at: (f64, f64)| {
+        let mut canvas = Canvas::new(100, 50, [0; 3]);
+        // Three characters of 10 pixels reach 30 pixels.
+        canvas.text(engine_api::PictureShape::Text {
+            at,
+            text: "abc".to_owned(),
+            size: 10.0,
+            colour: [0; 3],
+            across: engine_api::TextAcross::Start,
+            down: engine_api::TextDown::Top,
+        });
+        canvas.shapes.len() == 1
+    };
+    for at in [(-30.0, 25.0), (130.0, 25.0), (50.0, -30.0), (50.0, 80.0)] {
+        assert!(kept(at), "{at:?}");
+    }
+    for at in [(-31.0, 25.0), (131.0, 25.0), (50.0, -31.0), (50.0, 81.0)] {
+        assert!(!kept(at), "{at:?}");
+    }
+}

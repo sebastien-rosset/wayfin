@@ -5,6 +5,7 @@ use engine_api::{ChartLayer, ChartPictureRequest, Palette, PictureShape, TextAcr
 use super::{colours, drawn, made, point, request, rules_of, square};
 use crate::model::{Class, Values};
 use crate::pieces::Shape;
+use crate::portray::instructions::{self, Draw};
 
 /// A picture of one feature that has the instructions: a point is at pixel (200, 50).
 fn of(
@@ -180,5 +181,34 @@ fn no_instruction_of_a_text_panics() {
         "TextVerticalOffset:x;FontColor:;TextInstruction:&",
     ] {
         let _ = at_point(instructions);
+    }
+}
+
+/// SPEC-0283, criterion 4, and SPEC-0284, criterion 4.
+#[test]
+fn a_size_out_of_range_and_a_pattern_without_a_place_are_not_taken() {
+    let size = |points: &str| {
+        let read = instructions::read(&format!("FontSize:{points};TextInstruction:a"));
+        let Draw::Text(_, label) = &read.draws[0] else {
+            panic!("{read:?}");
+        };
+        label.size
+    };
+    for (given, taken) in [
+        ("100", 100.0),
+        ("0.5", 0.5),
+        ("101", 10.0),
+        ("0", 10.0),
+        ("-3", 10.0),
+    ] {
+        assert!((size(given) - taken).abs() < 1e-9, "{given}");
+    }
+    for text in [
+        "AreaFillReference:",
+        "AugmentedRay:GeographicCRS,90,LocalCRS,10;AreaFillReference:DIAMOND1",
+    ] {
+        let read = instructions::read(text);
+        assert!(read.draws.is_empty(), "{read:?}");
+        assert_eq!(read.left_out["AreaFillReference"], 1);
     }
 }
