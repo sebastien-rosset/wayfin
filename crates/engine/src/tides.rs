@@ -6,7 +6,7 @@ use std::time::Duration;
 use database::tides::{Kept, Term, Tides as Store};
 use engine_api::{
     Area, JobRequest, TideChange, TideError, TideKind, TidePrediction, TideRead, TideSource,
-    TideStation, TidesDownloaded,
+    TideStation, TidesDownloaded, When,
 };
 use envstore::harmonic::Harmonics;
 
@@ -121,12 +121,19 @@ impl TideRead for Tides {
         Ok(stations)
     }
 
-    fn predict(&self, id: &str, times: &[i64]) -> Result<TidePrediction, TideError> {
+    fn predict(&self, id: &str, times: &[When]) -> Result<TidePrediction, TideError> {
         if times.len() > MOST_TIMES {
             return Err(TideError::BadRequest(format!(
                 "more than {MOST_TIMES} times"
             )));
         }
+        let resolve = crate::local_time::resolver(&self.data);
+        let times = times
+            .iter()
+            .enumerate()
+            .map(|(n, when)| resolve(&format!("time {}", n + 1), when.clone()))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(TideError::Time)?;
         let kept = self
             .store
             .station(id)?

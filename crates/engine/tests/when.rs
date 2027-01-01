@@ -164,7 +164,7 @@ fn the_local_time_of_an_instant_is_answered_for_any_zone() {
         (Zone::Offset(-3 * 3600), "UTC-3", -3),
         (Zone::Display, "UTC+2", 2),
     ] {
-        let found = times.time_in(&zone, instant).expect("a time");
+        let found = times.time_in(&zone, &When::Utc(instant)).expect("a time");
         assert_eq!(
             (found.zone.as_str(), found.offset),
             (name, hours * 3600),
@@ -176,5 +176,5 @@ fn the_local_time_of_an_instant_is_answered_for_any_zone() {
             "{zone:?}"
         );
     }
-    assert!(times.time_in(&Zone::Display, i64::MAX).is_err());
+    assert!(times.time_in(&Zone::Display, &When::Utc(i64::MAX)).is_err());
 }

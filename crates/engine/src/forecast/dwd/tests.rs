@@ -3,7 +3,7 @@
 
 use engine_api::{
     Area, Download, Downloaded, ForecastChange, ForecastError, ForecastModel, ForecastRead,
-    Measure, Position, Product, utc_millis,
+    Measure, Position, Product, When, utc_millis,
 };
 
 use crate::forecast::dwd::Positions;
@@ -214,7 +214,7 @@ fn icon_eu_is_downloaded_with_its_positions_and_cut_to_the_area() {
     let at = utc_millis("2026-12-31T06:00:00Z").expect("a time");
     let samples = directory
         .open(&source)
-        .sample(&[(place, at)])
+        .sample(&[(place, When::Utc(at))])
         .expect("sample");
     let values = &samples[0][0].values;
     assert_eq!(values.len(), 3);

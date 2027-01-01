@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use engine_api::{
     Area, Download, Downloaded, ForecastChange, ForecastError, ForecastModel, ForecastRead,
-    Position, Product, utc_millis,
+    Position, Product, When, utc_millis,
 };
 
 use crate::forecast::Forecasts;
@@ -124,7 +124,10 @@ fn the_newest_published_run_is_downloaded_and_kept() {
     assert!(datasets.iter().all(|d| d.first == twelve()), "{datasets:?}");
     let at = Position::from_degrees(48.0, -123.5).expect("a place");
     let time = utc_millis("2026-12-30T16:30:00Z").expect("a time");
-    assert_eq!(forecasts.sample(&[(at, time)]).expect("sample")[0].len(), 2);
+    assert_eq!(
+        forecasts.sample(&[(at, When::Utc(time))]).expect("sample")[0].len(),
+        2
+    );
 }
 
 /// SPEC-0221, criterion 1: longitudes across Greenwich and the antimeridian are one request.

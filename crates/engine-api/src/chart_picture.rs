@@ -1,5 +1,6 @@
 //! A picture of a chart cell, drawn by the IHO portrayal rules (SPEC-0270).
 
+use crate::{TimeRefused, When};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::PathBuf;
@@ -83,13 +84,13 @@ pub struct ChartPictureRequest {
 }
 
 /// The stream of one time, drawn as arrows (SPEC-0277).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ChartCurrents {
     /// The S-111 portrayal catalogue: the directory that holds `portrayal_catalogue.xml`,
     /// `ColorProfiles` and `Symbols`.
     pub catalogue: PathBuf,
-    /// The time, in milliseconds since 1970 UTC.
-    pub at: i64,
+    /// The time.
+    pub at: When,
 }
 
 impl ChartPictureRequest {
@@ -214,6 +215,8 @@ pub struct ChartPicture {
 /// Why there is no picture.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChartPictureError {
+    /// A time of the request names no instant (SPEC-0293).
+    Time(TimeRefused),
     /// No cell of that name is installed.
     UnknownCell(String),
     /// The area has no extent, or the size or the number of cells is out of range.
@@ -231,6 +234,7 @@ pub enum ChartPictureError {
 impl fmt::Display for ChartPictureError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Time(why) => why.fmt(f),
             Self::UnknownCell(name) => write!(f, "no chart {name} is installed"),
             Self::Size => f.write_str("the area, the size or the number of cells is out of range"),
             Self::Catalogue(why) => write!(f, "portrayal catalogue: {why}"),

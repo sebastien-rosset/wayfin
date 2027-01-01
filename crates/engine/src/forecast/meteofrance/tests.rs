@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use engine_api::{
     Amount, Area, Download, Downloaded, ForecastChange, ForecastError, ForecastModel, ForecastRead,
-    Measure, Position, Product, utc_millis,
+    Measure, Position, Product, When, utc_millis,
 };
 
 use crate::forecast::testing::{Answer, Asked, Directory, paths, serve_ranges};
@@ -262,7 +262,7 @@ fn arome_is_downloaded_message_by_message_and_cut_to_the_area() {
     assert_eq!(other.attribution(), of.attribution());
     let place = Position::from_degrees(48.0, -4.0).expect("a place");
     let at = utc_millis("2026-12-31T00:00:00Z").expect("a time");
-    let samples = forecasts.sample(&[(place, at)]).expect("sample");
+    let samples = forecasts.sample(&[(place, When::Utc(at))]).expect("sample");
     // The point is the third of the third row of the file: 3 + 12.
     let gust = samples[0][0]
         .values

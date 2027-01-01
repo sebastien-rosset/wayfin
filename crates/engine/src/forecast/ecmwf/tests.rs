@@ -2,7 +2,7 @@
 
 use engine_api::{
     Amount, Area, Download, Downloaded, ForecastChange, ForecastError, ForecastModel, ForecastRead,
-    Measure, Position, Product, utc_millis,
+    Measure, Position, Product, When, utc_millis,
 };
 
 use crate::forecast::testing::{Answer, Asked, Directory, paths, serve_ranges};
@@ -179,7 +179,7 @@ fn ifs_is_downloaded_by_byte_range_and_cut_to_the_area() {
     let start = forecasts
         .sample(&[(
             Position::from_degrees(48.0, -124.0).expect("a place"),
-            twelve(),
+            When::Utc(twelve()),
         )])
         .expect("sample");
     let gust = start[0]
@@ -190,7 +190,9 @@ fn ifs_is_downloaded_by_byte_range_and_cut_to_the_area() {
     assert_eq!(gust.amount, None);
     // The point at 47° N 125° W is 4 rows from the south of the served field and 8 columns east.
     let at = Position::from_degrees(47.0, -125.0).expect("a place");
-    let samples = forecasts.sample(&[(at, twelve())]).expect("sample");
+    let samples = forecasts
+        .sample(&[(at, When::Utc(twelve()))])
+        .expect("sample");
     let pressure = samples[0]
         .iter()
         .flat_map(|s| &s.values)

@@ -10,7 +10,7 @@ use std::time::SystemTime;
 use engine_api::JobRequest;
 use engine_api::{
     Magnetic, MagneticError, MagneticModel, MagneticUpdate, ModelKind, ModelUpdateError,
-    ModelUpdated,
+    ModelUpdated, When,
 };
 use geodesy::magnetic::{Date, LegCourse, Model, Models, Variation};
 use geodesy::{Distance, Leg, Position};
@@ -141,16 +141,16 @@ impl InForce {
     }
 }
 
-impl Magnetic for InForce {
-    fn model(&self, date: Date) -> Option<MagneticModel> {
+impl InForce {
+    pub fn model(&self, date: Date) -> Option<MagneticModel> {
         self.models.on(date).map(described)
     }
 
-    fn problem(&self) -> Option<String> {
+    pub fn problem(&self) -> Option<String> {
         self.problem.clone()
     }
 
-    fn variation(&self, position: Position, date: Date) -> Result<Variation, MagneticError> {
+    pub fn variation(&self, position: Position, date: Date) -> Result<Variation, MagneticError> {
         self.models
             .on(date)
             .ok_or(MagneticError::NoModel)?
@@ -158,7 +158,7 @@ impl Magnetic for InForce {
             .map_err(MagneticError::NoVariation)
     }
 
-    fn course_at(
+    pub fn course_at(
         &self,
         leg: &Leg,
         distance: Distance,
@@ -365,16 +365,26 @@ impl Store {
     }
 }
 
+impl Store {
+    /// The date of a time of a request, with no running engine.
+    fn date_for(&self, when: &When) -> Result<Date, MagneticError> {
+        crate::local_time::resolver(&self.data)("time", when.clone())
+            .map(date_of)
+            .map_err(MagneticError::Time)
+    }
+}
+
 impl Magnetic for Store {
-    fn model(&self, date: Date) -> Option<MagneticModel> {
-        self.in_use().model(date)
+    fn model(&self, when: &When) -> Result<Option<MagneticModel>, MagneticError> {
+        Ok(self.in_use().model(self.date_for(when)?))
     }
 
     fn problem(&self) -> Option<String> {
         self.in_use().problem()
     }
 
-    fn variation(&self, position: Position, date: Date) -> Result<Variation, MagneticError> {
+    fn variation(&self, position: Position, when: &When) -> Result<Variation, MagneticError> {
+        let date = self.date_for(when)?;
         self.in_use().variation(position, date)
     }
 
@@ -382,8 +392,9 @@ impl Magnetic for Store {
         &self,
         leg: &Leg,
         distance: Distance,
-        date: Date,
+        when: &When,
     ) -> Result<LegCourse, MagneticError> {
+        let date = self.date_for(when)?;
         self.in_use().course_at(leg, distance, date)
     }
 }

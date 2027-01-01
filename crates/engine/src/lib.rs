@@ -69,7 +69,7 @@ pub use replay::replay;
 pub fn library(
     data: &Path,
 ) -> Result<impl LibraryRead + LibraryChange + std::fmt::Debug + use<>, LibraryError> {
-    database::library::Library::open(data)
+    database::library::Library::open(data).map(|library| library.with_times(local_time::at_data))
 }
 
 /// The forecasts of a data directory (SPEC-0220), made when there are none. It starts no

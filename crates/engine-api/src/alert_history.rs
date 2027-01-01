@@ -1,6 +1,6 @@
 //! The history of the alerts (SPEC-0214): every transition, kept across restarts.
 
-use crate::{Alert, AlertId, Change};
+use crate::{Alert, AlertId, Change, TimeRefused, When};
 
 /// The most transitions that are kept; older ones go.
 pub const KEPT_ALERT_HISTORY: usize = 100_000;
@@ -9,12 +9,12 @@ pub const KEPT_ALERT_HISTORY: usize = 100_000;
 pub const MAX_ALERT_HISTORY_PAGE: usize = 1000;
 
 /// Which transitions to read. Every filter that is given applies.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct AlertHistoryRequest {
-    /// The earliest time, in milliseconds since 1970.
-    pub from: Option<i64>,
-    /// The latest time, in milliseconds since 1970.
-    pub to: Option<i64>,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AlertHistoryRequest<T = i64> {
+    /// The earliest time: in milliseconds since 1970, or a [`When`] as a client gives it.
+    pub from: Option<T>,
+    /// The latest time.
+    pub to: Option<T>,
     /// Only alerts of this kind.
     pub kind: Option<String>,
     /// Only this alert.
@@ -23,6 +23,20 @@ pub struct AlertHistoryRequest {
     pub before: Option<u64>,
     /// At most this many; `None` or more than [`MAX_ALERT_HISTORY_PAGE`] is that many.
     pub limit: Option<usize>,
+}
+
+// By hand, so that a time needs no default of its own.
+impl<T> Default for AlertHistoryRequest<T> {
+    fn default() -> Self {
+        Self {
+            from: None,
+            to: None,
+            kind: None,
+            id: None,
+            before: None,
+            limit: None,
+        }
+    }
 }
 
 /// One transition as it was kept.
@@ -50,6 +64,8 @@ pub struct AlertHistoryPage {
 /// Why the history cannot be read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AlertHistoryError {
+    /// A time of the request names no instant (SPEC-0293).
+    Time(TimeRefused),
     /// The file is there and cannot be read, or is of another schema version.
     Unreadable(String),
     /// The database failed.
@@ -59,6 +75,7 @@ pub enum AlertHistoryError {
 impl std::fmt::Display for AlertHistoryError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Time(why) => why.fmt(f),
             Self::Unreadable(why) | Self::Failed(why) => f.write_str(why),
         }
     }
@@ -75,6 +92,6 @@ pub trait AlertHistory {
     /// Why they cannot be read.
     fn alert_history(
         &self,
-        request: &AlertHistoryRequest,
+        request: &AlertHistoryRequest<When>,
     ) -> Result<AlertHistoryPage, AlertHistoryError>;
 }

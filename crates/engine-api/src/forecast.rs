@@ -1,6 +1,7 @@
 //! Forecasts: the datasets of a data directory and sampling them (SPEC-0220). SI units, angles in
 //! radians, times in milliseconds since 1970 UTC.
 
+use crate::{TimeRefused, When};
 use std::fmt;
 
 use crate::{Area, Position};
@@ -370,6 +371,8 @@ pub struct EmailRequest {
 /// Why an operation on forecasts failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ForecastError {
+    /// A time of the request names no instant (SPEC-0293).
+    Time(TimeRefused),
     /// The file is not imported; nothing of it is kept.
     Refused(String),
     /// The download or email request is out of range; nothing is asked.
@@ -385,6 +388,7 @@ pub enum ForecastError {
 impl fmt::Display for ForecastError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Time(why) => why.fmt(f),
             Self::Refused(why) => write!(f, "not imported: {why}"),
             Self::BadRequest(why) => write!(f, "not downloaded: {why}"),
             Self::NotFound(id) => write!(f, "no forecast has the id {id}"),
@@ -410,7 +414,7 @@ pub trait ForecastRead {
     /// # Errors
     ///
     /// When the store fails.
-    fn sample(&self, at: &[(Position, i64)]) -> Result<Vec<Vec<ForecastSample>>, ForecastError>;
+    fn sample(&self, at: &[(Position, When)]) -> Result<Vec<Vec<ForecastSample>>, ForecastError>;
 
     /// The email that asks for a forecast on a grid of `spacing` degrees, for a link that carries
     /// only mail. The reply is a file to import.

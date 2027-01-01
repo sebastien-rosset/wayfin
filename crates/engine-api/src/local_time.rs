@@ -3,8 +3,6 @@
 
 use std::fmt;
 
-use geodesy::Position;
-
 use crate::{When, WhenError, Zone};
 
 /// The value of the setting `display.time_zone`.
@@ -67,21 +65,6 @@ pub struct LocalTime {
     pub local_millis: i64,
 }
 
-/// Why there is no local time.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LocalTimeError {
-    /// No calendar has the instant.
-    OutOfRange,
-}
-
-impl fmt::Display for LocalTimeError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("the instant is out of range")
-    }
-}
-
-impl std::error::Error for LocalTimeError {}
-
 /// Where the time zone file in use came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ZoneFileOrigin {
@@ -111,14 +94,6 @@ pub trait LocalTimes {
     /// The zone screens show times in, now.
     fn display_zone(&self) -> DisplayZone;
 
-    /// The local time at a position at an instant (milliseconds since 1970 UTC).
-    ///
-    /// # Errors
-    ///
-    /// When no calendar has the instant.
-    fn local_time(&self, position: Position, unix_millis: i64)
-    -> Result<LocalTime, LocalTimeError>;
-
     /// The instant a time means, in milliseconds since 1970 UTC (SPEC-0293).
     ///
     /// # Errors
@@ -126,12 +101,12 @@ pub trait LocalTimes {
     /// When it means none, or two: see [`WhenError`].
     fn instant(&self, when: &When) -> Result<i64, WhenError>;
 
-    /// The local time of a zone at an instant (milliseconds since 1970 UTC).
+    /// The local time of a zone at an instant: that of [`Zone::At`] is the time at a place.
     ///
     /// # Errors
     ///
     /// When there is no such zone or offset, or no calendar has the instant.
-    fn time_in(&self, zone: &Zone, unix_millis: i64) -> Result<LocalTime, WhenError>;
+    fn time_in(&self, zone: &Zone, when: &When) -> Result<LocalTime, WhenError>;
 
     /// The engine's date now, in milliseconds since 1970 UTC (SPEC-0153); `None` while it is
     /// unknown.

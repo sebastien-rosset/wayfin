@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use engine_api::{
     Area, Extras, Id, Invalid, Leg, LegMargins, LegMethod, LibraryChange, LibraryError,
     LibraryRead, LoggedPoint, Path as Signal, Points, Report, Route, RoutePoint, Saved,
-    SavedCourse, SavedRoute, Simplified, Simplify, Summary, Times, Track, TrackSummary, Waypoint,
-    Within,
+    SavedCourse, SavedRoute, Simplified, Simplify, Summary, TimeRefused, Times, Track,
+    TrackSummary, Waypoint, When, WhenError, Within,
 };
 use geodesy::Position;
 use route::extent::{check_area, check_tolerance};
@@ -136,6 +136,21 @@ const STORE: Store = Store {
 pub struct Library {
     connection: Connection,
     data: PathBuf,
+    resolve: Resolve,
+}
+
+/// What makes the instant of a time of a request, for the data directory given (SPEC-0293). This
+/// crate has no zone rules, so [`Library::open`] takes UTC alone.
+pub type Resolve = fn(&Path, &str, When) -> Result<i64, TimeRefused>;
+
+fn utc_alone(_: &Path, what: &str, when: When) -> Result<i64, TimeRefused> {
+    match when {
+        When::Utc(millis) => Ok(millis),
+        _ => Err(TimeRefused {
+            what: what.to_owned(),
+            why: WhenError::Unavailable("only UTC is taken here".to_owned()),
+        }),
+    }
 }
 
 /// A [`LibraryError`] that the errors of the database turn into by themselves.
@@ -833,9 +848,17 @@ impl Library {
         let library = Self {
             connection: store::open(data, &STORE).map_err(Failure::from)?,
             data: data.to_owned(),
+            resolve: utc_alone,
         };
         let _ = library.backup();
         Ok(library)
+    }
+
+    /// The same library, resolving the times of a request with `resolve`.
+    #[must_use]
+    pub fn with_times(mut self, resolve: Resolve) -> Self {
+        self.resolve = resolve;
+        self
     }
 
     /// The active course that was saved (SPEC-0143).
@@ -1117,7 +1140,10 @@ impl LibraryRead for Library {
         Ok(extent::track_lines(&read, id, area, tolerance)?)
     }
 
-    fn export(&self, ids: &[Id], times: Times) -> Result<String, LibraryError> {
+    fn export(&self, ids: &[Id], times: Times<When>) -> Result<String, LibraryError> {
+        let times = times
+            .try_map(|what, when| (self.resolve)(&self.data, what, when))
+            .map_err(LibraryError::Time)?;
         let read = self
             .connection
             .unchecked_transaction()

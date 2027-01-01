@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use engine_api::{Area, TideChange, TideError, TideKind, TideRead, TideSource, utc_millis};
+use engine_api::{Area, TideChange, TideError, TideKind, TideRead, TideSource, When, utc_millis};
 
 use super::{Source, Tides};
 use crate::forecast::testing::{Answer, Asked, serve_at};
@@ -116,10 +116,14 @@ fn stations_of_an_area_are_fetched_and_predicted() {
 
     // NOAA's own predictions for this hour: 2.412 m.
     let time = utc_millis("2026-03-01T00:00:00Z").expect("a time");
-    let height = tides.predict("9447130", &[time]).expect("predicted");
+    let height = tides
+        .predict("9447130", &[When::Utc(time)])
+        .expect("predicted");
     assert!((height.values[0] - 2.412).abs() < 0.03, "{height:?}");
     // And for the current: 14.5 cm/s of ebb.
-    let stream = tides.predict("PUG1515", &[time]).expect("predicted");
+    let stream = tides
+        .predict("PUG1515", &[When::Utc(time)])
+        .expect("predicted");
     assert!((stream.values[0] + 0.145).abs() < 0.05, "{stream:?}");
     assert_eq!(height.station.name, "Seattle");
     assert!((height.station.position.latitude_degrees() - 47.602_639).abs() < 1e-3);
@@ -168,10 +172,10 @@ fn what_cannot_be_asked_is_refused() {
     }
     assert!(asked.lock().expect("log").is_empty());
     assert_eq!(
-        tides.predict("9447130", &[0]),
+        tides.predict("9447130", &[When::Utc(0)]),
         Err(TideError::NotFound("9447130".to_owned()))
     );
-    let many = vec![0; 100_001];
+    let many = vec![When::Utc(0); 100_001];
     assert!(matches!(
         tides.predict("9447130", &many),
         Err(TideError::BadRequest(_))
@@ -210,15 +214,22 @@ fn a_second_download_replaces_what_it_can_and_keeps_the_rest() {
     tides
         .download(SEATTLE, TideSource::Noaa, &mut |_, _| true)
         .expect("fetched");
-    let before = tides.predict("9447130", &[0]).expect("predicted");
+    let before = tides
+        .predict("9447130", &[When::Utc(0)])
+        .expect("predicted");
     asked_again.store(1, Ordering::Relaxed);
     let done = tides
         .download(SEATTLE, TideSource::Noaa, &mut |_, _| true)
         .expect("fetched");
     assert_eq!(done.stations, 1);
     assert!(done.failed[0].1.contains("M7"), "{done:?}");
-    assert_eq!(tides.predict("9447130", &[0]).expect("kept"), before);
-    let current = tides.predict("PUG1515", &[0]).expect("predicted");
+    assert_eq!(
+        tides.predict("9447130", &[When::Utc(0)]).expect("kept"),
+        before
+    );
+    let current = tides
+        .predict("PUG1515", &[When::Utc(0)])
+        .expect("predicted");
     assert!(current.station.name.starts_with("Point West"));
 }
 
@@ -359,12 +370,16 @@ fn stations_of_an_open_waters_file_are_kept_and_predicted() {
     let day: Vec<_> = (0..48)
         .map(|hour| utc_millis("2026-03-20T00:00:00Z").expect("a time") + hour * 3_600_000)
         .collect();
-    let newlyn = tides.predict("ticon/newlyn", &day).expect("predicted");
+    let newlyn = tides
+        .predict("ticon/newlyn", &whens(&day))
+        .expect("predicted");
     assert!(newlyn.values.iter().all(|&v| (-0.2..6.4).contains(&v)));
     assert!(newlyn.values.iter().any(|&v| v > 5.0), "{newlyn:?}");
     // NOAA's prediction for Seattle: 2.412 m above MLLW.
     let time = utc_millis("2026-03-01T00:00:00Z").expect("a time");
-    let seattle = tides.predict("ticon/seattle", &[time]).expect("predicted");
+    let seattle = tides
+        .predict("ticon/seattle", &[When::Utc(time)])
+        .expect("predicted");
     assert!((seattle.values[0] - 2.412).abs() < 0.1, "{seattle:?}");
     // Only what is inside.
     let mut only = Tides::open(&directory()).expect("a store");
@@ -494,7 +509,7 @@ fn the_limits_and_the_edges_of_an_area_are_kept() {
         );
     }
     let most = tides
-        .predict("9447130", &vec![0; 100_000])
+        .predict("9447130", &vec![When::Utc(0); 100_000])
         .expect("as many as that");
     assert_eq!(most.values.len(), 100_000);
 
@@ -526,4 +541,8 @@ fn a_stop_between_a_stations_requests_is_no_failure() {
     assert!(done.stopped && done.failed.is_empty(), "{done:?}");
     // The two lists and the constants; not the datums.
     assert_eq!(asked.lock().expect("log").len(), 3);
+}
+
+fn whens(times: &[i64]) -> Vec<When> {
+    times.iter().map(|&at| When::Utc(at)).collect()
 }

@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use engine_api::{ChartCurrents, ChartPictureError};
+use engine_api::{ChartCurrents, ChartPictureError, When};
 
 use super::{catalogue, land, pixel, request, rules_of};
 use crate::pieces::Topology;
@@ -51,7 +51,7 @@ fn picture_of_width(
     });
     request.currents = Some(ChartCurrents {
         catalogue: folder,
-        at: 0,
+        at: When::Utc(0),
     });
     let sheet = Sheet {
         cell: "TEST",

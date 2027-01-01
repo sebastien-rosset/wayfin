@@ -3,7 +3,7 @@
 
 use engine_api::{
     ArrivalTimes, Arrivals, ArrivalsRefused, CourseRefused, Engine, Id, LocalTimes, Monotonic,
-    Pace, Path, Route, Saved, Value,
+    Pace, Path, Route, Saved, TimeRefused, Value, When, Zone,
 };
 use navcore::arrivals::{average, estimate, in_order, usable};
 
@@ -24,7 +24,7 @@ impl ArrivalTimes for Handle {
         &self,
         route: &Id,
         reversed: bool,
-        departure: Option<i64>,
+        departure: Option<&When>,
         speed: f64,
     ) -> Result<Arrivals, ArrivalsRefused> {
         if !usable(speed) {
@@ -34,7 +34,15 @@ impl ArrivalTimes for Handle {
             .question(|reply| Ask::Route(route.clone(), reply))
             .unwrap_or(Err(ArrivalsRefused::EngineStopped))?;
         let points = in_order(&saved.data, reversed);
-        let start = departure.or_else(|| Engine::read(self).date().millis);
+        let start = match departure {
+            Some(when) => Some(self.instant(when).map_err(|why| {
+                ArrivalsRefused::Time(TimeRefused {
+                    what: "departure".to_owned(),
+                    why,
+                })
+            })?),
+            None => Engine::read(self).date().millis,
+        };
         let pace = Pace::Given(speed);
         Ok(self.with_local_times(Arrivals {
             pace,
@@ -48,7 +56,7 @@ impl Handle {
         for point in &mut found.points {
             point.local = point
                 .at
-                .and_then(|at| self.local_time(point.position, at).ok());
+                .and_then(|at| self.time_in(&Zone::At(point.position), &When::Utc(at)).ok());
         }
         found
     }

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use engine_api::{
     Area, TideChange, TideError, TideKind, TideRead, TideSource, TideStation, TidesDownloaded,
-    utc_millis, utc_text,
+    When, utc_text,
 };
 
 use crate::library::shown;
@@ -24,7 +24,7 @@ pub enum Request {
     Import(PathBuf, Area),
     Stations(Area),
     /// A station, from a time or now, for some hours, every so many minutes.
-    At(String, Option<i64>, i64, i64),
+    At(String, Option<When>, i64, i64),
 }
 
 const EVERYWHERE: Area = Area {
@@ -93,7 +93,7 @@ fn at(words: &[&str]) -> Option<Request> {
         match word {
             "--hours" => hours = words.next()?.parse().ok().filter(|hours| *hours >= 0)?,
             "--step" => step = words.next()?.parse().ok().filter(|step| *step > 0)?,
-            _ if time.is_none() => time = Some(utc_millis(word)?),
+            _ if time.is_none() => time = Some(word.parse().ok()?),
             _ => return None,
         }
     }
@@ -138,11 +138,12 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
             .try_for_each(|station| write_station(&mut out, station)),
         Request::At(id, from, hours, step) => {
             let from = match from {
-                Some(from) => *from,
+                Some(from) => crate::time::instant(data, from)?,
                 None => crate::forecast::now()?,
             };
             let asked = times(from, *hours, *step);
-            let found = tides.predict(id, &asked).map_err(failed)?;
+            let whens: Vec<When> = asked.iter().map(|&at| When::Utc(at)).collect();
+            let found = tides.predict(id, &whens).map_err(failed)?;
             write_station(&mut out, &found.station)
                 .and_then(|()| write_values(&mut out, found.station.kind, &asked, &found.values))
         }

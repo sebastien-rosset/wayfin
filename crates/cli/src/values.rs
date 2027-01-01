@@ -6,13 +6,13 @@ use std::path::Path;
 
 use engine_api::{
     Exported, Id, KeptValues, LibraryRead, Path as Signal, Times, Value, ValuesError,
-    ValuesRequest, utc_millis, utc_text,
+    ValuesRequest, When, utc_millis, utc_text,
 };
 
 use crate::library::shown;
 
 /// What `values` asks for.
-pub type Request = ValuesRequest;
+pub type Request = ValuesRequest<When>;
 
 /// What `export` writes.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -27,18 +27,20 @@ pub enum Form {
 #[derive(Debug, Default)]
 pub struct Export {
     pub form: Form,
-    pub times: Times,
+    pub times: Times<When>,
     pub ids: Vec<Id>,
 }
 
-/// A UTC date and time, or a date with the time of day that it stands for.
-fn time(text: &str, of_day: &str) -> Option<i64> {
-    utc_millis(text).or_else(|| utc_millis(&format!("{text}{of_day}")))
+/// A time, or a date with the UTC time of day that it stands for.
+pub(crate) fn time(text: &str, of_day: &str) -> Option<When> {
+    text.parse()
+        .ok()
+        .or_else(|| utc_millis(&format!("{text}{of_day}")).map(When::Utc))
 }
 
 /// Takes `--from` or `--to` with the argument after it; `None` for anything else.
 fn bound<'a>(
-    times: &mut Times,
+    times: &mut Times<When>,
     name: &str,
     rest: &mut impl Iterator<Item = Option<&'a str>>,
 ) -> Option<()> {
@@ -148,7 +150,7 @@ pub fn write(data: &Path, asked: &Export) -> Result<(), String> {
         Form::Gpx => {
             let library = engine::library(data).map_err(|error| error.to_string())?;
             let file = library
-                .export(&asked.ids, asked.times)
+                .export(&asked.ids, asked.times.clone())
                 .map_err(|error| error.to_string())?;
             return out
                 .write_all(file.as_bytes())
@@ -158,13 +160,13 @@ pub fn write(data: &Path, asked: &Export) -> Result<(), String> {
         }
         Form::Deltas => {
             let what = match asked.ids.first() {
-                Some(id) => Exported::Track(id.clone(), asked.times),
-                None => Exported::Times(asked.times),
+                Some(id) => Exported::Track(id.clone(), asked.times.clone()),
+                None => Exported::Times(asked.times.clone()),
             };
             kept.export_deltas(&what, &mut out)
         }
         Form::Vtk => match asked.ids.first() {
-            Some(id) => kept.export_vtk(id, asked.times, &mut out),
+            Some(id) => kept.export_vtk(id, asked.times.clone(), &mut out),
             None => return Err("--vtk takes the id of a track".to_owned()),
         },
     };

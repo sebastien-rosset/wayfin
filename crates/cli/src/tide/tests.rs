@@ -47,7 +47,7 @@ fn what_is_typed_is_what_is_asked() {
             "--step",
             "1"
         ]),
-        Some(("a".to_owned(), time, 0, 1))
+        Some(("a".to_owned(), time.map(engine_api::When::Utc), 0, 1))
     );
     for refused in [
         &["at", "a", "--hours", "-1"][..],

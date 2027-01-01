@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use database::alerts::{AlertStore, Entry, FILE, Saved};
 use engine_api::{
     AlertHistory, AlertHistoryError, AlertHistoryPage, AlertHistoryRequest, AlertId, Call, Change,
-    Condition, Priority, Values,
+    Condition, Priority, Values, When,
 };
 
 /// How long the writer waits before it tries again.
@@ -280,12 +280,27 @@ impl History {
 impl AlertHistory for History {
     fn alert_history(
         &self,
-        request: &AlertHistoryRequest,
+        request: &AlertHistoryRequest<When>,
     ) -> Result<AlertHistoryPage, AlertHistoryError> {
+        let resolve = crate::local_time::resolver(&self.data);
+        let time = |what, when: &Option<When>| {
+            when.clone()
+                .map(|when| resolve(what, when))
+                .transpose()
+                .map_err(AlertHistoryError::Time)
+        };
+        let request = AlertHistoryRequest {
+            from: time("from", &request.from)?,
+            to: time("to", &request.to)?,
+            kind: request.kind.clone(),
+            id: request.id,
+            before: request.before,
+            limit: request.limit,
+        };
         if !self.data.join(FILE).exists() {
             return Ok(AlertHistoryPage::default());
         }
-        AlertStore::open(&self.data)?.history(request)
+        AlertStore::open(&self.data)?.history(&request)
     }
 }
 

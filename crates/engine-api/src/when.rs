@@ -56,9 +56,28 @@ pub struct ZoneReading {
     pub offset: i32,
 }
 
+/// A time of a request that names no instant: which one, and why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TimeRefused {
+    /// Which time of the request, such as `from` or `time 3`.
+    pub what: String,
+    /// Why.
+    pub why: WhenError,
+}
+
+impl fmt::Display for TimeRefused {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {}", self.what, self.why)
+    }
+}
+
+impl std::error::Error for TimeRefused {}
+
 /// Why a time names no instant.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WhenError {
+    /// The time zone file or the settings that resolving needs cannot be read, and why.
+    Unavailable(String),
     /// It is now that was asked, and the engine has no date.
     UnknownDate,
     /// The time zone file has no zone of this name.
@@ -89,6 +108,7 @@ impl fmt::Display for WhenError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let reading = |r: &ZoneReading| format!("{} ({})", utc_text(r.at), offset_label(r.offset));
         match self {
+            Self::Unavailable(why) => write!(f, "local time cannot be worked out: {why}"),
             Self::UnknownDate => f.write_str("the date is not known"),
             Self::UnknownZone(name) => write!(f, "there is no time zone {name}"),
             Self::Offset => f.write_str("an offset is from -12:00 to +14:00"),

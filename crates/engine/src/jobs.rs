@@ -16,7 +16,7 @@ use engine_api::{
     DownloadPolicy, Downloaded, ForecastError, ForecastModel, Held, Job, JobChange, JobError,
     JobId, JobRead, JobRequest, JobState, LegMethod, MAX_JOB_CELLS, ModelKind, ModelUpdateError,
     ModelUpdated, NewJob, Passage, PassageEnd, Position, SHORTEST_REPEAT_MS, Stop, TideError,
-    TideSource, TidesDownloaded, UpdateError, Updated, is_cell_name,
+    TideSource, TidesDownloaded, UpdateError, Updated, When, is_cell_name,
 };
 use serde_json::{Value, json};
 
@@ -510,8 +510,28 @@ fn checked(new: &NewJob) -> Result<(), JobError> {
     Ok(())
 }
 
+impl Queue {
+    /// A job as it is kept: its start resolved once (SPEC-0293).
+    fn resolved(&self, new: &NewJob<When>) -> Result<NewJob, JobError> {
+        let not_before = new
+            .not_before
+            .clone()
+            .map(|when| crate::local_time::at_data(&self.data, "not before", when))
+            .transpose()
+            .map_err(JobError::Time)?;
+        Ok(NewJob {
+            request: new.request.clone(),
+            priority: new.priority,
+            not_before,
+            every: new.every,
+            regardless: new.regardless,
+        })
+    }
+}
+
 impl JobChange for Queue {
-    fn add(&mut self, new: &NewJob) -> Result<JobId, JobError> {
+    fn add(&mut self, new: &NewJob<When>) -> Result<JobId, JobError> {
+        let new = &self.resolved(new)?;
         checked(new)?;
         self.store
             .add(
@@ -525,7 +545,8 @@ impl JobChange for Queue {
             .map_err(failed)
     }
 
-    fn replace(&mut self, id: JobId, new: &NewJob) -> Result<JobId, JobError> {
+    fn replace(&mut self, id: JobId, new: &NewJob<When>) -> Result<JobId, JobError> {
+        let new = &self.resolved(new)?;
         checked(new)?;
         self.store
             .replace(

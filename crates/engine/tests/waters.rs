@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use engine_api::{
     Amount, ForecastChange, ForecastError, ForecastQuality, ForecastRead, Measure, Position,
-    Source, WaterProduct,
+    Source, WaterProduct, When,
 };
 use s100_grid::{Dataset, Values};
 
@@ -76,7 +76,9 @@ fn an_imported_current_file_gives_its_values_when_opened_again() {
     ));
 
     let (place, time, east, north) = a_current(&data);
-    let samples = forecasts.sample(&[(place, time)]).expect("sample");
+    let samples = forecasts
+        .sample(&[(place, When::Utc(time))])
+        .expect("sample");
     let Some(Amount::Current { speed, towards }) = samples[0][0].values[0].amount else {
         panic!("a current: {samples:?}");
     };
@@ -111,7 +113,9 @@ fn a_time_after_the_last_step_has_no_value() {
     forecasts.import(&bytes).expect("import");
     let (place, ..) = a_current(&data);
     let last = data.times()[data.times().len() - 1] * 1000;
-    let samples = forecasts.sample(&[(place, last + 1)]).expect("sample");
+    let samples = forecasts
+        .sample(&[(place, When::Utc(last + 1))])
+        .expect("sample");
     assert_eq!(
         samples[0][0].values[0].quality,
         ForecastQuality::BeyondHorizon
@@ -154,11 +158,15 @@ fn a_grib_forecast_is_unchanged_beside_a_current_file() {
     let place = Position::from_degrees(38.5, -123.5).expect("position");
     let listed = forecasts.datasets().expect("list");
     let time = listed[0].first;
-    let before = forecasts.sample(&[(place, time)]).expect("sample");
+    let before = forecasts
+        .sample(&[(place, When::Utc(time))])
+        .expect("sample");
     forecasts
         .import(&file("s111-1.0-noaa.h5"))
         .expect("current");
     assert_eq!(forecasts.datasets().expect("list")[0], listed[0]);
-    let after = forecasts.sample(&[(place, time)]).expect("sample");
+    let after = forecasts
+        .sample(&[(place, When::Utc(time))])
+        .expect("sample");
     assert_eq!(after[0][0].values, before[0][0].values);
 }

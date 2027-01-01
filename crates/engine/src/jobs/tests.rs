@@ -8,7 +8,7 @@ use std::time::Duration;
 use engine_api::{
     Area, Category, ChartSet, ConnectionClass, Download, DownloadPolicy, ForecastModel, Held, Job,
     JobChange, JobError, JobId, JobRead, JobRequest, JobState, ModelKind, NewJob, Passage,
-    PassageEnd, Position, Situation,
+    PassageEnd, Position, Situation, When,
 };
 
 use super::{Outcome, Queue, written};
@@ -87,7 +87,7 @@ fn request(hours: u32) -> JobRequest {
     })
 }
 
-fn job(hours: u32) -> NewJob {
+fn job(hours: u32) -> NewJob<When> {
     NewJob {
         request: request(hours),
         priority: 0,
@@ -133,7 +133,7 @@ fn a_job_is_kept_with_its_request() {
     let data = Directory::new();
     let new = NewJob {
         priority: 3,
-        not_before: Some(5),
+        not_before: Some(When::Utc(5)),
         every: Some(15 * MINUTE),
         ..job(6)
     };
@@ -201,7 +201,7 @@ fn a_job_waits_for_its_time_and_repeats() {
     let data = Directory::new();
     let mut queue = data.open();
     let new = NewJob {
-        not_before: Some(100),
+        not_before: Some(When::Utc(100)),
         every: Some(15 * MINUTE),
         ..job(6)
     };
@@ -531,7 +531,7 @@ fn a_running_job_stops_when_it_comes_to_be_held() {
     assert_eq!(only(&queue).state, JobState::Waiting);
 }
 
-fn of(request: JobRequest) -> NewJob {
+fn of(request: JobRequest) -> NewJob<When> {
     NewJob { request, ..job(6) }
 }
 

@@ -75,15 +75,13 @@ brackets is refused, as it names no instant. The position and `display` brackets
 | arrival estimates of a route | departure |
 | tide prediction | each time asked |
 | forecast sampling | each time asked |
-| chart picture | the time of the currents, and the time that chart dates are judged by |
-| recorded values, alert history | from, to |
+| chart picture | the time of the currents (the time that chart dates are judged by takes it too, once the chart picture has one) |
+| recorded values, track export, alert history | from, to |
 | download jobs | not before |
 | local time at a place | the instant |
-| magnetic model and variation | the date, which is now derived from the time |
+| magnetic model and variation | the time, which gives the date |
 
 ## Acceptance criteria
-
-Not implemented: #1258, criteria 1, 12 to 14 and 16
 
 1. **Given** a UTC instant, **then** every request of the table answers as it did before.
 2. **Given** now and a known date, **then** the instant is the engine's date when the request is made;
@@ -112,8 +110,8 @@ Not implemented: #1258, criteria 1, 12 to 14 and 16
 14. **Given** any time argument of `cli`, **then** it takes the text forms and prints answers in UTC.
 15. **Given** a zone of the table and an instant, **then** `engine-api` answers the offset and local
     time there.
-16. **Given** a position and an instant, **then** the magnetic variation is that of the UTC date of the
-    instant.
+16. **Given** a position and a time in any form, **then** the magnetic variation is that of the instant
+    it means.
 
 ## Design
 
@@ -122,7 +120,10 @@ No screen: a head gets its picker once it has a design.
 `When` and the reading of its text are in `engine-api`, which has no zone rules. Resolving needs the
 zone file, so `engine` does it, at its boundary, for each request: core crates such as `route`,
 `envstore` and `database` go on taking UTC milliseconds and never see a local time. A read that works
-with no running engine takes the computer's clock as now, as forecast sampling does today.
+with no running engine takes the computer's clock as now, and knows no own position, so a display zone
+of `position` falls back there as SPEC-0155 says. A client with an engine running can resolve such a
+time with it first. `cli` also takes a bare date for `--from`, `--to` and `variation`, meaning the start
+(for `--to`, the end) of that UTC day.
 
 ## Budgets
 
@@ -135,7 +136,7 @@ binary search of one zone's changes.
 | --- | --- | --- |
 | 1, 2, 6, 12, 13 | `crates/engine/tests` | integration |
 | 3 to 5, 7 to 9, 15 | `crates/timezones/tests`, `crates/engine/tests` | table-driven, integration |
-| 10, 11 | `engine_api::when::tests`, fuzz target | unit, fuzz |
+| 10, 11 | `engine_api::when::tests`, fuzz target `when_text` | unit, fuzz |
 | 14 | `crates/cli` binary tests | integration |
 | 16 | `crates/engine/tests` | integration |
 

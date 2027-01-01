@@ -1,5 +1,6 @@
 //! Which time zone is shown, and the local time at a place (SPEC-0155).
 
+use std::cell::OnceCell;
 use std::cmp::Ordering;
 use std::io::{ErrorKind, Read as _};
 use std::path::{Path, PathBuf};
@@ -9,7 +10,7 @@ use std::time::SystemTime;
 use database::library::{FILE, Library};
 use engine_api::JobRequest;
 use engine_api::{
-    DisplayZone, LocalTime, LocalTimeError, LocalTimes, Position, UpdateError, Updated, ZoneChoice,
+    DisplayZone, LocalTime, LocalTimes, Position, TimeRefused, UpdateError, Updated, ZoneChoice,
     ZoneFileOrigin, ZoneFileStatus, ZoneRule, ZoneUpdate,
 };
 use engine_api::{OFFSETS, When, WhenError, Zone, ZoneReading, offset_label, utc_millis};
@@ -114,23 +115,6 @@ fn computers(file: &ZoneFile, facts: &Facts) -> (ZoneRule, Option<String>) {
         .map_or((ZoneRule::Utc, None), |zone| {
             (ZoneRule::Computer, Some(zone.clone()))
         })
-}
-
-/// The local time at a position at an instant.
-pub fn at(
-    file: &ZoneFile,
-    position: Position,
-    unix_millis: i64,
-) -> Result<LocalTime, LocalTimeError> {
-    let zone = file.zone_at(position);
-    let offset = file
-        .offset(zone, unix_millis.div_euclid(1000))
-        .ok_or(LocalTimeError::OutOfRange)?;
-    Ok(LocalTime {
-        zone: zone.to_owned(),
-        offset,
-        local_millis: unix_millis.saturating_add(i64::from(offset) * 1000),
-    })
 }
 
 /// `millis` where a calendar of four-digit years has it.
@@ -243,6 +227,31 @@ pub fn time_in(
         offset,
         local_millis: unix_millis.saturating_add(i64::from(offset) * 1000),
     })
+}
+
+/// Resolves the times of a request with no running engine. The settings and the zone file are
+/// read only for a time that needs them, and once.
+pub fn resolver(data: &Path) -> impl Fn(&str, When) -> Result<i64, TimeRefused> + '_ {
+    let open = OnceCell::new();
+    move |what, when| {
+        let found = match when {
+            When::Utc(millis) => in_calendar(millis),
+            _ => open
+                .get_or_init(|| Standalone::open(data))
+                .as_ref()
+                .map_err(|why| WhenError::Unavailable(why.clone()))
+                .and_then(|times| times.instant(&when)),
+        };
+        found.map_err(|why| TimeRefused {
+            what: what.to_owned(),
+            why,
+        })
+    }
+}
+
+/// [`resolver`] for one time of a data directory.
+pub fn at_data(data: &Path, what: &str, when: When) -> Result<i64, TimeRefused> {
+    resolver(data)(what, when)
 }
 
 /// The name of the computer's zone: the `TZ` variable where it names a zone of the file, else the
@@ -521,22 +530,15 @@ impl LocalTimes for Standalone {
         display(&file, &file, &self.facts(&file))
     }
 
-    fn local_time(
-        &self,
-        position: Position,
-        unix_millis: i64,
-    ) -> Result<LocalTime, LocalTimeError> {
-        at(&self.zones.file(), position, unix_millis)
-    }
-
     fn instant(&self, when: &When) -> Result<i64, WhenError> {
         let file = self.zones.file();
         instant(&file, &self.facts(&file), when)
     }
 
-    fn time_in(&self, zone: &Zone, unix_millis: i64) -> Result<LocalTime, WhenError> {
+    fn time_in(&self, zone: &Zone, when: &When) -> Result<LocalTime, WhenError> {
         let file = self.zones.file();
-        time_in(&file, &self.facts(&file), zone, unix_millis)
+        let facts = self.facts(&file);
+        time_in(&file, &facts, zone, instant(&file, &facts, when)?)
     }
 
     fn now(&self) -> Option<i64> {

@@ -3,7 +3,7 @@
 
 use engine_api::{
     Area, Download, Downloaded, ForecastChange, ForecastError, ForecastModel, ForecastRead,
-    Measure, Position, Product, utc_millis,
+    Measure, Position, Product, When, utc_millis,
 };
 
 use crate::forecast::testing::{Answer, Directory, paths, serve};
@@ -119,7 +119,7 @@ fn hrrr_is_downloaded_from_the_filter_and_cut_to_the_area() {
         let place = Position::from_degrees(latitude, longitude).expect("a place");
         let samples = directory
             .open(&source)
-            .sample(&[(place, at)])
+            .sample(&[(place, When::Utc(at))])
             .expect("sample");
         for value in &samples[0][0].values {
             assert!(value.amount.is_some(), "{latitude} {longitude}: {value:?}");

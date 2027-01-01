@@ -88,7 +88,7 @@ fn currents_are_asked_for_with_a_folder_and_a_time() {
     assert_eq!(currents.catalogue.as_os_str(), "s111");
     assert_eq!(
         Some(currents.at),
-        engine_api::utc_millis("2026-12-31T12:00:00Z")
+        engine_api::utc_millis("2026-12-31T12:00:00Z").map(engine_api::When::Utc)
     );
     assert!(of("draw US5 rules out.png --currents s111").is_none());
     assert!(of("draw US5 rules out.png --currents s111 noon").is_none());
