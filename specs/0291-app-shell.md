@@ -1,0 +1,51 @@
+# SPEC-0291: the app shows the world map, on a computer and on Android
+
+- **Charter job:** Plan, Navigate
+- **Owner:** product owner
+- **Decision records:** ADR-0004, ADR-0056
+- **Issues:** #1226, #1252
+
+## User story
+
+As someone who has just installed the app, I want to see the world and move to my waters, with a
+finger or a mouse.
+
+## What this is
+
+- `head` holds the screens, in Slint, and is the desktop program: `head [--data-dir DIR]`.
+- `head-android` is the Android entry point. The package carries the world map of SPEC-0286.
+- One screen: the map view of SPEC-0290, day colours, the map's credit in a corner.
+
+## Acceptance criteria
+
+1. **Given** a data directory, **then** the screen shows its world map and the map's credit; with no
+   map it says that none is installed, and with a damaged one why it cannot be read.
+2. **Given** a drag, **then** the map follows it; **given** a wheel, **then** it zooms about the
+   pointer; **given** a pinch, **then** it zooms by the change between the fingers and follows their
+   middle.
+3. **Given** a new window size or a turned phone, **then** the middle of the map stays.
+4. **Given** the Android SDK and NDK, **when** `mise run build:android-app` runs, **then** it writes
+   a signed package that installs, opens and does what criteria 1 to 3 say.
+
+Not implemented: #1252, criteria 4
+
+## Design
+
+None yet: a map and its credit, with no controls. Further screens need design frames first.
+
+## Budgets
+
+None measured on a device: #1252.
+
+## Tests
+
+| Criterion | Test (path::name) | Kind |
+| --- | --- | --- |
+| 1 to 3 | `head::controller::tests` | unit |
+
+## Out of scope
+
+- Charts, other controls, dusk and night: #1226, #1225.
+- Slint's attribution: #1253.
+- The phone's position, alert sounds: #1128, #1126.
+- iOS: its shell and packaging are a further spec.

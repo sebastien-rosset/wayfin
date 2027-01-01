@@ -1,6 +1,6 @@
 [package]
 name = "head"
-description = "Native head: the UI application (toolkit chosen in ADR-0004)."
+description = "Native head: the app's screens, shared by every platform, and the desktop program (ADR-0004, ADR-0056)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,5 +12,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+chart-render.workspace = true
 engine-api.workspace = true
 engine.workspace = true
+mapview.workspace = true
+slint.workspace = true

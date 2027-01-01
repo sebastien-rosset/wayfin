@@ -1,7 +1,7 @@
 # ADR-0004: UI toolkit for native heads
 
-- **Open:** decided by the month-2 bake-off
-- **Date:** 2026-12-20
+- **Date:** 2026-12-20; decided 2027-01-01
+- **Decider:** product owner
 
 ## Context
 
@@ -17,9 +17,23 @@ binary size, platform reach, screen reader and 200% text, build simplicity. Slin
 
 ## Decision
 
-Pending. Record the measurements here and the choice.
+Slint 1.19, for every native head, without running the comparison: its lead candidate draws with
+the same wgpu release as `chart-render`, keeps the app in Rust, and runs on every target. The map is
+a texture that `chart-render` draws on the device Slint opened (SPEC-0290). Frame time and input
+delay on the devices listed above are still to be measured (#1252).
 
-## Licence note
+- Desktop: the winit backend with the femtovg-wgpu renderer. Android: Slint's android-activity
+  backend, which renders with Skia.
+- The app is used under Slint's royalty-free licence for desktop, mobile and web applications. It
+  asks for attribution (#1253) and does not cover embedded systems.
 
-Slint is available under GPLv3, a royalty-free licence or a commercial licence. The chosen terms
-must be compatible with ADR-0001 on every target, including a dedicated Pi helm display.
+## Revisit when
+
+A dedicated helm display is built (the royalty-free licence does not cover it: a GPL build, a
+commercial licence or a web screen), a measured device is too slow, or screen readers or text entry
+on a target fall short. Flutter is the fallback.
+
+## Licence
+
+Slint is offered under GPL-3.0, the royalty-free licence or a commercial licence. The royalty-free
+licence is compatible with ADR-0001 for the targets it covers, and `deny.toml` allows it.
