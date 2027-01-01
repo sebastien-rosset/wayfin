@@ -205,7 +205,7 @@ fn ifs_is_downloaded_by_byte_range_and_cut_to_the_area() {
     assert!((got - 101_048.0).abs() < 0.1, "{got}");
 }
 
-/// SPEC-0222, criterion 4, and SPEC-0304, criterion 7: AIFS has wind, pressure, cloud and
+/// SPEC-0222, criterion 4, and SPEC-0305, criterion 7: AIFS has wind, pressure, cloud and
 /// precipitation, and no waves.
 #[test]
 fn aifs_gives_wind_and_pressure() {
@@ -223,7 +223,7 @@ fn aifs_gives_wind_and_pressure() {
             Measure::Precipitation
         ]
     );
-    // SPEC-0304, criterion 5: AIFS gives a total, and the rate is the difference between hours.
+    // SPEC-0305, criterion 5: AIFS gives a total, and the rate is the difference between hours.
     let at = Position::from_degrees(48.0, -124.0).expect("a place");
     let later = twelve() + 9 * 3_600_000;
     let samples = forecasts.sample(&[(at, later)]).expect("sample");
@@ -581,7 +581,7 @@ fn a_stop_within_an_hour_keeps_the_hours_before_it() {
     assert!(stopped(true) > stopped(false));
 }
 
-/// SPEC-0304, criterion 7: an answer without cloud or precipitation is a failed one.
+/// SPEC-0305, criterion 7: an answer without cloud or precipitation is a failed one.
 #[test]
 fn an_answer_without_cloud_or_precipitation_is_refused() {
     for missing in ["tcc", "tprate"] {

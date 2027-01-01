@@ -1,4 +1,4 @@
-# SPEC-0304: Cloud cover and precipitation forecasts
+# SPEC-0305: Cloud cover and precipitation forecasts
 
 - **Charter job:** Plan, Navigate
 - **Owner:** product owner

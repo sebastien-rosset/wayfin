@@ -76,7 +76,7 @@ fn run(directory: &Directory, source: &crate::forecast::nomads::Source) -> Downl
         .expect("a download")
 }
 
-// SPEC-0224, criteria 3 and 4; SPEC-0304, criterion 7
+// SPEC-0224, criteria 3 and 4; SPEC-0305, criterion 7
 #[test]
 fn hrrr_is_downloaded_from_the_filter_and_cut_to_the_area() {
     let directory = Directory::new();

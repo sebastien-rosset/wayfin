@@ -178,7 +178,7 @@ fn an_icon_download_of_51_hours_asks_every_run() {
     );
 }
 
-// SPEC-0225, criteria 3, 4 and 7; SPEC-0304, criterion 7
+// SPEC-0225, criteria 3, 4 and 7; SPEC-0305, criterion 7
 #[test]
 fn icon_eu_is_downloaded_with_its_positions_and_cut_to_the_area() {
     let directory = Directory::new();

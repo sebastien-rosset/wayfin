@@ -59,7 +59,7 @@ and that the area was cut from the global fields.
 ## Budgets
 
 The reference download (10° by 10°, wind and waves, 120 h in steps of 6, IFS) is 93 MB received and
-28 s, measured on 2026-12-31 from a cloud container, before cloud and precipitation (SPEC-0304). The store then takes 0.75 MB.
+28 s, measured on 2026-12-31 from a cloud container, before cloud and precipitation (SPEC-0305). The store then takes 0.75 MB.
 
 ## Tests
 

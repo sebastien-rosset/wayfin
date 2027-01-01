@@ -83,7 +83,7 @@ pub enum Quantity {
     Gust,
     /// Pressure at mean sea level, Pa.
     Pressure,
-    /// The part of the sky that cloud covers, 0 to 1 (SPEC-0304).
+    /// The part of the sky that cloud covers, 0 to 1 (SPEC-0305).
     CloudCover,
     /// Rain, snow and hail together as liquid water, kg/m²/s.
     PrecipitationRate,

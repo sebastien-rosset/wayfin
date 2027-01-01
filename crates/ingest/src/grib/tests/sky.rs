@@ -1,9 +1,9 @@
-//! SPEC-0304: cloud cover and precipitation, against what ecCodes reads.
+//! SPEC-0305: cloud cover and precipitation, against what ecCodes reads.
 
 use super::super::{Quantity, Skip, Statistic};
 use super::support::*;
 
-/// SPEC-0304, criteria 1 and 2: GFS gives percent, a rate and a total.
+/// SPEC-0305, criteria 1 and 2: GFS gives percent, a rate and a total.
 #[test]
 fn gfs_cloud_and_precipitation_are_those_eccodes_reads() {
     assert_file("sky-gfs");
@@ -19,7 +19,7 @@ fn gfs_cloud_and_precipitation_are_those_eccodes_reads() {
     );
 }
 
-/// SPEC-0304, criteria 1 and 2: IFS gives its cloud as a part, by a number of its own.
+/// SPEC-0305, criteria 1 and 2: IFS gives its cloud as a part, by a number of its own.
 #[test]
 fn ifs_cloud_and_precipitation_are_those_eccodes_reads() {
     assert_file("sky-ecmwf");
@@ -27,13 +27,13 @@ fn ifs_cloud_and_precipitation_are_those_eccodes_reads() {
     assert!(cloud.values.iter().flatten().any(|&v| v > 0.5));
 }
 
-/// SPEC-0304, criteria 1 and 2: AIFS gives percent and the total since the run.
+/// SPEC-0305, criteria 1 and 2: AIFS gives percent and the total since the run.
 #[test]
 fn aifs_cloud_and_precipitation_are_those_eccodes_reads() {
     assert_file("sky-aifs");
 }
 
-/// SPEC-0304, criterion 1: a value just outside what a part of the sky can be.
+/// SPEC-0305, criterion 1: a value just outside what a part of the sky can be.
 #[test]
 fn cloud_outside_zero_to_one_is_brought_inside() {
     // The first message is the cloud; a reference value of a thousand percent.
@@ -45,7 +45,7 @@ fn cloud_outside_zero_to_one_is_brought_inside() {
     }
 }
 
-/// SPEC-0304, criterion 2: rain is never less than none.
+/// SPEC-0305, criterion 2: rain is never less than none.
 #[test]
 fn rain_below_zero_is_none() {
     for index in [1, 2] {
@@ -60,7 +60,7 @@ fn rain_below_zero_is_none() {
     }
 }
 
-/// SPEC-0304, criterion 3: means over an interval and a layer of cloud.
+/// SPEC-0305, criterion 3: means over an interval and a layer of cloud.
 #[test]
 fn means_and_layers_are_skipped_and_counted() {
     assert_skipped(
@@ -75,7 +75,7 @@ fn means_and_layers_are_skipped_and_counted() {
     );
 }
 
-/// SPEC-0304, criterion 3: a total at one time, or a mean of one, is no total.
+/// SPEC-0305, criterion 3: a total at one time, or a mean of one, is no total.
 #[test]
 fn a_total_that_is_not_accumulated_is_skipped() {
     let total = message("sky-gfs", 2);
@@ -86,7 +86,7 @@ fn a_total_that_is_not_accumulated_is_skipped() {
     assert_skipped(&patch(&rate, 4, 10, &[8]), &[(Skip::Product, 1)]);
 }
 
-/// SPEC-0304, criterion 3: a pressure that says it is a total is none.
+/// SPEC-0305, criterion 3: a pressure that says it is a total is none.
 #[test]
 fn another_quantity_accumulated_is_skipped() {
     let total = message("sky-gfs", 2);

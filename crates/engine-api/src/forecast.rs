@@ -136,7 +136,7 @@ pub enum Measure {
     Gust,
     /// Pressure at mean sea level, Pa.
     Pressure,
-    /// The part of the sky that cloud of all heights covers, 0 to 1 (SPEC-0304).
+    /// The part of the sky that cloud of all heights covers, 0 to 1 (SPEC-0305).
     CloudCover,
     /// Rain, snow and hail together as liquid water, kg/m²/s: 1 is 3600 mm/h.
     Precipitation,

@@ -291,7 +291,7 @@ fn a_store_that_cannot_be_read_is_said_to_be() {
     ));
 }
 
-/// SPEC-0304, criterion 5: a total over no time is not kept.
+/// SPEC-0305, criterion 5: a total over no time is not kept.
 #[test]
 fn a_total_over_no_time_is_not_kept() {
     let path = directory("no-time");

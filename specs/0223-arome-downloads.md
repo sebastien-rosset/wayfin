@@ -17,7 +17,7 @@ The download of SPEC-0222 gains the model **AROME**, Météo-France's model of 0
 | | |
 | --- | --- |
 | Area | 37.5° to 55.4° N, 12° W to 16° E |
-| What it has | wind, gust, pressure, cloud, precipitation (SPEC-0304); no waves |
+| What it has | wind, gust, pressure, cloud, precipitation (SPEC-0305); no waves |
 | Steps | 1, 3, 6 hours; 3 when not given |
 | Furthest | 51 hours; 48 when not given |
 | Runs | every 3 hours |
@@ -58,7 +58,7 @@ time, and a download says so and that the area was cut from the whole field.
 ## Budgets
 
 The reference download (10° by 10°, 48 h in steps of 3) is 41 MB received and about 2 minutes,
-measured on 2026-12-31 from a cloud container, before cloud and precipitation; SPEC-0304 has the new size. The store then takes 23 MB.
+measured on 2026-12-31 from a cloud container, before cloud and precipitation; SPEC-0305 has the new size. The store then takes 23 MB.
 
 ## Tests
 

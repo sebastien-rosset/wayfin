@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cut the cloud and precipitation test files (SPEC-0304), as `make.py` cuts the others.
+"""Cut the cloud and precipitation test files (SPEC-0305), as `make.py` cuts the others.
 
 Needs `pip install eccodes`. Run: python3 make_sky.py.
 """

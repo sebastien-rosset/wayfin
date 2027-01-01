@@ -17,7 +17,7 @@ pub enum Component {
     CurrentEastward,
     /// Current towards the north, m/s.
     CurrentNorthward,
-    /// Precipitation accumulated over the step's interval, kg/m² (SPEC-0304).
+    /// Precipitation accumulated over the step's interval, kg/m² (SPEC-0305).
     PrecipitationTotal,
     /// Any measure but the wind and the current. Directions are in radians.
     Scalar(Measure),
@@ -234,7 +234,7 @@ struct Period<'a> {
     before: Option<At<'a>>,
 }
 
-/// The mean rate of the period of a dataset's totals that holds the time (SPEC-0304, "Sampling");
+/// The mean rate of the period of a dataset's totals that holds the time (SPEC-0305, "Sampling");
 /// `None` when no total covers the place.
 fn from_totals<V: Values>(
     steps: &[Step],

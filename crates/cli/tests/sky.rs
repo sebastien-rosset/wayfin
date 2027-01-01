@@ -1,4 +1,4 @@
-//! SPEC-0304: cloud cover and precipitation through the command line.
+//! SPEC-0305: cloud cover and precipitation through the command line.
 
 #![allow(clippy::expect_used)]
 
@@ -15,7 +15,7 @@ fn run(directory: &std::path::Path, arguments: &[&str]) -> String {
     String::from_utf8(done.stdout).expect("text")
 }
 
-/// SPEC-0304, criterion 4: listed once, and sampled in percent and mm/h.
+/// SPEC-0305, criterion 4: listed once, and sampled in percent and mm/h.
 #[test]
 fn cloud_and_rain_are_imported_and_printed() {
     let directory = std::env::temp_dir().join(format!("sky-{}", std::process::id()));

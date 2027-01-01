@@ -208,7 +208,7 @@ fn count(asked: &Asked) -> usize {
     asked.lock().expect("log").len()
 }
 
-// SPEC-0223, criteria 1, 2, 5 and 6; SPEC-0304, criterion 7
+// SPEC-0223, criteria 1, 2, 5 and 6; SPEC-0305, criterion 7
 #[test]
 fn arome_is_downloaded_message_by_message_and_cut_to_the_area() {
     let directory = Directory::new();

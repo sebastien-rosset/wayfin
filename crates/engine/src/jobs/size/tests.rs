@@ -18,7 +18,7 @@ fn wanted(model: ForecastModel, waves: bool, hours: u32, step: u32) -> Download 
     }
 }
 
-// SPEC-0280, criterion 3; SPEC-0304, criterion 8
+// SPEC-0280, criterion 3; SPEC-0305, criterion 8
 #[test]
 fn a_forecast_is_estimated_by_its_source() {
     use ForecastModel::{Aifs, Arome, Gfs, Hrrr, IconEu, Ifs};

@@ -12,7 +12,7 @@ mod lambert;
 mod reading;
 /// Criteria 6 and 7: what is skipped or refused.
 mod skipping;
-/// SPEC-0304: cloud cover and precipitation.
+/// SPEC-0305: cloud cover and precipitation.
 mod sky;
 /// The `*.expected` parser and the GRIB2 byte editing the other modules use.
 mod support;

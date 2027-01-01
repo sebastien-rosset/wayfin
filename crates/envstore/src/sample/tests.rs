@@ -477,7 +477,7 @@ impl Memory {
     }
 }
 
-// SPEC-0304, criterion 4
+// SPEC-0305, criterion 4
 #[test]
 fn cloud_and_a_rate_are_interpolated_and_come_after_pressure() {
     let mut memory = Memory::default();
@@ -501,7 +501,7 @@ fn cloud_and_a_rate_are_interpolated_and_come_after_pressure() {
     assert!((number(got[2]) - 0.002).abs() < 1e-12, "{got:?}");
 }
 
-// SPEC-0304, criterion 5: the mean rate between two totals holds for the time between them.
+// SPEC-0305, criterion 5: the mean rate between two totals holds for the time between them.
 #[test]
 fn totals_give_the_mean_rate_of_each_period() {
     let mut memory = Memory::default();
@@ -525,7 +525,7 @@ fn totals_give_the_mean_rate_of_each_period() {
     }
 }
 
-// SPEC-0304, criterion 5: buckets that do not touch, and one inside another.
+// SPEC-0305, criterion 5: buckets that do not touch, and one inside another.
 #[test]
 fn totals_of_other_starts_are_periods_of_their_own() {
     let mut memory = Memory::default();
@@ -543,7 +543,7 @@ fn totals_of_other_starts_are_periods_of_their_own() {
     assert_eq!(memory.rain(T + 2 * HOUR).1, Some(100.0 / 18_000.0));
 }
 
-// SPEC-0304, criterion 5: a total over no time says nothing, and a smaller later one no less
+// SPEC-0305, criterion 5: a total over no time says nothing, and a smaller later one no less
 // than none.
 #[test]
 fn totals_never_give_rain_below_zero_or_over_no_time() {
@@ -554,7 +554,7 @@ fn totals_never_give_rain_below_zero_or_over_no_time() {
     assert_eq!(memory.rain(T + 2 * HOUR).1, Some(0.0));
 }
 
-// SPEC-0304, criterion 5: a point with no total, now or before, has no rate.
+// SPEC-0305, criterion 5: a point with no total, now or before, has no rate.
 #[test]
 fn a_missing_total_gives_no_rate() {
     let mut memory = Memory::default();
@@ -565,7 +565,7 @@ fn a_missing_total_gives_no_rate() {
     assert_eq!(memory.rain(T + 2 * HOUR), (ForecastQuality::Missing, None));
 }
 
-// SPEC-0304, criterion 6
+// SPEC-0305, criterion 6
 #[test]
 fn a_rate_answers_before_a_total() {
     let mut memory = Memory::default();
@@ -573,7 +573,7 @@ fn a_rate_answers_before_a_total() {
     assert_eq!(memory.rain(T + HOUR).1, Some(0.001));
 }
 
-// SPEC-0304, criterion 5: a total is taken only from one on the same grid.
+// SPEC-0305, criterion 5: a total is taken only from one on the same grid.
 #[test]
 fn totals_of_two_grids_are_not_taken_from_each_other() {
     let mut memory = Memory::default();
