@@ -17,7 +17,8 @@ deleting are the same operations. A file is told apart from GRIB2 by its first b
 
 **Library first.** Reading a file and turning it into a dataset's fields is library code in core
 crates: bytes in, fields or a refusal out, with no thread, process or engine assumed. Which program
-runs it, the engine or a separate one, is decided later (ADR-0019). Fetching files is not part of it.
+runs it is the caller's choice; the engine's forecast handle runs it in its own process. A panic of
+the reader refuses the file. Fetching files is not part of it.
 
 **A dataset** is one product of one area from one issue: the product, the area's name, the issue time,
 and what qualifies the values (a current's depth and its kind; a water level's vertical datum). Files
@@ -36,8 +37,6 @@ A water level is never converted to another datum, and gives no credit to a rout
 The `cli` client's `forecast import FILE`, `forecasts`, `forecast at` and `forecast delete` cover them.
 
 ## Acceptance criteria
-
-Not implemented: #986
 
 1. **Given** an S-111 or S-104 file that SPEC-0260 reads, **when** it is imported, **then** its dataset
    is listed with its product, area name, issue time, depth or datum, times and area, and is there
@@ -63,8 +62,8 @@ Not implemented: #986
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
-| 1 to 6 | `database/tests/waters.rs`, `envstore` and `cli` unit tests; the import handle is not wired yet | integration, unit |
-| 7 | `database/tests/waters.rs` (a refused step); a kill is SPEC-0220's transaction | integration |
+| 1 to 6 | `database/tests/waters.rs`, `envstore` unit tests, `engine/tests/waters.rs`, `cli/tests/forecast.rs::a_current_file_is_imported_listed_sampled_and_deleted` | integration, unit |
+| 7 | `database/tests/waters.rs` and `engine/tests/waters.rs` (a refused file or step), `engine/src/forecast/tests.rs` (a reader that fails); a kill is SPEC-0220's transaction | integration, unit |
 | 8 | the SPEC-0220 tests, unchanged in what they check | integration |
 
 ## Out of scope
@@ -72,4 +71,5 @@ Not implemented: #986
 - Downloading these files, later a job of the download manager (#1148): #986 covers files the user
   already has.
 - Other S-100 codings and editions: #1142.
+- One dataset for tiles whose issue times differ by seconds (NOAA's S-104 sample): #1198.
 - Converting between vertical datums, and water levels in the route check: #757.

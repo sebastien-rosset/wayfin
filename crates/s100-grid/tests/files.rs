@@ -351,3 +351,13 @@ fn damaged_and_cut_files_never_panic() {
 fn a_layout_whose_size_overflows_is_refused() {
     assert!(Dataset::open(bytes("crash-layout-overflow.h5")).is_err());
 }
+
+/// Criteria 8 and 9: a chunk that inflates far past its size, and a type nested deep.
+#[test]
+fn a_file_that_would_use_up_memory_or_the_stack_is_refused() {
+    for name in ["refused-bomb.h5", "refused-nested-type.h5"] {
+        let read = Dataset::open(bytes(name))
+            .and_then(|data| data.fields().collect::<Result<Vec<_>, _>>().map(|_| ()));
+        assert!(read.is_err(), "{name}");
+    }
+}

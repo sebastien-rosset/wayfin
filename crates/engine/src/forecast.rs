@@ -1,5 +1,7 @@
-//! The forecasts of a data directory (SPEC-0220): GRIB2 files into the store.
+//! The forecasts of a data directory: GRIB2 files (SPEC-0220) and S-104 and S-111 files
+//! (SPEC-0261) into the store.
 
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
 use database::forecast::{Field, Forecasts as Store};
@@ -11,6 +13,7 @@ use engine_api::{
 use envstore::grid::Grid;
 use envstore::sample::Component;
 use ingest::grib::{self, Quantity, Statistic};
+use s100_grid::{Dataset, Limits};
 
 mod dwd;
 pub(crate) mod ecmwf;
@@ -70,8 +73,13 @@ impl Forecasts {
 }
 
 impl ForecastChange for Forecasts {
-    fn import(&mut self, grib: &[u8]) -> Result<Imported, ForecastError> {
-        self.import_area(grib, None, None)
+    fn import(&mut self, file: &[u8]) -> Result<Imported, ForecastError> {
+        // Told apart by the first bytes; anything else is taken for GRIB, whose reader says no.
+        if s100_grid::is_hdf5(file) {
+            contained(|| self.import_water(file))
+        } else {
+            self.import_area(file, None, None)
+        }
     }
 
     fn download(
@@ -99,6 +107,18 @@ impl ForecastChange for Forecasts {
 }
 
 impl Forecasts {
+    /// Imports an S-104 or S-111 file, all of it or none.
+    fn import_water(&mut self, file: &[u8]) -> Result<Imported, ForecastError> {
+        // Before it is copied for the reader.
+        if file.len() > Limits::default().file_bytes {
+            return Err(refused_water(s100_grid::Refusal::TooLarge));
+        }
+        let data = Dataset::open(file.to_vec()).map_err(refused_water)?;
+        // One time step is decoded at a time, inside the one change.
+        self.store
+            .add(data.fields().map(|field| field.map_err(refused_water)))
+    }
+
     /// Imports a file, or of each of its fields only the part around an area, remembering what
     /// download it answers.
     pub(crate) fn import_area(
@@ -172,6 +192,34 @@ fn refused(why: grib::Refusal) -> ForecastError {
     )
 }
 
+/// A panic of the HDF5 reader, which is young and reads untrusted files, refuses the file: the
+/// store's change is given up as it unwinds, and the program goes on.
+fn contained<T>(read: impl FnOnce() -> Result<T, ForecastError>) -> Result<T, ForecastError> {
+    catch_unwind(AssertUnwindSafe(read))
+        .unwrap_or_else(|_| Err(ForecastError::Refused("the reader failed on it".to_owned())))
+}
+
+fn refused_water(why: s100_grid::Refusal) -> ForecastError {
+    use s100_grid::Refusal;
+    ForecastError::Refused(
+        match why {
+            Refusal::NotHdf5 => "it is not an HDF5 file",
+            Refusal::Malformed => "something in it is missing or cannot be read",
+            Refusal::Product => "it is an HDF5 file but neither S-104 nor S-111",
+            Refusal::Edition => "it is of an edition of its product that is not read",
+            Refusal::Coding => "its points are not a regular grid in the order that is read",
+            Refusal::Coordinates => "its coordinates or vertical datum are not ones that are read",
+            Refusal::Instances => "it has more than one feature instance",
+            Refusal::Shape => "a time step does not fit the grid, or their number is wrong",
+            Refusal::Times => "its times cannot be read or do not increase",
+            Refusal::Value => "a value in it is outside what is allowed",
+            Refusal::Unwritten => "points of a time step were never written",
+            Refusal::TooLarge => "it is too large",
+        }
+        .to_owned(),
+    )
+}
+
 /// The model a generating process stands for. NCEP numbers the hour 0 of GFS as an analysis (81)
 /// and its other hours as the forecast model (96): they are one run.
 fn model_of(centre: u16, process: u8) -> u8 {
@@ -218,3 +266,6 @@ fn stored(field: grib::Field) -> Field {
         values: field.values,
     }
 }
+
+#[cfg(test)]
+mod tests;
