@@ -28,7 +28,7 @@ to be able to read by itself.
 
 Option 2.
 
-- **One crate, `secrets`, which only `engine` may use**, keeps, reads and removes secrets by name.
+- **One crate, `secrets`, which only `engine` and `chart-compiler` may use**, keeps, reads and removes secrets by name.
   Every feature of the engine uses it. A secret is never in a log, debug output, export or report,
   and no client reads one back.
 - **The system's key store** where there is one: Keystore on Android, Keychain on iOS and macOS,
@@ -48,7 +48,9 @@ Option 2.
   private files, as it copies everything else.
 - **The engine makes its data directory readable by its owner only**, which covers tracks and other
   private data.
-- A secret that the crew writes by hand, as the S-63 key is, stays a file, in `secrets/`.
+- The S-63 credentials are given to `chart-compiler`, which keeps them as a secret too.
+- **An Android app's `secrets/` and key store preferences are kept out of its backups** by its
+  manifest's rules.
 - The network API keeps a hash of each paired client's key, never the key.
 
 ## Consequences

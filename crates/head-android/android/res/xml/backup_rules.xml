@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What a backup up to Android 11 leaves out (SPEC-0311, criterion 16). -->
+<full-backup-content>
+    <exclude domain="file" path="secrets/" />
+    <exclude domain="sharedpref" path="keyring-default.xml" />
+</full-backup-content>

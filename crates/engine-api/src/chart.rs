@@ -299,7 +299,7 @@ pub struct PermitImported {
 pub enum PermitError {
     /// The compiler cannot be run.
     NoCompiler(String),
-    /// There are no credentials, or `secrets/s63.toml` cannot be read.
+    /// There are no credentials, or the secret that holds them cannot be read.
     Credentials(String),
     /// The file is not a permit file.
     NotAPermitFile(String),

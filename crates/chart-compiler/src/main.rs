@@ -1,7 +1,7 @@
 //! Chart compiler.
 
 use std::ffi::OsString;
-use std::io::Write as _;
+use std::io::{Read as _, Write as _};
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -9,11 +9,14 @@ use chart::report::{Line, write};
 use chart_compiler::certificate::{install_certificate, installed_certificate};
 use chart_compiler::compile::{CompileError, Report, compile, compile_each, imported};
 use chart_compiler::raster::{RasterFailure, add_raster};
-use chart_compiler::s63::{add_permits, permits, user_permit};
+use chart_compiler::s63::{add_permits, permits, remove_credentials, set_credentials, user_permit};
 use engine_api::{CertificateError, PermitError};
+use secrets::Secrets;
 
 const USAGE: &str =
     "usage: chart-compiler compile [--report] <exchange set folder> <data directory>
+       chart-compiler set-credentials <data directory>   (the credentials on its input, as TOML)
+       chart-compiler remove-credentials <data directory>
        chart-compiler user-permit <data directory>
        chart-compiler add-permits <PERMIT.TXT> <data directory>
        chart-compiler permits <data directory>
@@ -91,10 +94,30 @@ fn raster_command(args: &[OsString]) -> Option<ExitCode> {
     Some(code)
 }
 
+/// Reads the credentials from the input and keeps them, and says by which user permit a reseller
+/// will know them. What holds them is said beside the report.
+fn given_credentials(data: &Path) -> Result<Option<String>, PermitError> {
+    let mut text = String::new();
+    // One longer than any credentials is refused, not cut.
+    std::io::stdin()
+        .take(1 << 16)
+        .read_to_string(&mut text)
+        .map_err(|error| PermitError::Credentials(error.to_string()))?;
+    let holder = set_credentials(&Secrets::new(data), &text)?;
+    // Nothing is lost when nobody reads it.
+    let _ = writeln!(std::io::stderr(), "the credentials are kept in {holder}");
+    user_permit(data)
+}
+
 /// The commands about S-63 permits (SPEC-0218), answered in the lines of a report; none if the
 /// arguments are not one.
 fn permit_command(args: &[OsString]) -> Option<ExitCode> {
     let lines = match args {
+        [command, data] if command == "set-credentials" => given_credentials(Path::new(data))
+            .map(|permit| permit.into_iter().map(Line::UserPermit).collect::<Vec<_>>()),
+        [command, data] if command == "remove-credentials" => {
+            remove_credentials(&Secrets::new(Path::new(data))).map(|()| Vec::new())
+        }
         [command, data] if command == "user-permit" => user_permit(Path::new(data))
             .map(|permit| permit.into_iter().map(Line::UserPermit).collect::<Vec<_>>()),
         [command, data] if command == "permits" => {

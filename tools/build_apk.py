@@ -80,8 +80,11 @@ def main() -> None:
         ROOT / "target" / TARGET / "release" / "libhead_android.so")
 
     unsigned, aligned, apk = out / "unsigned.apk", out / "aligned.apk", out / "app.apk"
+    android = ROOT / "crates" / "head-android" / "android"
+    resources = out / "resources.zip"
+    run(tools / "aapt2", "compile", "--dir", android / "res", "-o", resources)
     run(tools / "aapt2", "link", "-o", unsigned, "-I", platform, "-A", assets, "--manifest",
-        ROOT / "crates" / "head-android" / "android" / "AndroidManifest.xml")
+        android / "AndroidManifest.xml", resources)
     with zipfile.ZipFile(unsigned, "a", zipfile.ZIP_DEFLATED) as package:
         package.write(library, "lib/arm64-v8a/libhead_android.so")
     run(tools / "zipalign", "-f", "4", unsigned, aligned)

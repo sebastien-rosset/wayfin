@@ -24,15 +24,18 @@ def excluded(element: ElementTree.Element) -> set:
 
 class AndroidBackup(unittest.TestCase):
     def test_up_to_android_11(self):
+        # SPEC-0311, criterion 16.
         self.assertLessEqual(HELD_BACK, excluded(rules("fullBackupContent")))
 
     def test_from_android_12(self):
+        # SPEC-0311, criterion 16.
         root = rules("dataExtractionRules")
         for way in ("cloud-backup", "device-transfer"):
             with self.subTest(way):
                 self.assertLessEqual(HELD_BACK, excluded(root.find(way)))
 
     def test_the_build_packs_the_rules(self):
+        # SPEC-0311, criterion 16.
         build = (ANDROID.parents[2] / "tools" / "build_apk.py").read_text()
         self.assertIn('"compile", "--dir"', build)
 

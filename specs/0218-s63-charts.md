@@ -26,8 +26,8 @@ set (edition 1.5), the Scheme Administrator's certificate and the generic creden
 ## The system's credentials
 
 A manufacturer ID (`M_ID`) and key (`M_KEY`) and a hardware ID (`HW_ID`) make this system known to
-resellers. They are read from `secrets/s63.toml` in the data directory (`m_id`, `m_key`, `hw_id`). The
-program ships none. No operation gives `M_KEY`, `HW_ID` or a cell key back, and no message holds one.
+resellers. `chart-compiler set-credentials` takes them on its input as TOML (`m_id`, `m_key`, `hw_id`)
+and keeps them as a secret (SPEC-0311). The program ships none. No operation gives `M_KEY`, `HW_ID` or a cell key back, and no message holds one.
 
 ## Operations
 
