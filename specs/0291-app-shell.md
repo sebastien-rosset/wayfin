@@ -24,7 +24,7 @@ finger or a mouse.
    pointer; **given** a pinch, **then** it zooms by the change between the fingers and follows their
    middle.
 3. **Given** a new window size or a turned phone, **then** the middle of the map stays.
-4. **Given** the Android SDK and NDK, **when** `mise run build:android-app` runs, **then** it writes
+4. **Given** the Android SDK and NDK r30 or later, **when** `mise run build:android-app` runs, **then** it writes
    a signed package that installs, opens and does what criteria 1 to 3 say.
 
 Not implemented: #1252, criteria 4

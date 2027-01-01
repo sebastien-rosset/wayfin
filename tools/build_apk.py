@@ -18,6 +18,9 @@ import zipfile
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TARGET = "aarch64-linux-android"
 API = 26
+# Slint's Skia comes built against the C++ library of this NDK. An older one lacks a symbol, and
+# the app then closes at start.
+NDK = 30
 
 
 def run(*command: object, **options: object) -> None:
@@ -44,6 +47,9 @@ def newest(directory: pathlib.Path) -> pathlib.Path:
 
 def main() -> None:
     sdk, ndk = needed("ANDROID_HOME"), needed("ANDROID_NDK_HOME")
+    revision = (ndk / "source.properties").read_text().partition("Pkg.Revision = ")[2]
+    if int(revision.split(".")[0] or 0) < NDK:
+        sys.exit(f"build_apk: ANDROID_NDK_HOME must be NDK r{NDK} or later")
     tools = newest(sdk / "build-tools")
     platform = newest(sdk / "platforms") / "android.jar"
     llvm = newest(ndk / "toolchains" / "llvm" / "prebuilt") / "bin"
@@ -54,6 +60,8 @@ def main() -> None:
         f"CXX_{under}": f"{linker}++",
         f"AR_{under}": str(llvm / "llvm-ar"),
         f"CARGO_TARGET_{under.upper()}_LINKER": str(linker),
+        # A symbol that the phone would not find fails the build instead.
+        f"CARGO_TARGET_{under.upper()}_RUSTFLAGS": "-C link-arg=-Wl,--no-undefined",
     }
     run("cargo", "build", "--release", "-p", "head-android", "--target", TARGET,
         cwd=ROOT, env=environment)
