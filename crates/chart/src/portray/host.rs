@@ -12,7 +12,7 @@ use mlua::chunk::ChunkMode;
 
 use super::catalogue::{Catalogue, read_text};
 use super::types::{COMPLEX, FEATURES, SIMPLE};
-use crate::model::{Value, Values};
+use crate::model::{FeatureId, Link, Relation, Value, Values};
 use crate::pieces::{Runs, Shape, Topology};
 use crate::query::Stored;
 
@@ -47,6 +47,8 @@ struct Feature {
     runs: Option<Runs>,
     /// How good the position of a point or of soundings is (`QUAPOS`), where the cell says.
     quality: Option<u8>,
+    /// The features of the cell that it is linked with, and what each is to it.
+    links: Vec<(usize, Relation)>,
 }
 
 fn typed(to: &mut HashMap<String, Vec<String>>, name: &str, value: &Value<f64>) {
@@ -163,7 +165,62 @@ fn feature(stored: &Stored<'_>, topology: &Topology) -> Feature {
                 Value::Given(code) => Some(code),
                 Value::Absent | Value::Unknown => None,
             }),
+        links: Vec::new(),
     }
+}
+
+/// Gives each feature those it is linked with, from either end (SPEC-0300). `ids` are the
+/// identifiers of the features and `links` what each says.
+fn link(features: &mut [Feature], ids: &[FeatureId], links: &[&[Link]]) {
+    let at: HashMap<FeatureId, usize> = ids.iter().copied().zip(0..).collect();
+    for (from, links) in links.iter().enumerate() {
+        for link in *links {
+            let Some(&to) = at.get(&link.target).filter(|&&to| to != from) else {
+                continue;
+            };
+            let back = match link.relation {
+                Relation::Master => Relation::Slave,
+                Relation::Slave => Relation::Master,
+                Relation::Peer => Relation::Peer,
+            };
+            for (one, other, relation) in [(from, to, link.relation), (to, from, back)] {
+                if let Some(feature) = features.get_mut(one)
+                    && !feature.links.iter().any(|&(at, _)| at == other)
+                {
+                    feature.links.push((other, relation));
+                }
+            }
+        }
+    }
+}
+
+/// The features linked with one by an association, in a role where the rules name one.
+fn associated(
+    features: &[Feature],
+    at: usize,
+    association: &str,
+    role: Option<&str>,
+) -> Vec<usize> {
+    let placement = |to: usize| {
+        features
+            .get(to)
+            .is_some_and(|f| &*f.name == "TextPlacement")
+    };
+    let links = features.get(at).map_or(&[][..], |feature| &feature.links);
+    links
+        .iter()
+        .filter(|&&(to, relation)| match association {
+            "TextAssociation" => placement(to),
+            // The relation is what the other is: a slave is equipment, a master its structure.
+            "StructureEquipment" => match role {
+                Some("theEquipment") => relation == Relation::Slave,
+                Some("theStructure") => relation == Relation::Master,
+                _ => relation != Relation::Peer,
+            },
+            _ => false,
+        })
+        .map(|&(to, _)| to)
+        .collect()
 }
 
 /// The features that run along each edge, by their indexes.
@@ -283,7 +340,10 @@ fn catalogue_functions(lua: &Lua) -> mlua::Result<()> {
         "HostGetInformationAssociationTypeCodes",
         codes(vec!["SpatialAssociation"])?,
     )?;
-    globals.set("HostGetFeatureAssociationTypeCodes", codes(Vec::new())?)?;
+    globals.set(
+        "HostGetFeatureAssociationTypeCodes",
+        codes(vec!["TextAssociation", "StructureEquipment"])?,
+    )?;
     globals.set(
         "HostGetInformationTypeInfo",
         lua.create_function(|lua, _: String| {
@@ -395,15 +455,20 @@ fn feature_functions(lua: &Lua, features: &Rc<Vec<Feature>>) -> mlua::Result<()>
         "HostGetSpatial",
         lua.create_function(move |lua, spatial: String| spatial_of(lua, &all, &spatial))?,
     )?;
-    for name in [
+    let all = features.clone();
+    globals.set(
         "HostFeatureGetAssociatedFeatureIDs",
+        lua.create_function(
+            move |_, (id, association, role): (String, String, Option<String>)| {
+                let linked = associated(&all, of(&all, &id)?, &association, role.as_deref());
+                Ok(linked.iter().map(ToString::to_string).collect::<Vec<_>>())
+            },
+        )?,
+    )?;
+    globals.set(
         "HostFeatureGetAssociatedInformationIDs",
-    ] {
-        globals.set(
-            name,
-            lua.create_function(|_, _: mlua::MultiValue| Ok(Vec::<String>::new()))?,
-        )?;
-    }
+        lua.create_function(|_, _: mlua::MultiValue| Ok(Vec::<String>::new()))?,
+    )?;
     Ok(())
 }
 
@@ -617,12 +682,17 @@ pub(super) fn portray(
     request: &ChartPictureRequest,
 ) -> Result<Portrayed, ChartPictureError> {
     // The rules see only what S-101 charts, and their answers go back to the places here.
-    let (places, asked): (Vec<usize>, Vec<Feature>) = features
+    let (places, mut asked): (Vec<usize>, Vec<Feature>) = features
         .iter()
         .enumerate()
         .filter(|(_, one)| charted(one))
         .map(|(at, one)| (at, feature(one, topology)))
         .unzip();
+    let records = places.iter().filter_map(|&at| features.get(at));
+    let (ids, links): (Vec<_>, Vec<_>) = records
+        .map(|one| (one.record.id, one.record.links.as_slice()))
+        .unzip();
+    link(&mut asked, &ids, &links);
     let count = u64::try_from(asked.len()).unwrap_or(u64::MAX);
     let budget = INSTRUCTIONS.saturating_add(INSTRUCTIONS_A_FEATURE.saturating_mul(count));
     let said = run(asked, &topology.positions, catalogue, request, budget)

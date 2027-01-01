@@ -487,6 +487,9 @@ pub fn read(text: &str) -> Read {
                 true
             }
             "TextInstruction" => {
+                if transform.rotation % 360.0 != 0.0 {
+                    *read.left_out.entry("TextRotation".to_owned()).or_default() += 1;
+                }
                 // On geometry of its own, only the end of a ray is a place for a text.
                 let ray = match augmented.as_slice() {
                     [ray @ Augmented::Ray { .. }] => Some(*ray),

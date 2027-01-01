@@ -245,7 +245,7 @@ fn a_text_has_the_face_that_the_rules_set() {
     );
 }
 
-/// SPEC-0298, criterion 5.
+/// SPEC-0298, criterion 3.
 #[test]
 fn a_rotated_text_is_drawn_upright_and_counted() {
     let turned = at_point("Rotation:GeographicCRS,45;TextInstruction:x");

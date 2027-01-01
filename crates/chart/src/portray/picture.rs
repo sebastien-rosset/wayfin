@@ -33,6 +33,9 @@ pub(super) const PIXELS_A_MILLIMETRE: f64 = 96.0 / 25.4;
 const NO_DATA: &str = "NODTA";
 /// The pattern over a coarser chart that fills in, enlarged (S-98 C-12.1.3).
 const OVERSCALE: &str = "OVERSC01";
+/// The line between data of very different scales, in millimetres and colour (S-98 C-12.1.4).
+const BOUNDARY_WIDTH: f64 = 0.32;
+const BOUNDARY_COLOUR: &str = "CHGRD";
 /// The latitude at which Web Mercator ends.
 const EDGE: f64 = 85.05;
 
@@ -561,8 +564,8 @@ pub(super) fn paint(
 struct Catalogued {
     /// The layers left out, a bit each.
     hidden: u8,
-    /// The day the picture is of: year, month and day (SPEC-0297).
-    on: Option<(u16, u8, u8)>,
+    /// The days the picture is of, each as year, month and day (SPEC-0297).
+    on: Option<Vec<(u16, u8, u8)>>,
     symbols: Files<Vec<Part>>,
     styles: Files<Style>,
     patterns: Files<Pattern>,
@@ -650,7 +653,7 @@ pub(super) fn draw(
     catalogue: &Catalogue,
     currents: Option<Currents>,
     hidden: u8,
-    on: Option<(u16, u8, u8)>,
+    on: Option<Vec<(u16, u8, u8)>>,
 ) -> Result<ChartPicture, ChartPictureError> {
     let colours = &catalogue.colours;
     let mut files = Catalogued {
@@ -675,6 +678,11 @@ pub(super) fn draw(
         if at > 0 {
             clear(&mut picture, frame, sheet.features, no_data);
         }
+        let bounded = at > 0
+            && sheets
+                .iter()
+                .take(at)
+                .any(|under| scales::great_jump(frame, under, sheet));
         features_drawn += draw_sheet(
             &mut picture,
             frame,
@@ -684,6 +692,9 @@ pub(super) fn draw(
             colours,
             &mut left_out,
         );
+        if bounded {
+            bound(&mut picture, frame, sheet, colours);
+        }
         if scales::fills_in(sheet.scale, finest, display) {
             for feature in scales::coverage(sheet.features) {
                 if repeat(&mut picture, frame, feature, OVERSCALE, &mut files, colours).is_none() {
@@ -725,6 +736,35 @@ fn clear(picture: &mut Canvas, frame: &Frame, features: &[Stored<'_>], colour: [
     }
 }
 
+/// Draws the line around what a cell covers (S-98 C-12.1.4). The outline follows the edges where
+/// the store has them: the pieces of an area have the cuts between them.
+fn bound(picture: &mut Canvas, frame: &Frame, sheet: &Sheet<'_>, colours: &Colours) {
+    let style = LineStyle {
+        dash: None,
+        width: BOUNDARY_WIDTH,
+        colour: BOUNDARY_COLOUR.to_owned(),
+    };
+    for feature in scales::coverage(sheet.features) {
+        if let Some(runs) = sheet.topology.features.get(&feature.place) {
+            for used in runs.iter().flatten() {
+                if let Some(line) = sheet.topology.edges.get(&used.edge) {
+                    stroke(picture, frame, line, &style, colours);
+                }
+            }
+            continue;
+        }
+        for piece in feature.pieces {
+            let Shape::Area(rings) = &piece.shape else {
+                continue;
+            };
+            for ring in rings {
+                let closed: Vec<_> = ring.iter().chain(ring.first()).copied().collect();
+                stroke(picture, frame, &closed, &style, colours);
+            }
+        }
+    }
+}
+
 /// Draws one cell, and says how many of its features have something in the picture.
 fn draw_sheet(
     picture: &mut Canvas,
@@ -743,10 +783,11 @@ fn draw_sheet(
             continue;
         };
         let read = instructions::read(instructions);
-        if files
-            .on
-            .is_some_and(|(year, month, day)| !read.in_date(year, month, day))
-        {
+        let on_a_day = |days: &[(u16, u8, u8)]| {
+            let mut days = days.iter();
+            days.any(|&(year, month, day)| read.in_date(year, month, day))
+        };
+        if !read.dates.is_empty() && files.on.as_deref().is_some_and(|days| !on_a_day(days)) {
             *left_out.entry("Date".to_owned()).or_default() += 1;
             continue;
         }

@@ -18,7 +18,8 @@ fn of(words: &str) -> Option<Request> {
 fn every_option_is_read() {
     let read = of(
         "draw US5 rules out.png --area 1 2 3 4 --width 300 --palette dusk --safety-contour 5 \
-         --shallow-contour 2 --deep-contour 30 --four-shades --at 2027-07-01T00:00:00Z",
+         --shallow-contour 2 --deep-contour 30 --four-shades --at 2027-07-01T00:00:00Z \
+         --until 2027-08-01T00:00:00Z",
     )
     .unwrap();
     let picture = read.picture;
@@ -38,6 +39,11 @@ fn every_option_is_read() {
     assert_eq!(picture.four_shades, Some(true));
     // SPEC-0297, criterion 5.
     assert_eq!(picture.at, engine_api::utc_millis("2027-07-01T00:00:00Z"));
+    // SPEC-0297, criterion 7.
+    assert_eq!(
+        picture.until,
+        engine_api::utc_millis("2027-08-01T00:00:00Z")
+    );
     for (word, palette) in [("day", Palette::Day), ("night", Palette::Night)] {
         let read = of(&format!("draw a b c --palette {word}")).unwrap();
         assert_eq!(read.picture.palette, palette);

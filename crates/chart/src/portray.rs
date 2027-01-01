@@ -121,10 +121,28 @@ pub fn draw_cells(
         .hidden
         .iter()
         .fold(0, |all, &layer| all | instructions::bit(layer));
-    let on = local.and_then(day_of);
+    let on = local.and_then(|from| days(request, from));
     picture::draw(
         &sheets, &frame, &portrayed, &catalogue, currents, hidden, on,
     )
+}
+
+/// The most days of a range that are looked at: after a year every season has come round.
+const MOST_DAYS: i64 = 400;
+const DAY_MILLIS: i64 = 86_400_000;
+
+/// The first and last day of the picture, as the clocks at the chart show them: `from` is that of
+/// the request's time, and a range is as long there as it is in UTC.
+fn days(request: &ChartPictureRequest, from: i64) -> Option<Vec<(u16, u8, u8)>> {
+    let more = match (request.at, request.until) {
+        (Some(at), Some(until)) => until.saturating_sub(at).max(0),
+        _ => 0,
+    };
+    let whole = |time: i64| time.div_euclid(DAY_MILLIS);
+    let (first, last) = (whole(from), whole(from.saturating_add(more)));
+    (first..=last.min(first.saturating_add(MOST_DAYS)))
+        .map(|day| day_of(day.saturating_mul(DAY_MILLIS)))
+        .collect()
 }
 
 /// The year, month and day of a time in milliseconds since 1970 UTC.
