@@ -1,6 +1,6 @@
 //! SPEC-0300, against the high and low waters, slacks and maxima that NOAA publishes.
 
-#![allow(clippy::expect_used)]
+#![allow(clippy::expect_used, clippy::panic)]
 
 use envstore::harmonic::{Event, Harmonics, Kind};
 
@@ -60,6 +60,25 @@ fn maxima_only(events: &[Event]) -> Vec<Event> {
     (0..events.len())
         .filter(|&at| !weak(at))
         .map(|at| events[at])
+        .collect()
+}
+
+/// Without what NOAA lists at some weak points of a stream and not at others: a second maximum
+/// under 0.12 m/s beside a stronger one of the same direction, and a slack where the stream does
+/// not pass zero.
+fn compared(events: &[Event]) -> Vec<Event> {
+    let second = |at: usize| {
+        let this = events[at];
+        let stronger = |o: &Event| o.kind == this.kind && o.value.abs() > this.value.abs();
+        this.kind != Kind::Slack
+            && this.value.abs() < 0.12
+            && (events[..at].last().is_some_and(stronger)
+                || events.get(at + 1).is_some_and(stronger))
+    };
+    (0..events.len())
+        .filter(|&at| !second(at))
+        .map(|at| events[at])
+        .filter(|e| e.kind != Kind::Slack || e.value.abs() < 0.01)
         .collect()
 }
 
@@ -126,10 +145,10 @@ fn high_and_low_waters_agree_with_noaas() {
 fn slacks_and_maxima_agree_with_noaas() {
     let station = harmonics(include_str!("data/tides/PUG1515.txt"));
     let (runs, noaa) = published(include_str!("data/tides/PUG1515-events.txt"));
-    let ours = |from, to| station.slacks_and_maxima(from, to).expect("a span");
+    let ours = |from, to| compared(&station.slacks_and_maxima(from, to).expect("a span"));
     let maxima = maxima_only(&noaa);
     assert!(maxima.len() < noaa.len(), "the data has a weak point");
-    agree(&maxima, &runs, ours, 15 * MINUTE, 0.05);
+    agree(&compared(&maxima), &runs, ours, 15 * MINUTE, 0.05);
 }
 
 // SPEC-0300, criterion 3
