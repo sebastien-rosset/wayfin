@@ -191,6 +191,8 @@ pub struct Times {
     pub all: Vec<i64>,
     /// The time between two points of a curve.
     step: i64,
+    /// The time between two symbols.
+    symbol_step: i64,
 }
 
 /// The round times of UTC from `first` to `last`, `step` apart.
@@ -224,7 +226,8 @@ impl Times {
             let enough = |step: &i64| *step as f64 >= least;
             STEPS.into_iter().find(enough).unwrap_or(60 * DAY)
         };
-        times.symbols = round(first, last, step(SYMBOLS_APART)).collect();
+        times.symbol_step = step(SYMBOLS_APART);
+        times.symbols = round(first, last, times.symbol_step).collect();
         times.step = step(POINTS_APART);
         times.all = round(first, last, times.step)
             .chain(times.symbols.iter().copied())
@@ -669,7 +672,12 @@ fn forecast(
         face.hatched.push((start, ruler.width));
     }
 
-    if face.drawing == Drawing::Curve {
+    // Arrows of a current further apart than the tide turns would skip turns.
+    let skips = measure == Measure::Current && times.symbol_step > TIDE_STEP;
+    if skips && times.step > TIDE_STEP {
+        return true;
+    }
+    if face.drawing == Drawing::Curve || skips {
         let value = |index: usize| main(index).map(|(value, _)| value);
         let least = match measure {
             Measure::Wind => 20.0,
@@ -776,7 +784,7 @@ fn stream(face: &mut LaneFace, data: &Data, ruler: &Ruler<'_>) {
             format!("{:.1} kn {way}", speed.abs())
         };
     }
-    if face.drawing == Drawing::Curve {
+    if face.drawing == Drawing::Curve || times.symbol_step > TIDE_STEP {
         if times.step <= TIDE_STEP {
             let most = (0..times.all.len())
                 .filter_map(knots)

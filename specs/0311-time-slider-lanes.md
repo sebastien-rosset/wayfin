@@ -31,7 +31,8 @@ slider, so that I can pick a time without reading tables.
 5. **Given** a current, **then** it is drawn as arrows that point where the water goes, with the
    speed under each, and can be drawn as a curve; below 0.2 knots it is slack. It comes from a
    current forecast that covers the place, and otherwise from the nearest stream station within
-   20 nautical miles, whose flood and ebb are named.
+   20 nautical miles, whose flood and ebb are named. Where arrows would be more than 3 hours apart,
+   and so skip turns of the tide, it is a curve; on a span too long for that, nothing is drawn.
 6. **Given** a tide, **then** the height at the nearest station within 20 nautical miles is drawn
    as a curve. The value says whether it is rising or falling, and the lane names the station, its
    distance and the datum. On a span too long to show each tide, no curve is drawn.
