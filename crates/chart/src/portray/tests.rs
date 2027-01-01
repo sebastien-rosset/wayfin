@@ -21,6 +21,7 @@ use crate::record::Record;
 
 mod currents;
 mod edges;
+mod failures;
 mod layers;
 mod line_styles;
 mod patterns;
