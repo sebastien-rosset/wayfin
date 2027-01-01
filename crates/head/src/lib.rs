@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use chart_render::Renderer;
 use controller::Controller;
-use engine_api::{MAX_PICTURE_PIXELS, WorldMapRead};
+use engine_api::{Area, MAX_PICTURE_PIXELS, WorldMapRead};
 
 /// The screens, in the toolkit's language. The code generated from it carries no documentation.
 #[allow(missing_docs, clippy::all, clippy::pedantic)]
@@ -23,6 +23,8 @@ mod ui {
             in property <string> credit;
             in property <string> note;
         in property <bool> credit-shown: true;
+        in property <string> version;
+        in property <string> map-built;
         property <bool> menu-open;
         property <bool> about-open;
             callback pressed(length, length);
@@ -139,13 +141,56 @@ mod ui {
                     }
                     ScrollView {
                         VerticalLayout {
-                            spacing: 16px;
+                            spacing: 20px;
                             alignment: start;
-                            Text {
-                                text: root.credit == "" ? root.note : root.credit;
-                                wrap: word-wrap;
+                            VerticalLayout {
+                                spacing: 4px;
+                                Text {
+                                    text: "Chartplotter";
+                                    font-size: 18px;
+                                    font-weight: 700;
+                                }
+                                Text {
+                                    text: root.version;
+                                    wrap: word-wrap;
+                                }
+                                Text {
+                                    text: "Early development. Not for navigation.";
+                                    wrap: word-wrap;
+                                }
                             }
-                            AboutSlint { }
+                            VerticalLayout {
+                                spacing: 4px;
+                                Text {
+                                    text: "World map";
+                                    font-weight: 700;
+                                }
+                                if root.map-built != "": Text {
+                                    text: "Built " + root.map-built;
+                                }
+                                Text {
+                                    text: root.credit == "" ? root.note : root.credit;
+                                    wrap: word-wrap;
+                                }
+                            }
+                            VerticalLayout {
+                                spacing: 4px;
+                                Text {
+                                    text: "Licences";
+                                    font-weight: 700;
+                                }
+                                Text {
+                                    text: "This app: Mozilla Public License 2.0. Its screens are made with Slint.";
+                                    wrap: word-wrap;
+                                }
+                                HorizontalLayout {
+                                    alignment: start;
+                                    AboutSlint {
+                                        width: 140px;
+                                        height: self.min-height;
+                                    }
+                                }
+                            }
                         }
                     }
                     Button {
@@ -203,6 +248,20 @@ fn draw(app: &mut App, screen: &Screen, map: &impl WorldMapRead) {
     screen.set_note(frame.note.into());
 }
 
+/// The day the world map was built; empty when there is none to read.
+fn map_built(map: &impl WorldMapRead) -> String {
+    let anywhere = Area {
+        south: 0.0,
+        north: 0.0,
+        west: 0.0,
+        east: 0.0,
+    };
+    match map.world_map(&anywhere, 0) {
+        Ok(Some(map)) => map.made,
+        _ => String::new(),
+    }
+}
+
 /// Shows the map of a data directory until the window is closed. `bundled` is the world map that
 /// came with the app; none means the one beside the program. The toolkit's backend must render
 /// with wgpu.
@@ -213,6 +272,15 @@ fn draw(app: &mut App, screen: &Screen, map: &impl WorldMapRead) {
 pub fn run(data: &Path, bundled: Option<&Path>) -> Result<(), Box<dyn std::error::Error>> {
     let map = engine::world_map(data, bundled);
     let screen = Screen::new()?;
+    screen.set_version(
+        format!(
+            "Version {} (build {})",
+            env!("CARGO_PKG_VERSION"),
+            env!("APP_COMMIT")
+        )
+        .into(),
+    );
+    screen.set_map_built(map_built(&map).into());
     let app = Rc::new(RefCell::new(App {
         controller: Controller::new(),
         renderer: None,

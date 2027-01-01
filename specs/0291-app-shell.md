@@ -27,8 +27,8 @@ finger or a mouse.
 3. **Given** a new window size or a turned phone, **then** the middle of the map stays.
 4. **Given** the start, **then** the map's credit lies over the map, and folds away at the first
    touch, wheel or pinch, or after five seconds.
-5. **Given** the menu, **when** *About* is chosen, **then** a screen shows the map's credit and
-   Slint's notice, and closes again; while it is open, input does not move the map.
+5. **Given** the menu, **when** *About* is chosen, **then** a screen shows the app's name, version and build commit, that it is not for navigation, the day
+   the world map was built and its credit, the licence and Slint's notice, and closes again; while it is open, input does not move the map.
 6. **Given** the Android SDK and NDK r30 or later, **when** `mise run build:android-app` runs, **then** it writes
    a signed package that installs, opens and does what criteria 1 to 5 say.
 
