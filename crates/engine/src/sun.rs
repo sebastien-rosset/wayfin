@@ -11,6 +11,44 @@ use geodesy::sun::{crossings, elevation};
 /// The longest span one request asks for, as for tide events (SPEC-0300).
 const LONGEST: i64 = 366 * 86_400_000;
 
+/// A height of the sun at which the light changes.
+struct Level {
+    /// The height, as the night of a route names it (SPEC-0197).
+    below: NightBegins,
+    /// How light it is from this height up to the next.
+    above: Daylight,
+    rising: SunEventKind,
+    setting: SunEventKind,
+}
+
+/// The highest first.
+const LEVELS: [Level; 4] = [
+    Level {
+        below: NightBegins::Sunset,
+        above: Daylight::Day,
+        rising: SunEventKind::Sunrise,
+        setting: SunEventKind::Sunset,
+    },
+    Level {
+        below: NightBegins::CivilTwilight,
+        above: Daylight::CivilTwilight,
+        rising: SunEventKind::CivilDawn,
+        setting: SunEventKind::CivilDusk,
+    },
+    Level {
+        below: NightBegins::NauticalTwilight,
+        above: Daylight::NauticalTwilight,
+        rising: SunEventKind::NauticalDawn,
+        setting: SunEventKind::NauticalDusk,
+    },
+    Level {
+        below: NightBegins::AstronomicalTwilight,
+        above: Daylight::AstronomicalTwilight,
+        rising: SunEventKind::AstronomicalDawn,
+        setting: SunEventKind::AstronomicalDusk,
+    },
+];
+
 #[derive(Debug)]
 pub(crate) struct Sun {
     data: PathBuf,
@@ -42,28 +80,27 @@ impl SunTimes for Sun {
                 "a span goes forwards and is 366 days at most".to_owned(),
             ));
         }
-        // The heights are those of the night of a route (SPEC-0197).
-        let horizon = NightBegins::Sunset.sun_elevation_degrees();
-        let civil = NightBegins::CivilTwilight.sun_elevation_degrees();
         let now = elevation(position, from).degrees();
-        let at_start = if now >= horizon {
-            Daylight::Day
-        } else if now >= civil {
-            Daylight::Twilight
-        } else {
-            Daylight::Night
-        };
-        let passes = |degrees: f64, up, down| {
-            let height = Angle::from_radians(degrees.to_radians());
-            crossings(position, from, to, height)
-                .into_iter()
-                .map(move |crossing| SunEvent {
-                    time: crossing.millis,
-                    kind: if crossing.rising { up } else { down },
-                })
-        };
-        let mut events: Vec<SunEvent> = passes(civil, SunEventKind::Dawn, SunEventKind::Dusk)
-            .chain(passes(horizon, SunEventKind::Sunrise, SunEventKind::Sunset))
+        let at_start = LEVELS
+            .iter()
+            .find(|level| now >= level.below.sun_elevation_degrees())
+            .map_or(Daylight::Night, |level| level.above);
+        let mut events: Vec<SunEvent> = LEVELS
+            .iter()
+            .flat_map(|level| {
+                let degrees = level.below.sun_elevation_degrees();
+                let height = Angle::from_radians(degrees.to_radians());
+                crossings(position, from, to, height)
+                    .into_iter()
+                    .map(|crossing| SunEvent {
+                        time: crossing.millis,
+                        kind: if crossing.rising {
+                            level.rising
+                        } else {
+                            level.setting
+                        },
+                    })
+            })
             .collect();
         events.sort_by_key(|event| event.time);
         Ok(SunEvents { at_start, events })

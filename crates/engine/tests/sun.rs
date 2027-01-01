@@ -5,7 +5,10 @@
 
 use std::path::PathBuf;
 
-use SunEventKind::{Dawn, Dusk, Sunrise, Sunset};
+use SunEventKind::{
+    AstronomicalDawn, AstronomicalDusk, CivilDawn as Dawn, CivilDusk as Dusk, NauticalDawn,
+    NauticalDusk, Sunrise, Sunset,
+};
 use engine_api::{
     Daylight, Position, SunError, SunEventKind, SunEvents, SunTimes, When, WhenError, utc_millis,
     utc_text,
@@ -29,14 +32,35 @@ fn asked(latitude: f64, longitude: f64, from: &str, to: &str) -> SunEvents {
         .expect("events")
 }
 
-/// The events of a UTC day are these, at these times of day.
+/// What `rstt/oneday` lists, and what the yearly tables of the two darker twilights list.
+const ONE_DAY: [SunEventKind; 4] = [Dawn, Sunrise, Sunset, Dusk];
+const DARKER: [SunEventKind; 4] = [
+    AstronomicalDawn,
+    NauticalDawn,
+    NauticalDusk,
+    AstronomicalDusk,
+];
+
+/// The sun and civil events of a UTC day are these, at these times of day.
 fn published(latitude: f64, longitude: f64, day: &str, expected: &[(SunEventKind, &str)]) {
-    let found = asked(
+    published_of(&ONE_DAY, latitude, longitude, day, expected);
+}
+
+/// The events of these kinds of a UTC day are these.
+fn published_of(
+    kinds: &[SunEventKind],
+    latitude: f64,
+    longitude: f64,
+    day: &str,
+    expected: &[(SunEventKind, &str)],
+) {
+    let mut found = asked(
         latitude,
         longitude,
         &format!("{day}T00:00:00Z"),
         &format!("{day}T23:59:59Z"),
     );
+    found.events.retain(|event| kinds.contains(&event.kind));
     let listed = || {
         found
             .events
@@ -106,6 +130,29 @@ fn the_times_are_those_published() {
     );
 }
 
+// SPEC-0304, criteria 1 and 2: the yearly tables of nautical and astronomical twilight, Seattle.
+#[test]
+fn the_darker_twilights_are_those_published() {
+    for (day, times) in [
+        ("2027-03-20", ["03:27", "04:05", "12:28", "13:06"]),
+        ("2027-06-20", ["05:47", "07:18", "09:03", "10:34"]),
+        ("2027-09-20", ["03:20", "03:58", "12:08", "12:46"]),
+    ] {
+        let expected: Vec<(SunEventKind, &str)> = [
+            NauticalDusk,
+            AstronomicalDusk,
+            AstronomicalDawn,
+            NauticalDawn,
+        ]
+        .into_iter()
+        .zip(times)
+        .collect();
+        published_of(&DARKER, 47.6, -122.33, day, &expected);
+    }
+    // At 60° north in June it never gets as dark as nautical twilight's end.
+    published_of(&DARKER, 60.0, 10.0, "2027-06-21", &[]);
+}
+
 // SPEC-0304, criteria 2 and 4: Tromsø and Longyearbyen.
 #[test]
 fn at_high_latitudes_events_do_not_happen() {
@@ -130,17 +177,23 @@ fn at_high_latitudes_events_do_not_happen() {
     }
     // Near the pole in autumn the sun stays between the horizon and 6° below it all day.
     let found = asked(88.0, 0.0, "2027-10-01T00:00:00Z", "2027-10-01T23:59:59Z");
-    assert_eq!(found.at_start, Daylight::Twilight);
-    assert!(found.events.is_empty(), "{:?}", found.events);
+    assert_eq!(found.at_start, Daylight::CivilTwilight);
+    assert!(
+        !found.events.iter().any(|e| ONE_DAY.contains(&e.kind)),
+        "{:?}",
+        found.events
+    );
 }
 
 // SPEC-0304, criterion 3.
 #[test]
 fn the_light_at_the_start_is_said() {
-    // Seattle on 21 June: day at 20:00, twilight at 04:30, night at 08:00 UTC.
+    // Seattle on 21 June, UTC, from day through each twilight to night.
     for (from, light) in [
         ("2027-06-21T20:00:00Z", Daylight::Day),
-        ("2027-06-21T04:30:00Z", Daylight::Twilight),
+        ("2027-06-21T04:30:00Z", Daylight::CivilTwilight),
+        ("2027-06-21T05:20:00Z", Daylight::NauticalTwilight),
+        ("2027-06-21T06:30:00Z", Daylight::AstronomicalTwilight),
         ("2027-06-21T08:00:00Z", Daylight::Night),
     ] {
         let found = asked(47.6, -122.33, from, from);
@@ -158,14 +211,14 @@ fn a_span_includes_its_ends_and_its_parts_make_the_whole() {
         "2027-06-01T00:00:00Z",
         "2027-06-08T00:00:00Z",
     );
-    assert_eq!(whole.events.len(), 28);
+    assert_eq!(whole.events.len(), 56);
     assert!(
         whole
             .events
             .windows(2)
             .all(|pair| pair[0].time < pair[1].time)
     );
-    let (first, last) = (whole.events[0], whole.events[27]);
+    let (first, last) = (whole.events[0], whole.events[55]);
     let ends = engine::sun_times(&data("ends"))
         .sun_events(
             Position::from_degrees(47.6, -122.33).expect("a position"),
@@ -186,7 +239,7 @@ fn a_span_includes_its_ends_and_its_parts_make_the_whole() {
             .events,
         );
     }
-    assert_eq!(parts.len(), 28);
+    assert_eq!(parts.len(), 56);
     for (part, whole) in parts.iter().zip(&whole.events) {
         assert!(part.kind == whole.kind && (part.time - whole.time).abs() <= 1_000);
     }
@@ -207,7 +260,17 @@ fn a_time_is_given_as_when_and_a_wrong_one_is_refused() {
         .expect("events");
     assert_eq!(
         local.events.iter().map(|e| e.kind).collect::<Vec<_>>(),
-        [Dawn, Sunrise, Sunset, Dusk]
+        // In June the evening before only gets astronomically dark after midnight, summer time.
+        [
+            AstronomicalDusk,
+            AstronomicalDawn,
+            NauticalDawn,
+            Dawn,
+            Sunrise,
+            Sunset,
+            Dusk,
+            NauticalDusk
+        ]
     );
 
     let start = When::Utc(utc("2027-01-01T00:00:00Z"));

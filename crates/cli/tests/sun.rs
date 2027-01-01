@@ -32,9 +32,18 @@ fn the_tool_lists_the_light_and_the_events() {
     let (success, out, errors) = run(&["sun", "47.6", "-122.33", "2027-06-21T08:00Z"]);
     assert!(success, "{errors}");
     let lines: Vec<&str> = out.lines().collect();
-    assert_eq!(lines.len(), 5, "{out}");
+    assert_eq!(lines.len(), 9, "{out}");
     assert!(lines[0].contains("2027-06-21T08:00") && lines[0].contains("night"));
-    for (line, event) in lines[1..].iter().zip(["dawn", "sunrise", "sunset", "dusk"]) {
+    for (line, event) in lines[1..].iter().zip([
+        "astronomical dawn",
+        "nautical dawn",
+        "civil dawn",
+        "sunrise",
+        "sunset",
+        "civil dusk",
+        "nautical dusk",
+        "astronomical dusk",
+    ]) {
         assert!(line.contains(event), "{out}");
     }
 
@@ -46,10 +55,11 @@ fn the_tool_lists_the_light_and_the_events() {
         "--hours",
         "4",
     ]);
-    assert!(success && out.lines().count() == 2, "{out}");
+    assert!(success && out.lines().count() == 4, "{out}");
     let (success, out, _) = run(&["sun", "47.6", "-122.33"]);
-    // A day has four events here, and one more or less when one is at an end.
-    assert!(success && (4..=6).contains(&out.lines().count()), "{out}");
+    // A day has up to eight events here, and one more or less when one is at an end; in June the
+    // astronomical two are close together but there.
+    assert!(success && (8..=10).contains(&out.lines().count()), "{out}");
 
     let (success, _, errors) = run(&["sun", "47.6", "-122.33", "--hours", "9000"]);
     assert!(!success && errors.contains("366"), "{errors}");

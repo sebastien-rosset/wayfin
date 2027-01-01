@@ -60,16 +60,22 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
 fn write(out: &mut impl Write, from: i64, found: &SunEvents) -> io::Result<()> {
     let light = match found.at_start {
         Daylight::Day => "day",
-        Daylight::Twilight => "twilight",
+        Daylight::CivilTwilight => "civil twilight",
+        Daylight::NauticalTwilight => "nautical twilight",
+        Daylight::AstronomicalTwilight => "astronomical twilight",
         Daylight::Night => "night",
     };
     writeln!(out, "{} {light}", utc_text(from))?;
     found.events.iter().try_for_each(|event| {
         let kind = match event.kind {
-            SunEventKind::Dawn => "dawn",
+            SunEventKind::AstronomicalDawn => "astronomical dawn",
+            SunEventKind::NauticalDawn => "nautical dawn",
+            SunEventKind::CivilDawn => "civil dawn",
             SunEventKind::Sunrise => "sunrise",
             SunEventKind::Sunset => "sunset",
-            SunEventKind::Dusk => "dusk",
+            SunEventKind::CivilDusk => "civil dusk",
+            SunEventKind::NauticalDusk => "nautical dusk",
+            SunEventKind::AstronomicalDusk => "astronomical dusk",
         };
         writeln!(out, "  {} {kind}", utc_text(event.time))
     })

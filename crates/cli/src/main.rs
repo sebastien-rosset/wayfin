@@ -46,7 +46,7 @@ commands: waypoints | routes | tracks | import FILE | delete ID
           2027-06-01T14:00-07:00, ...T14:00[America/Los_Angeles], ...T14:00[@47.6,-122.3],
           ...T14:00[display]; --from, --to and variation also take a date alone, in UTC
           time [LAT LON] | timezones status | timezones update
-          sun LAT LON [TIME] [--hours N]  (dawn, sunrise, sunset and dusk)
+          sun LAT LON [TIME] [--hours N]  (sunrise, sunset and the three twilights)
           magnetic status | magnetic update [high]
           forecasts | forecast import FILE | forecast delete ID
           forecast at LAT LON [TIME]

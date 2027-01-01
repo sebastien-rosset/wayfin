@@ -1,6 +1,6 @@
 //! Where the sun is (SPEC-0197): the approximate solar coordinates of the Astronomical Almanac, as
-//! the US Naval Observatory publishes them, good to about 0.01° from 1950 to 2050 and to a few
-//! times that beyond. No refraction.
+//! the US Naval Observatory publishes them (<https://aa.usno.navy.mil/faq/sun_approx>), which states
+//! about 1 arcminute within two centuries of 2000. No refraction.
 
 #[cfg(test)]
 mod tests;

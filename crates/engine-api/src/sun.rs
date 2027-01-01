@@ -5,17 +5,25 @@ use std::fmt;
 
 use crate::{Position, TimeRefused, When};
 
-/// A change of the light.
+/// A change of the light. Each dawn and dusk is the sun's centre passing a depth below the horizon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SunEventKind {
-    /// Civil dawn: the sun's centre rises past 6° below the horizon.
-    Dawn,
+    /// The sun rises past 18° below the horizon: the sky starts to lighten.
+    AstronomicalDawn,
+    /// It rises past 12° below: the sea horizon starts to show.
+    NauticalDawn,
+    /// It rises past 6° below.
+    CivilDawn,
     /// The sun rises past 0.833° below the horizon, as almanacs count it.
     Sunrise,
     /// The sun sets past the same height.
     Sunset,
-    /// Civil dusk: the sun's centre sets past 6° below the horizon.
-    Dusk,
+    /// It sets past 6° below.
+    CivilDusk,
+    /// It sets past 12° below: the sea horizon is lost.
+    NauticalDusk,
+    /// It sets past 18° below: the sky is as dark as it gets.
+    AstronomicalDusk,
 }
 
 /// How light it is.
@@ -23,9 +31,13 @@ pub enum SunEventKind {
 pub enum Daylight {
     /// The sun is up: from sunrise to sunset.
     Day,
-    /// Civil twilight: after dawn and before sunrise, or after sunset and before dusk.
-    Twilight,
-    /// The sun is more than 6° below the horizon.
+    /// The sun is down, 6° below the horizon at most.
+    CivilTwilight,
+    /// The sun is between 6° and 12° below.
+    NauticalTwilight,
+    /// The sun is between 12° and 18° below.
+    AstronomicalTwilight,
+    /// The sun is more than 18° below.
     Night,
 }
 
@@ -43,7 +55,7 @@ pub struct SunEvent {
 pub struct SunEvents {
     /// How light it is at the first instant.
     pub at_start: Daylight,
-    /// In order of time. A high latitude has days with none, or only some, of the four.
+    /// In order of time. A high latitude has days with none, or only some, of the eight.
     pub events: Vec<SunEvent>,
 }
 
