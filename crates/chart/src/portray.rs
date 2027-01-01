@@ -5,6 +5,7 @@
 //! fills, simple lines and point symbols. Everything else is counted and left out, so a picture is
 //! **not for navigation**: it shows no text or area pattern.
 
+mod arrows;
 mod canvas;
 mod catalogue;
 mod host;
@@ -18,6 +19,7 @@ mod types;
 #[cfg(test)]
 mod tests;
 
+pub use arrows::{Arrow, Flow};
 pub use catalogue::Colours;
 
 use engine_api::{ChartPicture, ChartPictureError, ChartPictureRequest};
@@ -72,7 +74,7 @@ pub fn draw(
         features,
         topology,
     };
-    draw_cells(&[sheet], request)
+    draw_cells(&[sheet], request, None)
 }
 
 /// Draws several cells in one picture, the most detailed over the others (SPEC-0276).
@@ -83,6 +85,7 @@ pub fn draw(
 pub fn draw_cells(
     sheets: &[Sheet<'_>],
     request: &ChartPictureRequest,
+    flow: Option<&Flow<'_>>,
 ) -> Result<ChartPicture, ChartPictureError> {
     let mut sheets = sheets.to_vec();
     // The least detailed first: the larger the denominator, the less detail.
@@ -102,5 +105,9 @@ pub fn draw_cells(
         .iter()
         .map(|sheet| host::portray(sheet.features, sheet.topology, &catalogue, request))
         .collect::<Result<Vec<_>, _>>()?;
-    picture::draw(&sheets, &frame, &portrayed, &catalogue)
+    let currents = request.currents.as_ref().zip(flow);
+    let currents = currents
+        .map(|(asked, flow)| arrows::Currents::open(asked, request.palette, flow, &frame))
+        .transpose()?;
+    picture::draw(&sheets, &frame, &portrayed, &catalogue, currents)
 }

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use geodesy::Position;
 
+use super::arrows::Currents;
 use super::canvas::{At, Canvas};
 use super::catalogue::{Catalogue, read_text};
 use super::host::Portrayed;
@@ -116,6 +117,14 @@ impl Frame {
         METRES_A_DEGREE * shrunk / self.scale * PIXELS_A_MILLIMETRE * 1000.0
     }
 
+    /// The position of a pixel.
+    pub(super) fn position(&self, at: At) -> Option<Position> {
+        let longitude = (self.west + at.0 / self.scale + 180.0).rem_euclid(360.0) - 180.0;
+        let north = self.top - at.1 / self.scale;
+        let latitude = north.to_radians().sinh().atan().to_degrees();
+        Position::from_degrees(latitude, longitude).ok()
+    }
+
     /// The pixel of a position, which may be outside the picture.
     pub(super) fn pixel(&self, at: Point) -> At {
         let (longitude, latitude) = at.degrees();
@@ -176,7 +185,7 @@ fn edges<'a>(
 
 /// The files of one kind of the catalogue that have been read; none is one that it does not
 /// have or that cannot be read.
-struct Files<T> {
+pub(super) struct Files<T> {
     directory: PathBuf,
     extension: &'static str,
     reader: fn(&str) -> Result<T, String>,
@@ -184,7 +193,7 @@ struct Files<T> {
 }
 
 impl<T> Files<T> {
-    fn new(
+    pub(super) fn new(
         directory: &Path,
         extension: &'static str,
         reader: fn(&str) -> Result<T, String>,
@@ -197,7 +206,7 @@ impl<T> Files<T> {
         }
     }
 
-    fn get(&mut self, name: &str) -> Option<&T> {
+    pub(super) fn get(&mut self, name: &str) -> Option<&T> {
         let (directory, extension, reader) = (&self.directory, self.extension, self.reader);
         self.read
             .entry(name.to_owned())
@@ -348,7 +357,7 @@ fn stamp(
 }
 
 /// Draws the parts of a symbol at an anchor.
-fn paint(
+pub(super) fn paint(
     picture: &mut Canvas,
     anchor: Anchor,
     symbol: &Symbol,
@@ -450,6 +459,7 @@ pub(super) fn draw(
     frame: &Frame,
     portrayed: &[Portrayed],
     catalogue: &Catalogue,
+    currents: Option<Currents>,
 ) -> Result<ChartPicture, ChartPictureError> {
     let colours = &catalogue.colours;
     let mut files = Catalogued {
@@ -480,6 +490,11 @@ pub(super) fn draw(
         rules_failed += portrayed.failed;
     }
 
+    let arrows = match &currents {
+        Some(currents) => currents.draw(&mut picture)?,
+        None => 0,
+    };
+
     let png = picture
         .png()
         .map_err(|why| ChartPictureError::Catalogue(why.to_string()))?;
@@ -489,6 +504,8 @@ pub(super) fn draw(
         height: frame.height,
         features_drawn,
         rules_failed,
+        arrows,
+        issued: Vec::new(),
         left_out,
     })
 }

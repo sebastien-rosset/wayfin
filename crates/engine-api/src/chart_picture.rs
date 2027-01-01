@@ -54,6 +54,18 @@ pub struct ChartPictureRequest {
     pub deep_contour: Option<Distance>,
     /// Four depth shades instead of two; the catalogue's when not given.
     pub four_shades: Option<bool>,
+    /// The stream to draw over the chart; none when not given.
+    pub currents: Option<ChartCurrents>,
+}
+
+/// The stream of one time, drawn as arrows (SPEC-0277).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChartCurrents {
+    /// The S-111 portrayal catalogue: the directory that holds `portrayal_catalogue.xml`,
+    /// `ColorProfiles` and `Symbols`.
+    pub catalogue: PathBuf,
+    /// The time, in milliseconds since 1970 UTC.
+    pub at: i64,
 }
 
 impl ChartPictureRequest {
@@ -71,6 +83,7 @@ impl ChartPictureRequest {
             shallow_contour: None,
             deep_contour: None,
             four_shades: None,
+            currents: None,
         }
     }
 }
@@ -92,6 +105,11 @@ pub struct ChartPicture {
     /// How many drawing instructions of each kind were not drawn; under `ScaleMinimum`, how many
     /// features were left out as not meant for so small a scale.
     pub left_out: BTreeMap<String, usize>,
+    /// How many current arrows were drawn.
+    pub arrows: usize,
+    /// When the forecasts of those arrows were issued, earliest first, in milliseconds since
+    /// 1970 UTC. The picture itself does not say it.
+    pub issued: Vec<i64>,
 }
 
 /// Why there is no picture.
@@ -107,6 +125,8 @@ pub enum ChartPictureError {
     Rules(String),
     /// The chart store cannot be read.
     Store(ChartQueryError),
+    /// The forecasts cannot be read, and why.
+    Forecast(String),
 }
 
 impl fmt::Display for ChartPictureError {
@@ -117,6 +137,7 @@ impl fmt::Display for ChartPictureError {
             Self::Catalogue(why) => write!(f, "portrayal catalogue: {why}"),
             Self::Rules(why) => write!(f, "portrayal rules: {why}"),
             Self::Store(why) => why.fmt(f),
+            Self::Forecast(why) => write!(f, "forecasts: {why}"),
         }
     }
 }
