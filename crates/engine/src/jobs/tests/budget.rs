@@ -1,5 +1,7 @@
 //! SPEC-0280: the size budget, and passages along the active course.
 
+use std::sync::Mutex;
+
 use database::library::Library;
 use engine_api::{
     Area, Category, ChartSet, ConnectionClass, Download, ForecastModel, Held, JobChange, JobRead,
@@ -89,29 +91,71 @@ fn a_chart_set_has_a_budget_and_a_job_added_regardless_none() {
 
 // SPEC-0280, criterion 6
 #[test]
-fn a_running_job_stops_when_the_budget_becomes_smaller() {
-    for (first, then) in [(None, Some(1_000_000)), (Some(2_000_000), Some(1_000_000))] {
+fn a_running_job_stops_when_the_smaller_budget_holds_it() {
+    let data = Directory::new();
+    let mut queue = data.open();
+    queue.add(&of(FORECAST)).expect("added");
+    policy(&mut queue, |p| {
+        p.connection = ConnectionClass::Metered;
+        p.metered_budget = None;
+    });
+    queue
+        .run_with(
+            &|| 0,
+            &|_, budget, progress| {
+                assert_eq!(budget, None);
+                assert!(progress(1, 9));
+                // Still within it.
+                policy(&mut data.open_as_it_is(), |p| {
+                    p.metered_budget = Some(700_000);
+                });
+                assert!(progress(2, 9));
+                policy(&mut data.open_as_it_is(), |p| p.metered_budget = Some(1));
+                assert!(!progress(3, 9));
+                Outcome::Stopped
+            },
+            &|| true,
+        )
+        .expect("run");
+    assert_eq!(only(&queue).state, JobState::Waiting);
+}
+
+// SPEC-0280, criterion 6
+#[test]
+fn a_running_passage_is_planned_anew_when_the_budget_becomes_smaller() {
+    let (first, then) = (Some(3_000_000), Some(2_000_000));
+    for start in [None, first] {
         let data = Directory::new();
         let mut queue = data.open();
-        queue.add(&of(FORECAST)).expect("added");
+        queue
+            .add(&of(passage(PassageEnd::Point(at(0.0, 10.0)))))
+            .expect("added");
         policy(&mut queue, |p| {
             p.connection = ConnectionClass::Metered;
-            p.metered_budget = first;
+            p.metered_budget = start;
         });
+        let budgets = Mutex::new(Vec::new());
         queue
             .run_with(
                 &|| 0,
                 &|_, budget, progress| {
-                    assert_eq!(budget, first);
+                    let mut seen = budgets.lock().expect("lock");
+                    seen.push(budget);
+                    assert!(seen.len() < 3, "run again and again");
+                    if seen.len() == 1 {
+                        assert!(progress(1, 9));
+                        policy(&mut data.open_as_it_is(), |p| p.metered_budget = then);
+                        assert!(!progress(2, 9));
+                        return Outcome::Stopped;
+                    }
                     assert!(progress(1, 9));
-                    policy(&mut data.open_as_it_is(), |p| p.metered_budget = then);
-                    assert!(!progress(2, 9));
-                    Outcome::Stopped
+                    Outcome::Complete
                 },
                 &|| true,
             )
             .expect("run");
-        assert_eq!(only(&queue).state, JobState::Waiting);
+        assert_eq!(*budgets.lock().expect("lock"), [start, then]);
+        assert_eq!(only(&queue).state, JobState::Done);
     }
 }
 

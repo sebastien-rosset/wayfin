@@ -37,10 +37,11 @@ most a job may take by itself: 50 MB and 2 MB unless changed, or no limit. It ap
 - A job estimated to be larger waits, and says that the budget holds it. A job added regardless is not
   held.
 - A **passage** is not held: its download is made smaller until it fits, first by taking the forecast
-  every 6 then every 12 hours, then by reaching less far, never less than four forecast times. What
+  every 6 then every 12 hours, then by reaching less far, never ending with fewer than four forecast times. What
   the crew asked for (wind, waves) is not left out. If it still does not fit, the run says so and is
   tried again.
-- A running job stops at its next request when the budget becomes smaller.
+- A running job that a smaller budget holds stops at its next request. A running passage stops
+  when the budget becomes smaller, and is planned again.
 
 A client reads, for a forecast or passage job, the download it would ask for now and its estimated
 size. `cli` has `job add [...] passage MODEL course KNOTS`, and `budget metered|expensive
@@ -58,7 +59,8 @@ MEGABYTES|none`.
    regardless, **then** it runs.
 5. **Given** a passage larger than the budget, **then** it is downloaded with a longer step, then with
    fewer hours, so that it fits; **given** it cannot fit, **then** nothing is asked and the job says so.
-6. **Given** a running job, **when** the budget becomes smaller, **then** it stops at its next request.
+6. **Given** a running job, **when** the budget becomes smaller than it, **then** it stops at its
+   next request; a running passage also stops and is planned again.
 7. **Given** a new data directory, **then** the budgets are 50 MB and 2 MB; **given** a changed one,
    **then** it is read back.
 8. **Given** a forecast or passage job, **then** a client reads what it would ask for and its estimated
@@ -79,3 +81,15 @@ The estimate is arithmetic on the request; listing jobs asks no server.
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
+| 1 | `engine/src/jobs/passage.rs::the_area_holds_every_leg_still_ahead`, `engine/src/jobs/passage.rs::a_leg_is_followed_along_its_path`, `engine/src/jobs/passage.rs::legs_across_180_are_one_area` | unit |
+| 1 and 8 | `engine/src/jobs/tests/budget.rs::a_passage_along_the_course_covers_the_points_still_ahead` | integration |
+| 2 | `engine/src/jobs/passage.rs::with_nothing_ahead_there_is_nothing_to_get` | unit |
+| 2 | `engine/src/jobs/tests/budget.rs::a_passage_along_the_course_needs_one_and_ends_at_its_end` | integration |
+| 3 | `engine/src/jobs/size.rs::a_forecast_is_estimated_by_its_source`, `engine/src/jobs/size.rs::a_chart_set_is_estimated_by_its_kind` | unit |
+| 4 | `engine/src/jobs/tests/budget.rs::a_job_over_the_budget_waits_for_it`, `engine/src/jobs/tests/budget.rs::a_chart_set_has_a_budget_and_a_job_added_regardless_none` | integration |
+| 5 | `engine/src/jobs/passage.rs::a_passage_over_the_budget_takes_longer_steps_then_reaches_less_far` | unit |
+| 5 | `engine/src/jobs/tests/budget.rs::a_passage_that_cannot_fit_asks_nothing` | integration |
+| 6 | `engine/src/jobs/tests/budget.rs::a_running_job_stops_when_the_smaller_budget_holds_it`, `engine/src/jobs/tests/budget.rs::a_running_passage_is_planned_anew_when_the_budget_becomes_smaller` | integration |
+| 7 | `engine/src/jobs/tests/budget.rs::the_budgets_are_kept` | integration |
+| 8 | `engine/src/jobs/tests/budget.rs::a_client_reads_what_a_job_would_ask_and_its_size` | integration |
+| 9 | `cli/tests/jobs.rs::a_passage_along_the_course_is_added_and_the_budget_changed` | integration |

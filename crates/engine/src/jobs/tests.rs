@@ -444,6 +444,8 @@ fn a_policy_is_kept() {
         free: vec![],
         metered: vec![Category::Charts],
         expensive: vec![Category::Weather],
+        metered_budget: Some(1),
+        expensive_budget: None,
         situations: vec![Situation {
             name: "night".to_owned(),
             active: true,

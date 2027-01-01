@@ -80,9 +80,11 @@ pub fn command(name: &OsStr, rest: Vec<OsString>) -> Result<Command, String> {
             .map(Command::Job)
             .ok_or_else(wrong),
         Some("policy") => none(Command::Job(crate::job::Request::Policy)),
-        Some(word @ ("connection" | "allow" | "situation")) => crate::job::change(word, &rest)
-            .map(Command::Job)
-            .ok_or_else(wrong),
+        Some(word @ ("connection" | "allow" | "budget" | "situation")) => {
+            crate::job::change(word, &rest)
+                .map(Command::Job)
+                .ok_or_else(wrong)
+        }
         Some("routes") => none(Command::Routes),
         Some("tracks") => none(Command::Tracks),
         Some("import") => Ok(Command::Import(one()?.into())),

@@ -52,10 +52,10 @@ commands: waypoints | routes | tracks | import FILE | delete ID
           jobs | job add [--every HOURS] [--priority N] [--replace ID] [--regardless] forecast ... (as forecast download)
           job add [...] chart-set all|STATE|cgdN
           job add [...] timezones | job add [...] magnetic [--high]
-          job add [...] passage gfs|ifs|aifs LATITUDE LONGITUDE KNOTS [--wind] [--waves]
+          job add [...] passage gfs|ifs|aifs LATITUDE LONGITUDE|course KNOTS [--wind] [--waves]
           job add [...] tides SOUTH WEST NORTH EAST [--source noaa|openwaters]
           job pause ID | job resume ID | job cancel ID | job run  (run the due jobs, then end)
-          policy | connection unmarked|free|metered|expensive | allow CLASS CATEGORIES
+          policy | connection unmarked|free|metered|expensive | allow CLASS CATEGORIES | budget metered|expensive MEGABYTES|none
           situation NAME on|off | situation NAME pause CATEGORIES  (charts,weather,currents,reference)
           replay FILE [--speed N]  (a recorded log beside the boat; nothing is saved, and only
           watches are sent to, marked as replayed, when the boat sends to them)

@@ -9,11 +9,13 @@ use std::time::Duration;
 use std::time::UNIX_EPOCH;
 
 use database::jobs::{self as store, Jobs, Stored};
+use database::library::Library;
 use engine_api::{
     Area, Category, ChartChange, ChartImportError, ChartSet, Download, DownloadPolicy, Downloaded,
     ForecastError, ForecastModel, Held, Job, JobChange, JobError, JobId, JobRead, JobRequest,
-    JobState, ModelKind, ModelUpdateError, ModelUpdated, NewJob, Passage, Position,
-    SHORTEST_REPEAT_MS, Stop, TideError, TideSource, TidesDownloaded, UpdateError, Updated,
+    JobState, LegMethod, ModelKind, ModelUpdateError, ModelUpdated, NewJob, Passage, PassageEnd,
+    Position, SHORTEST_REPEAT_MS, Stop, TideError, TideSource, TidesDownloaded, UpdateError,
+    Updated,
 };
 use serde_json::{Value, json};
 
@@ -22,6 +24,7 @@ use crate::inputs::computer_clock;
 mod passage;
 use crate::download::{Failed, file};
 mod policy;
+mod size;
 #[cfg(test)]
 mod tests;
 
@@ -47,8 +50,9 @@ pub(crate) enum Outcome {
     Refused(String),
 }
 
-/// Runs a request, telling how far it is and hearing whether to go on.
-type Run<'a> = dyn Fn(&JobRequest, &mut dyn FnMut(usize, usize) -> bool) -> Outcome + Sync + 'a;
+/// Runs a request within a budget of bytes, telling how far it is and hearing whether to go on.
+type Run<'a> =
+    dyn Fn(&JobRequest, Option<u64>, &mut dyn FnMut(usize, usize) -> bool) -> Outcome + Sync + 'a;
 
 /// The jobs of a data directory.
 #[derive(Debug)]
@@ -200,8 +204,23 @@ fn run_one(
             .map_or(true, |policy| held(&policy, job).is_none())
     };
     let claimed = job.clone();
+    let budget = queue
+        .policy()
+        .ok()
+        .filter(|_| !job.regardless)
+        .and_then(|policy| policy::budget(&policy));
+    // What a passage asks for was chosen to fit: a smaller budget ends the run, and the next is
+    // planned anew.
+    let planned_to_fit = !claimed.regardless
+        && matches!(read_request(&claimed.request), Some(JobRequest::Passage(_)));
+    let tighter = |queue: &Queue| {
+        planned_to_fit
+            && queue.policy().is_ok_and(|policy| {
+                policy::budget(&policy).is_some_and(|now| budget.is_none_or(|then| now < then))
+            })
+    };
     let outcome = match read_request(&job.request) {
-        Some(request) => run(&request, &mut |done, total| {
+        Some(request) => run(&request, budget, &mut |done, total| {
             let kept = queue.store.update(id, |job| {
                 if mine(job) {
                     job.done = i64::try_from(done).unwrap_or(i64::MAX);
@@ -210,7 +229,7 @@ fn run_one(
             });
             // A store that is busy just now does not end the download.
             let still = !matches!(&kept, Ok(found) if !found.as_ref().is_some_and(mine));
-            still && allowed(&queue, &claimed) && go_on()
+            still && allowed(&queue, &claimed) && !tighter(&queue) && go_on()
         }),
         None => Outcome::Refused("what it asks cannot be read".to_owned()),
     };
@@ -303,7 +322,21 @@ fn held(policy: &DownloadPolicy, job: &Stored) -> Option<Held> {
         return None;
     }
     // One that cannot be read is let through, to fail for what it is.
-    policy::holds(policy, category(&read_request(&job.request)?))
+    let request = read_request(&job.request)?;
+    policy::holds(policy, category(&request)).or_else(|| {
+        // A passage is made to fit instead.
+        let size = estimated(&request)?;
+        (size > policy::budget(policy)?).then_some(Held::Budget(size))
+    })
+}
+
+/// The size of what a request asks for, where it says.
+fn estimated(request: &JobRequest) -> Option<u64> {
+    match request {
+        JobRequest::Forecast(wanted) => Some(size::forecast(wanted)),
+        JobRequest::ChartSet(set) => Some(size::chart_set(*set)),
+        _ => None,
+    }
 }
 
 /// What a job is after a run.
@@ -344,7 +377,25 @@ impl JobRead for Queue {
             .into_iter()
             .map(|stored| {
                 let held = held(&policy, &stored);
-                job(stored).map(|job| Job { held, ..job })
+                let budget = policy::budget(&policy).filter(|_| !stored.regardless);
+                job(stored).map(|job| {
+                    let plan = match job.request {
+                        JobRequest::Forecast(wanted) => Some(wanted),
+                        JobRequest::Passage(of) => self
+                            .here
+                            .and_then(|here| planned(&self.data, here, &of, budget).ok()?),
+                        _ => None,
+                    };
+                    let size = plan
+                        .map(|wanted| size::forecast(&wanted))
+                        .or_else(|| estimated(&job.request));
+                    Job {
+                        held,
+                        plan,
+                        size,
+                        ..job
+                    }
+                })
             })
             .collect()
     }
@@ -472,8 +523,10 @@ impl Queue {
             from: self.from.clone(),
         };
         let download =
-            move |request: &JobRequest, progress: &mut dyn FnMut(usize, usize) -> bool| {
-                files.download(request, progress)
+            move |request: &JobRequest,
+                  budget: Option<u64>,
+                  progress: &mut dyn FnMut(usize, usize) -> bool| {
+                files.download(request, budget, progress)
             };
         self.run_with(&computer_clock, &download, go_on)
     }
@@ -492,15 +545,18 @@ impl Files<'_> {
     fn download(
         &self,
         request: &JobRequest,
+        budget: Option<u64>,
         progress: &mut dyn FnMut(usize, usize) -> bool,
     ) -> Outcome {
         match request {
             JobRequest::Forecast(wanted) => forecast(&self.data, wanted, progress),
             JobRequest::Passage(of) => match (self.here)() {
                 None => Outcome::Short("the boat's position is not known".to_owned()),
-                Some(here) => passage::plan(here, of).map_or(Outcome::Complete, |wanted| {
-                    forecast(&self.data, &wanted, progress)
-                }),
+                Some(here) => match planned(&self.data, here, of, budget) {
+                    Ok(None) => Outcome::Complete,
+                    Ok(Some(wanted)) => forecast(&self.data, &wanted, progress),
+                    Err(why) => Outcome::Short(why),
+                },
             },
             JobRequest::TimeZones => {
                 let zones = crate::local_time::Zones::load(&self.data).0;
@@ -543,6 +599,44 @@ impl Files<'_> {
             tides.fetch(area, source, progress)
         });
         tides_ended(&done)
+    }
+}
+
+/// What a passage job asks for from `here`, within a budget; `None` once nothing is ahead, and
+/// why when it cannot be told.
+fn planned(
+    data: &Path,
+    here: Position,
+    of: &Passage,
+    budget: Option<u64>,
+) -> Result<Option<Download>, String> {
+    let way = match of.destination {
+        PassageEnd::Point(to) => vec![(to, LegMethod::GreatCircle)],
+        PassageEnd::ActiveCourse => {
+            let course = Library::open(data)
+                .and_then(|library| library.active_course())
+                .map_err(|error| error.to_string())?
+                .ok_or("no course is followed")?;
+            let last = course.index + 1 >= course.points.len();
+            let ahead = if course.arrived && last {
+                &[][..]
+            } else {
+                course.points.get(course.index..).unwrap_or_default()
+            };
+            ahead
+                .iter()
+                .map(|point| (point.position, point.leg.method))
+                .collect()
+        }
+    };
+    let Some(wanted) = passage::plan(here, &way, of) else {
+        return Ok(None);
+    };
+    match budget {
+        None => Ok(Some(wanted)),
+        Some(budget) => passage::fit(wanted, budget).map(Some).ok_or_else(|| {
+            "the forecast is over the budget of this connection even at its smallest".to_owned()
+        }),
     }
 }
 
@@ -767,6 +861,8 @@ fn job(stored: Stored) -> Result<Job, JobError> {
         problem: stored.problem,
         regardless: stored.regardless,
         held: None,
+        plan: None,
+        size: None,
     })
 }
 
@@ -807,7 +903,12 @@ fn written(request: &JobRequest) -> String {
             return json!({
                 "kind": "passage",
                 "model": model_name(of.model),
-                "to": [of.destination.latitude_degrees(), of.destination.longitude_degrees()],
+                "to": match of.destination {
+                    PassageEnd::Point(to) => {
+                        json!([to.latitude_degrees(), to.longitude_degrees()])
+                    }
+                    PassageEnd::ActiveCourse => json!("course"),
+                },
                 "speed": of.speed,
                 "wind": of.wind,
                 "waves": of.waves,
@@ -871,11 +972,16 @@ fn read_request(text: &str) -> Option<JobRequest> {
         }
         "passage" => {
             let name = value.get("model")?.as_str()?;
-            let to = value.get("to")?.as_array()?;
+            let to = value.get("to")?;
             let degrees = |at: usize| to.get(at)?.as_f64();
+            let destination = if to.as_str() == Some("course") {
+                PassageEnd::ActiveCourse
+            } else {
+                PassageEnd::Point(Position::from_degrees(degrees(0)?, degrees(1)?).ok()?)
+            };
             return Some(JobRequest::Passage(Passage {
                 model: MODELS.iter().find(|(_, known)| *known == name)?.0,
-                destination: Position::from_degrees(degrees(0)?, degrees(1)?).ok()?,
+                destination,
                 speed: value.get("speed")?.as_f64()?,
                 wind: value.get("wind")?.as_bool()?,
                 waves: value.get("waves")?.as_bool()?,

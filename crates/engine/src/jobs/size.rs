@@ -1,3 +1,51 @@
+//! How large a download is taken to be before it is asked for (SPEC-0280).
+
+use engine_api::{ChartSet, Download, ForecastModel};
+
+/// A field of a global ECMWF file, and of AROME's whole domain.
+const ECMWF_FIELD: u64 = 650_000;
+const AROME_FIELD: u64 = 600_000;
+/// What ICON-EU takes once for its positions, and for each forecast time.
+const ICON: (u64, u64) = (1_500_000, 4_000_000);
+/// Around the values of one field cut from a grid.
+const HEADER: u64 = 200;
+
+/// The bytes a forecast download receives, about.
+pub(super) fn forecast(wanted: &Download) -> u64 {
+    use ForecastModel::{Aifs, Arome, Gfs, Hrrr, IconEu, Ifs};
+    let times = u64::from(wanted.hours / wanted.step.max(1)) + 1;
+    let fields = 4 * u64::from(wanted.wind) + 3 * u64::from(wanted.waves);
+    // A field cut to the area: its points, each of so many tenths of a byte.
+    let cut = |degrees: f64, tenths: u64| {
+        let area = wanted.area;
+        let width = area.east - area.west;
+        let width = if width < 0.0 { width + 360.0 } else { width };
+        // Both are within the globe, so the casts are exact.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let points = |span: f64| (span / degrees).round().max(0.0) as u64 + 1;
+        HEADER + points(area.north - area.south) * points(width) * tenths / 10
+    };
+    match wanted.model {
+        Gfs => times * fields * cut(0.25, 12),
+        Hrrr => times * fields * cut(0.03, 18),
+        Ifs | Aifs => times * fields * ECMWF_FIELD,
+        Arome => times * fields * AROME_FIELD,
+        IconEu => ICON.0 + times * ICON.1,
+    }
+}
+
+/// The bytes of a chart set, from above: NOAA's sets were 790 MB for all, 200 MB for Alaska,
+/// 100 MB for district 8 and 64 MB for Florida on 2026-12-31.
+pub(super) fn chart_set(set: ChartSet) -> u64 {
+    const MB: u64 = 1_000_000;
+    match set {
+        ChartSet::All => 800 * MB,
+        ChartSet::State([b'A', b'K']) | ChartSet::District(17) => 200 * MB,
+        ChartSet::District(_) => 100 * MB,
+        ChartSet::State(_) => 70 * MB,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use engine_api::{Area, ChartSet, Download, ForecastModel};
