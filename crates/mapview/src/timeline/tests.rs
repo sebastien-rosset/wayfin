@@ -167,7 +167,6 @@ fn the_marks_are_at_round_times_of_the_zone() {
     assert_eq!(
         labels,
         [
-            "12:00",
             "15:00",
             "18:00",
             "21:00",
@@ -199,7 +198,15 @@ fn the_marks_stay_round_across_daylight_saving() {
     // 02:00 does not exist there.
     assert_eq!(
         labels,
-        ["Sun 28 Mar", "01:00", "03:00", "04:00", "05:00", "06:00"]
+        [
+            "Sun 28 Mar",
+            "01:00",
+            "03:00",
+            "04:00",
+            "05:00",
+            "06:00",
+            "07:00"
+        ]
     );
     assert!(ticks.windows(2).all(|pair| pair[1].x - pair[0].x > 100.0));
 }
@@ -212,7 +219,7 @@ fn a_year_is_marked_by_months() {
     assert_eq!(
         labels,
         [
-            "Oct", "Nov", "Dec", "2027", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug"
+            "Oct", "Nov", "Dec", "2027", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep"
         ]
     );
 }
