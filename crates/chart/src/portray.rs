@@ -6,6 +6,7 @@
 //! **not for navigation**: it shows no text or area pattern.
 
 mod arrows;
+mod augmented;
 mod canvas;
 mod catalogue;
 mod host;

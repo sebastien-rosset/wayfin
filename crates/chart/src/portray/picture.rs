@@ -24,7 +24,7 @@ use engine_api::{Area, ChartPicture, ChartPictureError, MAX_PICTURE_PIXELS, MIN_
 const METRES_A_DEGREE: f64 = 111_319.49;
 
 /// The pixels of a millimetre of the rules' widths, as on a screen of 96 pixels an inch.
-const PIXELS_A_MILLIMETRE: f64 = 96.0 / 25.4;
+pub(super) const PIXELS_A_MILLIMETRE: f64 = 96.0 / 25.4;
 /// The token of the colour where nothing is charted.
 const NO_DATA: &str = "NODTA";
 /// The latitude at which Web Mercator ends.
@@ -127,6 +127,11 @@ impl Frame {
         Position::from_degrees(latitude, longitude).ok()
     }
 
+    /// How many pixels a metre on the ground is at a latitude.
+    pub(super) fn pixels_a_metre(&self, latitude: f64) -> f64 {
+        self.scale / (METRES_A_DEGREE * latitude.to_radians().cos().max(1e-3))
+    }
+
     /// The pixel of a position, which may be outside the picture.
     pub(super) fn pixel(&self, at: Point) -> At {
         let (longitude, latitude) = at.degrees();
@@ -154,12 +159,17 @@ fn stroke(
     style: &LineStyle,
     colours: &Colours,
 ) -> bool {
+    stroke_pixels(picture, &frame.line(line), style, colours)
+}
+
+/// Strokes a line of pixels in a style. Says whether the palette has its colour.
+fn stroke_pixels(picture: &mut Canvas, line: &[At], style: &LineStyle, colours: &Colours) -> bool {
     let Some(&colour) = colours.0.get(&style.colour) else {
         return false;
     };
     let pixels = |millimetres: f64| millimetres * PIXELS_A_MILLIMETRE;
     picture.stroke(
-        &frame.line(line),
+        line,
         pixels(style.width),
         style.dash.map(|(on, every)| (pixels(on), pixels(every))),
         colour,
@@ -427,6 +437,17 @@ fn draw_one(
         }
         // Drawn by `stamp` and `styled`, which need the files of the catalogue.
         Draw::Symbol(..) | Draw::Styled(..) => return false,
+        Draw::Augmented(_, style, figure) => {
+            let mut drawn = false;
+            for piece in feature.pieces {
+                if let Shape::Point(at) = piece.shape {
+                    for line in figure.iter().map(|one| one.line(frame, at)) {
+                        drawn |= stroke_pixels(picture, &line, style, colours);
+                    }
+                }
+            }
+            return drawn;
+        }
         Draw::Fill(..) => {}
     }
     let mut drawn = false;
@@ -454,7 +475,8 @@ fn place(draw: &Draw) -> Place {
         | Draw::Line(place, _)
         | Draw::Edges(place, ..)
         | Draw::Symbol(place, _)
-        | Draw::Styled(place, ..) => *place,
+        | Draw::Styled(place, ..)
+        | Draw::Augmented(place, ..) => *place,
     }
 }
 
@@ -575,7 +597,7 @@ fn draw_sheet(
         let place = place(draw);
         let kind = match draw {
             Draw::Fill(..) => 0,
-            Draw::Line(..) | Draw::Edges(..) | Draw::Styled(..) => 1,
+            Draw::Line(..) | Draw::Edges(..) | Draw::Styled(..) | Draw::Augmented(..) => 1,
             Draw::Symbol(..) => 2,
         };
         (place.plane, place.priority, kind)
