@@ -94,16 +94,26 @@ pub fn shades(events: &SunEvents, first: i64, last: i64, width: f64) -> Vec<Shad
     let mut light = start(events);
     let mut since = first;
     let mut bands = Vec::new();
-    for event in &events.events {
-        let Some(next) = begins(event.kind) else {
-            continue;
+    let changes: Vec<(i64, Light)> = events
+        .events
+        .iter()
+        .filter_map(|event| Some((event.time, begins(event.kind)?)))
+        .collect();
+    for (index, &(time, begun)) in changes.iter().enumerate() {
+        // A dawn ends at sunrise and a dusk at civil dusk; a twilight that ends otherwise is
+        // neither.
+        let after = changes.get(index + 1).map(|change| change.1);
+        let next = match (begun, after) {
+            (Light::Dawn, Some(after)) if after != Light::Day => Light::Twilight,
+            (Light::Dusk, Some(after)) if after != Light::Night => Light::Twilight,
+            _ => begun,
         };
-        if event.time >= last {
+        if time >= last {
             break;
         }
-        if event.time > since {
-            bands.push((light, since, event.time));
-            since = event.time;
+        if time > since {
+            bands.push((light, since, time));
+            since = time;
         }
         light = next;
     }

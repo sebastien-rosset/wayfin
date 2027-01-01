@@ -30,7 +30,13 @@ const STATION_REACH: f64 = 20.0;
 const WEAK: f64 = 0.5;
 /// The least distance between two marked turns, in logical pixels.
 const MARKS_APART: f64 = 50.0;
-/// The room a mark takes on each side of its turn, which no arrow enters.
+/// How far down the lane the words of a high water are, under its peak.
+const UNDER: f64 = 24.0;
+/// Those of a low water, over its trough.
+const OVER: f64 = 8.0;
+/// Those of a slack, among the speeds under the arrows.
+const SPEEDS: f64 = 30.0;
+/// The room a mark takes on each side of its turn, which no speed enters.
 const MARK_ROOM: f64 = 35.0;
 /// Metres per second of one knot.
 const KNOT: f64 = 1852.0 / 3600.0;
@@ -390,6 +396,19 @@ pub fn read(
     data
 }
 
+impl Data {
+    /// Whether a station turned after `from` and by `to`: what was read for `from` then names a
+    /// turn that has passed.
+    #[must_use]
+    pub fn turned(&self, from: i64, to: i64) -> bool {
+        [&self.tide, &self.stream]
+            .into_iter()
+            .flatten()
+            .flat_map(|station| &station.events)
+            .any(|event| event.time > from && event.time <= to)
+    }
+}
+
 /// The place the lanes are read at, in words.
 #[must_use]
 pub fn place(at: Position) -> String {
@@ -443,8 +462,8 @@ pub struct LaneFace {
     pub up_fill: String,
     /// The area under a falling one.
     pub down_fill: String,
-    /// The turns marked: where, their words and whether they are written high in the lane.
-    pub marks: Vec<(f64, String, bool)>,
+    /// The turns marked: where, their words and how far down the lane they are written.
+    pub marks: Vec<(f64, String, f64)>,
     /// The parts where a stream is weak, from and to.
     pub weak: Vec<(f64, f64)>,
 }
@@ -604,18 +623,18 @@ impl Ruler<'_> {
         &self,
         face: &mut LaneFace,
         events: &[TideEvent],
-        words: fn(TideEventKind) -> Option<(&'static str, bool)>,
+        words: fn(TideEventKind) -> Option<(&'static str, f64)>,
     ) {
         let mut last = f64::NEG_INFINITY;
         for event in events {
-            let Some((sign, high)) = words(event.kind) else {
+            let Some((sign, down)) = words(event.kind) else {
                 continue;
             };
             let x = self.x(event.time);
             if (self.times.first..=self.times.last).contains(&event.time) && x - last >= MARKS_APART
             {
                 let time = clock(event.time, (self.offset)(event.time));
-                face.marks.push((x, format!("{sign} {time}"), high));
+                face.marks.push((x, format!("{sign} {time}"), down));
                 last = x;
             }
         }
@@ -639,33 +658,38 @@ impl Ruler<'_> {
             .unwrap_or_default()
     }
 
-    /// The parts where `at` is within [`WEAK`] of zero, its ends found between two values.
+    /// The parts where `at` is within [`WEAK`] of zero, the value taken as straight between two
+    /// samples: a strong flood and a strong ebb still have slack water between them.
     fn weak(&self, at: impl Fn(usize) -> Option<f64>) -> Vec<(f64, f64)> {
-        let mut parts = Vec::new();
-        let mut from = None;
+        let mut parts: Vec<(f64, f64)> = Vec::new();
         let mut last: Option<(f64, f64)> = None;
         for (index, &time) in self.times.all.iter().enumerate() {
-            let inside = (self.times.first..=self.times.last).contains(&time);
-            let Some(value) = at(index).filter(|_| inside) else {
+            if !(self.times.first..=self.times.last).contains(&time) {
                 continue;
-            };
-            let (x, strength) = (self.x(time), value.abs());
-            // Where the strength passes the limit between the last value and this one.
-            let crossing = last.map_or(x, |(before, was)| {
-                before + (x - before) * ((WEAK - was) / (strength - was)).clamp(0.0, 1.0)
-            });
-            match (strength < WEAK, from) {
-                (true, None) => from = Some(crossing),
-                (false, Some(start)) => {
-                    parts.push((start, crossing));
-                    from = None;
-                }
-                _ => {}
             }
-            last = Some((x, strength));
-        }
-        if let (Some(start), Some((end, _))) = (from, last) {
-            parts.push((start, end));
+            let here = at(index).map(|value| (self.x(time), value));
+            if let (Some((x0, a)), Some((x1, b))) = (last, here) {
+                let change = b - a;
+                // How far between the two the value is weak.
+                let (from, to) = if change == 0.0 {
+                    if a.abs() < WEAK {
+                        (0.0, 1.0)
+                    } else {
+                        (1.0, 0.0)
+                    }
+                } else {
+                    let (low, high) = ((-WEAK - a) / change, (WEAK - a) / change);
+                    (low.min(high).max(0.0), low.max(high).min(1.0))
+                };
+                if from < to {
+                    let part = (x0 + from * (x1 - x0), x0 + to * (x1 - x0));
+                    match parts.last_mut() {
+                        Some(before) if part.0 <= before.1 + 0.001 => before.1 = part.1,
+                        _ => parts.push(part),
+                    }
+                }
+            }
+            last = here;
         }
         parts
     }
@@ -949,7 +973,18 @@ fn tide(face: &mut LaneFace, data: &Data, ruler: &Ruler<'_>) {
     let now = times.at(times.view).and_then(value);
     let later = times.at(times.view.saturating_add(LATER)).and_then(value);
     if let (Some(now), Some(later)) = (now, later) {
-        let way = if later >= now { "rising" } else { "falling" };
+        // The next turn says which way the water goes, right up to it.
+        let turn = station.events.iter().find_map(|event| match event.kind {
+            _ if event.time <= times.view => None,
+            TideEventKind::High => Some(true),
+            TideEventKind::Low => Some(false),
+            _ => None,
+        });
+        let way = if turn.unwrap_or(later >= now) {
+            "rising"
+        } else {
+            "falling"
+        };
         let next = ruler.next(&station.events, |kind| match kind {
             TideEventKind::High => Some("high"),
             TideEventKind::Low => Some("low"),
@@ -969,8 +1004,8 @@ fn tide(face: &mut LaneFace, data: &Data, ruler: &Ruler<'_>) {
     face.curve = ruler.curve(range.0, range.1, value);
     ruler.colour(face, range, LANE_HEIGHT, value, |a, b| b >= a);
     ruler.mark(face, &station.events, |kind| match kind {
-        TideEventKind::High => Some(("▲", false)),
-        TideEventKind::Low => Some(("▼", true)),
+        TideEventKind::High => Some(("▲", UNDER)),
+        TideEventKind::Low => Some(("▼", OVER)),
         _ => None,
     });
 }
@@ -1006,7 +1041,7 @@ fn stream(face: &mut LaneFace, data: &Data, ruler: &Ruler<'_>) {
     let fine = times.step <= TIDE_STEP;
     if fine {
         ruler.mark(face, &station.events, |kind| match kind {
-            TideEventKind::Slack => Some(("◆", true)),
+            TideEventKind::Slack => Some(("◆", SPEEDS)),
             _ => None,
         });
         face.weak = ruler.weak(knots);
@@ -1026,17 +1061,15 @@ fn stream(face: &mut LaneFace, data: &Data, ruler: &Ruler<'_>) {
     }
     let mut lines = Pen::default();
     let [mut up, mut down] = [Pen::default(), Pen::default()];
-    // The marks are made first: they say more than the arrow they would cross.
+    // A mark says more than the speed it would cross; the arrows are above it.
     let marked: Vec<f64> = face.marks.iter().map(|mark| mark.0).collect();
     let clear = |x: f64| marked.iter().all(|mark| (x - mark).abs() >= MARK_ROOM);
-    for (x, speed) in ruler
-        .symbols(knots)
-        .into_iter()
-        .filter(|symbol| clear(symbol.0))
-    {
+    for (x, speed) in ruler.symbols(knots) {
         if speed.abs() < SLACK {
             paths::diamond(&mut lines, x);
-            face.numbers.push((x, "slack".to_owned()));
+            if clear(x) {
+                face.numbers.push((x, "slack".to_owned()));
+            }
         } else {
             let back = if speed < 0.0 {
                 std::f64::consts::PI
@@ -1048,7 +1081,9 @@ fn stream(face: &mut LaneFace, data: &Data, ruler: &Ruler<'_>) {
                 let colour = if speed < 0.0 { &mut down } else { &mut up };
                 paths::arrow(colour, x, station.flood + back);
             }
-            face.numbers.push((x, format!("{:.1}", speed.abs())));
+            if clear(x) {
+                face.numbers.push((x, format!("{:.1}", speed.abs())));
+            }
         }
     }
     face.lines = lines.into_commands();

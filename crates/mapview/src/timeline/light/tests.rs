@@ -95,8 +95,26 @@ fn a_high_latitude_has_the_light_that_is_there() {
         lights(&white),
         [
             (Light::Day, 0.0, 11.0),
-            (Light::Dusk, 11.0, 13.0),
+            (Light::Twilight, 11.0, 13.0),
             (Light::Day, 13.0, 24.0)
+        ]
+    );
+}
+
+/// SPEC-0314, criterion 2.
+#[test]
+fn a_polar_night_twilight_is_neither_dawn_nor_dusk() {
+    use SunEventKind::{CivilDawn, CivilDusk};
+    let noon = events(
+        Daylight::Night,
+        &[(11 * HOUR, CivilDawn), (13 * HOUR, CivilDusk)],
+    );
+    assert_eq!(
+        lights(&noon),
+        [
+            (Light::Night, 0.0, 11.0),
+            (Light::Twilight, 11.0, 13.0),
+            (Light::Night, 13.0, 24.0)
         ]
     );
 }

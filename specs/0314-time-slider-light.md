@@ -42,7 +42,8 @@ None measured on a device: #1252.
 | --- | --- | --- |
 | 1 to 5 | `mapview::timeline::light::tests` | unit |
 
-The drawing of criteria 3 and 5 is checked by hand and screenshots on a desktop window.
+The drawing of criterion 3, and that of criterion 5 as the map moves, are checked by hand and
+screenshots on a desktop window.
 
 ## Out of scope
 

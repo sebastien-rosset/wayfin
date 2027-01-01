@@ -860,11 +860,11 @@ fn a_rising_and_a_falling_tide_differ_and_the_turns_are_marked() {
     let marks: Vec<_> = tide
         .marks
         .iter()
-        .map(|(_, text, high)| (text.as_str(), *high))
+        .map(|(_, text, down)| (text.as_str(), *down > 16.0))
         .collect();
     assert_eq!(
         marks,
-        [("▼ 06:00", true), ("▲ 12:00", false), ("▼ 18:00", true)]
+        [("▼ 06:00", false), ("▲ 12:00", true), ("▼ 18:00", false)]
     );
     assert!((tide.marks[1].0 - x_of(NOW)).abs() < 0.1);
     assert_eq!(tide.value, "1.5 m falling · low 18:00");
@@ -907,9 +907,24 @@ fn a_stream_is_coloured_by_flood_and_ebb_marks_slack_and_shades_weak_water() {
         .collect();
     assert_eq!(marks, ["◆ 09:00", "◆ 15:00"]);
     assert_eq!(arrows.value, "2.0 kn flood ◆ 15:00");
-    // No arrow or sign of slack crosses a mark.
+    // No speed crosses a mark, and every arrow stays.
     for (mark, ..) in &arrows.marks {
         assert!(arrows.numbers.iter().all(|(x, _)| (x - mark).abs() >= 35.0));
+    }
+    assert_eq!(
+        arrows.lines.matches('M').count(),
+        arrows.up.matches('M').count()
+            + arrows.down.matches('M').count()
+            + arrows.lines.matches('Z').count()
+    );
+    let flood = swing(1.0);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+    let at = |x: f64| flood(FIRST + (x / WIDTH * (LAST - FIRST) as f64) as i64);
+    for x in starts(&arrows.up) {
+        assert!(at(x) > -0.1, "a flood arrow at {x}");
+    }
+    for x in starts(&arrows.down) {
+        assert!(at(x) < 0.1, "an ebb arrow at {x}");
     }
     // 0.5 of 2 knots is 29 minutes either side of each slack, and slacks are every six hours.
     assert_eq!(arrows.weak.len(), 4);
@@ -954,4 +969,48 @@ fn a_long_span_has_no_colours_marks_or_shade() {
 
 fn utc(_: i64) -> i32 {
     0
+}
+
+/// Where each part of a drawing begins, across.
+fn starts(commands: &str) -> Vec<f64> {
+    commands
+        .split('M')
+        .filter_map(|part| part.split_whitespace().next()?.parse().ok())
+        .collect()
+}
+
+/// SPEC-0315, criterion 4: slack water between two samples that are both strong.
+#[test]
+fn weak_water_is_shaded_between_two_strong_samples() {
+    let long = Times::new(NOW, NOW + 10 * DAY, NOW, WIDTH);
+    let data = Data {
+        stream: Some(Station {
+            // Samples are hours apart here and a 4 knot stream is weak for half an hour.
+            values: long.all.iter().map(|&t| swing(4.0 * KNOT)(t)).collect(),
+            ..station(|_| 0.0)
+        }),
+        ..Data::default()
+    };
+    let face = &faces(&only(LaneKind::Current), &data, &long, NOW, WIDTH, &utc)[0];
+    // A slack every six hours, through all ten days.
+    assert_eq!(face.weak.len(), 40);
+}
+
+/// SPEC-0315, criterion 2: the way the water goes agrees with the turn named.
+#[test]
+fn just_before_high_water_the_tide_is_still_rising() {
+    let view = NOW - 3 * 60_000;
+    let times = Times::new(FIRST, LAST, view, WIDTH);
+    let data = Data {
+        tide: Some(Station {
+            values: times.all.iter().map(|&t| swing(1.0)(t)).collect(),
+            events: vec![event(NOW, TideEventKind::High)],
+            ..station(|_| 0.0)
+        }),
+        ..Data::default()
+    };
+    let face = &faces(&only(LaneKind::Tide), &data, &times, view, WIDTH, &utc)[0];
+    assert_eq!(face.value, "1.0 m rising · high 12:00");
+    assert!(data.turned(view, NOW));
+    assert!(!data.turned(view, NOW - 1) && !data.turned(NOW, LAST));
 }

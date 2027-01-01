@@ -33,7 +33,7 @@ export struct Shade {
 export struct Turn {
     x: length,
     text: string,
-    high: bool,
+    y: length,
 }
 
 export struct Lane {
@@ -54,7 +54,7 @@ export struct Lane {
     down: string,
     up-fill: string,
     down-fill: string,
-    // The turns; `high` ones are written at the top of the lane.
+    // The turns.
     marks: [Turn],
     weak: [Band],
 }
@@ -124,8 +124,7 @@ component Track inherits Rectangle {
     }
     for mark in root.lane.marks: Text {
         x: clamp(mark.x - self.width / 2, 0px, parent.width - self.width);
-        // Under the peak of a high water and over the trough of a low one.
-        y: mark.high ? 8px : 24px;
+        y: mark.y;
         text: mark.text;
         color: #0d2230;
         font-size: 10px;

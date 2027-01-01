@@ -96,6 +96,7 @@ impl<T: LocalTimes> Slider<T> {
                 || old.times.symbols != times.symbols
                 || old.times.all.len() != times.all.len()
                 || old.times.view.abs_diff(times.view) >= 60_000
+                || old.data.turned(old.times.view, times.view)
         };
         if self.read.as_ref().is_none_or(moved) {
             let data = match (&self.forecasts, &self.tides) {
@@ -270,10 +271,10 @@ fn drawn(face: lanes::LaneFace) -> Lane {
         hatch: hatch(to - from).into(),
     });
     let kind = LaneKind::ALL.iter().position(|kind| *kind == face.kind);
-    let marks = face.marks.into_iter().map(|(x, text, high)| Turn {
+    let marks = face.marks.into_iter().map(|(x, text, y)| Turn {
         x: x as f32,
         text: text.into(),
-        high,
+        y: y as f32,
     });
     let weak = face.weak.into_iter().map(|(from, to)| Band {
         from: from as f32,
