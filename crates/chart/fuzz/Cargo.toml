@@ -58,3 +58,10 @@ path = "fuzz_targets/portray.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "catalogue"
+path = "fuzz_targets/catalogue.rs"
+test = false
+doc = false
+bench = false

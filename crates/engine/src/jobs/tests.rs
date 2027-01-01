@@ -547,14 +547,14 @@ fn a_reference_update_is_a_job_of_reference_data() {
     let data = Directory::new();
     let mut queue = data.open();
     for request in REFERENCES {
-        queue.add(&of(request)).expect("added");
+        queue.add(&of(request.clone())).expect("added");
     }
     let kept: Vec<_> = data
         .open()
         .jobs()
         .expect("jobs")
         .iter()
-        .map(|j| j.request)
+        .map(|j| j.request.clone())
         .collect();
     assert_eq!(kept, REFERENCES);
     policy(&mut queue, |p| p.situations[0].active = true);
@@ -571,7 +571,7 @@ fn a_reference_file_that_cannot_be_fetched_is_tried_again() {
         let mut queue = data.open();
         let (address, asked) = crate::download::serve("404 Not Found", Vec::new());
         queue.from = Some(address);
-        queue.add(&of(request)).expect("added");
+        queue.add(&of(request.clone())).expect("added");
         assert_eq!(queue.run_due(&|| true).expect("run"), Some(1));
         asked.recv_timeout(Duration::from_secs(10)).expect("asked");
         let kept = only(&queue);
@@ -886,6 +886,7 @@ fn a_set_that_could_not_be_compiled_is_not_fetched_again() {
         data: data.0.clone(),
         here: &|| None,
         from: Some(address),
+        compiler: None,
     };
     let mut told = Vec::new();
     let mut progress = |done, total| {
@@ -934,6 +935,7 @@ fn an_old_or_refused_set_is_asked_about() {
             data: data.0.clone(),
             here: &|| None,
             from: Some(address),
+            compiler: None,
         };
         let outcome = files.chart_set(set, &mut |_, _| true);
         let Outcome::Short(why) = outcome else {
@@ -950,7 +952,7 @@ fn one_chart_set_runs_at_a_time() {
     let data = Directory::new();
     let mut queue = data.open();
     for request in [washington(), washington(), washington()] {
-        queue.add(&of(request)).expect("added");
+        queue.add(&of(request.clone())).expect("added");
     }
     let (now, most) = (AtomicUsize::new(0), AtomicUsize::new(0));
     let ran = queue

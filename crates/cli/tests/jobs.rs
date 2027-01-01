@@ -288,3 +288,48 @@ fn a_passage_along_the_course_is_added_and_the_budget_changed() {
     }
     let _ = std::fs::remove_dir_all(&data);
 }
+
+// SPEC-0282, criteria 7 and 9
+#[test]
+fn chart_selection_jobs_are_added_and_listed() {
+    let data = std::env::temp_dir().join(format!("cli-selection-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(&data).expect("directory");
+    done(&data, &["connection", "free"]);
+    done(&data, &["job", "add", "chart-catalogue"]);
+    done(
+        &data,
+        &["job", "add", "chart-area", "47", "-123", "48", "-122"],
+    );
+    done(&data, &["job", "add", "charts", "US5SEALN", "US4WA14M"]);
+    assert_eq!(
+        done(&data, &["jobs"]),
+        "1 waiting, priority 0: chart catalogue\n\
+         2 waiting, priority 0: charts of 47 -123 48 -122\n\
+         3 waiting, priority 0: charts US5SEALN US4WA14M\n"
+    );
+    assert!(!run(&data, &["job", "add", "charts"]).0);
+    assert!(!run(&data, &["job", "add", "charts", "../x"]).0);
+    assert!(
+        !run(
+            &data,
+            &["job", "add", "chart-area", "48", "-123", "47", "-122"]
+        )
+        .0
+    );
+    assert!(!run(&data, &["catalogue", "47"]).0);
+    assert!(!run(&data, &["catalogue"]).0, "no catalogue is held yet");
+    let cells = "<EncProductCatalog><cell><name>US5SEALN</name><lname>Seattle</lname>\
+        <cscale>12000</cscale><status>Active</status><zipfile_size>178960</zipfile_size>\
+        <edtn>4</edtn><updn>2</updn><isdt>2026-08-04</isdt><cov><panel><type>E</type>\
+        <vertex><lat>47.5</lat><long>-122.5</long></vertex>\
+        <vertex><lat>47.7</lat><long>-122.5</long></vertex>\
+        <vertex><lat>47.7</lat><long>-122.3</long></vertex></panel></cov></cell></EncProductCatalog>";
+    std::fs::write(data.join("chart-catalogue.xml"), cells).expect("a catalogue");
+    assert_eq!(
+        done(&data, &["catalogue", "47", "-123", "48", "-122"]),
+        "US5SEALN 1:12000 179 kB, edition 4.2 of 2026-08-04: Seattle\n"
+    );
+    assert_eq!(done(&data, &["catalogue", "10", "0", "11", "1"]), "");
+    let _ = std::fs::remove_dir_all(&data);
+}

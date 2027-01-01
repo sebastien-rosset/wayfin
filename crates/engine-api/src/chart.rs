@@ -6,6 +6,7 @@ use std::path::Path;
 
 use geodesy::{Angle, Distance, Position};
 
+use crate::ChartCatalogue;
 use crate::{
     Area, BoatDimensions, CheckPoint, CheckedRoute, CheckedSimplifyError, Route, RouteAnswer,
     RouteTiming, RoutingProblem, Saved, Simplified, Simplify, Stop,
@@ -34,6 +35,14 @@ pub trait ChartRead {
     ///
     /// The store cannot be read.
     fn installed(&self) -> Result<Vec<ChartCell>, ChartQueryError>;
+
+    /// NOAA's catalogue as it is held, with whether each cell is installed: every cell in force,
+    /// or those whose coverage meets the area. None while no catalogue is held (SPEC-0282).
+    ///
+    /// # Errors
+    ///
+    /// The area is not one, or the catalogue or the chart store cannot be read.
+    fn catalogue(&self, area: Option<&Area>) -> Result<Option<ChartCatalogue>, ChartQueryError>;
 
     /// The raster charts, in the order of their numbers (SPEC-0237).
     ///
