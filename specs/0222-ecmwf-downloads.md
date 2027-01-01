@@ -16,9 +16,9 @@ The download of SPEC-0221 gains a **model**:
 
 | Model | What it has | Steps | Furthest |
 | --- | --- | --- | --- |
-| GFS (when not given) | wind, gust, pressure, waves | 1, 3, 6, 12 | 384 h |
-| IFS (ECMWF) | wind, gust, pressure, waves | 3, 6, 12; 3 only up to 144 h | 360 h; runs of 06 and 18 UTC only 144 h |
-| AIFS (ECMWF's machine-learned model) | wind, pressure | 6, 12 | 360 h |
+| GFS (when not given) | wind, gust, pressure, cloud, precipitation, waves | 1, 3, 6, 12 | 384 h |
+| IFS (ECMWF) | wind, gust, pressure, cloud, precipitation, waves | 3, 6, 12; 3 only up to 144 h | 360 h; runs of 06 and 18 UTC only 144 h |
+| AIFS (ECMWF's machine-learned model) | wind, pressure, cloud, precipitation | 6, 12 | 360 h |
 
 For IFS and AIFS the step when not given is 6 hours. Waves are not asked of AIFS: it has none. `cli` has
 `forecast download … --model gfs|ifs|aifs`.
@@ -37,8 +37,6 @@ account and keeps runs longer than the four days of ECMWF's own server.
 **Attribution.** ECMWF open data is CC BY 4.0. A dataset of centre 98 is listed with
 "Contains ECMWF open data (www.ecmwf.int), CC BY 4.0", also when it came from a file; a download says so
 and that the area was cut from the global fields.
-
-IFS and AIFS also give cloud cover and precipitation with the wind (SPEC-0304).
 
 ## Acceptance criteria
 
@@ -61,7 +59,7 @@ IFS and AIFS also give cloud cover and precipitation with the wind (SPEC-0304).
 ## Budgets
 
 The reference download (10° by 10°, wind and waves, 120 h in steps of 6, IFS) is 93 MB received and
-28 s, measured on 2026-12-31 from a cloud container. The store then takes 0.75 MB.
+28 s, measured on 2026-12-31 from a cloud container, before cloud and precipitation (SPEC-0304). The store then takes 0.75 MB.
 
 ## Tests
 

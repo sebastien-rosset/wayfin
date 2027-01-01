@@ -46,7 +46,8 @@ Cloud cover is interpolated as pressure is (SPEC-0220). So is a precipitation ra
 Where a dataset has no rate at the place, its totals give one. A total covers the interval from its
 start to its end. The part of it after the latest earlier total of the same start is a **period**, and
 the mean rate of the period is the difference of the totals over its length. It holds for the whole
-period and is not interpolated. A total with no earlier one is a period of its own. At the time where
+period and is not interpolated. A total with no earlier one is a period of its own. Totals of
+different grids are not taken from each other. At the time where
 two periods meet, the one that ends there answers.
 
 ## Downloads
@@ -103,9 +104,9 @@ cloud and precipitation. Before is what that spec recorded.
 | 2 | `ingest/src/grib/tests/sky.rs::rain_below_zero_is_none` and the three of criterion 1 | unit |
 | 3 | `ingest/src/grib/tests/sky.rs::means_and_layers_are_skipped_and_counted`, `ingest/src/grib/tests/sky.rs::a_total_that_is_not_accumulated_is_skipped`, `ingest/src/grib/tests/sky.rs::another_quantity_accumulated_is_skipped` | unit |
 | 4 | `envstore/src/sample/tests.rs::cloud_and_a_rate_are_interpolated_and_come_after_pressure`, `cli/tests/sky.rs::cloud_and_rain_are_imported_and_printed` | unit and integration |
-| 5 | `envstore/src/sample/tests.rs::totals_give_the_mean_rate_of_each_period`, `envstore/src/sample/tests.rs::totals_of_other_starts_are_periods_of_their_own`, `envstore/src/sample/tests.rs::totals_never_give_rain_below_zero_or_over_no_time`, `envstore/src/sample/tests.rs::a_missing_total_gives_no_rate`, `engine/src/forecast/ecmwf/tests.rs::aifs_gives_wind_and_pressure` | unit and integration |
+| 5 | `envstore/src/sample/tests.rs::totals_give_the_mean_rate_of_each_period`, `envstore/src/sample/tests.rs::totals_of_other_starts_are_periods_of_their_own`, `envstore/src/sample/tests.rs::totals_never_give_rain_below_zero_or_over_no_time`, `envstore/src/sample/tests.rs::a_missing_total_gives_no_rate`, `envstore/src/sample/tests.rs::totals_of_two_grids_are_not_taken_from_each_other`, `engine/tests/forecast.rs::a_total_over_no_time_is_not_kept`, `engine/src/forecast/ecmwf/tests.rs::aifs_gives_wind_and_pressure` | unit and integration |
 | 6 | `envstore/src/sample/tests.rs::a_rate_answers_before_a_total` | unit |
-| 7 | `engine/src/forecast/nomads/tests.rs::the_newest_published_run_is_downloaded_and_kept`, `engine/src/forecast/hrrr/tests.rs::hrrr_is_downloaded_from_the_filter_and_cut_to_the_area`, `engine/src/forecast/dwd/tests.rs::icon_eu_is_downloaded_with_its_positions_and_cut_to_the_area`, `engine/src/forecast/ecmwf/tests.rs::aifs_gives_wind_and_pressure`, `engine/src/forecast/meteofrance/tests.rs::arome_is_downloaded_message_by_message_and_cut_to_the_area` | integration |
+| 7 | `engine/src/forecast/ecmwf/tests.rs::an_answer_without_cloud_or_precipitation_is_refused`, `engine/src/forecast/nomads/tests.rs::the_newest_published_run_is_downloaded_and_kept`, `engine/src/forecast/hrrr/tests.rs::hrrr_is_downloaded_from_the_filter_and_cut_to_the_area`, `engine/src/forecast/dwd/tests.rs::icon_eu_is_downloaded_with_its_positions_and_cut_to_the_area`, `engine/src/forecast/ecmwf/tests.rs::aifs_gives_wind_and_pressure`, `engine/src/forecast/meteofrance/tests.rs::arome_is_downloaded_message_by_message_and_cut_to_the_area` | integration |
 | 8 | `engine/src/jobs/size/tests.rs::a_forecast_is_estimated_by_its_source` | unit |
 
 ## Out of scope

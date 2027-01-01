@@ -18,7 +18,7 @@ the download gains the model **HRRR**:
 | | |
 | --- | --- |
 | Area | The contiguous United States and its waters, about 21° to 53° N, 134° to 61° W |
-| What it has | wind, gust, pressure; no waves |
+| What it has | wind, gust, pressure, cloud, precipitation (SPEC-0304); no waves |
 | Steps | 1, 3, 6 hours; 3 when not given |
 | Furthest | 48 hours, from the runs of 00, 06, 12 and 18 UTC; up to 18 hours any hourly run; 18 when not given |
 
@@ -56,7 +56,8 @@ side and cuts that off, so that the edges of the area have values.
 ## Budgets
 
 The reference download (10° by 10°, 18 h in steps of 3) is 5.5 MB received and 15 s, and the store
-then takes 8 MB; 48 h is 13 MB. Measured on 2026-12-31 from a cloud container.
+then takes 8 MB; 48 h is 13 MB. Measured on 2026-12-31 from a cloud container, before cloud and precipitation; SPEC-0304 has the new
+size.
 
 ## Tests
 

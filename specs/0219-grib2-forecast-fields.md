@@ -76,9 +76,9 @@ A file is decoded one field at a time: the memory in use does not grow with the 
     before, **then** each field is read.
 11. **Given** a way of packing that is not read (integer values, another group splitting method or
     order of differencing, image samples that are not whole octets), or an interval whose value is
-    not a mean, a maximum or a minimum, **then** that field is skipped and counted.
+    not a mean, a maximum, a minimum or an accumulated total of precipitation (SPEC-0304), **then** that field is skipped and counted.
 12. **Given** a value over an interval, **then** the field says whether it is the mean, the maximum
-    or the minimum of it.
+    or the minimum of it, or a total over it.
 13. **Given** a constant field written with no groups, or a field with no point that has a value,
     **then** it is read.
 

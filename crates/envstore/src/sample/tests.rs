@@ -572,3 +572,21 @@ fn a_rate_answers_before_a_total() {
     memory.total(1, 36.0).all(RATE, T + HOUR, 0.001);
     assert_eq!(memory.rain(T + HOUR).1, Some(0.001));
 }
+
+// SPEC-0304, criterion 5: a total is taken only from one on the same grid.
+#[test]
+fn totals_of_two_grids_are_not_taken_from_each_other() {
+    let mut memory = Memory::default();
+    memory.total(1, 50.0);
+    let coarse = Grid {
+        latitude_step: 2.0,
+        longitude_step: 2.0,
+        ..GRID
+    };
+    memory.total(1, 3.6).total(2, 10.8);
+    memory.steps[0].grid = coarse;
+    // The finer grid answers, from its own totals alone.
+    assert_eq!(memory.rain(T + HOUR).1, Some(3.6 / 3_600.0));
+    let later = memory.rain(T + 2 * HOUR).1.expect("a rate");
+    assert!((later - 7.2 / 3_600.0).abs() < 1e-12, "{later}");
+}

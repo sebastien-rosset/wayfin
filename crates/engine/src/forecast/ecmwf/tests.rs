@@ -580,3 +580,31 @@ fn a_stop_within_an_hour_keeps_the_hours_before_it() {
     };
     assert!(stopped(true) > stopped(false));
 }
+
+/// SPEC-0304, criterion 7: an answer without cloud or precipitation is a failed one.
+#[test]
+fn an_answer_without_cloud_or_precipitation_is_refused() {
+    for missing in ["tcc", "tprate"] {
+        let (source, _) = serve_ranges(move |path, range| {
+            let answer = published(path, range);
+            match answer {
+                Answer::Body(status, body) if path.ends_with(".index") => {
+                    let text = String::from_utf8(body).expect("an index");
+                    let quoted = format!("\"{missing}\"");
+                    let kept: String = text
+                        .lines()
+                        .filter(|line| !line.contains(&quoted))
+                        .map(|line| format!("{line}\n"))
+                        .collect();
+                    Answer::Body(status, kept.into_bytes())
+                }
+                other => other,
+            }
+        });
+        let directory = Directory::new();
+        let mut forecasts = directory.open(&source);
+        let done = run(&mut forecasts, &request(ForecastModel::Ifs));
+        let wind = &done.products[0];
+        assert!(wind.failed.is_some(), "{missing}: {wind:?}");
+    }
+}

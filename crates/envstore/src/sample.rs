@@ -248,22 +248,31 @@ fn from_totals<V: Values>(
             step.component == Component::PrecipitationTotal && step.grid.stencil(position).is_some()
         })
         .collect();
-    // By start and end; of several, the finest and then the one kept last comes first.
+    // A total is only taken from one of the same grid: by grid, start and end, and of several
+    // the one kept last first.
     let size = |grid: Grid| grid.latitude_step * grid.longitude_step;
-    totals.sort_by(|a, b| {
-        (a.interval_start, a.valid)
-            .cmp(&(b.interval_start, b.valid))
-            .then_with(|| size(a.grid).total_cmp(&size(b.grid)))
-            .then_with(|| b.field.cmp(&a.field))
+    let place = |grid: Grid| {
+        let angles = [
+            grid.south,
+            grid.west,
+            grid.latitude_step,
+            grid.longitude_step,
+        ];
+        (angles.map(f64::to_bits), grid.rows, grid.columns)
+    };
+    totals.sort_by_key(|step| {
+        let of = (step.interval_start, step.valid);
+        (place(step.grid), of, std::cmp::Reverse(step.field))
     });
-    totals.dedup_by_key(|step| (step.interval_start, step.valid));
+    totals.dedup_by_key(|step| (place(step.grid), step.interval_start, step.valid));
     let mut periods = Vec::new();
     let mut earlier: Option<&Step> = None;
     for total in totals {
         let Some(start) = total.interval_start else {
             continue;
         };
-        let before = earlier.filter(|before| before.interval_start == Some(start));
+        let before = earlier
+            .filter(|before| before.interval_start == Some(start) && before.grid == total.grid);
         earlier = Some(total);
         let from = before.map_or(start, |before| before.valid);
         if from < total.valid {
@@ -279,13 +288,20 @@ fn from_totals<V: Values>(
     if periods.is_empty() {
         return Ok(None);
     }
-    // Where two periods meet, the one that ends there; of periods over one another, the shortest.
+    // Where two periods meet, the one that ends there; of periods over one another, the shortest,
+    // and of equal ones that of the finest grid and then the one kept last.
     let held = periods
         .iter()
         .filter(|period| period.from <= time && time <= period.to)
-        .min_by_key(|period| {
-            let length = period.to.saturating_sub(period.from);
-            (period.from == time, length, period.to)
+        .min_by(|a, b| {
+            let key = |period: &Period<'_>| {
+                let length = period.to.saturating_sub(period.from);
+                (period.from == time, length, period.to)
+            };
+            key(a)
+                .cmp(&key(b))
+                .then_with(|| size(a.total.first.grid).total_cmp(&size(b.total.first.grid)))
+                .then_with(|| b.total.first.field.cmp(&a.total.first.field))
         });
     let mut sampled = Sampled {
         measure: Measure::Precipitation,
