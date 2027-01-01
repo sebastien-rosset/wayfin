@@ -46,13 +46,7 @@ impl Store for SecretServiceStore {
         collection.ensure_unlocked().map_err(said)?;
         let record = identifier(name);
         collection
-            .create_item(
-                APPLICATION,
-                attributes(&record),
-                secret,
-                true,
-                "text/plain",
-            )
+            .create_item(APPLICATION, attributes(&record), secret, true, "text/plain")
             .map_err(said)?;
         Ok((Holder::SecretService, record))
     }

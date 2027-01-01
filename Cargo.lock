@@ -994,6 +994,7 @@ dependencies = [
  "rustls",
  "rustls-native-certs",
  "s100-grid",
+ "secrets",
  "serde_json",
  "timezones",
  "toml_edit",

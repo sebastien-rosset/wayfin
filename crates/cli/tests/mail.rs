@@ -18,6 +18,8 @@ fn run(data: &Path, arguments: &[&str], input: &str) -> (bool, String, String) {
         .arg("--data-dir")
         .arg(data)
         .args(arguments)
+        .env_remove("DBUS_SESSION_BUS_ADDRESS")
+        .env_remove("XDG_RUNTIME_DIR")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -61,7 +63,15 @@ fn the_account_is_set_shown_and_removed() {
         "10",
     ];
     done(&data, &set, "a secret\n");
-    let shown = done(&data, &["mail"], "");
+    // SPEC-0311, criterion 13: what holds the password depends on the computer.
+    let (shown, holder) = done(&data, &["mail"], "")
+        .split_once("password kept in ")
+        .map(|(shown, holder)| (shown.to_owned(), holder.to_owned()))
+        .expect("says where");
+    assert!(
+        !holder.trim().is_empty() && !holder.contains("a secret"),
+        "{holder}"
+    );
     assert_eq!(
         shown,
         "address boat@example.com\nsmtp smtp.example.com:465 tls\n\
@@ -123,11 +133,36 @@ fn a_pop3_account_is_set() {
         "48",
     ];
     assert_eq!(done(&data, &set, "a secret\n"), "mail account set\n");
+    let shown = done(&data, &["mail"], "");
+    let (shown, _) = shown.split_once("password kept in ").expect("says where");
     assert_eq!(
-        done(&data, &["mail"], ""),
+        shown,
         "address boat@example.com\nuser boat\nsmtp smtp.example.com:587 starttls\n\
          pop3 pop.example.com:995 tls\ncollected replies are deleted from the server\n\
          looks every 5 min, gives up after 48 h\n"
     );
+    done(&data, &["mail", "remove"], "");
     let _ = std::fs::remove_dir_all(data);
+}
+
+/// SPEC-0311, criterion 15: the data directory made when none is given is its owner's.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_data_directory_that_is_made_is_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = directory("home");
+    let output = Command::new(env!("CARGO_BIN_EXE_engine"))
+        .arg("mail")
+        .env("XDG_DATA_HOME", &home)
+        .output()
+        .expect("the binary runs");
+    assert!(output.status.success());
+    let made = std::fs::read_dir(&home)
+        .expect("made")
+        .next()
+        .expect("one")
+        .expect("read");
+    let mode = made.metadata().expect("there").permissions().mode();
+    assert_eq!(mode & 0o777, 0o700);
+    let _ = std::fs::remove_dir_all(home);
 }

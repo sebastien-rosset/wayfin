@@ -69,7 +69,7 @@ None: nothing on a render, routing or startup path.
 | 9 to 11 | `secrets::linux` tests, fuzz `secrets/reply` | unit with a stand-in service, fuzz |
 | 13 | `engine::mailbox::tests`, `cli/tests/mail.rs` | unit, integration |
 | 14 | `chart-compiler` tests | integration |
-| 15 | `secrets::tests` | unit |
+| 15 | `secrets::tests`, `cli/tests/mail.rs` | unit, integration |
 
 Criterion 12 is the system's own stores, which CI does not have: the code for each is compiled for
 its system, and tried by hand on a device.

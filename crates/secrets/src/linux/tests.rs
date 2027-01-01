@@ -64,8 +64,14 @@ fn a_credential_of_our_own_user_is_kept_and_read() {
     ]);
     let store = Systemd::at(path);
     let (holder, record) = store.put("mail", b"hunter2").expect("kept");
-    assert_eq!((holder, record.as_str()), (Holder::SystemdHostKey, sealed.as_str()));
-    assert_eq!(store.get("mail", holder, &record).expect("read"), b"hunter2");
+    assert_eq!(
+        (holder, record.as_str()),
+        (Holder::SystemdHostKey, sealed.as_str())
+    );
+    assert_eq!(
+        store.get("mail", holder, &record).expect("read"),
+        b"hunter2"
+    );
     let asked = asked.join().expect("served");
     assert_eq!(asked[0]["method"], "io.systemd.Credentials.Encrypt");
     assert_eq!(asked[0]["parameters"]["name"], "mail");
@@ -84,10 +90,18 @@ fn only_a_blob_of_the_host_key_or_a_tpm_is_taken() {
         (HOST_AND_TPM, Holder::SystemdTpm),
         (HOST_AND_TPM_KEY, Holder::SystemdTpm),
     ] {
-        assert_eq!(encrypted(&reply(&json!({ "blob": blob(id) }))).expect("taken").0, holder);
+        assert_eq!(
+            encrypted(&reply(&json!({ "blob": blob(id) })))
+                .expect("taken")
+                .0,
+            holder
+        );
     }
     for id in [NULL, HOST_UNSCOPED, 0] {
-        assert!(encrypted(&reply(&json!({ "blob": blob(id) }))).is_err(), "{id:x}");
+        assert!(
+            encrypted(&reply(&json!({ "blob": blob(id) }))).is_err(),
+            "{id:x}"
+        );
     }
 }
 
@@ -98,10 +112,20 @@ fn an_answer_that_is_none_is_an_error() {
     let mut error = error.to_string().into_bytes();
     error.push(0);
     let cut = reply(&json!({ "blob": blob(HOST) }))[..20].to_vec();
-    for bytes in [error, cut, b"nonsense\0".to_vec(), reply(&json!({ "blob": "!!" })), vec![0]] {
+    for bytes in [
+        error,
+        cut,
+        b"nonsense\0".to_vec(),
+        reply(&json!({ "blob": "!!" })),
+        vec![0],
+    ] {
         let (path, asked) = service(vec![bytes.clone()]);
         assert!(Systemd::at(path).put("mail", b"x").is_err(), "{bytes:?}");
         asked.join().expect("served");
     }
-    assert!(Systemd::at("/nonexistent/socket".into()).put("mail", b"x").is_err());
+    assert!(
+        Systemd::at("/nonexistent/socket".into())
+            .put("mail", b"x")
+            .is_err()
+    );
 }

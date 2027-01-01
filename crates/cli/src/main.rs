@@ -295,7 +295,7 @@ fn arguments(
 fn users_directory() -> Result<PathBuf, String> {
     let directory = engine::default_directory()
         .ok_or_else(|| format!("no directory for the data is known: give --data-dir\n{USAGE}"))?;
-    std::fs::create_dir_all(&directory)
+    engine::private_directory(&directory)
         .map_err(|error| format!("{}: {error}", directory.display()))?;
     say(&format!("data directory: {}", directory.display()));
     Ok(directory)

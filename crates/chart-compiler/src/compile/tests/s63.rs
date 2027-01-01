@@ -149,10 +149,16 @@ fn permit_file(records: &[(String, &str)]) -> String {
     text + ":ECS\r\n"
 }
 
+/// Where the crew puts the credentials (SPEC-0311, criterion 14).
+fn write_credentials(data: &std::path::Path, text: &str) {
+    std::fs::create_dir_all(data.join("secrets")).unwrap();
+    std::fs::write(data.join("secrets/s63.toml"), text).unwrap();
+}
+
 impl Dir {
     fn credentials(&self) {
         let text = format!("m_id = \"{M_ID}\"\nm_key = \"{M_KEY}\"\nhw_id = \"{HW_ID}\"\n");
-        std::fs::write(self.data().join("s63.toml"), text).unwrap();
+        write_credentials(&self.data(), &text);
     }
 
     fn install(&self, text: &str) -> Vec<Option<String>> {
@@ -241,7 +247,7 @@ fn the_user_permit_is_the_one_iho_gives_for_its_test_credentials() {
         "m_id = 1",
         "m_id = \"10\"\nm_key = \"1012\"\nhw_id = \"12345\"\n",
     ] {
-        std::fs::write(dir.data().join("s63.toml"), text).unwrap();
+        write_credentials(&dir.data(), text);
         assert!(matches!(
             user_permit(&dir.data()),
             Err(PermitError::Credentials(_))

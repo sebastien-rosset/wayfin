@@ -130,7 +130,11 @@ fn the_first_store_that_works_keeps_the_secret() {
     assert!(!data.file("mail").exists());
     let record = std::fs::read_to_string(data.file("mail.store")).expect("written");
     assert!(!record.contains("hunter2"), "{record}");
-    assert_eq!(forgets.kept(), 0, "what was not given back is not left behind");
+    assert_eq!(
+        forgets.kept(),
+        0,
+        "what was not given back is not left behind"
+    );
 }
 
 /// Criteria 1 and 2: with no store the file keeps it, as it is, for its owner.
@@ -144,7 +148,10 @@ fn without_a_store_a_private_file_keeps_it() {
     {
         use std::os::unix::fs::PermissionsExt;
         // The data directory it made on the way is its owner's too (criterion 15).
-        let made = std::fs::metadata(&data.0).expect("there").permissions().mode();
+        let made = std::fs::metadata(&data.0)
+            .expect("there")
+            .permissions()
+            .mode();
         assert_eq!(made & 0o777, 0o700);
     }
     assert_eq!(secrets.holder("mail"), Ok(Some(Holder::File)));
@@ -210,7 +217,10 @@ fn a_store_that_does_not_answer_is_an_error() {
     store.now(Like::Refuses);
     std::fs::write(data.file("mail"), "an old one").expect("written");
     let error = secrets.get("mail").expect_err("not read");
-    assert!(matches!(error, Error::Store(Holder::SecretService, _)), "{error:?}");
+    assert!(
+        matches!(error, Error::Store(Holder::SecretService, _)),
+        "{error:?}"
+    );
     assert!(error.to_string().contains("key ring"), "{error}");
     assert!(secrets.remove("mail").is_err());
     assert_eq!(secrets.holder("mail"), Ok(Some(Holder::SecretService)));
@@ -221,7 +231,9 @@ fn a_store_that_does_not_answer_is_an_error() {
 fn a_secret_of_another_system_is_an_error() {
     let data = Dir::new();
     let store = Fake::new(Holder::Keystore, Like::Works);
-    with(&data, &[&store], false).put("mail", "x").expect("kept");
+    with(&data, &[&store], false)
+        .put("mail", "x")
+        .expect("kept");
     let secrets = with(&data, &[], true);
     assert!(matches!(
         secrets.get("mail"),
@@ -245,9 +257,18 @@ fn what_is_no_record_or_no_name_is_an_error() {
     let data = Dir::new();
     let secrets = with(&data, &[], true);
     std::fs::create_dir_all(data.0.join("secrets")).expect("made");
-    for bytes in [&b""[..], b"keychain", b"nowhere\nx", b"\xff\xfe\n", b"file\nx"] {
+    for bytes in [
+        &b""[..],
+        b"keychain",
+        b"nowhere\nx",
+        b"\xff\xfe\n",
+        b"file\nx",
+    ] {
         std::fs::write(data.file("mail.store"), bytes).expect("written");
-        assert!(matches!(secrets.get("mail"), Err(Error::Damaged(_))), "{bytes:?}");
+        assert!(
+            matches!(secrets.get("mail"), Err(Error::Damaged(_))),
+            "{bytes:?}"
+        );
         assert!(secrets.holder("mail").is_err(), "{bytes:?}");
     }
     for name in ["", "../x", "a/b", "A", "x.store"] {

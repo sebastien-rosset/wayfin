@@ -47,7 +47,7 @@ fn main() -> ExitCode {
     if report {
         return reported(folder, data);
     }
-    if let Err(error) = std::fs::create_dir_all(data) {
+    if let Err(error) = private_directory(data) {
         eprintln!("{}: {error}", data.display());
         return ExitCode::FAILURE;
     }
@@ -77,7 +77,7 @@ fn raster_command(args: &[OsString]) -> Option<ExitCode> {
         return None;
     }
     let data = Path::new(data);
-    let added = std::fs::create_dir_all(data)
+    let added = private_directory(data)
         .map_err(|error| RasterFailure::Store(error.to_string()))
         .and_then(|()| add_raster(Path::new(file), data));
     let (line, code) = match added {
@@ -154,7 +154,7 @@ fn say(line: &Line) {
 /// Compiles with the report of SPEC-0198 on standard output. A report that ends with `done` or
 /// with why it did not is a success of the process, whatever became of the cells.
 fn reported(folder: &Path, data: &Path) -> ExitCode {
-    let compiled = std::fs::create_dir_all(data)
+    let compiled = private_directory(data)
         .map_err(|error| Line::Store(format!("{}: {error}", data.display())))
         .and_then(|()| {
             compile_each(folder, data, &mut |entry| {
@@ -192,4 +192,14 @@ fn print(report: &Report) {
         }
     }
     println!("{} cells", report.cells.len());
+}
+
+/// Makes the data directory, for its owner only (SPEC-0311, criterion 15); one that is there is
+/// left as it is.
+fn private_directory(data: &Path) -> std::io::Result<()> {
+    let mut make = std::fs::DirBuilder::new();
+    make.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut make, 0o700);
+    make.create(data)
 }

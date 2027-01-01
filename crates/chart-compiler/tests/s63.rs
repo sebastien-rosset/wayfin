@@ -27,7 +27,8 @@ impl Dir {
         std::fs::create_dir_all(&path).unwrap();
         // IHO's generic credentials for testing.
         let credentials = "m_id = \"10\"\nm_key = \"10121\"\nhw_id = \"12345\"\n";
-        std::fs::write(path.join("s63.toml"), credentials).unwrap();
+        std::fs::create_dir_all(path.join("secrets")).unwrap();
+        std::fs::write(path.join("secrets/s63.toml"), credentials).unwrap();
         Self(path)
     }
 }

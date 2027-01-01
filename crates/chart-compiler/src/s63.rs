@@ -15,7 +15,7 @@ use engine_api::{ChartPermit, PermitError, PermitImported, PermitState};
 use flate2::Crc;
 
 /// The file of the credentials, in the data directory.
-const CREDENTIALS: &str = "s63.toml";
+const CREDENTIALS: &str = "secrets/s63.toml";
 /// The certificate of the Scheme Administrator, in the data directory.
 const INSTALLED: &str = "IHO.CRT";
 /// The folder of the received permit files, in the data directory.

@@ -209,9 +209,11 @@ impl Secrets {
                 Ok(given) if given == secret.as_bytes() => {}
                 answer => {
                     let _ = store.remove(name, holder, &found);
-                    refused.push(answer.err().unwrap_or_else(|| {
-                        format!("{holder} gave back something else")
-                    }));
+                    refused.push(
+                        answer
+                            .err()
+                            .unwrap_or_else(|| format!("{holder} gave back something else")),
+                    );
                     continue;
                 }
             }
@@ -445,12 +447,15 @@ pub fn private_directory(path: &Path) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let mut make = std::fs::DirBuilder::new();
     #[cfg(unix)]
-    {
+    let make = {
         use std::os::unix::fs::DirBuilderExt;
+        let mut make = std::fs::DirBuilder::new();
         make.mode(0o700);
-    }
+        make
+    };
+    #[cfg(not(unix))]
+    let make = std::fs::DirBuilder::new();
     match make.create(path) {
         Err(error) if !path.is_dir() => Err(error),
         _ => Ok(()),

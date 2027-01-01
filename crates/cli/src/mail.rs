@@ -136,7 +136,13 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
     let mut out = io::stdout().lock();
     let written = match request {
         Request::Show => match mail.account().map_err(failed)? {
-            Some(account) => write_account(&mut out, &account),
+            Some(account) => {
+                let holder = mail.password_holder().map_err(failed)?;
+                write_account(&mut out, &account).and_then(|()| match holder {
+                    Some(holder) => writeln!(out, "password kept in {holder}"),
+                    None => writeln!(out, "no password is kept"),
+                })
+            }
             None => writeln!(out, "no mail account is set"),
         },
         Request::Set(account) => {

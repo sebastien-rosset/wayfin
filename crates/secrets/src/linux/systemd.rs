@@ -39,7 +39,9 @@ impl Systemd {
     fn ask(&self, method: &str, parameters: &Value) -> Result<Vec<u8>, String> {
         let said = |error: std::io::Error| format!("the credential service: {error}");
         let mut stream = UnixStream::connect(&self.socket).map_err(said)?;
-        stream.set_write_timeout(Some(ANSWER_WITHIN)).map_err(said)?;
+        stream
+            .set_write_timeout(Some(ANSWER_WITHIN))
+            .map_err(said)?;
         let mut request = json!({
             "method": format!("io.systemd.Credentials.{method}"),
             "parameters": parameters,

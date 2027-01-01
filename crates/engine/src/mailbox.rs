@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use engine_api::{
     MailAccount, MailChange, MailError, MailProtocol, MailRead, MailSecurity, MailServer,
+    SecretHolder,
 };
 use mail::imap::Imap;
 use mail::message::{Outgoing, Received};
@@ -17,6 +18,7 @@ use mail::pop3::Pop3;
 use mail::smtp::Smtp;
 use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
+use secrets::{Holder, Secret, Secrets};
 use serde_json::{Value, json};
 use toml_edit::{DocumentMut, Item, Table, value};
 
@@ -128,7 +130,7 @@ pub(crate) fn mailbox_of(account: &MailAccount) -> String {
 #[derive(Debug, Clone)]
 pub(crate) struct Session {
     pub account: MailAccount,
-    password: String,
+    password: Option<Secret>,
     /// The roots TLS trusts instead of the system's, in tests.
     roots: Option<Arc<RootCertStore>>,
 }
@@ -137,12 +139,33 @@ pub(crate) struct Session {
 #[derive(Debug)]
 pub(crate) struct Mail {
     data: PathBuf,
+    secrets: Secrets,
+}
+
+/// The name of the account's password among the secrets.
+const PASSWORD_NAME: &str = "mail-password";
+
+/// A test keeps to files, and out of the stores of the computer that runs it.
+fn secrets_of(data: &Path) -> Secrets {
+    if cfg!(test) {
+        Secrets::private_files(data)
+    } else {
+        Secrets::new(data)
+    }
+}
+
+impl Session {
+    /// The password; empty when the account has none.
+    fn password(&self) -> &str {
+        self.password.as_ref().map_or("", Secret::expose)
+    }
 }
 
 impl Mail {
     pub(crate) fn new(data: &Path) -> Self {
         Self {
             data: data.to_owned(),
+            secrets: secrets_of(data),
         }
     }
 
@@ -150,27 +173,21 @@ impl Mail {
         self.data.join("mail.toml")
     }
 
-    /// Kept apart from the files that are meant to be shared (ADR-0029).
-    fn secret(&self) -> PathBuf {
-        self.data.join("secrets").join("mail-password")
-    }
-
     /// The account and its password, when one is set.
     pub(crate) fn session(&self) -> Result<Option<Session>, MailError> {
         let Some(account) = self.account()? else {
             return Ok(None);
         };
-        let password = match std::fs::read_to_string(self.secret()) {
-            Ok(password) => password,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
-            Err(error) => return Err(failed(&error)),
-        };
         Ok(Some(Session {
             account,
-            password,
+            password: self.secrets.get(PASSWORD_NAME).map_err(unkept)?,
             roots: None,
         }))
     }
+}
+
+fn unkept(error: secrets::Error) -> MailError {
+    MailError::Failed(format!("the password: {error}"))
 }
 
 fn failed(error: &io::Error) -> MailError {
@@ -300,6 +317,19 @@ impl MailRead for Mail {
             Err(error) => Err(failed(&error)),
         }
     }
+
+    fn password_holder(&self) -> Result<Option<SecretHolder>, MailError> {
+        let holder = self.secrets.holder(PASSWORD_NAME).map_err(unkept)?;
+        Ok(holder.map(|holder| match holder {
+            Holder::File => SecretHolder::PrivateFile,
+            Holder::SystemdTpm => SecretHolder::SystemdTpm,
+            Holder::SystemdHostKey => SecretHolder::SystemdHostKey,
+            Holder::SecretService => SecretHolder::DesktopKeyRing,
+            Holder::CredentialManager => SecretHolder::CredentialManager,
+            Holder::Keychain => SecretHolder::Keychain,
+            Holder::Keystore => SecretHolder::AndroidKeystore,
+        }))
+    }
 }
 
 impl MailChange for Mail {
@@ -310,7 +340,7 @@ impl MailChange for Mail {
     ) -> Result<(), MailError> {
         checked(account)?;
         // A kept password is not handed to other servers than it was given for.
-        if password.is_none() && self.secret().exists() {
+        if password.is_none() && self.password_holder()?.is_some() {
             let reached = |one: &MailAccount| {
                 (
                     one.address.clone(),
@@ -331,30 +361,21 @@ impl MailChange for Mail {
                 "the password has a line break".to_owned(),
             ));
         }
-        std::fs::create_dir_all(&self.data).map_err(|error| failed(&error))?;
-        if let Some(password) = password {
-            let secret = self.secret();
-            if password.is_empty() {
-                remove(&secret)?;
-            } else {
-                let folder = self.data.join("secrets");
-                let mut make = std::fs::DirBuilder::new();
-                make.recursive(true);
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::DirBuilderExt;
-                    make.mode(0o700);
-                }
-                make.create(folder).map_err(|error| failed(&error))?;
-                write_private(&secret, password).map_err(|error| failed(&error))?;
+        secrets::private_directory(&self.data).map_err(|error| failed(&error))?;
+        match password {
+            Some("") => self.secrets.remove(PASSWORD_NAME).map_err(unkept)?,
+            Some(password) => {
+                self.secrets.put(PASSWORD_NAME, password).map_err(unkept)?;
             }
+            None => {}
         }
         write_private(&self.file(), &written_account(account)).map_err(|error| failed(&error))
     }
 
     fn remove_account(&mut self) -> Result<(), MailError> {
-        remove(&self.file())?;
-        remove(&self.secret())
+        // The password first: an account that stays shows that there is something to remove.
+        self.secrets.remove(PASSWORD_NAME).map_err(unkept)?;
+        remove(&self.file())
     }
 
     fn test_account(&mut self) -> Result<(), MailError> {
@@ -466,8 +487,8 @@ impl Session {
         };
         smtp.hello(NAME).map_err(said)?;
         // A server on board may ask for no sign-in.
-        if !self.password.is_empty() {
-            smtp.sign_in(self.user(), &self.password).map_err(said)?;
+        if !self.password().is_empty() {
+            smtp.sign_in(self.user(), self.password()).map_err(said)?;
         }
         Ok(smtp)
     }
@@ -483,7 +504,7 @@ impl Session {
                 Imap::resume(self.secured(tcp, server)?)
             }
         };
-        imap.sign_in(self.user(), &self.password).map_err(said)?;
+        imap.sign_in(self.user(), self.password()).map_err(said)?;
         Ok(imap)
     }
 
@@ -498,7 +519,7 @@ impl Session {
                 Pop3::resume(self.secured(tcp, server)?)
             }
         };
-        pop.sign_in(self.user(), &self.password).map_err(said)?;
+        pop.sign_in(self.user(), self.password()).map_err(said)?;
         Ok(pop)
     }
 
