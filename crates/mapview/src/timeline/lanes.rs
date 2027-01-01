@@ -5,7 +5,7 @@ mod paths;
 
 use engine_api::{
     Amount, Area, ForecastQuality, ForecastRead, ForecastSample, Measure, Position, Sampled,
-    Source, TideKind, TideRead, TideStation, WaterProduct, WaterRun, When,
+    Source, TideEvent, TideKind, TideRead, TideStation, WaterProduct, WaterRun, When,
 };
 
 use super::{DAY, HOUR};
@@ -258,6 +258,8 @@ pub struct Station {
     pub attribution: Option<String>,
     /// One value for each of [`Times::all`].
     pub values: Vec<f64>,
+    /// Its turns, in order, from the ruler's start to a day after its end.
+    pub events: Vec<TideEvent>,
 }
 
 /// What was read at a place.
@@ -329,6 +331,7 @@ fn nearest(
         datum: station.datum.clone(),
         attribution: station.attribution.clone(),
         values: prediction.values,
+        events: Vec::new(),
     }))
 }
 
@@ -415,6 +418,18 @@ pub struct LaneFace {
     pub numbers: Vec<(f64, String)>,
     /// The parts past the forecast's ends, from and to.
     pub hatched: Vec<(f64, f64)>,
+    /// Lines where the water rises or floods.
+    pub up: String,
+    /// Lines where it falls or ebbs.
+    pub down: String,
+    /// The area under a rising curve.
+    pub up_fill: String,
+    /// The area under a falling one.
+    pub down_fill: String,
+    /// The turns marked: where, their words and whether they are written high in the lane.
+    pub marks: Vec<(f64, String, bool)>,
+    /// The parts where a stream is weak, from and to.
+    pub weak: Vec<(f64, f64)>,
 }
 
 impl LaneFace {
@@ -431,13 +446,26 @@ impl LaneFace {
             fills: String::new(),
             numbers: Vec::new(),
             hatched: Vec::new(),
+            up: String::new(),
+            down: String::new(),
+            up_fill: String::new(),
+            down_fill: String::new(),
+            marks: Vec::new(),
+            weak: Vec::new(),
         }
     }
 }
 
 /// What to draw of the lanes on a ruler `width` pixels wide, when now is `now`.
 #[must_use]
-pub fn faces(lanes: &Lanes, data: &Data, times: &Times, now: i64, width: f64) -> Vec<LaneFace> {
+pub fn faces(
+    lanes: &Lanes,
+    data: &Data,
+    times: &Times,
+    now: i64,
+    width: f64,
+    _offset: &dyn Fn(i64) -> i32,
+) -> Vec<LaneFace> {
     if times.all.is_empty() {
         return Vec::new();
     }

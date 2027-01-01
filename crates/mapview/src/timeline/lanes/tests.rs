@@ -1,7 +1,8 @@
 use engine_api::{
     Amount, Area, CurrentDepth, DatasetId, Download, EmailRequest, ForecastError, ForecastQuality,
     ForecastRead, ForecastSample, Measure, ModelRun, Position, Sampled, Source, TideError,
-    TideEvents, TideKind, TidePrediction, TideRead, TideStation, WaterProduct, WaterRun, When,
+    TideEvent, TideEventKind, TideEvents, TideKind, TidePrediction, TideRead, TideStation,
+    WaterProduct, WaterRun, When,
 };
 
 use super::{Data, Drawing, LaneFace, LaneKind, Lanes, Station, Times, faces, gutter, place, read};
@@ -34,7 +35,7 @@ fn only(kind: LaneKind) -> Lanes {
 }
 
 fn face(lanes: &Lanes, data: &Data) -> LaneFace {
-    let faces = faces(lanes, data, &times(), NOW, WIDTH);
+    let faces = faces(lanes, data, &times(), NOW, WIDTH, &utc);
     assert_eq!(faces.len(), 1);
     faces[0].clone()
 }
@@ -95,6 +96,7 @@ fn station(at: impl Fn(i64) -> f64) -> Station {
         datum: Some("MLLW".to_owned()),
         attribution: None,
         values: times().all.iter().map(|&time| at(time)).collect(),
+        events: Vec::new(),
     }
 }
 
@@ -409,7 +411,7 @@ fn a_long_span_draws_no_tide_and_no_date_reads_nothing() {
         }),
         ..Data::default()
     };
-    let faces = faces(&only(LaneKind::Tide), &data, &year, NOW, WIDTH);
+    let faces = faces(&only(LaneKind::Tide), &data, &year, NOW, WIDTH, &utc);
     assert!(faces[0].curve.is_empty());
     assert_eq!(faces[0].source, "3 nm · MLLW · Seattle");
 }
@@ -452,7 +454,14 @@ fn arrows_too_far_apart_to_show_each_turn_give_way_to_a_curve() {
         ..Data::default()
     };
     for data in [forecast, stream] {
-        let face = faces(&only(LaneKind::Current), &data, &three_days, NOW, WIDTH);
+        let face = faces(
+            &only(LaneKind::Current),
+            &data,
+            &three_days,
+            NOW,
+            WIDTH,
+            &utc,
+        );
         assert!(face[0].curve.starts_with('M'), "{:?}", face[0]);
         assert!(face[0].lines.is_empty() && face[0].numbers.is_empty());
     }
@@ -688,7 +697,7 @@ fn a_tide_fills_the_lane_from_low_to_high_and_still_water_looks_still() {
         ..Data::default()
     };
     for kind in [LaneKind::Tide, LaneKind::Current] {
-        let face = faces(&only(kind), &data, &long, NOW, WIDTH);
+        let face = faces(&only(kind), &data, &long, NOW, WIDTH, &utc);
         assert!(face[0].curve.starts_with('M'), "{kind:?}");
     }
 }
@@ -801,4 +810,144 @@ fn hatching_runs_from_the_first_time_past_the_end_to_the_ruler_end() {
     let hatched = face(&lanes, &gap(NOW, NOW + 2 * HOUR)).hatched;
     assert!((hatched[0].0 - x(NOW)).abs() < 0.1);
     assert!((hatched[0].1 - x(NOW + 2 * HOUR)).abs() < 0.1);
+}
+
+fn event(time: i64, kind: TideEventKind) -> TideEvent {
+    TideEvent {
+        time,
+        kind,
+        value: 0.0,
+    }
+}
+
+/// A tide or stream that swings around zero with a period of twelve hours, highest now.
+fn swing(amplitude: f64) -> impl Fn(i64) -> f64 {
+    move |t| {
+        #[allow(clippy::cast_precision_loss)]
+        let turns = (t - NOW) as f64 / (12 * HOUR) as f64;
+        amplitude * (turns * std::f64::consts::TAU).cos()
+    }
+}
+
+fn x_of(time: i64) -> f64 {
+    #[allow(clippy::cast_precision_loss)]
+    let part = (time - FIRST) as f64 / (LAST - FIRST) as f64;
+    part * WIDTH
+}
+
+/// SPEC-0315, criteria 1 and 2.
+#[test]
+fn a_rising_and_a_falling_tide_differ_and_the_turns_are_marked() {
+    use TideEventKind::{High, Low};
+    let data = Data {
+        tide: Some(Station {
+            events: vec![
+                event(NOW - 6 * HOUR, Low),
+                event(NOW, High),
+                event(NOW + 6 * HOUR, Low),
+            ],
+            ..station(swing(1.5))
+        }),
+        ..Data::default()
+    };
+    let tide = face(&only(LaneKind::Tide), &data);
+    // The first point of each part: the water rises from six hours ago and falls from now.
+    let rises = words(&tide.up);
+    let falls = words(&tide.down);
+    assert!(rises.contains(&((x_of(NOW - 6 * HOUR) * 10.0).round() / 10.0)));
+    assert!((falls[0] - x_of(FIRST)).abs() < 0.1, "falling at the start");
+    assert!(tide.up_fill.contains('Z') && tide.down_fill.contains('Z'));
+    let marks: Vec<_> = tide
+        .marks
+        .iter()
+        .map(|(_, text, high)| (text.as_str(), *high))
+        .collect();
+    assert_eq!(
+        marks,
+        [("▼ 06:00", false), ("▲ 12:00", true), ("▼ 18:00", false)]
+    );
+    assert!((tide.marks[1].0 - x_of(NOW)).abs() < 0.1);
+    assert_eq!(tide.value, "1.5 m falling · low 18:00");
+    assert!(tide.weak.is_empty());
+}
+
+/// SPEC-0315, criterion 2: marks keep apart.
+#[test]
+fn marks_closer_than_fifty_pixels_are_left_out() {
+    use TideEventKind::{High, Low};
+    let data = Data {
+        tide: Some(Station {
+            events: vec![event(NOW, High), event(NOW + HOUR, Low)],
+            ..station(swing(1.0))
+        }),
+        ..Data::default()
+    };
+    // An hour is 40 pixels here.
+    assert_eq!(face(&only(LaneKind::Tide), &data).marks.len(), 1);
+}
+
+/// SPEC-0315, criteria 3 and 4.
+#[test]
+fn a_stream_is_coloured_by_flood_and_ebb_marks_slack_and_shades_weak_water() {
+    use TideEventKind::Slack;
+    let data = Data {
+        stream: Some(Station {
+            events: vec![event(NOW - 3 * HOUR, Slack), event(NOW + 3 * HOUR, Slack)],
+            ..station(swing(2.0 * KNOT))
+        }),
+        ..Data::default()
+    };
+    let lanes = only(LaneKind::Current);
+    let arrows = face(&lanes, &data);
+    assert!(!arrows.up.is_empty() && !arrows.down.is_empty());
+    let marks: Vec<_> = arrows
+        .marks
+        .iter()
+        .map(|(_, text, _)| text.as_str())
+        .collect();
+    assert_eq!(marks, ["◆ 09:00", "◆ 15:00"]);
+    assert_eq!(arrows.value, "2.0 kn flood · slack 15:00");
+    // 0.5 of 2 knots is 29 minutes either side of each slack, and slacks are every six hours.
+    assert_eq!(arrows.weak.len(), 4);
+    let (from, to) = arrows.weak[1];
+    assert!(
+        (from - x_of(NOW - 3 * HOUR - 29 * 60_000)).abs() < 10.0,
+        "{from}"
+    );
+    assert!(
+        (to - x_of(NOW - 3 * HOUR + 29 * 60_000)).abs() < 10.0,
+        "{to}"
+    );
+    let mut curve = lanes;
+    curve.next_drawing(LaneKind::Current);
+    let curve = face(&curve, &data);
+    assert!(curve.up_fill.contains('Z') && curve.down_fill.contains('Z'));
+}
+
+/// SPEC-0315, criterion 5.
+#[test]
+fn a_long_span_has_no_colours_marks_or_shade() {
+    let year = Times::new(NOW - 120 * DAY, NOW + 245 * DAY, NOW, WIDTH);
+    let long = |kind: LaneKind| {
+        let station = Station {
+            values: vec![0.1; year.all.len()],
+            events: vec![event(NOW, TideEventKind::Slack)],
+            ..station(|_| 0.0)
+        };
+        let data = Data {
+            tide: Some(station.clone()),
+            stream: Some(station),
+            ..Data::default()
+        };
+        faces(&only(kind), &data, &year, NOW, WIDTH, &utc)[0].clone()
+    };
+    for kind in [LaneKind::Tide, LaneKind::Current] {
+        let face = long(kind);
+        assert!(face.up.is_empty() && face.down.is_empty(), "{kind:?}");
+        assert!(face.marks.is_empty() && face.weak.is_empty(), "{kind:?}");
+    }
+}
+
+fn utc(_: i64) -> i32 {
+    0
 }
