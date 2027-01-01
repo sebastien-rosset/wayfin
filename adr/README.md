@@ -60,6 +60,7 @@ pull request. Full context for each is in `docs/plan.md`.
 | [0049](0049-raster-chart-tiles.md) | Raster charts are read by our own code and tiled as lossless WebP with `image-webp` |
 | [0050](0050-geotiff-through-tiff.md) | GeoTIFF is read through the `tiff` crate, placed by our own code |
 | [0052](0052-portrayal-rules-in-lua-and-cpu-pictures.md) | The IHO portrayal rules run in Lua 5.4 through `mlua`; headless pictures are drawn on the CPU by our own code |
+| [0053](0053-chart-pictures-drawn-with-wgpu.md) | Chart pictures are drawn with wgpu by `chart-render`, the renderer the screen will use |
 
 Ideas that shaped these records are GitHub issues labelled `idea`; `arch-now` marks the ones that
 affect a data model or interface the basics define now.
