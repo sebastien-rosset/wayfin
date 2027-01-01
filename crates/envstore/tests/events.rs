@@ -195,3 +195,68 @@ fn a_span_that_is_backwards_or_too_long_is_refused() {
     assert_eq!(still.highs_and_lows(0, YEAR), Some(Vec::new()));
     assert_eq!(still.slacks_and_maxima(0, YEAR), Some(Vec::new()));
 }
+
+/// A station with this mean and these small constituents.
+fn weak(mean: f64, constituents: &[(&str, f64)]) -> Harmonics {
+    let mut harmonics = Harmonics::new(mean).expect("a mean");
+    for &(name, amplitude) in constituents {
+        assert!(harmonics.add(name, amplitude, 0.0));
+    }
+    harmonics
+}
+
+/// A microtidal water: its turns are about a centimetre apart.
+const SMALL: [(&str, f64); 4] = [
+    ("M2", 0.003),
+    ("K1", 0.0027),
+    ("O1", 0.0021),
+    ("M4", 0.0018),
+];
+
+// SPEC-0300, criterion 3
+#[test]
+fn a_span_asked_day_by_day_gives_what_the_whole_gives() {
+    const DAY: i64 = 24 * HOUR;
+    let stream = harmonics(include_str!("data/tides/PUG1515.txt"));
+    for station in [weak(1.0, &SMALL), weak(0.0, &SMALL), stream] {
+        type Events = fn(&Harmonics, i64, i64) -> Option<Vec<Event>>;
+        for events in [
+            Harmonics::highs_and_lows as Events,
+            Harmonics::slacks_and_maxima,
+        ] {
+            let whole = events(&station, 0, 30 * DAY - 1).expect("a span");
+            let days: Vec<_> = (0..30)
+                .flat_map(|day| events(&station, day * DAY, (day + 1) * DAY - 1).expect("a span"))
+                .collect();
+            assert_eq!(days, whole);
+        }
+    }
+}
+
+// SPEC-0300, criterion 7
+#[test]
+fn wiggles_are_not_events() {
+    const MONTH: i64 = 30 * 24 * HOUR;
+    let heights = weak(1.0, &SMALL).highs_and_lows(0, MONTH).expect("a span");
+    assert!(!heights.is_empty());
+    for pair in heights.windows(2) {
+        assert!(pair[0].kind != pair[1].kind, "{pair:?}");
+        assert!((pair[0].value - pair[1].value).abs() >= 0.01, "{pair:?}");
+    }
+    // Water that moves less than a wiggle, and a stream that does.
+    let still = weak(0.0, &[("M2", 0.0015), ("K1", 0.001)]);
+    assert_eq!(still.highs_and_lows(0, MONTH), Some(Vec::new()));
+    assert_eq!(still.slacks_and_maxima(0, MONTH), Some(Vec::new()));
+}
+
+// SPEC-0300, criterion 2
+#[test]
+fn a_stream_that_does_not_turn_has_no_slack() {
+    let stream = weak(1.0, &[("M2", 0.5)]);
+    let events = stream.slacks_and_maxima(0, 10 * 24 * HOUR).expect("a span");
+    assert!(events.len() > 15);
+    assert!(
+        events.iter().all(|e| e.kind == Kind::MaxFlood),
+        "{events:?}"
+    );
+}
