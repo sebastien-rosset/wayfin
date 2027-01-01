@@ -15,12 +15,12 @@ use chart::portray::{Arrow, Sheet};
 use chart::query::{AREA_CLASSES, DEPTH_CLASSES, Stored, area_answer, depth, search_box};
 use database::chart::{ChartError, Found};
 use engine_api::{
-    Amount, Area, BoatDimensions, ChartCell, ChartClass, ChartFeatures, ChartPicture,
-    ChartPictureError, ChartPictureRequest, ChartPictures, ChartQueryError, ChartRead, ChartValue,
-    CheckPoint, CheckedRoute, CheckedSimplifyError, DepthAnswer, Distance, ForecastSample,
-    MAX_CHART_FEATURES, MAX_DEPTH_RADIUS_METRES, MAX_PICTURE_CELLS, PlannedRoute, Position,
-    ProfileEntry, ProfileRead, RasterChart, Route, RouteAnswer, RouteTiming, RoutingProblem, Saved,
-    Simplified, Simplify, Source as Forecast, Stop, WaterProduct,
+    Amount, Area, BoatDimensions, ChartCatalogue, ChartCell, ChartClass, ChartFeatures,
+    ChartPicture, ChartPictureError, ChartPictureRequest, ChartPictures, ChartQueryError,
+    ChartRead, ChartValue, CheckPoint, CheckedRoute, CheckedSimplifyError, DepthAnswer, Distance,
+    ForecastSample, MAX_CHART_FEATURES, MAX_DEPTH_RADIUS_METRES, MAX_PICTURE_CELLS, PlannedRoute,
+    Position, ProfileEntry, ProfileRead, RasterChart, Route, RouteAnswer, RouteTiming,
+    RoutingProblem, Saved, Simplified, Simplify, Source as Forecast, Stop, WaterProduct,
 };
 use route::check::{Revision, Source};
 
@@ -195,6 +195,22 @@ impl ChartRead for Charts {
 
     fn installed(&self) -> Result<Vec<ChartCell>, ChartQueryError> {
         self.store.cells().map_err(told)
+    }
+
+    fn catalogue(&self, area: Option<&Area>) -> Result<Option<ChartCatalogue>, ChartQueryError> {
+        if area.is_some_and(|area| !chart::catalogue::is_area(area)) {
+            return Err(ChartQueryError::BadRequest);
+        }
+        let unreadable = ChartQueryError::Unreadable;
+        let Some(mut held) = crate::jobs::selection::held(&self.data).map_err(unreadable)? else {
+            return Ok(None);
+        };
+        crate::jobs::selection::mark(&mut held, &self.installed()?);
+        if let Some(area) = area {
+            held.cells
+                .retain(|cell| chart::catalogue::meets(&cell.coverage, area));
+        }
+        Ok(Some(held))
     }
 
     fn rasters(&self) -> Result<Vec<RasterChart>, ChartQueryError> {

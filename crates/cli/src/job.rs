@@ -6,8 +6,9 @@ use std::io::{self, Write};
 use std::path::Path;
 
 use engine_api::{
-    Category, ConnectionClass, DownloadPolicy, Held, Job, JobChange, JobError, JobId, JobRead,
-    JobRequest, JobState, ModelKind, NewJob, Passage, PassageEnd, Position, Situation, TideSource,
+    Area, Category, ConnectionClass, DownloadPolicy, Held, Job, JobChange, JobError, JobId,
+    JobRead, JobRequest, JobState, ModelKind, NewJob, Passage, PassageEnd, Position, Situation,
+    TideSource,
 };
 
 const HOUR_MS: i64 = 60 * 60 * 1_000;
@@ -242,7 +243,8 @@ fn added(mut arguments: &[OsString]) -> Option<(NewJob, Option<JobId>)> {
             }
             "--priority" => priority = rest.first()?.to_str()?.parse().ok()?,
             "--replace" => old = Some(JobId(rest.first()?.to_str()?.parse().ok()?)),
-            "forecast" | "timezones" | "magnetic" | "passage" | "chart-set" | "tides" => break,
+            "forecast" | "timezones" | "magnetic" | "passage" | "chart-set" | "tides"
+            | "chart-catalogue" | "chart-area" | "charts" => break,
             _ => return None,
         }
         arguments = rest.get(1..)?;
@@ -284,6 +286,14 @@ fn added(mut arguments: &[OsString]) -> Option<(NewJob, Option<JobId>)> {
             })
         }
         ("chart-set", [Some(set)]) => JobRequest::ChartSet(set.parse().ok()?),
+        ("chart-catalogue", []) => JobRequest::ChartCatalogue,
+        ("chart-area", edges) => JobRequest::ChartArea(area(edges)?),
+        ("charts", names @ [_, ..]) => JobRequest::Charts(
+            names
+                .iter()
+                .map(|name| name.map(str::to_owned))
+                .collect::<Option<_>>()?,
+        ),
         ("tides", _) => {
             let mut download = vec![OsString::from("download")];
             download.extend_from_slice(arguments.get(1..)?);
@@ -312,6 +322,20 @@ fn added(mut arguments: &[OsString]) -> Option<(NewJob, Option<JobId>)> {
         regardless,
     };
     Some((job, old))
+}
+
+/// `SOUTH WEST NORTH EAST`, in degrees.
+pub fn area(edges: &[Option<&str>]) -> Option<Area> {
+    let [south, west, north, east] = edges else {
+        return None;
+    };
+    let degrees = |edge: &Option<&str>| edge.and_then(|edge| edge.parse::<f64>().ok());
+    Some(Area {
+        south: degrees(south)?,
+        west: degrees(west)?,
+        north: degrees(north)?,
+        east: degrees(east)?,
+    })
 }
 
 pub fn run(data: &Path, request: &Request) -> Result<(), String> {
@@ -373,7 +397,7 @@ fn write_job(out: &mut impl Write, job: &Job) -> io::Result<()> {
     if job.state == JobState::Running {
         write!(out, ", {} of {}", job.done, job.total)?;
     }
-    match job.request {
+    match &job.request {
         JobRequest::Forecast(wanted) => {
             let area = wanted.area;
             write!(
@@ -388,6 +412,13 @@ fn write_job(out: &mut impl Write, job: &Job) -> io::Result<()> {
         }
         JobRequest::TimeZones => write!(out, ": time zones")?,
         JobRequest::ChartSet(set) => write!(out, ": {set} chart set")?,
+        JobRequest::ChartCatalogue => write!(out, ": chart catalogue")?,
+        JobRequest::ChartArea(area) => write!(
+            out,
+            ": charts of {} {} {} {}",
+            area.south, area.west, area.north, area.east
+        )?,
+        JobRequest::Charts(names) => write!(out, ": charts {}", names.join(" "))?,
         JobRequest::Tides { area, source } => write!(
             out,
             ": {} tides {} {} {} {}",

@@ -72,7 +72,7 @@ fn each_claim_is_a_turn_and_only_what_nobody_holds_is_recovered() {
     let data = Directory::new("claimed");
     let mut jobs = data.open();
     let id = jobs.add("a", 0, None, None, false).expect("added");
-    let claim = |jobs: &mut Jobs| jobs.claim(0, |_| true).expect("asked").expect("due");
+    let claim = |jobs: &mut Jobs| jobs.claim(0, |_, _| true).expect("asked").expect("due");
     let first = claim(&mut jobs);
     assert_eq!((first.id, first.state), (id, RUNNING));
     jobs.recover(|held| held == id).expect("recovered");
@@ -80,4 +80,15 @@ fn each_claim_is_a_turn_and_only_what_nobody_holds_is_recovered() {
     jobs.recover(|_| false).expect("recovered");
     assert_eq!(states(&jobs), [(id, WAITING)]);
     assert_eq!(claim(&mut jobs).turn, first.turn + 1);
+}
+
+// SPEC-0264, criterion 6: a job stopped by a policy is not claimed on an older one.
+#[test]
+fn a_claim_is_given_the_policy_of_its_own_moment() {
+    let data = Directory::new("claimed-policy");
+    let mut jobs = data.open();
+    jobs.add("a", 0, None, None, false).expect("added");
+    data.open().set_policy("now").expect("set");
+    let claimed = jobs.claim(0, |_, policy| policy == Some("now"));
+    assert!(claimed.expect("asked").is_some());
 }

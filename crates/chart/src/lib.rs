@@ -5,6 +5,7 @@
 //! Navigation aids and isolated dangers are never decluttered.
 
 pub mod buoyage;
+pub mod catalogue;
 pub mod coarse;
 pub mod cover;
 pub mod index;
