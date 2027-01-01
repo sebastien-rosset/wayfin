@@ -36,7 +36,8 @@ A local time always has a date and a time of day. The zone rules are those of th
 use, so every platform resolves a time the same way.
 
 **Answers** are UTC instants, as now. A client turns one into local time with `LocalTimes`, which also
-answers for any zone of the table above, not only for a position.
+answers for any zone of the table above, not only for a position. It also answers the instant of a
+`When`, for a client that wants to show what will be meant before it asks.
 
 **A request resolves its times once**, when it is made. What the engine keeps (a job's start, an alert,
 a track) is the UTC instant, so a later change of the display zone or of the zone file moves nothing.
