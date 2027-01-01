@@ -46,14 +46,14 @@ RESTRICTED_INTERNAL = {
     "chart-render": {"cli", "head"},
     "database": {"chart-compiler", "engine"},
     "mail": {"engine"},
-    "secrets": {"engine"},
+    "secrets": {"chart-compiler", "engine"},
 }
 # The same, for dev-dependencies only: the engine draws in its conformance tests.
 RESTRICTED_INTERNAL_DEV = {
     "chart-render": {"cli", "engine", "head"},
     "database": {"chart-compiler", "engine"},
     "mail": {"engine"},
-    "secrets": {"engine"},
+    "secrets": {"chart-compiler", "engine"},
 }
 # Crates that must build with no GPU, windowing or UI crate, whatever their tests use (ADR-0003).
 HEADLESS = {"engine"}

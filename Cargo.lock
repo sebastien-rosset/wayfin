@@ -782,6 +782,7 @@ dependencies = [
  "quick-xml 0.43.0",
  "route",
  "rusqlite",
+ "secrets",
  "tiff",
  "toml",
  "x509-cert",

@@ -152,7 +152,7 @@ fn permit_file(records: &[(String, &str)]) -> String {
 /// Where the crew puts the credentials (SPEC-0311, criterion 14).
 fn write_credentials(data: &std::path::Path, text: &str) {
     std::fs::create_dir_all(data.join("secrets")).unwrap();
-    std::fs::write(data.join("secrets/s63.toml"), text).unwrap();
+    std::fs::write(data.join("secrets/s63"), text).unwrap();
 }
 
 impl Dir {

@@ -50,8 +50,15 @@ A secret has a name of lower-case letters, digits and hyphens, and is UTF-8 text
 ### The engine
 
 13. The mail password is kept this way, and `MailRead` says what holds it. `cli mail` shows it.
-14. The S-63 credentials are read from `secrets/s63.toml` in the data directory.
+14. The S-63 credentials are kept this way. `chart-compiler set-credentials` takes them on its
+    input, keeps them only if they are credentials, and answers with the user permit;
+    `remove-credentials` removes them. No message holds `M_KEY` or `HW_ID`.
 15. A data directory that the engine creates is readable by its owner only (Unix).
+
+### Phone backups
+
+16. The Android app keeps `secrets/` and the Keystore store's preferences file out of the cloud
+    backup and out of a transfer to another device.
 
 ## Design
 
@@ -70,6 +77,7 @@ None: nothing on a render, routing or startup path.
 | 9 to 11 | `secrets::linux` tests, fuzz `secrets/reply` | unit with a stand-in service, fuzz |
 | 13 | `engine::mailbox::tests`, `cli/tests/mail.rs` | unit, integration |
 | 14 | `chart-compiler` tests | integration |
+| 16 | `tools/tests/test_android_backup.py` | reads the manifest and its rules |
 | 15 | `secrets::tests`, `cli/tests/mail.rs` | unit, integration |
 
 Criterion 12 is the system's own stores, which CI does not have: the code for each is compiled for
@@ -80,7 +88,5 @@ Not implemented: #1288, criteria 12
 ## Out of scope
 
 - Trying the stores of Android and iOS on a real device: #1288; of Windows and macOS: #1289.
-- Keeping the Android store's preferences and the records out of the phone's backup, which the
-  shell's manifest has to say: #1287. Until then a restored phone has records it cannot read.
 - OAuth tokens (#1212, #1213) and the network API's keys (#311), which will use this.
 - A passphrase at start (ADR-0057).
