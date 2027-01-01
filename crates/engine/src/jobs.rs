@@ -126,7 +126,8 @@ impl Queue {
             let mut result = Ok(());
             loop {
                 while result.is_ok() && running < AT_ONCE && go_on() {
-                    let claimed = self.policy().and_then(|policy| {
+                    // A policy that cannot be read ends the run here.
+                    let claimed = self.policy().and_then(|_| {
                         let is_chart = |job: &Stored| {
                             read_request(&job.request)
                                 .is_some_and(|request| category(&request) == Category::Charts)
@@ -139,8 +140,11 @@ impl Queue {
                             .map_err(failed)?
                             .iter()
                             .any(|job| job.state == store::RUNNING && is_chart(job));
-                        let may = |job: &Stored| {
-                            held(&policy, job).is_none() && !(charting && is_chart(job))
+                        // The policy is the one of the claim's own transaction: a job that
+                        // has just stopped for it is not taken again on an older one.
+                        let may = |job: &Stored, set: Option<&str>| {
+                            policy_of(set).is_ok_and(|policy| held(&policy, job).is_none())
+                                && !(charting && is_chart(job))
                         };
                         self.store.claim(now(), may).map_err(failed)
                     });
@@ -434,11 +438,16 @@ impl JobRead for Queue {
     }
 
     fn policy(&self) -> Result<DownloadPolicy, JobError> {
-        match self.store.policy().map_err(failed)? {
-            None => Ok(DownloadPolicy::default()),
-            Some(text) => policy::read(&text)
-                .ok_or_else(|| JobError::Unreadable("a damaged download policy".to_owned())),
-        }
+        policy_of(self.store.policy().map_err(failed)?.as_deref())
+    }
+}
+
+/// The policy that a store holds as `set`.
+fn policy_of(set: Option<&str>) -> Result<DownloadPolicy, JobError> {
+    match set {
+        None => Ok(DownloadPolicy::default()),
+        Some(text) => policy::read(text)
+            .ok_or_else(|| JobError::Unreadable("a damaged download policy".to_owned())),
     }
 }
 

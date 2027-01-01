@@ -128,9 +128,17 @@ fn job(request: JobRequest) -> NewJob {
     }
 }
 
+/// Runs what is due. Another test's child process holds an inherited runner lock for the moment
+/// before it starts its program, and the run then does nothing: asked again until it runs.
+fn ran(queue: &mut Queue) {
+    while queue.run_due(&|| true).expect("run").is_none() {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
 fn run(queue: &mut Queue, request: JobRequest) -> Job {
     let id = queue.add(&job(request)).expect("added");
-    queue.run_due(&|| true).expect("run");
+    ran(queue);
     let jobs = queue.jobs().expect("jobs");
     jobs.into_iter().find(|job| job.id == id).expect("listed")
 }
@@ -253,7 +261,7 @@ fn cells_over_the_budget_are_not_fetched() {
     policy.metered.push(Category::Charts);
     policy.metered_budget = Some(12_000_000);
     queue.set_policy(&policy).expect("set");
-    queue.run_due(&|| true).expect("run");
+    ran(&mut queue);
     let job = queue.jobs().expect("jobs").remove(0);
     assert_eq!(job.state, JobState::Waiting);
     assert!(job.problem.expect("why").contains("13 MB"));
@@ -262,7 +270,7 @@ fn cells_over_the_budget_are_not_fetched() {
     let mut new = self::job(names(&["US5FAR"]));
     new.regardless = true;
     queue.add(&new).expect("added");
-    queue.run_due(&|| true).expect("run");
+    ran(&mut queue);
     assert_eq!(asked.lock().expect("lock")[1..], ["/US5FAR.zip"]);
 }
 

@@ -280,7 +280,8 @@ impl Jobs {
     }
 
     /// Takes, of the waiting jobs that are due at `now` and that `may` run, the one that comes
-    /// first, as running.
+    /// first, as running. `may` is also given the policy as it is set at that moment: one read
+    /// before could be older than what made a job wait.
     ///
     /// # Errors
     ///
@@ -288,9 +289,12 @@ impl Jobs {
     pub fn claim(
         &mut self,
         now: i64,
-        may: impl Fn(&Stored) -> bool,
+        may: impl Fn(&Stored, Option<&str>) -> bool,
     ) -> Result<Option<Stored>, Unusable> {
         store::change(&mut self.connection, |change| {
+            let policy: Option<String> = change
+                .query_row("SELECT policy FROM policy", [], |row| row.get(0))
+                .optional()?;
             let sql = format!(
                 "SELECT {COLUMNS} FROM job
                      WHERE state = ?1 AND (not_before IS NULL OR not_before <= ?2)
@@ -298,7 +302,8 @@ impl Jobs {
             );
             let mut statement = change.prepare(&sql)?;
             let mut due = statement.query_map([WAITING, now], stored)?;
-            let found = due.find(|job| job.as_ref().map_or(true, &may));
+            let found =
+                due.find(|job| job.as_ref().map_or(true, |job| may(job, policy.as_deref())));
             let Some(mut job) = found.transpose()? else {
                 return Ok(None);
             };

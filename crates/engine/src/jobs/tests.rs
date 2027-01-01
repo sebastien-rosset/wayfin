@@ -349,7 +349,7 @@ fn a_job_left_running_is_taken_up() {
     data.open().add(&job(6)).expect("added");
     database::jobs::Jobs::open(&data.0)
         .expect("open")
-        .claim(0, |_| true)
+        .claim(0, |_, _| true)
         .expect("claimed");
     let mut queue = data.open();
     assert_eq!(only(&queue).state, JobState::Running);
