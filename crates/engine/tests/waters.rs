@@ -140,3 +140,25 @@ fn a_refused_file_keeps_nothing_and_says_why() {
         assert!(forecasts.datasets().expect("list").is_empty(), "{name}");
     }
 }
+
+/// Criterion 8: a GRIB2 forecast beside a current file is listed and sampled as before.
+#[test]
+fn a_grib_forecast_is_unchanged_beside_a_current_file() {
+    let directory = directory("beside-grib");
+    let grib =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ingest/tests/grib2/gfs-atmos.grib2");
+    let mut forecasts = engine::forecasts(&directory).expect("open");
+    forecasts
+        .import(&std::fs::read(grib).expect("test file"))
+        .expect("grib");
+    let place = Position::from_degrees(38.5, -123.5).expect("position");
+    let listed = forecasts.datasets().expect("list");
+    let time = listed[0].first;
+    let before = forecasts.sample(&[(place, time)]).expect("sample");
+    forecasts
+        .import(&file("s111-1.0-noaa.h5"))
+        .expect("current");
+    assert_eq!(forecasts.datasets().expect("list")[0], listed[0]);
+    let after = forecasts.sample(&[(place, time)]).expect("sample");
+    assert_eq!(after[0][0].values, before[0][0].values);
+}
