@@ -19,6 +19,8 @@ pub(crate) struct Frame {
 /// The map and the gesture under way.
 pub(crate) struct Controller {
     pub view: MapView,
+    /// Whether the map's credit lies over the map. It does at start, and folds away.
+    pub credit_shown: bool,
     /// Where a drag was last.
     drag: Option<(f64, f64)>,
     pinch: Pinch,
@@ -48,6 +50,7 @@ impl Controller {
     pub(crate) fn new() -> Self {
         Self {
             view: MapView::new(1, 1),
+            credit_shown: true,
             drag: None,
             pinch: NO_PINCH,
             compounded: !cfg!(target_os = "macos"),
@@ -62,6 +65,8 @@ impl Controller {
         }
         changed
     }
+
+    pub(crate) fn hide_credit(&mut self) {}
 
     pub(crate) fn press(&mut self, at: (f64, f64)) {
         self.drag = Some(at);

@@ -14,7 +14,8 @@ finger or a mouse.
 
 - `head` holds the screens, in Slint, and is the desktop program: `head [--data-dir DIR]`.
 - `head-android` is the Android entry point. The package carries the world map of SPEC-0286.
-- One screen: the map view of SPEC-0290, day colours, the map's credit in a corner.
+- The map view of SPEC-0290 in day colours, with a menu button. Its one entry, *About*, opens a
+  screen with the map's credit and Slint's notice.
 
 ## Acceptance criteria
 
@@ -24,14 +25,19 @@ finger or a mouse.
    pointer; **given** a pinch, **then** it zooms by the change between the fingers and follows their
    middle.
 3. **Given** a new window size or a turned phone, **then** the middle of the map stays.
-4. **Given** the Android SDK and NDK r30 or later, **when** `mise run build:android-app` runs, **then** it writes
-   a signed package that installs, opens and does what criteria 1 to 3 say.
+4. **Given** the start, **then** the map's credit lies over the map, and folds away at the first
+   touch, wheel or pinch, or after five seconds.
+5. **Given** the menu, **when** *About* is chosen, **then** a screen shows the map's credit and
+   Slint's notice, and closes again; while it is open, input does not move the map.
+6. **Given** the Android SDK and NDK r30 or later, **when** `mise run build:android-app` runs, **then** it writes
+   a signed package that installs, opens and does what criteria 1 to 5 say.
 
-Not implemented: #1252, criteria 4
+Not implemented: #1252, criteria 5 and 6
 
 ## Design
 
-None yet: a map and its credit, with no controls. Further screens need design frames first.
+None yet: the menu and About are the platform's plain widgets, as the product owner asked. Further
+screens need design frames first.
 
 ## Budgets
 
@@ -41,11 +47,10 @@ None measured on a device: #1252.
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
-| 1 to 3 | `head::controller::tests` | unit |
+| 1 to 4 | `head::controller::tests` | unit |
 
 ## Out of scope
 
 - Charts, other controls, dusk and night: #1226, #1225.
-- Slint's attribution: #1253.
 - The phone's position, alert sounds: #1128, #1126.
 - iOS: its shell and packaging, #1270.

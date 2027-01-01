@@ -93,6 +93,26 @@ fn a_pinch_zooms_by_the_change_of_the_fingers_and_follows_them() {
     }
 }
 
+/// Criterion 4.
+#[test]
+fn the_credit_folds_away_at_the_first_touch_or_when_told() {
+    let touches: [fn(&mut Controller); 3] = [
+        |map| map.press((1.0, 1.0)),
+        |map| map.wheel(1.0, (1.0, 1.0)),
+        Controller::pinch_start,
+    ];
+    for touch in touches {
+        let mut controller = Controller::new();
+        controller.resize(1000, 1000);
+        assert!(controller.credit_shown);
+        touch(&mut controller);
+        assert!(!controller.credit_shown);
+    }
+    let mut controller = Controller::new();
+    controller.hide_credit();
+    assert!(!controller.credit_shown);
+}
+
 /// Criterion 3.
 #[test]
 fn a_new_size_keeps_the_middle() {
