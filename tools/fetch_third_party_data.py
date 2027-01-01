@@ -397,42 +397,139 @@ def newer_release(url: str, tag: str) -> str | None:
     return best if number(best) > number(tag) else None
 
 
-def refresh_entry(entry: dict, root: pathlib.Path) -> bool:
-    """Take what upstream changed into the folder and the entry. False if the kept files are the same."""
+def file_hashes(folder: pathlib.Path) -> dict:
+    """Relative path to SHA-256 of every file but FETCHED.json."""
+    return {p.relative_to(folder).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in folder.rglob("*") if p.is_file() and p.name != "FETCHED.json"}
+
+
+def fetched_cells(folder: pathlib.Path) -> dict:
+    """The chart cells a folder's FETCHED.json records, by name."""
+    record = folder / "FETCHED.json"
+    if not record.is_file():
+        return {}
+    try:
+        cells = json.loads(record.read_text(encoding="utf-8")).get("cells", [])
+    except ValueError:
+        return {}  # a record that cannot be read describes no cell
+    return {cell["name"]: cell for cell in cells}
+
+
+def listed(names: list, most: int = 20) -> str:
+    text = ", ".join(f"`{name}`" for name in names[:most])
+    return text + (f" and {len(names) - most} more" if len(names) > most else "")
+
+
+def compare_url(url: str, old: str, new: str) -> str | None:
+    """The web page that shows the commits between two of a repository's, if its host is known."""
+    found = re.fullmatch(r"https://(github\.com|gitlab\.com)/(.+?)(?:\.git)?", url)
+    if not found:
+        return None
+    middle = "-/compare" if found[1] == "gitlab.com" else "compare"
+    return f"https://{found[1]}/{found[2]}/{middle}/{old}...{new}"
+
+
+def describe(entry: dict, old: pathlib.Path, new: pathlib.Path, commit: str | None) -> list:
+    """Markdown lines saying what differs between the folder held and the one just fetched."""
+    lines = []
+    if commit:
+        span = f"`{entry['commit'][:7]}` to `{commit[:7]}`"
+        link = compare_url(entry["url"], entry["commit"], commit)
+        lines.append(f"- Upstream moved from {span}" + (f" ([commits]({link}))" if link else "") + ".")
+    was, now = fetched_cells(old), fetched_cells(new)
+    for name in sorted(was.keys() | now.keys()):
+        before, after = was.get(name), now.get(name)
+        if before is None:
+            lines.append(f"- New chart `{name}`, edition {after['edition']}.")
+        elif after is None:
+            lines.append(f"- Chart `{name}` is gone.")
+        elif before["edition"] != after["edition"]:
+            lines.append(f"- Chart `{name}`: edition {before['edition']} to {after['edition']}, "
+                         f"issued {after['issued']}.")
+    held = file_hashes(old) if old.is_dir() else {}
+    fresh = file_hashes(new)
+    for label, names in (("added", sorted(fresh.keys() - held.keys())),
+                         ("changed", sorted(n for n in fresh.keys() & held.keys() if fresh[n] != held[n])),
+                         ("removed", sorted(held.keys() - fresh.keys()))):
+        if names:
+            lines.append(f"- {len(names)} file{'s' if len(names) > 1 else ''} {label}: {listed(names)}.")
+    return lines
+
+
+def pull_request_title(names: list) -> str:
+    """Says what is updated: up to two sources by name."""
+    if len(names) > 2:
+        names = [*names[:2], f"{len(names) - 2} other source{'s' if len(names) > 3 else ''}"]
+    if len(names) > 1:
+        return f"Update {', '.join(names[:-1])} and {names[-1]}"
+    return f"Update {names[0]}"
+
+
+def pull_request_body(changes: list, newer: list) -> str:
+    """The description, with the lines tools/check-pr.py asks for. `changes` is (name, lines) pairs."""
+    body = ["Charter job: None", "Spec: none, third-party data", "Issues: none", "",
+            "Newer upstream data for development and tests. No code changes.", "", "## What changed"]
+    for name, lines in changes:
+        body += ["", f"### {name}", "", *lines]
+    body += ["", "## Before merging", "",
+             "- A workflow opened this, so its checks start only when you approve them.",
+             "- Merge if they pass. The tests read this data, so a failure means the code does not "
+             "handle something in it.",
+             "- The editions and dates in the folders' READMEs are not updated."]
+    if newer:
+        body += ["", "## Not included", "",
+                 "These sources are pinned to a release and are moved by hand (each has an issue):", "",
+                 *[f"- {line}" for line in newer]]
+    return "\n".join(body) + "\n"
+
+
+def refresh_entry(entry: dict, root: pathlib.Path) -> list | None:
+    """Take what upstream changed into the folder and the entry. Returns what changed as Markdown
+    lines, or None if the kept files are the same."""
     commit = None
     if entry["kind"] == "git":
         if not is_branch(entry["url"], entry["ref"]):
-            return False
+            return None
         commit = resolve_ref(entry["url"], entry["ref"])
         if commit == entry["commit"]:
-            return False
+            return None
     elif not is_snapshot(entry):
-        return False
+        return None
     dest = root / entry["dest"]
     with tempfile.TemporaryDirectory() as tmp:
         fresh = pathlib.Path(tmp) / "fresh"
         fetch_entry(entry, root=root, commit=commit, dest=fresh)
         if dest.is_dir() and content_hash(fresh) == content_hash(dest):
-            return False
+            return None
+        lines = describe(entry, dest, fresh, commit)
         replace_folder(fresh, dest)
     entry["tree_sha256"] = tree_hash(dest)
     if commit:
         entry["commit"] = commit
     else:
         entry["snapshot_utc"] = now_utc()
-    return True
+    return lines
 
 
 def command_refresh(args) -> int:
     sources = load_manifest()
+    changes, newer_releases = [], []
     for entry in selected(sources, args.ids, lambda e: True):
-        if refresh_entry(entry, ROOT):
+        name = entry.get("name", entry["id"])
+        lines = refresh_entry(entry, ROOT)
+        if lines:
             save_manifest(sources)
+            changes.append((name, lines))
             print(f"changed: {entry['id']}")
         release = pinned_release(entry)
         newer = newer_release(*release) if release else None
         if newer:
+            newer_releases.append(f"{name}: {newer} is out, {release[1]} is held")
             print(f"newer release: {entry['id']} is at {release[1]}, {newer} is out")
+    if changes and args.title_file:
+        args.title_file.write_text(pull_request_title([n for n, _ in changes]) + "\n", encoding="utf-8")
+    if changes and args.body_file:
+        args.body_file.write_text(pull_request_body(changes, newer_releases), encoding="utf-8")
     return 0
 
 
@@ -463,6 +560,8 @@ def main(argv: list | None = None) -> int:
     snap.set_defaults(run=command_snapshot)
     refresh = sub.add_parser("refresh")
     refresh.add_argument("ids", nargs="*")
+    refresh.add_argument("--title-file", type=pathlib.Path, help="write a pull request title here")
+    refresh.add_argument("--body-file", type=pathlib.Path, help="write a pull request description here")
     refresh.set_defaults(run=command_refresh)
     update = sub.add_parser("update")
     update.add_argument("id")
