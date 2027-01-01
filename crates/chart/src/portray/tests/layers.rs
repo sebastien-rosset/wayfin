@@ -36,6 +36,7 @@ fn a_hidden_layer_is_not_drawn() {
         (ChartLayer::Information, "90020"),
         (ChartLayer::Information, "27070,90021"),
         (ChartLayer::Information, "90022"),
+        (ChartLayer::Information, "90020,90021"),
         (ChartLayer::RestrictedAreas, "26010"),
         (ChartLayer::RestrictedAreas, "26040"),
         (ChartLayer::CautionAreas, "26150"),
@@ -47,6 +48,16 @@ fn a_hidden_layer_is_not_drawn() {
         let hidden = picture(&[land(0.0)], &body, |request| request.hidden = vec![layer]);
         assert_eq!(hidden.features_drawn, 0, "{groups}");
     }
+    // Asked twice, it is still hidden; another layer stays.
+    let body = "'ViewingGroup:27070;ColorFill:LANDA'";
+    let twice = picture(&[land(0.0)], body, |request| {
+        request.hidden = vec![ChartLayer::Lights, ChartLayer::Lights];
+    });
+    assert_eq!(twice.features_drawn, 0);
+    let other = picture(&[land(0.0)], body, |request| {
+        request.hidden = vec![ChartLayer::Soundings];
+    });
+    assert_eq!(other.features_drawn, 1);
     let kept = picture(
         &[land(0.0)],
         "'ViewingGroup:12010;ColorFill:LANDA'",

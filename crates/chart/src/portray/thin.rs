@@ -76,10 +76,9 @@ pub(super) fn crowded(
                     square.0.saturating_add(across),
                     square.1.saturating_add(down),
                 );
-                taken.get(&near).is_some_and(|kept| {
-                    kept.iter()
-                        .any(|&(ax, ay)| (ax - x).abs() < ROOM.0 && (ay - y).abs() < ROOM.1)
-                })
+                taken
+                    .get(&near)
+                    .is_some_and(|kept| kept.iter().any(|&kept| on_one_another(kept, (x, y))))
             })
         });
         if on {
@@ -90,3 +89,11 @@ pub(super) fn crowded(
     }
     crowded
 }
+
+/// Whether two figures at these pixels would lie on one another.
+fn on_one_another(one: (f64, f64), other: (f64, f64)) -> bool {
+    (one.0 - other.0).abs() < ROOM.0 && (one.1 - other.1).abs() < ROOM.1
+}
+
+#[cfg(test)]
+mod tests;
