@@ -13,7 +13,7 @@ portrayal rules, so that the rules and our chart model can be judged before ther
 ## What this is
 
 The first step of drawing charts. A client of `engine-api` names an installed cell and a portrayal
-catalogue directory and gets what the picture holds, which `chart draw` writes as PNG (SPEC-0280): area fills and simple lines, north up, in Web Mercator. Symbols,
+catalogue directory and gets what the picture holds, which `chart draw` writes as PNG (SPEC-0282): area fills and simple lines, north up, in Web Mercator. Symbols,
 soundings, text, area patterns and complex line styles are **not** drawn, so the picture says nothing
 about rocks, wrecks, buoys or lights and must not be used to navigate. It is not a screen. Scale
 minima are not applied: every feature of the cell is portrayed whatever the size.

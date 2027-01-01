@@ -1,4 +1,4 @@
-# SPEC-0280: Chart pictures drawn with wgpu
+# SPEC-0282: Chart pictures drawn with wgpu
 
 - **Charter job:** Plan, Navigate
 - **Owner:** product owner

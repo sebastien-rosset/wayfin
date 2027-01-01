@@ -1,4 +1,4 @@
-//! SPEC-0280, criteria 1 to 8. Needs a graphics adapter: on Linux, Mesa's software driver.
+//! SPEC-0282, criteria 1 to 8. Needs a graphics adapter: on Linux, Mesa's software driver.
 
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
@@ -43,7 +43,7 @@ fn pixels(shapes: Vec<PictureShape>) -> impl Fn(usize, usize) -> [u8; 3] {
     move |x, y| rgb[y * 64 + x]
 }
 
-/// SPEC-0280, criteria 1 and 2.
+/// SPEC-0282, criteria 1 and 2.
 #[test]
 fn a_fill_takes_the_places_inside_an_odd_number_of_rings() {
     let at = pixels(vec![fill(
@@ -60,7 +60,7 @@ fn a_fill_takes_the_places_inside_an_odd_number_of_rings() {
     assert!((126..=129).contains(&half(20, 20)[0]), "{:?}", half(20, 20));
 }
 
-/// SPEC-0280, criterion 2: a ring that is not convex.
+/// SPEC-0282, criterion 2: a ring that is not convex.
 #[test]
 fn a_ring_that_turns_in_is_filled_inside_only() {
     let arrow = vec![(8.0, 8.0), (56.0, 8.0), (32.0, 24.0), (8.0, 56.0)];
@@ -69,7 +69,7 @@ fn a_ring_that_turns_in_is_filled_inside_only() {
     assert_eq!(at(40, 40), WHITE);
 }
 
-/// SPEC-0280, criterion 3.
+/// SPEC-0282, criterion 3.
 #[test]
 fn fills_that_share_an_edge_leave_no_seam() {
     let left = vec![(8.0, 8.0), (29.3, 8.0), (35.7, 56.0), (8.0, 56.0)];
@@ -85,7 +85,7 @@ fn fills_that_share_an_edge_leave_no_seam() {
     }
 }
 
-/// SPEC-0280, criteria 4 and 5.
+/// SPEC-0282, criteria 4 and 5.
 #[test]
 fn a_stroke_has_its_width_and_lies_over_what_came_before() {
     let at = pixels(vec![
@@ -105,7 +105,7 @@ fn a_stroke_has_its_width_and_lies_over_what_came_before() {
     assert_eq!(at(55, 32), RED);
 }
 
-/// SPEC-0280, criteria 7 and 8.
+/// SPEC-0282, criteria 7 and 8.
 #[test]
 fn a_size_out_of_range_is_refused_and_no_number_panics() {
     let renderer = Renderer::new().unwrap();
@@ -131,7 +131,7 @@ fn a_size_out_of_range_is_refused_and_no_number_panics() {
         .unwrap();
 }
 
-/// SPEC-0280, criterion 1: the PNG holds the picture.
+/// SPEC-0282, criterion 1: the PNG holds the picture.
 #[test]
 fn the_picture_is_written_as_png() {
     let png = Renderer::new().unwrap().png(&picture(Vec::new())).unwrap();
@@ -139,7 +139,7 @@ fn the_picture_is_written_as_png() {
     assert_eq!(&png[16..24], &[0, 0, 0, 64, 0, 0, 0, 64]);
 }
 
-/// SPEC-0280, criterion 2: rings as charts and symbols write them, closed by their first point
+/// SPEC-0282, criterion 2: rings as charts and symbols write them, closed by their first point
 /// again or with a point twice.
 #[test]
 fn a_ring_that_repeats_a_point_is_filled() {
@@ -158,7 +158,7 @@ fn a_ring_that_repeats_a_point_is_filled() {
     assert_eq!(at(32, 32), RED);
 }
 
-/// SPEC-0280, criterion 1: a width whose rows are padded on the way back.
+/// SPEC-0282, criterion 1: a width whose rows are padded on the way back.
 #[test]
 fn a_wide_picture_keeps_its_rows() {
     let mut wide = picture(vec![fill(vec![square(298.0, 1.0, 2.0)], RED, 1.0)]);
@@ -169,7 +169,7 @@ fn a_wide_picture_keeps_its_rows() {
     assert_eq!(red, [599, 600, 900, 901]);
 }
 
-/// SPEC-0280, criterion 5: more triangles than one buffer holds.
+/// SPEC-0282, criterion 5: more triangles than one buffer holds.
 #[test]
 fn a_picture_of_very_many_shapes_is_drawn_whole() {
     let dot = |x: f64, colour| PictureShape::Stroke {
@@ -187,7 +187,7 @@ fn a_picture_of_very_many_shapes_is_drawn_whole() {
     assert_eq!(at(56, 8), RED);
 }
 
-/// SPEC-0280, criteria 6 and 7.
+/// SPEC-0282, criteria 6 and 7.
 #[test]
 fn a_refusal_says_why() {
     for (error, why) in [
@@ -202,7 +202,7 @@ fn a_refusal_says_why() {
     }
 }
 
-/// SPEC-0280, criterion 1.
+/// SPEC-0282, criterion 1.
 #[test]
 fn a_picture_of_nothing_is_its_background() {
     let mut empty = picture(Vec::new());

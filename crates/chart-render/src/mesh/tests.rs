@@ -1,4 +1,4 @@
-//! The triangles made from the shapes of a picture (SPEC-0280, criteria 2 to 4 and 8).
+//! The triangles made from the shapes of a picture (SPEC-0282, criteria 2 to 4 and 8).
 
 use engine_api::{ChartPicture, PictureShape};
 

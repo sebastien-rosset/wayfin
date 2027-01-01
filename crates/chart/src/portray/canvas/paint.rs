@@ -1,5 +1,5 @@
 //! The tests' own painter of drawing data, pixel for pixel the same on every machine: what a
-//! picture holds is tested with it, without a graphics adapter (SPEC-0280). What the product
+//! picture holds is tested with it, without a graphics adapter (SPEC-0282). What the product
 //! draws with is `chart-render`.
 
 use std::io::Write as _;

@@ -123,7 +123,7 @@ fn layers_are_hidden_by_name() {
     assert!(of("draw US5 rules out.png --hide buoys").is_none());
 }
 
-/// SPEC-0280, criterion 9: what is written is the renderer's picture. Needs a graphics adapter.
+/// SPEC-0282, criterion 9: what is written is the renderer's picture. Needs a graphics adapter.
 #[cfg(feature = "graphics")]
 #[test]
 fn the_picture_is_drawn_by_the_renderer() {

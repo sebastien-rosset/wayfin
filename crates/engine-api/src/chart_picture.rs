@@ -108,7 +108,7 @@ impl ChartPictureRequest {
     }
 }
 
-/// One shape of a picture, in pixels from its north-west corner (SPEC-0280).
+/// One shape of a picture, in pixels from its north-west corner (SPEC-0282).
 #[derive(Debug, Clone, PartialEq)]
 pub enum PictureShape {
     /// The places inside an odd number of the rings.
