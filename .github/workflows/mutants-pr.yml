@@ -34,7 +34,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
-      any: ${{ steps.plan.outputs.any }}
+      # `changed` answers when no Rust file changed, and `plan` does not run.
+      any: ${{ steps.plan.outputs.any || steps.changed.outputs.any }}
       shards: ${{ steps.plan.outputs.shards }}
       total: ${{ steps.plan.outputs.total }}
       timeout: ${{ steps.tests.outputs.timeout }}

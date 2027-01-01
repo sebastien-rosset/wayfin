@@ -46,5 +46,12 @@ class PlanTests(unittest.TestCase):
         self.assertIn("any=false\n", out.getvalue())
 
 
+class WorkflowTests(unittest.TestCase):
+    def test_a_change_without_rust_files_is_not_judged(self):
+        """`plan` is skipped then, so the job's `any` must come from the step before it."""
+        workflow = (ROOT / ".github" / "workflows" / "mutants-pr.yml").read_text(encoding="utf-8")
+        self.assertIn("any: ${{ steps.plan.outputs.any || steps.changed.outputs.any }}", workflow)
+
+
 if __name__ == "__main__":
     unittest.main()
