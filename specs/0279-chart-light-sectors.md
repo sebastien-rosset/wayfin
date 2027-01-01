@@ -19,7 +19,9 @@ the chart: `AugmentedRay` (a line from the point of the feature, by bearing and 
 is in millimetres on the picture, and a leg may instead be as long as on the ground. Bearings are
 clockwise from north.
 
-They belong to the viewing group of lights, so the `lights` layer (SPEC-0278) leaves them out.
+They belong to the viewing group of lights, so the `lights` layer (SPEC-0278) leaves them out
+with the flares. The `light-sectors` layer leaves out the legs, arcs and rings of lights and keeps
+the flares.
 
 ## Acceptance criteria
 
@@ -31,7 +33,8 @@ They belong to the viewing group of lights, so the `lights` layer (SPEC-0278) le
    again.
 4. **Given** a ray or an arc whose numbers or units cannot be read, **then** it is not drawn and is
    counted.
-5. **Given** the lights layer is hidden, **then** no leg or arc is drawn.
+5. **Given** the lights or the light-sectors layer is hidden, **then** no leg or arc is drawn;
+   light-sectors leaves the flares.
 
 ## Budgets
 

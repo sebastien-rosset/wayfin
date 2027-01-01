@@ -33,6 +33,8 @@ pub enum ChartLayer {
     Soundings,
     /// Light flares and sectors.
     Lights,
+    /// The legs, arcs and rings of lights; the lights stay.
+    LightSectors,
     /// The boxes that say there is more to read.
     Information,
     /// Restricted areas and submarine transit lanes.

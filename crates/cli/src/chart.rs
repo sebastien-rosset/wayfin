@@ -63,6 +63,7 @@ pub fn request(rest: &[OsString]) -> Option<Request> {
                     picture.hidden.push(match name {
                         "soundings" => ChartLayer::Soundings,
                         "lights" => ChartLayer::Lights,
+                        "light-sectors" => ChartLayer::LightSectors,
                         "information" => ChartLayer::Information,
                         "restricted-areas" => ChartLayer::RestrictedAreas,
                         "caution-areas" => ChartLayer::CautionAreas,

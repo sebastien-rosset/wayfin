@@ -5,6 +5,7 @@ use engine_api::{ChartLayer, ChartPicture, ChartPictureRequest, Palette};
 use super::{colours, drawn, made, pixel, point, request, rules_of};
 use crate::model::{Class, Values};
 use crate::pieces::Shape;
+use crate::portray::instructions::{self, Draw};
 
 const STYLE: &str = "LineStyle:_simple_,,1,CHBLK;LineInstruction:_simple_;";
 
@@ -136,9 +137,33 @@ fn an_arc_is_about_its_centre() {
 /// A path holds no more than 64 arcs, and the rest are counted.
 #[test]
 fn a_path_takes_so_many_arcs() {
-    let read = |arcs: usize| {
-        crate::portray::instructions::read(&"ArcByRadius:0,0,1,0,90;".repeat(arcs)).left_out
-    };
+    let read = |arcs: usize| instructions::read(&"ArcByRadius:0,0,1,0,90;".repeat(arcs)).left_out;
     assert!(read(64).is_empty());
     assert_eq!(read(65)["ArcByRadius"], 1);
+}
+
+/// SPEC-0279, criterion 5: the sectors alone are hidden, and the light stays.
+#[test]
+fn hidden_sectors_leave_the_light() {
+    let text = format!("AugmentedRay:GeographicCRS,90,LocalCRS,10;{STYLE}ClearGeometry;{STYLE}");
+    let hidden = picture(&text, |request| {
+        request.hidden = vec![ChartLayer::LightSectors]
+    });
+    assert!(!black(&hidden, 220, 50));
+    // The flare of the light is of the lights layer only.
+    let read = instructions::read(
+        "ViewingGroup:27070;PointInstruction:LIGHTS81;\
+         AugmentedRay:GeographicCRS,90,LocalCRS,10;LineStyle:_simple_,,1,CHBLK;\
+         LineInstruction:_simple_",
+    );
+    let sectors = instructions::bit(ChartLayer::LightSectors);
+    let of_sectors: Vec<bool> = read
+        .draws
+        .iter()
+        .map(|draw| match draw {
+            Draw::Symbol(place, _) | Draw::Augmented(place, ..) => place.layers & sectors != 0,
+            _ => false,
+        })
+        .collect();
+    assert_eq!(of_sectors, [false, true]);
 }

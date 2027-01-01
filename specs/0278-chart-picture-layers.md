@@ -19,6 +19,7 @@ Portrayal Catalogue:
 | --- | --- | --- |
 | soundings | 33010 | Spot soundings; the labels of depth contours stay |
 | lights | 27070 | Light flares and sectors |
+| light-sectors | 27070 | The legs, arcs and rings only (SPEC-0279) |
 | information | 90020, 90021, 90022 | The boxes that say there is more to read |
 | restricted-areas | 26010, 26040 | Restricted areas and submarine transit lanes |
 | caution-areas | 26150 | Caution areas |

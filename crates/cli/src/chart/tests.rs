@@ -98,7 +98,7 @@ fn currents_are_asked_for_with_a_folder_and_a_time() {
 #[test]
 fn layers_are_hidden_by_name() {
     let read = of(
-        "draw US5 rules out.png --hide soundings,lights,information,restricted-areas,caution-areas",
+        "draw US5 rules out.png --hide soundings,lights,information,restricted-areas,caution-areas,light-sectors",
     )
     .unwrap();
     assert_eq!(
@@ -109,6 +109,7 @@ fn layers_are_hidden_by_name() {
             ChartLayer::Information,
             ChartLayer::RestrictedAreas,
             ChartLayer::CautionAreas,
+            ChartLayer::LightSectors,
         ]
     );
     assert!(

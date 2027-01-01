@@ -192,8 +192,12 @@ pub fn read(text: &str) -> Read {
             "LineInstruction" | "LineInstructionUnsuppressed" => match &style {
                 Some(style) if rest == SIMPLE && !augmented.is_empty() => {
                     let figure = augmented.clone();
-                    read.draws
-                        .push(Draw::Augmented(place, style.clone(), figure));
+                    // Those of a light are its sectors.
+                    let mut of = place;
+                    if of.layers & bit(ChartLayer::Lights) != 0 {
+                        of.layers |= bit(ChartLayer::LightSectors);
+                    }
+                    read.draws.push(Draw::Augmented(of, style.clone(), figure));
                     true
                 }
                 Some(style) if rest == SIMPLE && !elsewhere => {
