@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use chart::model::Cell;
 use engine_api::{
-    Area, ChartCurrents, ChartPictureError, ChartPictureRequest, ChartPictures, Palette,
+    Area, ChartCurrents, ChartPictureError, ChartPictureRequest, ChartPictures, Palette, When,
 };
 
 use super::{Dir, cell, header};
@@ -122,7 +122,7 @@ fn the_stream_of_the_forecasts_is_drawn_at_the_time_asked_for() {
     let at = first * 1000;
     request.currents = Some(ChartCurrents {
         catalogue: folder.clone(),
-        at,
+        at: When::Utc(at),
     });
     let with = charts.draw_chart(&request).unwrap();
     assert!(with.arrows > 0);
@@ -132,7 +132,7 @@ fn the_stream_of_the_forecasts_is_drawn_at_the_time_asked_for() {
     // Before the first time of the forecast there is nothing to draw.
     request.currents = Some(ChartCurrents {
         catalogue: folder,
-        at: at - 86_400_000,
+        at: When::Utc(at - 86_400_000),
     });
     let before = charts.draw_chart(&request).unwrap();
     assert_eq!(before.arrows, 0);

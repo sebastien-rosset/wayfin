@@ -58,7 +58,7 @@ fn picture(cells: &[(&str, Option<u32>, &[Made])]) -> Painted {
         })
         .collect();
     let request = request();
-    draw_cells(&sheets, &request, request.at, None)
+    draw_cells(&sheets, &request, None, None)
         .map(Painted::of)
         .unwrap()
 }

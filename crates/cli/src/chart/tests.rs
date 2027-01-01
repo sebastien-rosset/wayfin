@@ -38,11 +38,14 @@ fn every_option_is_read() {
     assert_eq!(picture.deep_contour, metres(30.0));
     assert_eq!(picture.four_shades, Some(true));
     // SPEC-0297, criterion 5.
-    assert_eq!(picture.at, engine_api::utc_millis("2027-07-01T00:00:00Z"));
+    assert_eq!(
+        picture.at,
+        engine_api::utc_millis("2027-07-01T00:00:00Z").map(engine_api::When::Utc)
+    );
     // SPEC-0297, criterion 7.
     assert_eq!(
         picture.until,
-        engine_api::utc_millis("2027-08-01T00:00:00Z")
+        engine_api::utc_millis("2027-08-01T00:00:00Z").map(engine_api::When::Utc)
     );
     for (word, palette) in [("day", Palette::Day), ("night", Palette::Night)] {
         let read = of(&format!("draw a b c --palette {word}")).unwrap();
@@ -96,7 +99,7 @@ fn currents_are_asked_for_with_a_folder_and_a_time() {
     assert_eq!(currents.catalogue.as_os_str(), "s111");
     assert_eq!(
         Some(currents.at),
-        engine_api::utc_millis("2026-12-31T12:00:00Z")
+        engine_api::utc_millis("2026-12-31T12:00:00Z").map(engine_api::When::Utc)
     );
     assert!(of("draw US5 rules out.png --currents s111").is_none());
     assert!(of("draw US5 rules out.png --currents s111 noon").is_none());

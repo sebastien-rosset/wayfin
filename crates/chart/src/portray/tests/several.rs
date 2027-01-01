@@ -63,7 +63,7 @@ fn picture(coarse_first: bool) -> super::Painted {
     };
     let mut request = request();
     request.area = None;
-    draw_cells(&sheets, &request, request.at, None)
+    draw_cells(&sheets, &request, None, None)
         .map(super::Painted::of)
         .unwrap()
 }
@@ -109,7 +109,7 @@ fn a_covered_place_is_cleared_of_the_coarser_cell() {
     ];
     let mut request = request();
     request.area = None;
-    let picture = draw_cells(&sheets, &request, request.at, None)
+    let picture = draw_cells(&sheets, &request, None, None)
         .map(super::Painted::of)
         .unwrap();
     let day = colours(Palette::Day);

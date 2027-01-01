@@ -2,7 +2,7 @@
 
 use geodesy::Position;
 
-use crate::{Id, LocalTime};
+use crate::{Id, LocalTime, TimeRefused, When};
 
 /// The speeds an estimate is made with, in metres a second.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -47,6 +47,8 @@ pub struct Arrivals {
 /// Why there is no answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ArrivalsRefused {
+    /// A time of the request names no instant (SPEC-0293).
+    Time(TimeRefused),
     /// There is no active course.
     NoCourse,
     /// The route is not saved.
@@ -68,8 +70,8 @@ pub trait ArrivalTimes {
     /// With no active course, or a speed that is not usable.
     fn course_arrivals(&self, speed: Option<f64>) -> Result<Arrivals, ArrivalsRefused>;
 
-    /// All the points of a saved route, leaving at `departure` (milliseconds since 1970 UTC, the
-    /// engine's date without one) at `speed` metres a second.
+    /// All the points of a saved route, leaving at `departure` (the engine's date without one) at
+    /// `speed` metres a second.
     ///
     /// # Errors
     ///
@@ -78,7 +80,7 @@ pub trait ArrivalTimes {
         &self,
         route: &Id,
         reversed: bool,
-        departure: Option<i64>,
+        departure: Option<&When>,
         speed: f64,
     ) -> Result<Arrivals, ArrivalsRefused>;
 }

@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use geodesy::Position;
 use jiff::Timestamp;
-use jiff::tz::TimeZone;
+use jiff::tz::{AmbiguousOffset, Offset, TimeZone};
 
 /// The file built into the program.
 pub const BUILT_IN: &[u8] = include_bytes!("../data/zones.tzf");
@@ -45,6 +45,27 @@ impl std::fmt::Display for ReadError {
 }
 
 impl std::error::Error for ReadError {}
+
+/// How often a clock of a zone shows a date and time, and the offsets in seconds ahead of UTC.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shown {
+    /// Once, by this offset.
+    Once(i32),
+    /// Never: the clock goes forward past it.
+    Never {
+        /// The offset before the change.
+        before: i32,
+        /// The offset after it.
+        after: i32,
+    },
+    /// Twice: the clock goes back over it.
+    Twice {
+        /// The offset the first time.
+        before: i32,
+        /// The offset the second time.
+        after: i32,
+    },
+}
 
 /// Coordinates in the file are whole ten-thousandths of a degree.
 const SCALE: f64 = 10_000.0;
@@ -173,6 +194,25 @@ impl ZoneFile {
         let rules = self.rules.get(*self.zones.get(zone)?)?;
         let instant = Timestamp::from_second(unix_seconds).ok()?;
         Some(rules.to_offset(instant).seconds())
+    }
+
+    /// How a clock of a zone shows a date and time, given as the seconds since 1970 of that clock;
+    /// `None` for a name the file does not have, or a date no calendar has.
+    #[must_use]
+    pub fn shown(&self, zone: &str, clock_seconds: i64) -> Option<Shown> {
+        let rules = self.rules.get(*self.zones.get(zone)?)?;
+        let clock = Offset::UTC.to_datetime(Timestamp::from_second(clock_seconds).ok()?);
+        Some(match rules.to_ambiguous_timestamp(clock).offset() {
+            AmbiguousOffset::Unambiguous { offset } => Shown::Once(offset.seconds()),
+            AmbiguousOffset::Gap { before, after } => Shown::Never {
+                before: before.seconds(),
+                after: after.seconds(),
+            },
+            AmbiguousOffset::Fold { before, after } => Shown::Twice {
+                before: before.seconds(),
+                after: after.seconds(),
+            },
+        })
     }
 }
 

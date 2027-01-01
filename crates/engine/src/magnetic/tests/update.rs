@@ -6,7 +6,8 @@ use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use engine_api::{
-    Engine, Key, MagneticUpdate, ModelKind, ModelUpdateError, ModelUpdated, Position, Value,
+    Engine, Key, MagneticUpdate, ModelKind, ModelUpdateError, ModelUpdated, Position, Value, When,
+    utc_millis,
 };
 
 use super::*;
@@ -47,6 +48,13 @@ fn date(year: f64) -> Date {
     Date::from_year(year).expect("a date")
 }
 
+/// The time at this point of a year, as a client gives it.
+fn when(year: f64) -> When {
+    let first = format!("{:04.0}-01-01T00:00:00Z", year.floor());
+    let millis = utc_millis(&first).expect("a year");
+    When::Utc(millis + (year.fract() * 365.0 * 86_400_000.0) as i64)
+}
+
 #[test]
 fn a_newer_model_is_saved_and_in_force_at_once() {
     let data = folder("update-newer");
@@ -70,7 +78,14 @@ fn a_newer_model_is_saved_and_in_force_at_once() {
         std::fs::read_to_string(data.join(FILE)).expect("saved"),
         body
     );
-    assert_eq!(store.model(date(2031.0)).expect("a model").name, "NEXT");
+    assert_eq!(
+        store
+            .model(&when(2031.0))
+            .expect("asked")
+            .expect("a model")
+            .name,
+        "NEXT"
+    );
     assert!(
         asked
             .recv()
@@ -130,7 +145,14 @@ fn a_fetch_that_fails_changes_nothing() {
         );
         assert!(!applied, "{name}");
         assert_eq!(held(&data), 0, "{name}");
-        assert_eq!(store.model(date(2026.0)).expect("a model").name, "WMM-2025");
+        assert_eq!(
+            store
+                .model(&when(2026.0))
+                .expect("asked")
+                .expect("a model")
+                .name,
+            "WMM-2025"
+        );
     }
 }
 
@@ -237,7 +259,14 @@ fn a_model_that_cannot_be_saved_is_said_and_not_used() {
         .update_magnetic_model(ModelKind::Standard)
         .expect_err("not saved");
     assert!(matches!(error, ModelUpdateError::NotSaved(_)), "{error}");
-    assert_eq!(store.model(date(2031.0)).expect("a model").name, "WMM-2025");
+    assert_eq!(
+        store
+            .model(&when(2031.0))
+            .expect("asked")
+            .expect("a model")
+            .name,
+        "WMM-2025"
+    );
 }
 
 // Criterion 7.
@@ -249,7 +278,14 @@ fn with_no_engine_the_next_load_uses_the_fetched_model() {
         .update_magnetic_model(ModelKind::Standard)
         .expect("updated");
     let again = Store::load(&data).0;
-    assert_eq!(again.model(date(2031.0)).expect("a model").name, "NEXT");
+    assert_eq!(
+        again
+            .model(&when(2031.0))
+            .expect("asked")
+            .expect("a model")
+            .name,
+        "NEXT"
+    );
 }
 
 // Criterion 8.
@@ -262,7 +298,7 @@ fn an_engine_that_is_asked_for_no_update_opens_no_connection_for_one() {
     let mut engine = crate::start(&data).expect("started");
     engine.magnetic = engine.magnetic.clone().fetching_from(address, false);
     let place = Position::from_degrees(48.0, 11.0).expect("a place");
-    let _ = engine.variation(place, date(2026.0));
+    let _ = engine.variation(place, &when(2026.0));
     let _ = engine.problem();
     std::thread::sleep(Duration::from_millis(300));
     assert!(listener.accept().is_err());
@@ -328,7 +364,7 @@ fn a_running_engine_publishes_the_variation_of_the_fetched_model() {
         .expect("updated");
     let place = Position::from_degrees(48.1173, 11.516_666).expect("a place");
     let answered = engine
-        .variation(place, date(2026.9))
+        .variation(place, &when(2026.9))
         .expect("a variation")
         .variation
         .radians();
@@ -353,7 +389,11 @@ fn put(data: &std::path::Path, name: &str, content: &str) {
 }
 
 fn named(store: &Store, year: f64) -> String {
-    store.model(date(year)).expect("a model").name
+    store
+        .model(&when(year))
+        .expect("asked")
+        .expect("a model")
+        .name
 }
 
 // SPEC-0148 criterion 16: files of two epochs each answer their years.
@@ -465,13 +505,21 @@ fn a_running_engine_takes_a_file_that_another_process_wrote() {
         .update_magnetic_model(ModelKind::Standard)
         .expect("updated");
     until(|| published().is_some_and(|now| (now - before).abs() > 0.05));
-    assert_eq!(engine.model(date(2026.0)).expect("a model").name, "TILTED");
+    assert_eq!(
+        engine
+            .model(&when(2026.0))
+            .expect("asked")
+            .expect("a model")
+            .name,
+        "TILTED"
+    );
 
     // And when the file is taken away.
     std::fs::remove_file(data.join(FILE)).expect("removed");
     until(|| {
         engine
-            .model(date(2026.0))
+            .model(&when(2026.0))
+            .expect("asked")
             .is_some_and(|m| m.name == "WMM-2025")
     });
     until(|| published().is_some_and(|now| (now - before).abs() < 0.01));
@@ -542,11 +590,19 @@ fn a_running_engine_takes_a_file_that_changed() {
     let data = folder("update-changed");
     put(&data, FILE, &model(2025.0, "ONE", "12/01/2026"));
     let engine = crate::start(&data).expect("started");
-    assert_eq!(engine.model(date(2026.0)).expect("a model").name, "ONE");
+    assert_eq!(
+        engine
+            .model(&when(2026.0))
+            .expect("asked")
+            .expect("a model")
+            .name,
+        "ONE"
+    );
     put(&data, FILE, &model(2025.0, "OTHER", "12/02/2026"));
     until(|| {
         engine
-            .model(date(2026.0))
+            .model(&when(2026.0))
+            .expect("asked")
             .is_some_and(|m| m.name == "OTHER")
     });
 }

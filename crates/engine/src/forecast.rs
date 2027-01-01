@@ -9,7 +9,7 @@ use engine_api::JobRequest;
 use engine_api::{
     Area, CurrentsDownloaded, DatasetId, DatasetSummary, Download, Downloaded, EmailRequest,
     ForecastChange, ForecastError, ForecastRead, ForecastSample, Imported, Measure, ModelRun,
-    Position, Source,
+    Position, Source, When,
 };
 use envstore::grid::Grid;
 use envstore::sample::Component;
@@ -57,8 +57,20 @@ impl ForecastRead for Forecasts {
         self.store.datasets()
     }
 
-    fn sample(&self, at: &[(Position, i64)]) -> Result<Vec<Vec<ForecastSample>>, ForecastError> {
-        self.store.sample(at, crate::inputs::computer_clock())
+    fn sample(&self, at: &[(Position, When)]) -> Result<Vec<Vec<ForecastSample>>, ForecastError> {
+        let resolve = crate::local_time::resolver(&self.data);
+        let at = at
+            .iter()
+            .enumerate()
+            .map(|(n, (position, when))| {
+                Ok((
+                    *position,
+                    resolve(&format!("time {}", n + 1), when.clone())?,
+                ))
+            })
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(ForecastError::Time)?;
+        self.store.sample(&at, crate::inputs::computer_clock())
     }
 
     fn email_request(

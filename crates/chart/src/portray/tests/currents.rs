@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use engine_api::{ChartCurrents, ChartPictureError};
+use engine_api::{ChartCurrents, ChartPictureError, When};
 
 use super::{catalogue, land, pixel, request, rules_of};
 use crate::pieces::Topology;
@@ -51,7 +51,7 @@ fn picture_of_width(
     });
     request.currents = Some(ChartCurrents {
         catalogue: folder,
-        at: 0,
+        at: When::Utc(0),
     });
     let sheet = Sheet {
         cell: "TEST",
@@ -59,7 +59,7 @@ fn picture_of_width(
         features: &features,
         topology: &Topology::default(),
     };
-    draw_cells(&[sheet], &request, request.at, Some(flow)).map(super::Painted::of)
+    draw_cells(&[sheet], &request, None, Some(flow)).map(super::Painted::of)
 }
 
 /// SPEC-0277, criteria 2 and 3.

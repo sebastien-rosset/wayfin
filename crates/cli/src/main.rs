@@ -40,7 +40,10 @@ const USAGE: &str = "usage: engine [--data-dir PATH] [--interactive | COMMAND]
 commands: waypoints | routes | tracks | import FILE | delete ID
           export [--deltas | --vtk] [--from TIME] [--to TIME] [ID...]
           values [--from TIME] [--to TIME] [PATH...]
-          variation LAT LON [YYYY-MM-DD]
+          variation LAT LON [TIME]
+          TIME is now, 2027-06-01T21:00Z, or a local date and time with an offset or a zone:
+          2027-06-01T14:00-07:00, ...T14:00[America/Los_Angeles], ...T14:00[@47.6,-122.3],
+          ...T14:00[display]; --from, --to and variation also take a date alone, in UTC
           time [LAT LON] | timezones status | timezones update
           magnetic status | magnetic update [high]
           forecasts | forecast import FILE | forecast delete ID
@@ -106,7 +109,9 @@ fn main() -> ExitCode {
             let done = match &command {
                 Command::Values(request) => values::print(&data, request),
                 Command::Export(asked) => values::write(&data, asked),
-                Command::Variation(position, date) => variation::run(&data, *position, *date),
+                Command::Variation(position, date) => {
+                    variation::run(&data, *position, date.as_ref())
+                }
                 Command::Time(request) => time::run(&data, request),
                 Command::Chart(request) => chart::run(&data, request),
                 Command::Catalogue(area) => catalogue::run(&data, area.as_ref()),

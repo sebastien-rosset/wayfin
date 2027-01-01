@@ -16,7 +16,7 @@ use engine_api::{
     Area, BoatDimensions, ChartQueryError, ChartRead, ChartShape, ChartedDepth, CheckPoint,
     CheckedSimplifyError, Distance, FindingKind, Fit, Id, Leg, LegMethod, MAX_CHART_FEATURES,
     Position, Route, RouteAnswer, RoutePoint, RouteTiming, RoutingProblem, Saved, Simplify, Stop,
-    TideKind, TideStation,
+    TideKind, TideStation, When,
 };
 
 #[path = "charts/picture.rs"]
@@ -686,13 +686,17 @@ fn a_route_is_checked_and_planned_with_the_tides() {
     });
     let dir = Dir::new();
     dir.add(&cell("C1", 10.0, 50.0, 3.0, 0, None));
-    let check = |timing: &RouteTiming| open(&dir).check_route(&leg, Some(&boat), None, timing);
+    let check =
+        |timing: &RouteTiming<When>| open(&dir).check_route(&leg, Some(&boat), None, timing);
     let charted = check(&RouteTiming::Any).unwrap();
     assert!(!charted.check.clear);
     assert_eq!(charted.water, vec![None]);
 
     tide_station(&dir, at(10.5, 50.5), 0.0, 1.0);
-    let departing = |at| RouteTiming::Departing { at, speed: 5.0 };
+    let departing = |at| RouteTiming::Departing {
+        at: When::Utc(at),
+        speed: 5.0,
+    };
     // A day looked through by the hour has a high water and a low one.
     let hours: Vec<i64> = (0..24).map(|hour| hour * 3_600_000).collect();
     let checked: Vec<_> = hours

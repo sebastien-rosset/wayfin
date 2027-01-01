@@ -8,6 +8,7 @@ use database::library::Library;
 use database::values::{FILE, ValuesStore};
 use engine_api::{
     Id, LibraryChange, LibraryRead, LoggedPoint, Measured, Path, SourceId, Times, Track, Value,
+    When,
 };
 use geodesy::Position;
 
@@ -65,7 +66,12 @@ fn recorded(data: &std::path::Path) -> Id {
 fn export(data: &std::path::Path, id: &Id, times: Times) -> String {
     let library = Library::open(data).expect("a library");
     library
-        .export(std::slice::from_ref(id), times)
+        .export(
+            std::slice::from_ref(id),
+            times
+                .try_map(|_, at| Ok::<_, ()>(When::Utc(at)))
+                .expect("times"),
+        )
         .expect("exported")
 }
 

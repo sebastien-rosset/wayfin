@@ -1,6 +1,6 @@
 //! SPEC-0297, criteria 1 to 4.
 
-use engine_api::utc_millis;
+use engine_api::{When, utc_millis};
 use proptest::prelude::*;
 
 use super::{Painted, drawn, made, point, request};
@@ -25,7 +25,7 @@ fn picture(attributes: &[(&str, &str)], day: &str) -> Painted {
         })
         .collect();
     let mut request = request();
-    request.at = utc_millis(&format!("{day}T12:00:00Z"));
+    request.at = utc_millis(&format!("{day}T12:00:00Z")).map(engine_api::When::Utc);
     drawn(&[feature], &request).unwrap()
 }
 
@@ -120,8 +120,8 @@ fn between(from: &str, until: &str) -> bool {
     })
     .collect();
     let mut request = request();
-    request.at = utc_millis(&format!("{from}T12:00:00Z"));
-    request.until = utc_millis(&format!("{until}T12:00:00Z"));
+    request.at = utc_millis(&format!("{from}T12:00:00Z")).map(When::Utc);
+    request.until = utc_millis(&format!("{until}T12:00:00Z")).map(When::Utc);
     drawn(&[feature], &request).unwrap().features_drawn == 1
 }
 

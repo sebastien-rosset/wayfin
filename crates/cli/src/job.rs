@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use engine_api::{
     Area, Category, ConnectionClass, DownloadPolicy, EmailForecast, Held, Job, JobChange, JobError,
     JobId, JobRead, JobRequest, JobState, MailProgress, ModelKind, NewJob, Passage, PassageEnd,
-    Position, Situation, TideSource,
+    Position, Situation, TideSource, When,
 };
 
 const HOUR_MS: i64 = 60 * 60 * 1_000;
@@ -374,6 +374,14 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
             .iter()
             .try_for_each(|job| write_job(&mut out, job)),
         Request::Add(new, old) => {
+            // Nothing here gives a start.
+            let new = &NewJob {
+                request: new.request.clone(),
+                priority: new.priority,
+                not_before: new.not_before.map(When::Utc),
+                every: new.every,
+                regardless: new.regardless,
+            };
             let id = match old {
                 Some(old) => jobs.replace(*old, new),
                 None => jobs.add(new),

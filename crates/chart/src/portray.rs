@@ -26,7 +26,7 @@ mod tests;
 pub use arrows::{Arrow, Flow};
 pub use catalogue::Colours;
 
-use engine_api::{ChartPicture, ChartPictureError, ChartPictureRequest, utc_text};
+use engine_api::{ChartPicture, ChartPictureError, ChartPictureRequest, When, utc_text};
 
 use crate::pieces::Topology;
 use crate::query::Stored;
@@ -78,7 +78,12 @@ pub fn draw(
         features,
         topology,
     };
-    draw_cells(&[sheet], request, request.at, None)
+    // This crate has no zone rules: a time that needs them leaves nothing out, as none does.
+    let local = match request.at {
+        Some(When::Utc(millis)) => Some(millis),
+        _ => None,
+    };
+    draw_cells(&[sheet], request, local, None)
 }
 
 /// Draws several cells in one picture, over one another: on top is the one that suits the scale of
@@ -134,8 +139,8 @@ const DAY_MILLIS: i64 = 86_400_000;
 /// The first and last day of the picture, as the clocks at the chart show them: `from` is that of
 /// the request's time, and a range is as long there as it is in UTC.
 fn days(request: &ChartPictureRequest, from: i64) -> Option<Vec<(u16, u8, u8)>> {
-    let more = match (request.at, request.until) {
-        (Some(at), Some(until)) => until.saturating_sub(at).max(0),
+    let more = match (&request.at, &request.until) {
+        (Some(When::Utc(at)), Some(When::Utc(until))) => until.saturating_sub(*at).max(0),
         _ => 0,
     };
     let whole = |time: i64| time.div_euclid(DAY_MILLIS);

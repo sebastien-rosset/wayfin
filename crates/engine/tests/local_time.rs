@@ -8,7 +8,8 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use engine_api::{
-    CoursePoint, Engine, LocalTimes, Position, Safety as _, ZoneChoice, ZoneFileOrigin, ZoneRule,
+    CoursePoint, Engine, LocalTimes, Position, Safety as _, When, Zone, ZoneChoice, ZoneFileOrigin,
+    ZoneRule,
 };
 
 fn data(name: &str) -> PathBuf {
@@ -67,10 +68,16 @@ fn a_client_reads_the_time_at_a_place_and_the_file_in_use() {
     let times = engine::local_times(&data).expect("it opens");
     let brest = Position::from_degrees(48.383, -4.495).expect("position");
     // 2027-07-01T00:00:00Z.
-    let found = times.local_time(brest, 1_814_400_000_000).expect("a time");
+    let found = times
+        .time_in(&Zone::At(brest), &When::Utc(1_814_400_000_000))
+        .expect("a time");
     assert_eq!((found.zone.as_str(), found.offset), ("Europe/Paris", 7200));
     assert_eq!(found.local_millis, 1_814_407_200_000);
-    assert!(times.local_time(brest, i64::MAX).is_err());
+    assert!(
+        times
+            .time_in(&Zone::At(brest), &When::Utc(i64::MAX))
+            .is_err()
+    );
     let status = times.zone_file();
     assert_eq!(status.origin, ZoneFileOrigin::BuiltIn);
     assert!(status.problem.expect("a problem").contains("timezones.tzf"));

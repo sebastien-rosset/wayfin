@@ -46,6 +46,7 @@ mod time;
 mod value;
 mod values;
 mod way;
+mod when;
 mod world_map;
 
 pub use active_course::*;
@@ -98,6 +99,7 @@ pub use time::*;
 pub use value::*;
 pub use values::*;
 pub use way::*;
+pub use when::*;
 pub use world_map::*;
 
 /// Version of the engine API contract, bumped according to semantic versioning.

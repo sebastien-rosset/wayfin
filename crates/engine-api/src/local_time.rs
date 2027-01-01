@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use geodesy::Position;
+use crate::{When, WhenError, Zone};
 
 /// The value of the setting `display.time_zone`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -57,28 +57,13 @@ pub struct DisplayZone {
 /// The time at a place.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LocalTime {
-    /// The name of the zone there.
+    /// The name of the zone there; for a fixed offset, its label.
     pub zone: String,
     /// Seconds ahead of UTC at the instant.
     pub offset: i32,
     /// The local time, as milliseconds since 1970 of a clock showing it.
     pub local_millis: i64,
 }
-
-/// Why there is no local time.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LocalTimeError {
-    /// No calendar has the instant.
-    OutOfRange,
-}
-
-impl fmt::Display for LocalTimeError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("the instant is out of range")
-    }
-}
-
-impl std::error::Error for LocalTimeError {}
 
 /// Where the time zone file in use came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -109,13 +94,19 @@ pub trait LocalTimes {
     /// The zone screens show times in, now.
     fn display_zone(&self) -> DisplayZone;
 
-    /// The local time at a position at an instant (milliseconds since 1970 UTC).
+    /// The instant a time means, in milliseconds since 1970 UTC (SPEC-0293).
     ///
     /// # Errors
     ///
-    /// When no calendar has the instant.
-    fn local_time(&self, position: Position, unix_millis: i64)
-    -> Result<LocalTime, LocalTimeError>;
+    /// When it means none, or two: see [`WhenError`].
+    fn instant(&self, when: &When) -> Result<i64, WhenError>;
+
+    /// The local time of a zone at an instant: that of [`Zone::At`] is the time at a place.
+    ///
+    /// # Errors
+    ///
+    /// When there is no such zone or offset, or no calendar has the instant.
+    fn time_in(&self, zone: &Zone, when: &When) -> Result<LocalTime, WhenError>;
 
     /// The engine's date now, in milliseconds since 1970 UTC (SPEC-0153); `None` while it is
     /// unknown.

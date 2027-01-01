@@ -1,9 +1,10 @@
 //! Magnetic variation as a client asks for it (SPEC-0148): at any place and date, with no network
 //! and no live input; and the fetching of a newer model (SPEC-0174).
 
+use crate::{TimeRefused, When};
 use std::fmt;
 
-use geodesy::magnetic::{Date, LegCourse, NoCourse, NoVariation, Variation};
+use geodesy::magnetic::{LegCourse, NoCourse, NoVariation, Variation};
 use geodesy::{Distance, Leg, Position};
 
 /// The model that answers.
@@ -16,8 +17,10 @@ pub struct MagneticModel {
 }
 
 /// Why there is no answer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MagneticError {
+    /// A time of the request names no instant (SPEC-0293).
+    Time(TimeRefused),
     /// There is no model.
     NoModel,
     /// The model gives no variation there and then.
@@ -29,6 +32,7 @@ pub enum MagneticError {
 impl fmt::Display for MagneticError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
+            Self::Time(why) => return why.fmt(f),
             Self::NoModel => "there is no magnetic model",
             Self::NoVariation(NoVariation::BeforeEpoch) => "the date is before the model",
             Self::NoVariation(NoVariation::Blackout) => "a compass does not work there",
@@ -42,21 +46,25 @@ impl std::error::Error for MagneticError {}
 
 /// Variation and magnetic courses, as the engine of a data directory gives them.
 pub trait Magnetic {
-    /// The model that answers for a date, if there is one.
-    fn model(&self, date: Date) -> Option<MagneticModel>;
+    /// The model that answers for the date of a time, if there is one.
+    ///
+    /// # Errors
+    ///
+    /// When the time names no instant.
+    fn model(&self, when: &When) -> Result<Option<MagneticModel>, MagneticError>;
 
     /// What is wrong with a model file of the data directory that is not used.
     fn problem(&self) -> Option<String>;
 
-    /// The variation at a position on a date.
-    fn variation(&self, position: Position, date: Date) -> Result<Variation, MagneticError>;
+    /// The variation at a position at a time.
+    fn variation(&self, position: Position, when: &When) -> Result<Variation, MagneticError>;
 
-    /// The true and magnetic courses of a leg at a distance from its start on a date.
+    /// The true and magnetic courses of a leg at a distance from its start at a time.
     fn course_at(
         &self,
         leg: &Leg,
         distance: Distance,
-        date: Date,
+        when: &When,
     ) -> Result<LegCourse, MagneticError>;
 }
 

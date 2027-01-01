@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use database::library::Library;
 use engine_api::{
-    Id, LibraryChange, LibraryError, LibraryRead, LoggedPoint, Times, Track, Waypoint,
+    Id, LibraryChange, LibraryError, LibraryRead, LoggedPoint, Times, Track, Waypoint, When,
 };
 use geodesy::Position;
 
@@ -193,8 +193,8 @@ fn a_part_of_a_track_is_exported() {
         })
         .expect("added");
     let times = engine_api::Times {
-        from: Some(NOW + 30_000),
-        to: Some(NOW + 30_000),
+        from: Some(When::Utc(NOW + 30_000)),
+        to: Some(When::Utc(NOW + 30_000)),
     };
     let gpx = library
         .export(std::slice::from_ref(&saved.id), times)
