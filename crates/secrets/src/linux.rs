@@ -1,6 +1,6 @@
 //! The stores of Linux: systemd's credential service, then the desktop's Secret Service.
 
-mod secret_service;
+pub(crate) mod secret_service;
 pub(crate) mod systemd;
 
 #[cfg(test)]

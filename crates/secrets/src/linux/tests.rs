@@ -129,3 +129,28 @@ fn an_answer_that_is_none_is_an_error() {
             .is_err()
     );
 }
+
+/// Criterion 9: systemd's service first, then the Secret Service.
+#[test]
+fn the_stores_are_systemd_then_the_key_ring() {
+    let stores = super::stores();
+    let holds = |holder| stores.iter().position(|store| store.holds(holder));
+    assert_eq!(holds(Holder::SystemdTpm), Some(0));
+    assert_eq!(holds(Holder::SystemdHostKey), Some(0));
+    assert_eq!(holds(Holder::SecretService), Some(1));
+    assert_eq!(stores.len(), 2);
+}
+
+/// Criterion 11: without a session bus the key ring is not asked for.
+#[test]
+fn a_computer_without_a_desktop_session_has_no_bus() {
+    use super::secret_service::session_bus;
+    assert!(!session_bus(|_| None));
+    assert!(!session_bus(|_| Some("".into())));
+    assert!(!session_bus(|name| {
+        (name == "XDG_RUNTIME_DIR").then(|| "/nonexistent".into())
+    }));
+    assert!(session_bus(|name| {
+        (name == "DBUS_SESSION_BUS_ADDRESS").then(|| "unix:path=/run/bus".into())
+    }));
+}

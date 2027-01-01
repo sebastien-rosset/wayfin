@@ -1,6 +1,8 @@
 //! The desktop's Secret Service (GNOME Keyring, KWallet), over the session bus.
 
 use std::collections::HashMap;
+use std::ffi::OsString;
+use std::path::Path;
 
 use dbus_secret_service::{EncryptionType, SecretService};
 
@@ -14,12 +16,15 @@ const UNLOCK_WITHIN: u64 = 60;
 #[derive(Debug)]
 pub(crate) struct SecretServiceStore;
 
+/// Whether the environment that `variable` reads names a session bus.
+pub(crate) fn session_bus(variable: impl Fn(&str) -> Option<OsString>) -> bool {
+    variable("DBUS_SESSION_BUS_ADDRESS").is_some_and(|bus| !bus.is_empty())
+        || variable("XDG_RUNTIME_DIR").is_some_and(|folder| Path::new(&folder).join("bus").exists())
+}
+
 /// Without a session bus there is nobody to ask, and libdbus would try to start one.
 fn connect(prompt_seconds: u64) -> Result<SecretService, String> {
-    let bus = std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some_and(|bus| !bus.is_empty())
-        || std::env::var_os("XDG_RUNTIME_DIR")
-            .is_some_and(|folder| std::path::Path::new(&folder).join("bus").exists());
-    if !bus {
+    if !session_bus(|name| std::env::var_os(name)) {
         return Err("there is no desktop session".to_owned());
     }
     // The bus is this user's own, so what is said on it needs no cipher of its own.
