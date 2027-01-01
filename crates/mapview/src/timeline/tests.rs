@@ -286,3 +286,40 @@ fn a_time_reads_in_its_zone() {
     assert_eq!(distance(NOW + 2 * HOUR + 5 * MINUTE, NOW), "+2 h 05 min");
     assert_eq!(distance(NOW - 45 * MINUTE, NOW), "-45 min");
 }
+
+/// Criterion 7.
+#[test]
+fn the_face_says_now_and_how_far_the_view_is_from_it() {
+    let mut slider = Timeline::new();
+    let face = slider.face(WIDTH, NOW_, &|_| -8 * 3600);
+    assert_eq!(face.now, "Now 06:32");
+    assert_eq!(face.zone, "UTC-8");
+    assert_eq!((face.view.as_str(), face.away.as_str()), ("", ""));
+    assert!(!face.ticks.is_empty());
+    for _ in 0..24 {
+        slider.step(true, NOW_);
+    }
+    let face = slider.face(WIDTH, NOW_, &|_| -8 * 3600);
+    assert_eq!(face.view, "Sat 2 Jan 06:32");
+    assert_eq!(face.away, "+1 d 0 h · 14:32 UTC");
+}
+
+/// Criterion 7: the offset is that of the instant it is written beside.
+#[test]
+fn each_time_of_the_face_has_its_own_offset() {
+    let offset = |t: i64| if t <= NOW { 0 } else { 3600 };
+    let mut slider = Timeline::new();
+    slider.step(true, NOW_);
+    let face = slider.face(WIDTH, NOW_, &offset);
+    assert_eq!(face.now, "Now 14:32");
+    assert_eq!(face.view, "Fri 1 Jan 16:32");
+}
+
+/// Criterion 9.
+#[test]
+fn the_face_says_that_the_date_is_unknown() {
+    let face = Timeline::new().face(WIDTH, None, &utc);
+    assert_eq!(face.now, "Date unknown");
+    assert_eq!((face.zone.as_str(), face.view.as_str()), ("", ""));
+    assert!(face.ticks.is_empty());
+}

@@ -107,6 +107,21 @@ impl Zoom {
     }
 }
 
+/// What a screen writes and marks for its slider.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Face {
+    /// The time now, or that the date is unknown.
+    pub now: String,
+    /// How far the zone is from UTC now.
+    pub zone: String,
+    /// The view time's date and time; empty while it is now.
+    pub view: String,
+    /// How far it is from now, and the same instant in UTC; empty while it is now.
+    pub away: String,
+    /// The ruler's marks.
+    pub ticks: Vec<Tick>,
+}
+
 /// One screen's slider. Every time is `now`, the engine's date, when none is chosen; nothing can be
 /// chosen while there is no date.
 #[derive(Debug)]
@@ -270,6 +285,13 @@ impl Timeline {
         if self.is_live() && !self.pinned && self.drag.is_none() {
             self.open = false;
         }
+    }
+
+    /// What to write and mark on a ruler `width` pixels wide, in a zone `offset` seconds ahead
+    /// of UTC at each instant.
+    #[must_use]
+    pub fn face(&self, _width: f64, _now: Option<i64>, _offset: &dyn Fn(i64) -> i32) -> Face {
+        Face::default()
     }
 
     /// The marks of a ruler `width` pixels wide, in a zone `offset` seconds ahead of UTC at each
