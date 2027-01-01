@@ -149,7 +149,7 @@ pub enum PictureShape {
         /// Where the repeats are.
         places: Vec<(f64, f64)>,
     },
-    /// A line of text, upright (SPEC-0289).
+    /// A line of text, not rotated (SPEC-0289).
     Text {
         /// The place it is aligned to.
         at: (f64, f64),
@@ -163,7 +163,21 @@ pub enum PictureShape {
         across: TextAcross,
         /// How it lies down from its place.
         down: TextDown,
+        /// Its face (SPEC-0294).
+        face: TextFace,
     },
+}
+
+/// The face of a text.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum TextFace {
+    /// Upright, of regular weight.
+    #[default]
+    Regular,
+    /// Slanted.
+    Italic,
+    /// Upright and light.
+    Light,
 }
 
 /// Which part of a text is at its place, across.

@@ -1,6 +1,6 @@
 //! The drawing instructions of S-100 Part 9a: `Name:parameters;Name:parameters`.
 
-use engine_api::{ChartLayer, TextAcross, TextDown};
+use engine_api::{ChartLayer, TextAcross, TextDown, TextFace};
 
 use super::augmented::{self, Augmented};
 use std::collections::BTreeMap;
@@ -97,6 +97,8 @@ pub struct Label {
     pub across: TextAcross,
     /// How it lies down from its place.
     pub down: TextDown,
+    /// Its face.
+    pub face: TextFace,
 }
 
 /// How the rules have set the text that follows.
@@ -108,6 +110,8 @@ struct Lettering {
     down: TextDown,
     /// Millimetres up, beyond the offset.
     up: f64,
+    italic: bool,
+    light: bool,
 }
 
 impl Default for Lettering {
@@ -118,6 +122,8 @@ impl Default for Lettering {
             across: TextAcross::Start,
             down: TextDown::Bottom,
             up: 0.0,
+            italic: false,
+            light: false,
         }
     }
 }
@@ -452,6 +458,14 @@ pub fn read(text: &str) -> Read {
                 }
                 true
             }
+            "FontSlant" => {
+                lettering.italic = rest == "Italics";
+                true
+            }
+            "FontWeight" => {
+                lettering.light = rest == "Light";
+                true
+            }
             "TextAlignHorizontal" => {
                 lettering.across = match rest {
                     "Center" => TextAcross::Centre,
@@ -490,6 +504,11 @@ pub fn read(text: &str) -> Read {
                         colour: lettering.colour.clone(),
                         across: lettering.across,
                         down: lettering.down,
+                        face: match (lettering.italic, lettering.light) {
+                            (true, _) => TextFace::Italic,
+                            (false, true) => TextFace::Light,
+                            (false, false) => TextFace::Regular,
+                        },
                     };
                     read.draws.push(Draw::Text(place, label));
                 }

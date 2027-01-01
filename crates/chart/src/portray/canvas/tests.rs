@@ -98,6 +98,7 @@ fn a_text_is_kept_while_it_could_reach_the_picture() {
             colour: [0; 3],
             across: engine_api::TextAcross::Start,
             down: engine_api::TextDown::Top,
+            face: engine_api::TextFace::Regular,
         });
         canvas.shapes.len() == 1
     };

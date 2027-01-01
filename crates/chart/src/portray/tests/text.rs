@@ -1,6 +1,6 @@
 //! SPEC-0289. The picture of these tests is 100 pixels a degree, about 1:4,200,000.
 
-use engine_api::{ChartLayer, ChartPictureRequest, Palette, PictureShape, TextAcross, TextDown};
+use engine_api::{ChartLayer, ChartPictureRequest, Palette, PictureShape, TextAcross, TextDown, TextFace};
 
 use super::{colours, drawn, made, point, request, rules_of, square};
 use crate::model::{Class, Values};
@@ -67,6 +67,7 @@ fn a_text_is_at_the_point_of_its_feature() {
         colour,
         across,
         down,
+        face,
     }) = found
     else {
         panic!("no text: {:?}", picture.picture.shapes);
@@ -76,6 +77,7 @@ fn a_text_is_at_the_point_of_its_feature() {
     assert!((size - 10.0 * 96.0 / 72.0).abs() < 1e-9);
     assert_eq!(*colour, colours(Palette::Day).0["CHBLK"]);
     assert_eq!((*across, *down), (TextAcross::Start, TextDown::Bottom));
+    assert_eq!(*face, TextFace::Regular);
     assert!(!picture.picture.left_out.contains_key("TextInstruction"));
     assert_eq!(picture.features_drawn, 1);
 }
@@ -211,4 +213,32 @@ fn a_size_out_of_range_and_a_pattern_without_a_place_are_not_taken() {
         assert!(read.draws.is_empty(), "{read:?}");
         assert_eq!(read.left_out["AreaFillReference"], 1);
     }
+}
+
+/// SPEC-0294, criterion 1.
+#[test]
+fn a_text_has_the_face_that_the_rules_set() {
+    let picture = at_point(
+        "TextInstruction:a;FontSlant:Italics;TextInstruction:b;FontWeight:Light;\
+         TextInstruction:c;FontSlant:;TextInstruction:d;FontWeight:;TextInstruction:e",
+    );
+    let faces: Vec<_> = picture
+        .picture
+        .shapes
+        .iter()
+        .filter_map(|shape| match shape {
+            PictureShape::Text { face, .. } => Some(*face),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        faces,
+        [
+            TextFace::Regular,
+            TextFace::Italic,
+            TextFace::Italic,
+            TextFace::Light,
+            TextFace::Regular
+        ]
+    );
 }

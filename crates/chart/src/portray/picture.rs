@@ -513,6 +513,7 @@ fn write(
             colour,
             across: label.across,
             down: label.down,
+            face: label.face,
         });
     }
     !places.is_empty()
