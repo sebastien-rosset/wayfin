@@ -32,6 +32,8 @@ pub enum JobRequest {
     ChartSet(ChartSet),
     /// NOAA's catalogue of its charts (SPEC-0285).
     ChartCatalogue,
+    /// A newer coarse map of the world (SPEC-0286).
+    WorldMap,
     /// Every chart of NOAA whose coverage meets an area (SPEC-0285).
     ChartArea(Area),
     /// Charts of NOAA by name (SPEC-0285).

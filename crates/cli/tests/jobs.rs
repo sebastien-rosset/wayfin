@@ -333,3 +333,23 @@ fn chart_selection_jobs_are_added_and_listed() {
     assert_eq!(done(&data, &["catalogue", "10", "0", "11", "1"]), "");
     let _ = std::fs::remove_dir_all(&data);
 }
+
+// SPEC-0286, criterion 6
+#[test]
+fn the_world_map_is_read_and_its_job_added() {
+    let data = std::env::temp_dir().join(format!("cli-world-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(&data).expect("directory");
+    assert!(
+        !run(&data, &["world-map", "0", "0", "1", "1"]).0,
+        "none yet"
+    );
+    assert!(!run(&data, &["world-map", "0", "0", "1"]).0);
+    done(&data, &["connection", "free"]);
+    done(&data, &["job", "add", "--every", "720", "world-map"]);
+    assert_eq!(
+        done(&data, &["jobs"]),
+        "1 waiting, priority 0, every 720 h: world map\n"
+    );
+    let _ = std::fs::remove_dir_all(&data);
+}
