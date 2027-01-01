@@ -4,8 +4,10 @@ use std::cmp::Ordering;
 use std::io::{ErrorKind, Read as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::SystemTime;
 
 use database::library::{FILE, Library};
+use engine_api::JobRequest;
 use engine_api::{
     DisplayZone, LocalTime, LocalTimeError, LocalTimes, Position, UpdateError, Updated, ZoneChoice,
     ZoneFileOrigin, ZoneFileStatus, ZoneRule, ZoneUpdate,
@@ -165,6 +167,8 @@ pub struct Zones {
     data: PathBuf,
     /// Where an update fetches from, and whether only HTTPS is followed.
     from: (String, bool),
+    /// When the file of the data directory was written, as it was when `in_use` was read.
+    seen: Arc<Mutex<Option<SystemTime>>>,
     /// Held while an update runs, so that two do not write at once.
     updating: Arc<Mutex<()>>,
 }
@@ -173,6 +177,8 @@ impl Zones {
     /// The built-in file, or the one of the data directory when it is good and was made later.
     /// Says what is wrong with one that is damaged.
     pub fn load(data: &Path) -> (Self, Option<String>) {
+        // Taken before the file is read, so that a change meanwhile is seen at the next look.
+        let seen = written_at(data);
         let built_in = ZoneFile::read(BUILT_IN);
         let path: PathBuf = data.join(ZONE_FILE);
         let found = read(&path);
@@ -203,6 +209,7 @@ impl Zones {
             in_use: Arc::new(Mutex::new(Arc::new(in_use))),
             data: data.to_owned(),
             from: (PUBLISHED.to_owned(), true),
+            seen: Arc::new(Mutex::new(seen)),
             updating: Arc::default(),
         };
         (zones, problem)
@@ -210,9 +217,34 @@ impl Zones {
 
     /// Fetches from another address, as the tests do.
     #[cfg(test)]
-    fn fetching_from(mut self, address: String, https_only: bool) -> Self {
+    pub(crate) fn fetching_from(mut self, address: String, https_only: bool) -> Self {
         self.from = (address, https_only);
         self
+    }
+
+    /// Reads the file again when it was written since, so that what a download job or another
+    /// process saved is in use (SPEC-0266).
+    pub fn look(&self) {
+        let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        let written = written_at(&self.data);
+        if written != *seen {
+            let read = Self::load(&self.data).0.in_use();
+            *self.in_use.lock().unwrap_or_else(PoisonError::into_inner) = read;
+            *seen = written;
+        }
+    }
+
+    /// [`Zones::update`] asked for by hand, kept as a job while it runs (SPEC-0268).
+    pub fn update_by_hand(&self) -> Result<Updated, UpdateError> {
+        crate::jobs::tracked(
+            &self.data,
+            &JobRequest::TimeZones,
+            |watch| {
+                watch(0, 1);
+                self.update()
+            },
+            crate::jobs::zones_ended,
+        )
     }
 
     /// Fetches the published file, checks it whole, saves it and uses it (SPEC-0155).
@@ -384,8 +416,14 @@ impl LocalTimes for Standalone {
 
 impl ZoneUpdate for Standalone {
     fn update_zone_file(&self) -> Result<Updated, UpdateError> {
-        self.zones.update()
+        self.zones.update_by_hand()
     }
+}
+
+fn written_at(data: &Path) -> Option<SystemTime> {
+    std::fs::metadata(data.join(ZONE_FILE))
+        .and_then(|file| file.modified())
+        .ok()
 }
 
 #[cfg(test)]

@@ -435,3 +435,74 @@ fn the_same_download_again_leaves_the_store_as_it_was() {
     assert_eq!(done.products[0].hours, [0, 3, 6]);
     assert_eq!(forecasts.datasets().expect("list"), before);
 }
+
+/// The addresses asked since the first `before`.
+fn asked_since(asked: &crate::forecast::testing::Asked, before: usize) -> Vec<String> {
+    paths(asked).split_off(before)
+}
+
+fn wind_only() -> Download {
+    Download {
+        waves: false,
+        ..request()
+    }
+}
+
+// SPEC-0265, criterion 1
+#[test]
+fn a_repeat_asks_only_for_what_a_failed_download_lacks() {
+    let fail = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let failing = std::sync::Arc::clone(&fail);
+    let (source, asked) = serve(move |path| {
+        if path.contains("f003") && failing.load(std::sync::atomic::Ordering::SeqCst) {
+            Answer::Body(400, Vec::new())
+        } else {
+            published(path)
+        }
+    });
+    let directory = Directory::new();
+    let mut forecasts = directory.open(&source);
+    assert_eq!(run(&mut forecasts, &wind_only()).products[0].hours, [0]);
+    fail.store(false, std::sync::atomic::Ordering::SeqCst);
+    let before = paths(&asked).len();
+    let done = run(&mut forecasts, &wind_only());
+    assert_eq!(done.products[0].hours, [0, 3, 6]);
+    let again = asked_since(&asked, before);
+    assert!(again.iter().all(|path| !path.contains("f000")), "{again:?}");
+}
+
+// SPEC-0265, criteria 2 and 3
+#[test]
+fn a_kept_hour_is_not_asked_for_until_its_forecast_is_deleted() {
+    let (source, asked) = serve(published);
+    let directory = Directory::new();
+    let mut forecasts = directory.open(&source);
+    run(&mut forecasts, &wind_only());
+    let before = paths(&asked).len();
+    let done = run(&mut forecasts, &wind_only());
+    assert_eq!(done.products[0].hours, [0, 3, 6]);
+    assert_eq!(done.products[0].bytes, 0);
+    // Only the runs newer than the kept one are asked about.
+    let again = asked_since(&asked, before);
+    assert!(again.iter().all(|path| !path.contains("t12z")), "{again:?}");
+
+    let id = forecasts.datasets().expect("list")[0].id;
+    forecasts.delete(id).expect("deleted");
+    run(&mut forecasts, &wind_only());
+    assert_eq!(forecasts.datasets().expect("list").len(), 1);
+}
+
+// SPEC-0265, criterion 4
+#[test]
+fn another_area_is_asked_for() {
+    let (source, asked) = serve(published);
+    let directory = Directory::new();
+    let mut forecasts = directory.open(&source);
+    run(&mut forecasts, &wind_only());
+    let before = paths(&asked).len();
+    let mut wider = wind_only();
+    wider.area.north = 49.5;
+    run(&mut forecasts, &wider);
+    let again = asked_since(&asked, before);
+    assert_eq!(again.iter().filter(|path| path.contains("t12z")).count(), 3);
+}

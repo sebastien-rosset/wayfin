@@ -208,6 +208,7 @@ pub(crate) fn start_on(data: &Path, clock: Option<Arc<RunClock>>) -> Result<Hand
         unmoved: Vec::new(),
         dated: Dated::No,
         magnetic: magnetic.clone(),
+        zones: zones.clone(),
         in_force,
         feed: feed.map(|to| (to, Instant::now())),
         clock: clock.clone(),
@@ -218,6 +219,22 @@ pub(crate) fn start_on(data: &Path, clock: Option<Arc<RunClock>>) -> Result<Hand
         .name("engine".to_owned())
         .spawn(move || running.run(&stopped))
         .map_err(|error| format!("the engine could not start: {error}"))?;
+    // A replay downloads nothing. The runner is not waited for when the engine stops: it stops at
+    // the next request, and a job it leaves running is taken up again.
+    if clock.is_none() {
+        let (data, stopped) = (data.to_owned(), Arc::clone(&stop));
+        let boat = Arc::clone(&shared);
+        std::thread::Builder::new()
+            .name("downloads".to_owned())
+            .spawn(move || {
+                let here = || {
+                    let known = lock(&boat).position;
+                    known.filter(|(_, fresh)| *fresh).map(|(at, _)| at)
+                };
+                crate::jobs::run_while(&data, &stopped, &here);
+            })
+            .map_err(|error| format!("the engine could not start: {error}"))?;
+    }
     Ok(Handle {
         replayed: None,
         clock,
@@ -559,7 +576,7 @@ impl LocalTimes for Handle {
 impl ZoneUpdate for Handle {
     fn update_zone_file(&self) -> Result<Updated, UpdateError> {
         // On the caller's thread: the input goes on while the file is fetched.
-        self.zones.update()
+        self.zones.update_by_hand()
     }
 }
 
@@ -594,7 +611,7 @@ impl MagneticUpdate for Handle {
             .millis
             .unwrap_or_else(crate::inputs::computer_clock);
         self.magnetic
-            .update_and(kind, magnetic::date_of(millis), |_| {
+            .update_by_hand(kind, magnetic::date_of(millis), |_| {
                 // Nothing to do when the engine has stopped: the file is saved.
                 let _ = self.question(Ask::Models);
             })
@@ -859,6 +876,7 @@ struct Running {
     unmoved: Vec<(i64, i64, i64)>,
     dated: Dated,
     magnetic: magnetic::Store,
+    zones: local_time::Zones,
     /// The magnetic models that the inputs have.
     in_force: Arc<magnetic::InForce>,
     /// Where the watch link takes the values, and when they were last given.
@@ -888,6 +906,7 @@ impl Running {
                 self.documents.look(&mut self.inputs, &mut said);
                 self.keeper.look(&mut self.inputs);
                 self.magnetic.look();
+                self.zones.look();
                 self.take_models(&mut said);
                 looked = Instant::now();
             }

@@ -21,6 +21,8 @@ pub enum Command {
     Forecast(crate::forecast::Request),
     /// The tide stations (SPEC-0256).
     Tide(crate::tide::Request),
+    /// The download jobs (SPEC-0263).
+    Job(crate::job::Request),
     Waypoints,
     Routes,
     Tracks,
@@ -72,6 +74,14 @@ pub fn command(name: &OsStr, rest: Vec<OsString>) -> Result<Command, String> {
             .ok_or_else(wrong),
         Some("tide") => crate::tide::request(&rest)
             .map(Command::Tide)
+            .ok_or_else(wrong),
+        Some("jobs") => none(Command::Job(crate::job::Request::List)),
+        Some("job") => crate::job::request(&rest)
+            .map(Command::Job)
+            .ok_or_else(wrong),
+        Some("policy") => none(Command::Job(crate::job::Request::Policy)),
+        Some(word @ ("connection" | "allow" | "situation")) => crate::job::change(word, &rest)
+            .map(Command::Job)
             .ok_or_else(wrong),
         Some("routes") => none(Command::Routes),
         Some("tracks") => none(Command::Tracks),
@@ -165,6 +175,7 @@ pub fn run(data: &Path, command: &Command) -> Result<(), String> {
         | Command::Time(_)
         | Command::Forecast(_)
         | Command::Tide(_)
+        | Command::Job(_)
         | Command::Magnetic(_)
         | Command::Describe(_)
         | Command::Chart(_) => {

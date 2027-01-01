@@ -1,0 +1,279 @@
+//! Download jobs: what is to be downloaded, kept until it is cancelled (SPEC-0263).
+
+use std::fmt;
+
+use crate::{Download, ForecastModel, ModelKind, Position};
+
+/// The shortest interval at which a job repeats.
+pub const SHORTEST_REPEAT_MS: i64 = 15 * 60 * 1_000;
+
+/// A job's id in its data directory.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct JobId(pub i64);
+
+impl fmt::Display for JobId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+/// What a job downloads.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum JobRequest {
+    /// A forecast (SPEC-0221).
+    Forecast(Download),
+    /// The newer time zone file (SPEC-0155).
+    TimeZones,
+    /// A newer magnetic model (SPEC-0174).
+    MagneticModel(ModelKind),
+    /// The forecast for the way to a destination (SPEC-0267).
+    Passage(Passage),
+}
+
+/// A passage whose forecast a job keeps (SPEC-0267).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Passage {
+    /// Whose forecast: a global one.
+    pub model: ForecastModel,
+    /// Where the boat is bound.
+    pub destination: Position,
+    /// The speed it is expected to make, in metres a second.
+    pub speed: f64,
+    /// Wind, gust and pressure.
+    pub wind: bool,
+    /// Wave height, direction and period.
+    pub waves: bool,
+}
+
+/// A job to add.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NewJob {
+    /// What to download.
+    pub request: JobRequest,
+    /// The higher starts first.
+    pub priority: i32,
+    /// It does not start before this time, in milliseconds of UTC; `None` for at once.
+    pub not_before: Option<i64>,
+    /// How long after it succeeded it is due again, in milliseconds; `None` for once.
+    pub every: Option<i64>,
+    /// It runs whatever the download policy says.
+    pub regardless: bool,
+}
+
+/// What a download is of (SPEC-0264).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Category {
+    /// Charts.
+    Charts,
+    /// Weather.
+    Weather,
+    /// Currents and tides.
+    CurrentsAndTides,
+    /// What the app looks things up in: time zones, the magnetic model.
+    Reference,
+}
+
+/// What the connection in use costs, as the crew or a client says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ConnectionClass {
+    /// Nobody has said: nothing starts by itself.
+    #[default]
+    Unmarked,
+    /// It costs nothing to use.
+    Free,
+    /// It is paid by what is received, as cellular is.
+    Metered,
+    /// Every byte counts, as over satellite.
+    Expensive,
+}
+
+/// Something the crew switches on that pauses downloads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Situation {
+    /// Its name.
+    pub name: String,
+    /// Whether it is so now.
+    pub active: bool,
+    /// The categories it pauses.
+    pub paused: Vec<Category>,
+}
+
+/// What may be downloaded by the jobs, and when (SPEC-0264).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DownloadPolicy {
+    /// The connection in use.
+    pub connection: ConnectionClass,
+    /// The categories a free connection allows.
+    pub free: Vec<Category>,
+    /// The categories a metered connection allows.
+    pub metered: Vec<Category>,
+    /// The categories an expensive connection allows.
+    pub expensive: Vec<Category>,
+    /// The situations.
+    pub situations: Vec<Situation>,
+}
+
+impl Default for DownloadPolicy {
+    fn default() -> Self {
+        use Category::{Charts, CurrentsAndTides, Reference, Weather};
+        Self {
+            connection: ConnectionClass::Unmarked,
+            free: vec![Charts, Weather, CurrentsAndTides, Reference],
+            metered: vec![Weather, CurrentsAndTides, Reference],
+            expensive: Vec::new(),
+            situations: vec![Situation {
+                name: "ocean race".to_owned(),
+                active: false,
+                paused: vec![Charts, Reference],
+            }],
+        }
+    }
+}
+
+/// What keeps a job from running.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Held {
+    /// The connection does not allow its category.
+    Connection(ConnectionClass),
+    /// An active situation pauses its category.
+    Situation(String),
+}
+
+/// Where a job stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JobState {
+    /// To be run, once its time has come.
+    Waiting,
+    /// Being downloaded.
+    Running,
+    /// Not run until resumed.
+    Paused,
+    /// Downloaded, and not to be repeated.
+    Done,
+    /// It cannot be run as asked.
+    Failed,
+}
+
+/// A job as it is kept.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Job {
+    /// Its id.
+    pub id: JobId,
+    /// What it downloads.
+    pub request: JobRequest,
+    /// The higher starts first.
+    pub priority: i32,
+    /// Where it stands.
+    pub state: JobState,
+    /// It does not start before this time, in milliseconds of UTC.
+    pub not_before: Option<i64>,
+    /// How often it repeats, in milliseconds.
+    pub every: Option<i64>,
+    /// Answers received in the last or present run.
+    pub done: usize,
+    /// Answers that run asks for; 0 before it is known.
+    pub total: usize,
+    /// Why the last run did not get everything.
+    pub problem: Option<String>,
+    /// Whether it runs whatever the download policy says.
+    pub regardless: bool,
+    /// What in the policy keeps it from running.
+    pub held: Option<Held>,
+}
+
+/// Why an operation on jobs failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum JobError {
+    /// The job is not added.
+    BadRequest(String),
+    /// There is no job with this id.
+    NotFound(JobId),
+    /// The stored jobs cannot be read.
+    Unreadable(String),
+    /// The store failed.
+    Failed(String),
+}
+
+impl fmt::Display for JobError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::BadRequest(why) => write!(f, "not added: {why}"),
+            Self::NotFound(id) => write!(f, "no job has the id {id}"),
+            Self::Unreadable(why) => write!(f, "the jobs cannot be read: {why}"),
+            Self::Failed(why) => write!(f, "the jobs failed: {why}"),
+        }
+    }
+}
+
+impl std::error::Error for JobError {}
+
+/// Reading the jobs of one data directory (ADR-0003, the read group).
+pub trait JobRead {
+    /// Every job, in the order they were added.
+    ///
+    /// # Errors
+    ///
+    /// When they cannot be read.
+    fn jobs(&self) -> Result<Vec<Job>, JobError>;
+
+    /// The download policy.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be read.
+    fn policy(&self) -> Result<DownloadPolicy, JobError>;
+}
+
+/// The operations that change the jobs (ADR-0003, the change group).
+pub trait JobChange {
+    /// Adds a job.
+    ///
+    /// # Errors
+    ///
+    /// When it repeats too often or the store fails.
+    fn add(&mut self, job: &NewJob) -> Result<JobId, JobError>;
+
+    /// Removes a job and adds another in one change, so that a newer request takes its place.
+    /// The old one stops at its next request if it runs.
+    ///
+    /// # Errors
+    ///
+    /// As [`JobChange::add`], or when there is no such job; nothing is changed then.
+    fn replace(&mut self, id: JobId, job: &NewJob) -> Result<JobId, JobError>;
+
+    /// Keeps a job from running, and stops it at its next request if it runs.
+    ///
+    /// # Errors
+    ///
+    /// When there is no such job or the store fails.
+    fn pause(&mut self, id: JobId) -> Result<(), JobError>;
+
+    /// Makes a job due at once.
+    ///
+    /// # Errors
+    ///
+    /// When there is no such job or the store fails.
+    fn resume(&mut self, id: JobId) -> Result<(), JobError>;
+
+    /// Removes a job, and stops it at its next request if it runs.
+    ///
+    /// # Errors
+    ///
+    /// When there is no such job or the store fails.
+    fn cancel(&mut self, id: JobId) -> Result<(), JobError>;
+
+    /// Sets the download policy; a running job it holds stops at its next request.
+    ///
+    /// # Errors
+    ///
+    /// When the store fails.
+    fn set_policy(&mut self, policy: &DownloadPolicy) -> Result<(), JobError>;
+
+    /// Runs the jobs that are due, until none is or `go_on` says no; how many were started, or
+    /// `None` when another runner has the data directory.
+    ///
+    /// # Errors
+    ///
+    /// When the store fails.
+    fn run_due(&mut self, go_on: &(dyn Fn() -> bool + Sync)) -> Result<Option<usize>, JobError>;
+}

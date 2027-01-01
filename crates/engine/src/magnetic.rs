@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
 
+use engine_api::JobRequest;
 use engine_api::{
     Magnetic, MagneticError, MagneticModel, MagneticUpdate, ModelKind, ModelUpdateError,
     ModelUpdated,
@@ -243,6 +244,24 @@ impl Store {
         Arc::clone(&self.in_use.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
+    /// [`Store::update_and`] asked for by hand, kept as a job while it runs (SPEC-0268).
+    pub fn update_by_hand(
+        &self,
+        kind: ModelKind,
+        today: Date,
+        apply: impl FnOnce(Models),
+    ) -> Result<ModelUpdated, ModelUpdateError> {
+        crate::jobs::tracked(
+            &self.data,
+            &JobRequest::MagneticModel(kind),
+            |watch| {
+                watch(0, 1);
+                self.update_and(kind, today, apply)
+            },
+            crate::jobs::model_ended,
+        )
+    }
+
     /// Fetches a published model, checks it whole, saves it and uses it (SPEC-0174). `today` is
     /// the date whose model the result names. `apply` is given the models when they change, before another update can start.
     pub fn update_and(
@@ -356,7 +375,7 @@ impl Magnetic for Store {
 
 impl MagneticUpdate for Store {
     fn update_magnetic_model(&self, kind: ModelKind) -> Result<ModelUpdated, ModelUpdateError> {
-        self.update_and(kind, date_of(crate::inputs::computer_clock()), |_| {})
+        self.update_by_hand(kind, date_of(crate::inputs::computer_clock()), |_| {})
     }
 }
 

@@ -239,6 +239,7 @@ impl Session<'_> {
             _ => RUN_MS,
         };
         let newest = (self.source.now)().div_euclid(cycle) * cycle;
+        // The run, and the answer for its last hour unless that hour is kept already.
         let mut found = None;
         let mut status = 0;
         // Where only some runs go so far: how far apart those are.
@@ -253,6 +254,11 @@ impl Session<'_> {
             // The runs that go that far.
             .filter(|run| long.is_none_or(|apart| run.rem_euclid(apart) == 0));
         for (tried, run) in runs.take(RUNS).enumerate() {
+            let asked = self.asked_for(got.product, run, last);
+            if forecasts.store.has_answer(&asked)? {
+                found = Some((run, None));
+                break;
+            }
             if tried > 0 {
                 self.line.told(0);
                 if self.line.stopped {
@@ -261,7 +267,7 @@ impl Session<'_> {
             }
             match self.answer(got.product, run, last) {
                 Ok(answered) => {
-                    found = Some((run, answered));
+                    found = Some((run, Some(answered)));
                     break;
                 }
                 Err(download::Failed::Stopped) => {
@@ -276,21 +282,29 @@ impl Session<'_> {
                 }
             }
         }
-        let Some((run, (held, received))) = found else {
+        let Some((run, held)) = found else {
             let why = format!("no run of the last four has this hour (status {status})");
             got.failed = Some((last, why));
             return Ok(());
         };
         got.run = Some(run);
-        got.bytes += received;
-        if let Err(why) = verify(&held, self.model, got.product, run, last) {
-            got.failed = Some((last, why));
-            return Ok(());
+        if let Some((held, received)) = &held {
+            got.bytes += received;
+            if let Err(why) = verify(held, self.model, got.product, run, last) {
+                got.failed = Some((last, why));
+                return Ok(());
+            }
         }
         self.line.told(1);
         for hour in (0..last).step_by(request.step as usize) {
             if self.line.stopped {
                 return Ok(());
+            }
+            let asked = self.asked_for(got.product, run, hour);
+            if forecasts.store.has_answer(&asked)? {
+                got.hours.push(hour);
+                self.line.told(1);
+                continue;
             }
             let answer = match self.answer(got.product, run, hour) {
                 Err(download::Failed::Stopped) => {
@@ -306,7 +320,7 @@ impl Session<'_> {
                     verify(&bytes, self.model, got.product, run, hour).map(|()| bytes)
                 });
             let why = match answer {
-                Ok(bytes) => keep(forecasts, &bytes, self.cut())?,
+                Ok(bytes) => keep(forecasts, &bytes, self.cut(), &asked)?,
                 Err(why) => Some(why),
             };
             if let Some(why) = why {
@@ -317,11 +331,30 @@ impl Session<'_> {
             self.line.told(1);
         }
         // All the hours before it are in, so it is kept even when the caller has just said stop.
-        match keep(forecasts, &held, self.cut())? {
+        let failed = match held {
+            Some((held, _)) => {
+                let asked = self.asked_for(got.product, run, last);
+                keep(forecasts, &held, self.cut(), &asked)?
+            }
+            None => None,
+        };
+        match failed {
             Some(why) => got.failed = Some((last, why)),
             None => got.hours.push(last),
         }
         Ok(())
+    }
+
+    /// What the store remembers an hour of a download by (SPEC-0265).
+    fn asked_for(&self, product: Product, run: i64, hour: u32) -> String {
+        let Area {
+            south,
+            north,
+            west,
+            east,
+        } = self.area;
+        let model = self.model;
+        format!("{model:?} {product:?} {run} {hour} {south} {west} {north} {east}")
     }
 
     /// The answer for one forecast hour, and the bytes received for it.
@@ -451,8 +484,9 @@ fn keep(
     forecasts: &mut Forecasts,
     bytes: &[u8],
     area: Option<Area>,
+    asked: &str,
 ) -> Result<Option<String>, ForecastError> {
-    match forecasts.import_area(bytes, area) {
+    match forecasts.import_area(bytes, area, Some(asked)) {
         Ok(_) => Ok(None),
         Err(why @ ForecastError::Refused(_)) => Ok(Some(why.to_string())),
         Err(error) => Err(error),

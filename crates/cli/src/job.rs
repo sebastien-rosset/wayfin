@@ -1,0 +1,363 @@
+//! The commands on the download jobs of a data directory (SPEC-0263).
+
+use crate::typed::METRES_A_SECOND_A_KNOT;
+use std::ffi::OsString;
+use std::io::{self, Write};
+use std::path::Path;
+
+use engine_api::{
+    Category, ConnectionClass, DownloadPolicy, Held, Job, JobChange, JobError, JobId, JobRead,
+    JobRequest, JobState, ModelKind, NewJob, Passage, Position, Situation,
+};
+
+const HOUR_MS: i64 = 60 * 60 * 1_000;
+
+/// What is asked about jobs.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Request {
+    /// Every job.
+    List,
+    /// A job to add, in the place of another when one is named.
+    Add(NewJob, Option<JobId>),
+    /// Keep a job from running.
+    Pause(JobId),
+    /// Make a job due at once.
+    Resume(JobId),
+    /// Remove a job.
+    Cancel(JobId),
+    /// Run the jobs that are due, then end.
+    Run,
+    /// The download policy.
+    Policy,
+    /// Change the download policy.
+    Set(Change),
+}
+
+/// A change of the download policy (SPEC-0264).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Change {
+    /// The connection in use.
+    Connection(ConnectionClass),
+    /// The categories a class of connection allows.
+    Allow(ConnectionClass, Vec<Category>),
+    /// Switch a situation on or off.
+    Switch(String, bool),
+    /// The categories a situation pauses; a new one is off.
+    Pauses(String, Vec<Category>),
+}
+
+/// `job add [--every HOURS] [--priority N] [--replace ID] [--regardless] forecast|timezones|magnetic|passage SOUTH WEST NORTH EAST ...` (as `forecast
+/// download`), `job pause ID`, `job resume ID`, `job cancel ID` or `job run`.
+pub fn request(arguments: &[OsString]) -> Option<Request> {
+    let word = |at: usize| arguments.get(at).and_then(|a| a.to_str());
+    let id = || (arguments.len() == 2).then(|| word(1)?.parse().ok().map(JobId))?;
+    match word(0)? {
+        "add" => added(arguments.get(1..)?).map(|(job, old)| Request::Add(job, old)),
+        "pause" => id().map(Request::Pause),
+        "resume" => id().map(Request::Resume),
+        "cancel" => id().map(Request::Cancel),
+        "run" => (arguments.len() == 1).then_some(Request::Run),
+        _ => None,
+    }
+}
+
+const CLASSES: [(ConnectionClass, &str); 4] = [
+    (ConnectionClass::Unmarked, "unmarked"),
+    (ConnectionClass::Free, "free"),
+    (ConnectionClass::Metered, "metered"),
+    (ConnectionClass::Expensive, "expensive"),
+];
+
+const CATEGORIES: [(Category, &str); 4] = [
+    (Category::Charts, "charts"),
+    (Category::Weather, "weather"),
+    (Category::CurrentsAndTides, "currents"),
+    (Category::Reference, "reference"),
+];
+
+fn class_word(class: ConnectionClass) -> &'static str {
+    CLASSES
+        .iter()
+        .find(|(known, _)| *known == class)
+        .map_or("", |(_, word)| word)
+}
+
+fn class(word: &str) -> Option<ConnectionClass> {
+    let found = CLASSES.iter().find(|(_, known)| *known == word);
+    found.map(|(class, _)| *class)
+}
+
+/// Categories as `charts,weather`, or `nothing`.
+fn categories(words: &str) -> Option<Vec<Category>> {
+    if words == "nothing" {
+        return Some(Vec::new());
+    }
+    words
+        .split(',')
+        .map(|word| {
+            let found = CATEGORIES.iter().find(|(_, known)| *known == word);
+            found.map(|(category, _)| *category)
+        })
+        .collect()
+}
+
+fn listed(categories: &[Category]) -> String {
+    let words: Vec<_> = categories
+        .iter()
+        .filter_map(|category| {
+            let found = CATEGORIES.iter().find(|(known, _)| known == category);
+            found.map(|(_, word)| *word)
+        })
+        .collect();
+    if words.is_empty() {
+        "nothing".to_owned()
+    } else {
+        words.join(", ")
+    }
+}
+
+/// `connection CLASS`, `allow CLASS CATEGORIES`, `situation NAME on|off` or
+/// `situation NAME pause CATEGORIES`.
+pub fn change(command: &str, arguments: &[OsString]) -> Option<Request> {
+    let words: Vec<_> = arguments
+        .iter()
+        .map(|a| a.to_str())
+        .collect::<Option<_>>()?;
+    let change = match (command, words.as_slice()) {
+        ("connection", [word]) => Change::Connection(class(word)?),
+        ("allow", [word, what]) => {
+            let class = class(word).filter(|class| *class != ConnectionClass::Unmarked)?;
+            Change::Allow(class, categories(what)?)
+        }
+        ("situation", [name, "on"]) => Change::Switch((*name).to_owned(), true),
+        ("situation", [name, "off"]) => Change::Switch((*name).to_owned(), false),
+        ("situation", [name, "pause", what]) => {
+            Change::Pauses((*name).to_owned(), categories(what)?)
+        }
+        _ => return None,
+    };
+    Some(Request::Set(change))
+}
+
+fn changed(mut policy: DownloadPolicy, change: &Change) -> Result<DownloadPolicy, String> {
+    match change {
+        Change::Connection(class) => policy.connection = *class,
+        Change::Allow(class, what) => match class {
+            ConnectionClass::Free => policy.free.clone_from(what),
+            ConnectionClass::Metered => policy.metered.clone_from(what),
+            ConnectionClass::Expensive => policy.expensive.clone_from(what),
+            ConnectionClass::Unmarked => return Err("an unmarked connection allows nothing".into()),
+        },
+        Change::Switch(name, active) => {
+            policy
+                .situations
+                .iter_mut()
+                .find(|situation| situation.name == *name)
+                .ok_or_else(|| format!("no situation is named {name}"))?
+                .active = *active;
+        }
+        Change::Pauses(name, what) => {
+            match policy.situations.iter_mut().find(|s| s.name == *name) {
+                Some(situation) => situation.paused.clone_from(what),
+                None => policy.situations.push(Situation {
+                    name: name.clone(),
+                    active: false,
+                    paused: what.clone(),
+                }),
+            }
+        }
+    }
+    Ok(policy)
+}
+
+fn write_policy(out: &mut impl Write, policy: &DownloadPolicy) -> io::Result<()> {
+    writeln!(out, "connection {}", class_word(policy.connection))?;
+    writeln!(out, "free: {}", listed(&policy.free))?;
+    writeln!(out, "metered: {}", listed(&policy.metered))?;
+    writeln!(out, "expensive: {}", listed(&policy.expensive))?;
+    policy.situations.iter().try_for_each(|situation| {
+        writeln!(
+            out,
+            "situation {} {}: pauses {}",
+            situation.name,
+            if situation.active { "on" } else { "off" },
+            listed(&situation.paused)
+        )
+    })
+}
+
+fn added(mut arguments: &[OsString]) -> Option<(NewJob, Option<JobId>)> {
+    let (mut every, mut priority, mut old, mut regardless) = (None, 0, None, false);
+    loop {
+        let (option, rest) = arguments.split_first()?;
+        match option.to_str()? {
+            "--regardless" => {
+                regardless = true;
+                arguments = rest;
+                continue;
+            }
+            "--every" => {
+                let hours: i64 = rest.first()?.to_str()?.parse().ok()?;
+                every = Some(hours.checked_mul(HOUR_MS)?);
+            }
+            "--priority" => priority = rest.first()?.to_str()?.parse().ok()?,
+            "--replace" => old = Some(JobId(rest.first()?.to_str()?.parse().ok()?)),
+            "forecast" | "timezones" | "magnetic" | "passage" => break,
+            _ => return None,
+        }
+        arguments = rest.get(1..)?;
+    }
+    let words: Vec<_> = arguments.iter().skip(1).map(|a| a.to_str()).collect();
+    let request = match (arguments.first()?.to_str()?, words.as_slice()) {
+        ("timezones", []) => JobRequest::TimeZones,
+        ("magnetic", []) => JobRequest::MagneticModel(ModelKind::Standard),
+        ("magnetic", [Some("--high")]) => JobRequest::MagneticModel(ModelKind::High),
+        (
+            "passage",
+            [
+                Some(model),
+                Some(latitude),
+                Some(longitude),
+                Some(knots),
+                flags @ ..,
+            ],
+        ) => {
+            let (mut wind, mut waves) = (false, false);
+            for flag in flags {
+                match (*flag)? {
+                    "--wind" => wind = true,
+                    "--waves" => waves = true,
+                    _ => return None,
+                }
+            }
+            if !(wind || waves) {
+                (wind, waves) = (true, true);
+            }
+            let degrees = (latitude.parse().ok()?, longitude.parse().ok()?);
+            JobRequest::Passage(Passage {
+                model: crate::forecast::model_named(model)?,
+                destination: Position::from_degrees(degrees.0, degrees.1).ok()?,
+                speed: knots.parse::<f64>().ok()? * METRES_A_SECOND_A_KNOT,
+                wind,
+                waves,
+            })
+        }
+        ("forecast", _) => {
+            let mut download = vec![OsString::from("download")];
+            download.extend_from_slice(arguments.get(1..)?);
+            let asked = crate::forecast::request(&download)?;
+            let crate::forecast::Request::Download(wanted) = asked else {
+                return None;
+            };
+            JobRequest::Forecast(wanted)
+        }
+        _ => return None,
+    };
+    let job = NewJob {
+        request,
+        priority,
+        not_before: None,
+        every,
+        regardless,
+    };
+    Some((job, old))
+}
+
+pub fn run(data: &Path, request: &Request) -> Result<(), String> {
+    let mut jobs = engine::jobs(data).map_err(|error| error.to_string())?;
+    let failed = |error: JobError| error.to_string();
+    let mut out = io::stdout().lock();
+    let written = match request {
+        Request::List => jobs
+            .jobs()
+            .map_err(failed)?
+            .iter()
+            .try_for_each(|job| write_job(&mut out, job)),
+        Request::Add(new, old) => {
+            let id = match old {
+                Some(old) => jobs.replace(*old, new),
+                None => jobs.add(new),
+            }
+            .map_err(failed)?;
+            writeln!(out, "job {id} added")
+        }
+        Request::Pause(id) => {
+            jobs.pause(*id).map_err(failed)?;
+            Ok(())
+        }
+        Request::Resume(id) => {
+            jobs.resume(*id).map_err(failed)?;
+            Ok(())
+        }
+        Request::Cancel(id) => {
+            jobs.cancel(*id).map_err(failed)?;
+            Ok(())
+        }
+        Request::Policy => write_policy(&mut out, &jobs.policy().map_err(failed)?),
+        Request::Set(change) => {
+            let policy = changed(jobs.policy().map_err(failed)?, change)?;
+            jobs.set_policy(&policy).map_err(failed)?;
+            Ok(())
+        }
+        Request::Run => match jobs.run_due(&|| true).map_err(failed)? {
+            Some(ran) => writeln!(out, "{ran} jobs run"),
+            None => writeln!(out, "another process runs the jobs of this directory"),
+        },
+    };
+    written.map_err(|error| format!("cannot write: {error}"))
+}
+
+fn write_job(out: &mut impl Write, job: &Job) -> io::Result<()> {
+    let state = match job.state {
+        JobState::Waiting => "waiting",
+        JobState::Running => "running",
+        JobState::Paused => "paused",
+        JobState::Done => "done",
+        JobState::Failed => "failed",
+    };
+    write!(out, "{} {state}, priority {}", job.id, job.priority)?;
+    if let Some(every) = job.every {
+        write!(out, ", every {} h", every / HOUR_MS)?;
+    }
+    if job.state == JobState::Running {
+        write!(out, ", {} of {}", job.done, job.total)?;
+    }
+    match job.request {
+        JobRequest::Forecast(wanted) => {
+            let area = wanted.area;
+            write!(
+                out,
+                ": {} forecast {} {} {} {}",
+                crate::forecast::model_word(wanted.model),
+                area.south,
+                area.west,
+                area.north,
+                area.east
+            )?;
+        }
+        JobRequest::TimeZones => write!(out, ": time zones")?,
+        JobRequest::Passage(of) => write!(
+            out,
+            ": {} passage to {} {} at {:.1} kn",
+            crate::forecast::model_word(of.model),
+            of.destination.latitude_degrees(),
+            of.destination.longitude_degrees(),
+            of.speed / METRES_A_SECOND_A_KNOT
+        )?,
+        JobRequest::MagneticModel(ModelKind::Standard) => write!(out, ": magnetic model")?,
+        JobRequest::MagneticModel(ModelKind::High) => {
+            write!(out, ": high resolution magnetic model")?;
+        }
+    }
+    match &job.held {
+        Some(Held::Connection(class)) => {
+            write!(out, ", held by the {} connection", class_word(*class))?;
+        }
+        Some(Held::Situation(name)) => write!(out, ", held by the situation {name}")?,
+        None => {}
+    }
+    if let Some(problem) = &job.problem {
+        write!(out, " ({problem})")?;
+    }
+    writeln!(out)
+}
