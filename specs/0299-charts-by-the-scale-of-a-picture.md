@@ -40,7 +40,6 @@ None of `goals/budgets.toml` applies.
 
 ## Out of scope
 
-- The scale boundary line between data of very different scales (S-98 C-12.1.4): #1175 is closed
-  by this and the line gets its own issue.
+- The scale boundary line between data of very different scales (S-98 C-12.1.4): #1264.
 - Choosing the cells of an area without being told their names, and tiles: #1176.
 - Showing the indication on a screen: #712.

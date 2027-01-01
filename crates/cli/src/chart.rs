@@ -113,6 +113,9 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
         picture.features_drawn,
         picture.rules_failed,
     ));
+    if let Some(factor) = picture.overscale {
+        say(&format!("overscale X{factor:.1} at the middle"));
+    }
     for (name, count) in &picture.left_out {
         say(&format!("not drawn: {count} {name}"));
     }

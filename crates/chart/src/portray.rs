@@ -15,6 +15,7 @@ mod linestyles;
 mod patterns;
 mod picture;
 mod placement;
+mod scales;
 mod symbols;
 mod thin;
 mod types;
@@ -80,7 +81,8 @@ pub fn draw(
     draw_cells(&[sheet], request, request.at, None)
 }
 
-/// Draws several cells in one picture, the most detailed over the others (SPEC-0276).
+/// Draws several cells in one picture, over one another: on top is the one that suits the scale of
+/// the picture best (SPEC-0276, SPEC-0299).
 ///
 /// `local` is the local time where the chart is, as milliseconds since 1970 on the clocks there:
 /// its day is the one that dated features are judged by (SPEC-0297). The store knows no time
@@ -96,17 +98,15 @@ pub fn draw_cells(
     flow: Option<&Flow<'_>>,
 ) -> Result<ChartPicture, ChartPictureError> {
     let mut sheets = sheets.to_vec();
-    // The least detailed first: the larger the denominator, the less detail.
-    sheets.sort_by_key(|sheet| {
-        let scale = sheet.scale.unwrap_or(u32::MAX);
-        (std::cmp::Reverse(scale), sheet.cell)
-    });
+    sheets.sort_by_key(|sheet| sheet.cell);
     let all: Vec<Stored<'_>> = sheets
         .iter()
         .flat_map(|sheet| sheet.features.iter().copied())
         .collect();
     // Before the rules run: a request that cannot be drawn costs nothing.
     let frame = picture::Frame::new(&all, request.area.as_ref(), request.width)?;
+    // The one that suits the scale of the picture best is drawn last, on top (SPEC-0299).
+    scales::order(&mut sheets, frame.denominator());
     let catalogue = catalogue::Catalogue::open(&request.catalogue, request.palette)
         .map_err(ChartPictureError::Catalogue)?;
     let portrayed = sheets

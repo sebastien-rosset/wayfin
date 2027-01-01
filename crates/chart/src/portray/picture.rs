@@ -13,10 +13,11 @@ use super::instructions::{self, Draw, Label, LineStyle, Place, Symbol};
 use super::linestyles::{self, Style};
 use super::patterns::{self, Pattern};
 use super::placement::{self, Anchor};
+use super::scales;
 use super::symbols::{self, Part};
 use super::thin;
 use super::{Colours, Sheet};
-use crate::model::{Class, Group, Value};
+use crate::model::Group;
 use crate::pieces::{EdgeRef, Point, Shape, Topology};
 use crate::query::Stored;
 use engine_api::{
@@ -30,6 +31,8 @@ const METRES_A_DEGREE: f64 = 111_319.49;
 pub(super) const PIXELS_A_MILLIMETRE: f64 = 96.0 / 25.4;
 /// The token of the colour where nothing is charted.
 const NO_DATA: &str = "NODTA";
+/// The pattern over a coarser chart that fills in, enlarged (S-98 C-12.1.3).
+const OVERSCALE: &str = "OVERSC01";
 /// The latitude at which Web Mercator ends.
 const EDGE: f64 = 85.05;
 
@@ -119,7 +122,7 @@ impl Frame {
 
     /// The denominator of the scale at the middle of the picture, on a screen of 96 pixels an
     /// inch.
-    fn denominator(&self) -> f64 {
+    pub(super) fn denominator(&self) -> f64 {
         let middle = self.top - f64::from(self.height) / 2.0 / self.scale;
         // The cosine of the latitude of a Mercator northing.
         let shrunk = middle.to_radians().cosh().recip();
@@ -665,6 +668,8 @@ pub(super) fn draw(
 
     let mut left_out = BTreeMap::<String, usize>::new();
     let (mut features_drawn, mut rules_failed) = (0, 0);
+    let display = frame.denominator();
+    let finest = scales::finest_in(frame, sheets);
     for (at, (sheet, portrayed)) in sheets.iter().zip(portrayed).enumerate() {
         // Nothing of a less detailed cell is left where this one covers.
         if at > 0 {
@@ -679,6 +684,13 @@ pub(super) fn draw(
             colours,
             &mut left_out,
         );
+        if scales::fills_in(sheet.scale, finest, display) {
+            for feature in scales::coverage(sheet.features) {
+                if repeat(&mut picture, frame, feature, OVERSCALE, &mut files, colours).is_none() {
+                    *left_out.entry("AreaFillReference".to_owned()).or_default() += 1;
+                }
+            }
+        }
         rules_failed += portrayed.failed;
     }
 
@@ -694,7 +706,7 @@ pub(super) fn draw(
         height: frame.height,
         features_drawn,
         rules_failed,
-        overscale: None,
+        overscale: scales::enlarged(frame, sheets),
         arrows,
         issued: Vec::new(),
         left_out,
@@ -703,10 +715,7 @@ pub(super) fn draw(
 
 /// Clears the places that a cell says it covers.
 fn clear(picture: &mut Canvas, frame: &Frame, features: &[Stored<'_>], colour: [u8; 3]) {
-    let covered = features.iter().filter(|feature| {
-        feature.class == Class::Coverage
-            && feature.record.values.coverage_category == Value::Given(1)
-    });
+    let covered = scales::coverage(features);
     for piece in covered.flat_map(|feature| feature.pieces) {
         if let Shape::Area(rings) = &piece.shape {
             let rings: Vec<_> = rings.iter().map(|ring| frame.line(ring)).collect();
