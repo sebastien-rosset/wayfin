@@ -22,6 +22,8 @@ export struct Band {
 }
 
 export struct Lane {
+    // Which of wind, waves, current and tide it is.
+    kind: int,
     name: string,
     value: string,
     source: string,
@@ -145,8 +147,10 @@ export component TimeSlider inherits Rectangle {
     in property <[Mark]> marks;
 
     in property <[Lane]> lanes;
-    // Which of wind, waves, current and tide have a lane.
+    // Which of wind, waves, current and tide have a lane, and how each is drawn; empty when
+    // there is no lane or only one way.
     in property <[bool]> offered;
+    in property <[string]> ways;
     // Where the lanes are read, in words.
     in property <string> place;
     in property <string> credits;
@@ -190,9 +194,12 @@ export component TimeSlider inherits Rectangle {
 
     // How much of the window's bottom it covers.
     out property <length> cover: !root.open ? root.inset-bottom + 64px : panel-height;
+    // A narrow window has the name of a lane above it.
+    property <length> lane-height: root.narrow ? 62px : 44px;
+    property <length> track-top: root.narrow ? 18px : 0px;
     // What the open panel takes: its rows, the spaces between them and the margins.
     property <length> panel-height: root.inset-bottom + 12px + 48px + 4px + 60px
-        + (root.known ? 48px + root.lanes.length * 44px + (root.credits == "" ? 0px : 16px) : 0px)
+        + (root.known ? 48px + root.lanes.length * root.lane-height + (root.credits == "" ? 0px : 16px) : 0px)
         + (root.narrow ? 48px : 0px);
 
     // The folded pill.
@@ -309,10 +316,10 @@ export component TimeSlider inherits Rectangle {
 
             // The lanes over the ruler, which are all dragged and tapped as one.
             Rectangle {
-                height: root.lanes.length * 44px + 60px;
+                height: root.lanes.length * root.lane-height + 60px;
                 for lane[index] in root.lanes: Rectangle {
-                    y: index * 44px;
-                    height: 44px;
+                    y: index * root.lane-height;
+                    height: root.lane-height;
                     Rectangle {
                         y: 0px;
                         height: 1px;
@@ -324,12 +331,12 @@ export component TimeSlider inherits Rectangle {
                     width: parent.width - root.gutter;
                     clip: true;
                     for lane[index] in root.lanes: Track {
-                        y: index * 44px;
+                        y: index * root.lane-height + root.track-top;
                         width: parent.width;
                         lane: lane;
                     }
                     Rectangle {
-                        y: root.lanes.length * 44px;
+                        y: root.lanes.length * root.lane-height;
                         height: 60px;
                         background: #ffffff;
                         if !root.known: Text {
@@ -403,22 +410,24 @@ export component TimeSlider inherits Rectangle {
                         }
                     }
                 }
-                // Each lane's name: beside it, or over it where there is no room beside.
+                // Each lane's name: beside it, or above it where there is no room beside.
                 for lane[index] in root.lanes: Rectangle {
                     x: 0px;
-                    y: index * 44px;
-                    width: root.narrow ? name-text.preferred-width + 12px : root.gutter - 8px;
-                    height: 44px;
-                    Rectangle {
-                        y: root.narrow ? 0px : 2px;
-                        height: root.narrow ? 28px : 40px;
-                        background: root.narrow ? #f7f9fbe0 : transparent;
-                        border-radius: 6px;
-                    }
-                    name-text := VerticalLayout {
+                    y: index * root.lane-height;
+                    width: root.narrow ? parent.width : root.gutter - 8px;
+                    height: root.narrow ? 18px : 44px;
+                    if root.narrow: Text {
                         x: 4px;
-                        width: root.narrow ? self.preferred-width : parent.width - (lane.drawing == "" ? 8px : 60px);
-                        height: root.narrow ? 28px : 44px;
+                        width: parent.width - 8px;
+                        text: lane.name + "  " + lane.value + (lane.source == "" ? "" : "  · " + lane.source);
+                        color: #0d2230;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    if !root.narrow: VerticalLayout {
+                        x: 4px;
+                        width: parent.width - (lane.drawing == "" ? 8px : 60px);
                         alignment: center;
                         Text {
                             text: lane.source == "" ? lane.name : lane.name + " · " + lane.source;
@@ -427,25 +436,19 @@ export component TimeSlider inherits Rectangle {
                             overflow: elide;
                         }
                         Text {
-                            text: lane.value + (root.narrow && lane.drawing != "" ? "  ▾" : "");
+                            text: lane.value;
                             color: #0d2230;
                             font-size: 13px;
                             font-weight: 700;
                             overflow: elide;
                         }
                     }
-                    if root.narrow && lane.drawing != "": TouchArea {
-                        accessible-role: button;
-                        accessible-label: "Draw " + lane.name + " another way";
-                        accessible-action-default => { root.lane-redrawn(index); }
-                        clicked => { root.lane-redrawn(index); }
-                    }
                     if !root.narrow && lane.drawing != "": Key {
                         x: parent.width - self.width;
                         width: 56px;
                         text: lane.drawing;
                         name: "Draw " + lane.name + " another way";
-                        clicked => { root.lane-redrawn(index); }
+                        clicked => { root.lane-redrawn(lane.kind); }
                     }
                 }
             }
@@ -477,7 +480,7 @@ export component TimeSlider inherits Rectangle {
     if root.open && root.sheet: Rectangle {
         x: root.width - root.inset-right - self.width - 8px;
         y: max(8px, root.height - root.cover - self.height - 4px);
-        width: 240px;
+        width: 300px;
         height: 252px;
         background: #f7f9fb;
         border-width: 1px;
@@ -498,6 +501,12 @@ export component TimeSlider inherits Rectangle {
             }
             for name[index] in ["Wind", "Waves", "Current", "Tide"]: HorizontalLayout {
                 Text { text: name; color: #0d2230; vertical-alignment: center; horizontal-stretch: 1; }
+                if root.ways[index] != "": Key {
+                    width: 72px;
+                    text: root.ways[index];
+                    name: "Draw " + name + " another way";
+                    clicked => { root.lane-redrawn(index); }
+                }
                 Key {
                     width: 88px;
                     text: root.offered[index] ? "Remove" : "Add";

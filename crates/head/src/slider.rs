@@ -105,6 +105,16 @@ impl<T: LocalTimes> Slider<T> {
         screen.set_slider_place(self.at.map_or_else(String::new, lanes::place).into());
         let offered: Vec<bool> = LaneKind::ALL.map(|kind| self.lanes.has(kind)).to_vec();
         screen.set_slider_offered(model(offered));
+        let ways: Vec<slint::SharedString> = LaneKind::ALL
+            .map(|kind| {
+                let shown = self.lanes.shown().iter().find(|(shown, _)| *shown == kind);
+                match shown {
+                    Some((_, drawing)) if kind.drawings().len() > 1 => drawing.name().into(),
+                    _ => slint::SharedString::new(),
+                }
+            })
+            .to_vec();
+        screen.set_slider_ways(model(ways));
         screen.set_slider_lanes(model(faces.into_iter().map(drawn).collect()));
         let window = screen.window();
         let across = f64::from(window.size().width) / f64::from(window.scale_factor());
@@ -184,7 +194,9 @@ fn drawn(face: lanes::LaneFace) -> Lane {
         to: to as f32,
         hatch: hatch(to - from).into(),
     });
+    let kind = LaneKind::ALL.iter().position(|kind| *kind == face.kind);
     Lane {
+        kind: kind.and_then(|at| i32::try_from(at).ok()).unwrap_or(0),
         name: face.name.into(),
         value: face.value.into(),
         source: face.source.into(),
@@ -335,10 +347,10 @@ pub(crate) fn wire(screen: &Screen, data: &Path) -> Timers {
     let on = input();
     let chosen = slider.clone();
     screen.on_slider_lane_redrawn(move |index| {
-        let shown = usize::try_from(index)
+        let kind = usize::try_from(index)
             .ok()
-            .and_then(|index| chosen.borrow().lanes.shown().get(index).copied());
-        if let Some((kind, _)) = shown {
+            .and_then(|index| LaneKind::ALL.get(index));
+        if let Some(&kind) = kind {
             chosen.borrow_mut().lanes.next_drawing(kind);
             on(&|_, _, _| {});
         }

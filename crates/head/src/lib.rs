@@ -55,6 +55,7 @@ mod ui {
         callback slider-ruler-settled <=> slider.ruler-settled;
         in property <[Lane]> slider-lanes <=> slider.lanes;
         in property <[bool]> slider-offered <=> slider.offered;
+        in property <[string]> slider-ways <=> slider.ways;
         in property <string> slider-place <=> slider.place;
         in property <string> slider-credits <=> slider.credits;
         in property <length> slider-gutter <=> slider.gutter;

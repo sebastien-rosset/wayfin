@@ -47,7 +47,9 @@ slider, so that I can pick a time without reading tables.
     panel writes where that is. A folded slider has no lanes.
 11. **Given** an engine with no date, **then** no lanes are read.
 12. **Given** a window at least 900 logical pixels wide, **then** a lane's name and value are beside
-    it; narrower, they lie over it. Every control is at least 44 pixels high.
+    it and the way it is drawn can be changed there; narrower, they lie above it. The way a lane is
+    drawn can be changed in the list of lanes at any width. Every control is at least 44 pixels
+    high.
 
 ## Design
 
