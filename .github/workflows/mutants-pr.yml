@@ -11,6 +11,7 @@ on:
       - "crates/**"
       - "Cargo.toml"
       - "tools/mutation-score.py"
+      - "tools/mutation-plan.py"
       - "mise.toml"
       - "mise.nightly.toml"
       - ".github/workflows/mutants-pr.yml"
@@ -23,37 +24,75 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
-# The run is split over SHARDS runners (cargo mutants --shard k/n), each within the 30-minute limit,
-# and one job, which keeps the name `mutants-on-diff`, judges all of them together.
+# The tests are first run once without a mutation. A pull request whose tests fail (a draft with red
+# tests) then takes one runner and no shard, and the shards do not each repeat that run. The mutants
+# are split over as many runners as their number needs (cargo mutants --shard k/n), each within the
+# 30-minute limit, and one job, which keeps the name `mutants-on-diff`, judges all of them together.
 
 jobs:
-  # Only the changed lines of crates are mutated, so without a changed Rust file the shards would
-  # each take a runner to find nothing.
-  plan:
+  unmutated:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 30
     outputs:
-      any: ${{ steps.changed.outputs.any }}
+      # `changed` answers when no Rust file changed, and `plan` does not run.
+      any: ${{ steps.plan.outputs.any || steps.changed.outputs.any }}
+      shards: ${{ steps.plan.outputs.shards }}
+      total: ${{ steps.plan.outputs.total }}
+      timeout: ${{ steps.tests.outputs.timeout }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 2
+      # Only the changed lines of crates are mutated: without a changed Rust file, nothing else runs.
       - id: changed
         run: |
           # HEAD is GitHub's test merge, so its first parent gives this pull request's own changes.
           files=$(git diff --name-only HEAD^1 HEAD -- 'crates/*.rs')
-          if [ -n "$files" ]; then echo "any=true"; else echo "any=false"; fi >> "$GITHUB_OUTPUT"
+          if [ -n "$files" ]; then echo "rust=true"; else echo "rust=false"; echo "any=false"; fi >> "$GITHUB_OUTPUT"
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+        if: steps.changed.outputs.rust == 'true'
+      - uses: jdx/mise-action@v5
+        if: steps.changed.outputs.rust == 'true'
+        with:
+          version: 2026.12.14
+          mise_env: nightly           # mise.nightly.toml adds cargo-mutants
+      - id: plan
+        if: steps.changed.outputs.rust == 'true'
+        env:
+          MISE_ENV: nightly
+          BASE: HEAD^1
+        run: |
+          mise run mutants:diff:list
+          python3 tools/mutation-plan.py mutants.json | tee -a "$GITHUB_OUTPUT"
+      - name: Software graphics driver for the renderer tests
+        if: steps.plan.outputs.any == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers
+      - name: The tests of the mutated packages, without a mutation
+        id: tests
+        if: steps.plan.outputs.any == 'true'
+        env:
+          PACKAGES: ${{ steps.plan.outputs.packages }}
+        run: |
+          cargo nextest run --cargo-profile mutants $PACKAGES --no-run
+          start=$(date +%s)
+          cargo nextest run --cargo-profile mutants $PACKAGES --no-tests=pass
+          # As cargo-mutants would set it: five times the unmutated run, and no less than the floor
+          # of .cargo/mutants.toml.
+          limit=$((5 * ($(date +%s) - start)))
+          echo "timeout=$((limit > 150 ? limit : 150))" >> "$GITHUB_OUTPUT"
 
   mutants-shard:
-    needs: plan
-    if: needs.plan.outputs.any == 'true'
-    name: mutants-shard (${{ matrix.shard }} of 24)
+    needs: unmutated
+    if: needs.unmutated.outputs.any == 'true'
+    name: mutants-shard (${{ matrix.shard }} of ${{ needs.unmutated.outputs.total }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]
+        shard: ${{ fromJSON(needs.unmutated.outputs.shards) }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -73,7 +112,8 @@ jobs:
           # HEAD is GitHub's test merge, so its first parent gives this pull request's own changes.
           # github.base_ref would give a whole stack's changes (it names the stack's base).
           BASE: HEAD^1
-          SHARD: ${{ matrix.shard }}/24
+          SHARD: ${{ matrix.shard }}/${{ needs.unmutated.outputs.total }}
+          TIMEOUT: ${{ needs.unmutated.outputs.timeout }}
         run: mise run mutants:diff:run
       - uses: actions/upload-artifact@v7
         if: always()
@@ -85,17 +125,17 @@ jobs:
           if-no-files-found: ignore
 
   mutants-on-diff:
-    needs: [plan, mutants-shard]
+    needs: [unmutated, mutants-shard]
     # Not always(): a cancelled run must not wait for a runner before the newer run can start.
-    # `!= 'false'`, so that a plan job that failed does not skip the judgement, which then fails.
-    if: ${{ !cancelled() && needs.plan.outputs.any != 'false' }}
+    # `!= 'false'`, so that an unmutated run that failed does not skip the judgement, which then fails.
+    if: ${{ !cancelled() && needs.unmutated.outputs.any != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Every shard ran
         if: needs.mutants-shard.result != 'success'
         run: |
-          echo "A shard did not finish (${{ needs.mutants-shard.result }}): the score cannot be judged." >&2
+          echo "The tests fail without a mutation, or a shard did not finish (shards: ${{ needs.mutants-shard.result }}): the score cannot be judged." >&2
           exit 1
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
