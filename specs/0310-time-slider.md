@@ -17,8 +17,8 @@ how it differs from now, so that I can look ahead without mistaking the future f
 - Its logic is `mapview::timeline`, with no UI; `head` draws it.
 - The view time belongs to one screen. Nothing else reads it, and the engine is not told it.
 - Nothing on the map depends on time yet, so choosing a time changes the slider and the frame only.
-- `engine-api` `LocalTimes::offset_of` gives the offset of a named zone at an instant, so that the
-  ruler is right across a change of daylight saving time.
+- The offset of the display zone at each mark comes from `engine-api` `LocalTimes::time_in`
+  (SPEC-0293), so that the ruler is right across a change of daylight saving time.
 
 ## Acceptance criteria
 
@@ -47,8 +47,6 @@ how it differs from now, so that I can look ahead without mistaking the future f
    chosen.
 10. **Given** a window narrower than 900 logical pixels, **then** the controls stack; every control
     is at least 44 pixels high, and the map's credit lies above the slider.
-11. **Given** a named zone and an instant, **then** `LocalTimes::offset_of` gives the seconds that
-    zone is ahead of UTC then, and nothing for a zone it does not know.
 
 Not implemented: #1252, criteria 10
 
@@ -66,7 +64,6 @@ None measured on a device: #1252.
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
 | 1 to 9 | `mapview::timeline::tests` | unit |
-| 11 | `engine::local_time::tests` | unit |
 
 The screen's part of criteria 5, 8 and 10 (which input reaches what, the 8 seconds, the tap on
 the pill, the layouts) is checked by hand and screenshots on a desktop window; a pinch has not

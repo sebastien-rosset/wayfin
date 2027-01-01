@@ -5,7 +5,7 @@ use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
 
-use engine_api::{DisplayZone, ForecastRead, LocalTimes, Position, TideRead};
+use engine_api::{DisplayZone, ForecastRead, LocalTimes, Position, TideRead, When, Zone};
 use mapview::timeline::lanes::{self, Data, LaneKind, Lanes, Times};
 use mapview::timeline::{IDLE_SECONDS, Timeline};
 use slint::{ComponentHandle as _, Timer, TimerMode};
@@ -135,7 +135,9 @@ impl<T: LocalTimes> Slider<T> {
         let offset = |at: i64| {
             let Some(zone) = &self.zone else { return 0 };
             match (&zone.zone, &self.times) {
-                (Some(name), Some(times)) => times.offset_of(name, at).unwrap_or(0),
+                (Some(name), Some(times)) => times
+                    .time_in(&Zone::Named(name.clone()), &When::Utc(at))
+                    .map_or(0, |local| local.offset),
                 _ => zone.offset.unwrap_or(0),
             }
         };

@@ -1,7 +1,7 @@
 use engine_api::{
     Amount, Area, CurrentDepth, DatasetId, Download, EmailRequest, ForecastError, ForecastQuality,
     ForecastRead, ForecastSample, Measure, ModelRun, Position, Sampled, Source, TideError,
-    TideEvents, TideKind, TidePrediction, TideRead, TideStation, WaterProduct, WaterRun,
+    TideEvents, TideKind, TidePrediction, TideRead, TideStation, WaterProduct, WaterRun, When,
 };
 
 use super::{Data, Drawing, LaneFace, LaneKind, Lanes, Station, Times, faces, gutter, place, read};
@@ -329,13 +329,13 @@ fn past_the_horizon_is_hatched_and_no_data_is_said() {
 struct Kept(Vec<TideStation>);
 
 impl TideRead for Kept {
-    fn events(&self, id: &str, _: i64, _: i64) -> Result<TideEvents, TideError> {
+    fn events(&self, id: &str, _: &When, _: &When) -> Result<TideEvents, TideError> {
         Err(TideError::NotFound(id.to_owned()))
     }
     fn stations(&self, _: Area) -> Result<Vec<TideStation>, TideError> {
         Ok(self.0.clone())
     }
-    fn predict(&self, id: &str, times: &[i64]) -> Result<TidePrediction, TideError> {
+    fn predict(&self, id: &str, times: &[When]) -> Result<TidePrediction, TideError> {
         let station = self.0.iter().find(|s| s.id == id).cloned();
         let station = station.ok_or_else(|| TideError::NotFound(id.to_owned()))?;
         Ok(TidePrediction {
@@ -351,7 +351,7 @@ impl ForecastRead for NoForecasts {
     fn datasets(&self) -> Result<Vec<engine_api::DatasetSummary>, ForecastError> {
         Ok(Vec::new())
     }
-    fn sample(&self, at: &[(Position, i64)]) -> Result<Vec<Vec<ForecastSample>>, ForecastError> {
+    fn sample(&self, at: &[(Position, When)]) -> Result<Vec<Vec<ForecastSample>>, ForecastError> {
         Ok(at.iter().map(|_| Vec::new()).collect())
     }
     fn email_request(&self, _: &Download, _: f64) -> Result<EmailRequest, ForecastError> {
@@ -571,14 +571,14 @@ fn lanes_and_drawings_are_named() {
 struct Asked(std::cell::RefCell<Vec<Area>>);
 
 impl TideRead for Asked {
-    fn events(&self, id: &str, _: i64, _: i64) -> Result<TideEvents, TideError> {
+    fn events(&self, id: &str, _: &When, _: &When) -> Result<TideEvents, TideError> {
         Err(TideError::NotFound(id.to_owned()))
     }
     fn stations(&self, area: Area) -> Result<Vec<TideStation>, TideError> {
         self.0.borrow_mut().push(area);
         Ok(Vec::new())
     }
-    fn predict(&self, id: &str, _: &[i64]) -> Result<TidePrediction, TideError> {
+    fn predict(&self, id: &str, _: &[When]) -> Result<TidePrediction, TideError> {
         Err(TideError::NotFound(id.to_owned()))
     }
 }

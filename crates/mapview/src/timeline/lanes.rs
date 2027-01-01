@@ -5,7 +5,7 @@ mod paths;
 
 use engine_api::{
     Amount, Area, ForecastQuality, ForecastRead, ForecastSample, Measure, Position, Sampled,
-    Source, TideKind, TideRead, TideStation, WaterProduct, WaterRun,
+    Source, TideKind, TideRead, TideStation, WaterProduct, WaterRun, When,
 };
 
 use super::{DAY, HOUR};
@@ -301,7 +301,7 @@ fn nearest(
     tides: &dyn TideRead,
     stations: &[TideStation],
     at: Position,
-    times: &[i64],
+    times: &[When],
     wanted: fn(TideKind) -> bool,
 ) -> Result<Option<Station>, String> {
     let found = stations
@@ -344,7 +344,8 @@ pub fn read(
         south: at.latitude_degrees() < 0.0,
         ..Data::default()
     };
-    let asked: Vec<(Position, i64)> = times.all.iter().map(|&time| (at, time)).collect();
+    let instants: Vec<When> = times.all.iter().map(|&time| When::Utc(time)).collect();
+    let asked: Vec<(Position, When)> = instants.iter().map(|when| (at, when.clone())).collect();
     match forecasts.sample(&asked) {
         Ok(samples) => data.forecasts = samples,
         Err(error) => data.forecasts_unread = Some(error.to_string()),
@@ -358,11 +359,11 @@ pub fn read(
     };
     let height = |kind| matches!(kind, TideKind::Height);
     let stream = |kind| matches!(kind, TideKind::Stream { .. });
-    match nearest(tides, &stations, at, &times.all, height) {
+    match nearest(tides, &stations, at, &instants, height) {
         Ok(found) => data.tide = found,
         Err(why) => data.tides_unread = Some(why),
     }
-    match nearest(tides, &stations, at, &times.all, stream) {
+    match nearest(tides, &stations, at, &instants, stream) {
         Ok(found) => data.stream = found,
         Err(why) => data.tides_unread = Some(why),
     }
