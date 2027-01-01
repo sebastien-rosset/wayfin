@@ -24,6 +24,6 @@ List of Datasets In This Exchange Set:
 
 Title|Edition|Update Application Date|Update|Issue Date|Cell Name
 
-North Pacific Ocean and California Coast - Santa Rosa to San Diego, CA|1|2026-08-04|4|2026-11-18|US1GLBCD
+North Pacific Ocean and California Coast - Santa Rosa to San Diego, CA|1|2026-08-04|5|2026-12-22|US1GLBCD
 
 Total Number = 1
