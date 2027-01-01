@@ -1,6 +1,6 @@
 //! SPEC-0284. The picture of these tests is 100 pixels a degree.
 
-use engine_api::{ChartLayer, Palette, PictureShape};
+use engine_api::{Area, ChartLayer, ChartPictureRequest, Palette, PictureShape};
 
 use super::{Made, colours, drawn, made, pixel, request, rules_of, square};
 use crate::model::{Class, Values};
@@ -13,6 +13,18 @@ const BLOCK: &str =
 
 /// A picture of a square from 1° to 2° east that has the instructions.
 fn picture(instructions: &str, fill: &str, hidden: &[ChartLayer]) -> super::Painted {
+    of(instructions, fill, (1.0, 2.0), |request| {
+        request.hidden = hidden.to_vec()
+    })
+}
+
+/// As [`picture`], with the square from `span.0` to `span.1` degrees east and what is asked.
+fn of(
+    instructions: &str,
+    fill: &str,
+    span: (f64, f64),
+    ask: impl FnOnce(&mut ChartPictureRequest),
+) -> super::Painted {
     let directory = rules_of(&format!(
         "for _, id in ipairs(HostGetFeatureIDs()) do \
          HostPortrayalEmit(id, '{instructions}', '') end"
@@ -26,11 +38,11 @@ fn picture(instructions: &str, fill: &str, hidden: &[ChartLayer]) -> super::Pain
     }
     let mut request = request();
     request.catalogue.clone_from(&directory);
-    request.hidden = hidden.to_vec();
+    ask(&mut request);
     let area: Made = made(
         Class::Light,
         "LightAllAround",
-        square(1.0, 2.0),
+        square(span.0, span.1),
         Values::default(),
     );
     let picture = drawn(&[area], &request).unwrap();
@@ -132,5 +144,48 @@ fn a_pattern_that_cannot_be_drawn_is_counted() {
             picture.picture.left_out["AreaFillReference"], 1,
             "{instructions} {fill}"
         );
+    }
+}
+
+/// SPEC-0284, criterion 2: the lattice starts at 0° on the equator wherever the picture is.
+#[test]
+fn a_lattice_is_anchored_to_the_world() {
+    let picture = of("AreaFillReference:DOTS", LATTICE, (1.0, 2.0), |request| {
+        request.area = Some(Area {
+            south: 0.25,
+            north: 1.25,
+            west: 0.37,
+            east: 4.37,
+        });
+    });
+    let found = places(&picture);
+    assert!(found.len() >= 20, "{found:?}");
+    let step = 5.0 * 96.0 / 25.4;
+    // 0° is 37 pixels west of the picture, and the equator is at 125.0 pixels down, the north
+    // edge being 1.25 degrees of Mercator northing.
+    let down = 1.25_f64.to_radians().tan().asinh().to_degrees() * 100.0;
+    for (x, y) in found {
+        let (x, y) = ((x + 37.0) / step, (y - down) / step);
+        assert!(
+            (x - x.round()).abs() < 1e-6 && (y - y.round()).abs() < 1e-6,
+            "{x} {y}"
+        );
+    }
+}
+
+/// SPEC-0284, criterion 1: no repeats are made for what the picture does not show.
+#[test]
+fn an_area_partly_or_wholly_off_the_picture_has_repeats_for_what_shows() {
+    let partly = of("AreaFillReference:DOTS", LATTICE, (3.5, 9.0), |_| {});
+    let found = places(&partly);
+    assert!(found.len() >= 10, "{found:?}");
+    assert!(
+        found.iter().all(|&(x, _)| (340.0..=404.0).contains(&x)),
+        "{found:?}"
+    );
+    for span in [(5.0, 9.0), (-9.0, -5.0)] {
+        let off = of("AreaFillReference:DOTS", LATTICE, span, |_| {});
+        assert!(places(&off).is_empty(), "{span:?}");
+        assert_eq!(off.features_drawn, 0, "{span:?}");
     }
 }

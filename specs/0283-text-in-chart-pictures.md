@@ -42,7 +42,6 @@ None of `goals/budgets.toml` applies.
 
 ## Out of scope
 
-- Bold, slanted and underlined faces: every text is upright and regular.
-- Rotated text: text is upright.
-- Scripts that Noto Sans does not have, such as Chinese.
-- Area patterns: #1192.
+- Bold, slanted and underlined faces: every text is upright and regular: #1248.
+- Rotated text: text is upright: #1248.
+- Scripts that Noto Sans does not have, such as Chinese: #1248.

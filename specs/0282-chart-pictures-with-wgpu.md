@@ -37,5 +37,5 @@ None of `goals/budgets.toml` applies.
 
 ## Out of scope
 
-- Text and area patterns: #1192.
+- Text: SPEC-0283. Area patterns: SPEC-0284.
 - Drawing into a screen's surface: a head (#712).
