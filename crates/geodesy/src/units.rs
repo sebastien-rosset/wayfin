@@ -44,7 +44,6 @@ impl Angle {
 
     /// The angle in degrees.
     pub fn degrees(self) -> f64 {
-        let radians = self.0;
-        radians.to_degrees()
+        self.0.to_degrees()
     }
 }
