@@ -10,6 +10,7 @@ use engine_api::{
 };
 
 use super::*;
+use crate::download::published::{line, serve_published};
 use crate::download::serve;
 
 const STANDARD: &str = include_str!("../../../../geodesy/data/WMM.COF");
@@ -582,4 +583,95 @@ fn of_two_files_of_one_release_the_usual_name_answers() {
         put(&data, other, &of("OTHER"));
         assert_eq!(named(&Store::load(&data).0, 2026.0), "USUAL");
     }
+}
+
+/// A store whose server publishes `said` beside the standard model `body`.
+fn published(
+    data: &std::path::Path,
+    body: &str,
+    said: Vec<u8>,
+) -> (Store, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    let (address, asked) = serve_published(FILE, body.as_bytes().to_vec(), said);
+    (Store::load(data).0.fetching_from(address, false), asked)
+}
+
+fn update(store: &Store) -> Result<ModelUpdated, ModelUpdateError> {
+    store.update_and(ModelKind::Standard, date(2026.0), |_| {})
+}
+
+// SPEC-0292, criteria 1 and 2
+#[test]
+fn a_model_already_held_or_built_in_is_not_fetched() {
+    let next = model(2030.0, "NEXT", "11/13/2029");
+    for (name, body, there) in [
+        ("sha-held", next.as_str(), Some(next.as_str())),
+        ("sha-built-in", STANDARD, None),
+    ] {
+        let data = folder(name);
+        if let Some(there) = there {
+            std::fs::write(data.join(FILE), there).expect("written");
+        }
+        let files = held(&data);
+        let (store, asked) = published(&data, body, line(body.as_bytes(), FILE));
+        assert_eq!(update(&store), Ok(ModelUpdated::UpToDate), "{name}");
+        assert_eq!(*asked.lock().expect("lock"), ["WMM.COF.sha256"], "{name}");
+        assert_eq!(held(&data), files, "{name}");
+    }
+}
+
+// SPEC-0292, criteria 3 and 7
+#[test]
+fn a_model_not_held_or_damaged_is_fetched() {
+    let next = model(2030.0, "NEXT", "11/13/2029");
+    for (name, held, body) in [
+        ("sha-new", None, next.as_str()),
+        ("sha-damaged", Some("nonsense"), STANDARD),
+    ] {
+        let data = folder(name);
+        if let Some(held) = held {
+            std::fs::write(data.join(FILE), held).expect("written");
+        }
+        let (store, asked) = published(&data, body, line(body.as_bytes(), FILE));
+        let done = update(&store).expect(name);
+        assert!(matches!(done, ModelUpdated::Replaced { .. }), "{name}");
+        assert_eq!(
+            *asked.lock().expect("lock"),
+            ["WMM.COF.sha256", "WMM.COF"],
+            "{name}"
+        );
+        assert_eq!(std::fs::read_to_string(data.join(FILE)).expect(name), body);
+    }
+}
+
+// SPEC-0292, criteria 4 and 6
+#[test]
+fn a_model_without_the_published_hash_is_not_installed() {
+    let next = model(2030.0, "NEXT", "11/13/2029");
+    let other = line(b"another", FILE);
+    for (name, said, refused) in [
+        ("sha-other", other, true),
+        ("sha-nonsense", b"nonsense".to_vec(), false),
+        ("sha-long", vec![b'0'; 2000], false),
+    ] {
+        let data = folder(name);
+        let (store, _asked) = published(&data, &next, said);
+        let error = update(&store).expect_err(name);
+        assert_eq!(
+            matches!(error, ModelUpdateError::Refused(_)),
+            refused,
+            "{name}: {error}"
+        );
+        assert!(!data.join(FILE).exists(), "{name}");
+    }
+}
+
+// SPEC-0292, criterion 2: a built-in copy counts only with no file in the data directory.
+#[test]
+fn a_stale_file_beside_the_built_in_model_is_replaced() {
+    let data = folder("sha-stale");
+    std::fs::write(data.join(FILE), model(2025.0, "OLD", "01/01/2024")).expect("written");
+    let (store, asked) = published(&data, STANDARD, line(STANDARD.as_bytes(), FILE));
+    let done = update(&store).expect("updated");
+    assert!(matches!(done, ModelUpdated::Replaced { .. }), "{done:?}");
+    assert_eq!(asked.lock().expect("lock").len(), 2);
 }

@@ -85,4 +85,11 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "published_hash"
+path = "fuzz_targets/published_hash.rs"
+test = false
+doc = false
+bench = false
+
 [workspace]

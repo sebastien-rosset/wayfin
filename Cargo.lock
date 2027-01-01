@@ -903,6 +903,7 @@ dependencies = [
 name = "engine"
 version = "0.0.0"
 dependencies = [
+ "aws-lc-rs",
  "chart",
  "chart-render",
  "config",
@@ -1843,6 +1844,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d640282b302c0bb0a2a8e0233ead9035e3bed871f0b7e81fe4a1ec829765db44"
 dependencies = [
  "libc",
+]
+
+[[package]]
+name = "mapview"
+version = "0.0.0"
+dependencies = [
+ "engine-api",
+ "geodesy",
+ "proptest",
 ]
 
 [[package]]

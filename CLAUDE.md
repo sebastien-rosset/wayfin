@@ -173,6 +173,7 @@ Core crates (pure logic; no UI, windowing, GPU or browser dependency, even trans
 ADR-0014):
 `config` (setting definitions, registry, layers) · `engine-api` (public API; depends only on `geodesy` and `config`) · `geodesy` (WGS84, legs, XTE, projections) ·
 `timezones` (the time zone file: zone of a position, offset at an instant) ·
+`mapview` (the map view screens share: camera, gestures, world map as drawing data; ADR-0056) ·
 `navcore` (data store, nav state, alerts) · `ingest` (NMEA, Signal K) · `chart` (store,
 portrayal, drawing instructions) · `envstore` (environment, timeline) · `s100-grid` (S-104 and S-111 files into grids) · `route` (checks, coastal
 and weather routing).

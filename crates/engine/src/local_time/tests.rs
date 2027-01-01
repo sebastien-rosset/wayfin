@@ -16,6 +16,7 @@ use flate2::write::GzEncoder;
 use timezones::{BUILT_IN, ZoneFile};
 
 use super::{Facts, Standalone, Zones, computer_zone, display};
+use crate::download::published::{line, serve_published};
 use crate::download::serve;
 
 /// 2026-12-26T16:00:00Z.
@@ -332,4 +333,70 @@ fn a_file_another_instance_saved_is_taken_at_the_next_look() {
         .expect("updated");
     held.look();
     assert_eq!(held.status().made, before + 10);
+}
+
+const NAME: &str = "timezones.tzf";
+
+/// The time zones of a server that publishes `said` beside `body`.
+fn published(
+    data: &Path,
+    body: &[u8],
+    said: Vec<u8>,
+) -> (Zones, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    let (address, asked) = serve_published(NAME, body.to_vec(), said);
+    (zones(data, format!("{address}/{NAME}")), asked)
+}
+
+// SPEC-0292, criteria 1 and 2
+#[test]
+fn a_zone_file_already_held_or_built_in_is_not_fetched() {
+    let later = made(60);
+    for (name, body, there) in [
+        ("sha-held", &later[..], Some(&later[..])),
+        ("sha-built-in", BUILT_IN, None),
+    ] {
+        let data = folder(name);
+        if let Some(there) = there {
+            std::fs::write(data.join(NAME), there).expect("written");
+        }
+        let (zones, asked) = published(&data, body, line(body, NAME));
+        assert_eq!(zones.update(), Ok(Updated::UpToDate), "{name}");
+        assert_eq!(
+            *asked.lock().expect("lock"),
+            ["timezones.tzf.sha256"],
+            "{name}"
+        );
+        assert_eq!(data.join(NAME).exists(), there.is_some(), "{name}");
+    }
+}
+
+// SPEC-0292, criteria 3 and 7
+#[test]
+fn a_zone_file_not_held_or_damaged_is_fetched() {
+    for (name, body, there) in [
+        ("sha-new", made(60), None),
+        ("sha-damaged", BUILT_IN.to_vec(), Some(&b"nonsense"[..])),
+    ] {
+        let data = folder(name);
+        if let Some(there) = there {
+            std::fs::write(data.join(NAME), there).expect("written");
+        }
+        let (zones, asked) = published(&data, &body, line(&body, NAME));
+        zones.update().expect(name);
+        assert_eq!(
+            *asked.lock().expect("lock"),
+            ["timezones.tzf.sha256", "timezones.tzf"],
+            "{name}"
+        );
+    }
+}
+
+// SPEC-0292, criterion 4
+#[test]
+fn a_zone_file_without_the_published_hash_is_not_installed() {
+    let data = folder("sha-other");
+    let (zones, _asked) = published(&data, &made(60), line(b"another", NAME));
+    let error = zones.update().expect_err("refused");
+    assert!(matches!(error, UpdateError::Refused(_)), "{error}");
+    assert!(!data.join(NAME).exists());
 }

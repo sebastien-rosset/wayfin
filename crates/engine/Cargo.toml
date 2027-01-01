@@ -29,6 +29,7 @@ iana-time-zone.workspace = true
 rustls.workspace = true
 ureq.workspace = true
 rustls-native-certs.workspace = true
+aws-lc-rs.workspace = true
 serde_json.workspace = true
 toml_edit.workspace = true
 
