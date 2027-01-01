@@ -1,4 +1,4 @@
-# SPEC-0305: Large areas and old feature names in chart pictures
+# SPEC-0306: Large areas and old feature names in chart pictures
 
 - **Charter job:** Plan, Navigate
 - **Owner:** product owner

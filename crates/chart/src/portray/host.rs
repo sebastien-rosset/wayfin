@@ -129,7 +129,7 @@ fn give_depth(name: &str, attributes: &mut HashMap<String, Vec<String>>) {
 }
 
 /// The feature type that catalogue 2.0.0 has a rule for, of a name from before S-101 2.0
-/// (SPEC-0305).
+/// (SPEC-0306).
 fn current_name<'a>(name: &'a str, attributes: &HashMap<String, Vec<String>>) -> &'a str {
     match name {
         "BuoyLateral" => "LateralBuoy",

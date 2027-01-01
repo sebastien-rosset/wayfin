@@ -267,7 +267,7 @@ fn a_text_that_the_rules_rotate_says_how_far() {
     );
 }
 
-/// SPEC-0305, criterion 1: the middle of this area is west of the picture.
+/// SPEC-0306, criterion 1: the middle of this area is west of the picture.
 #[test]
 fn an_area_that_reaches_out_of_the_picture_has_its_text_in_what_is_seen() {
     let found = texts(&of(square(-3.0, 0.5), "TextInstruction:x", |_| {}));

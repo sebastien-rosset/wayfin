@@ -1,4 +1,4 @@
-//! SPEC-0305: feature names from before S-101 2.0.
+//! SPEC-0306: feature names from before S-101 2.0.
 
 use super::{drawn, made, point, request};
 use crate::model::{Attribute, Class, Code, Values};
@@ -24,7 +24,7 @@ fn portrayed(name: &str, attributes: &[(&str, &str)]) -> (usize, usize) {
     (picture.rules_failed, picture.features_drawn)
 }
 
-/// SPEC-0305, criterion 2.
+/// SPEC-0306, criterion 2.
 #[test]
 fn an_old_name_is_portrayed_as_the_current_one() {
     for name in [
