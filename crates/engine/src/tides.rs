@@ -5,10 +5,10 @@ use std::time::Duration;
 
 use database::tides::{Kept, Term, Tides as Store};
 use engine_api::{
-    Area, JobRequest, TideChange, TideError, TideKind, TidePrediction, TideRead, TideSource,
-    TideStation, TidesDownloaded,
+    Area, JobRequest, TideChange, TideError, TideEvent, TideEventKind, TideEvents, TideKind,
+    TidePrediction, TideRead, TideSource, TideStation, TidesDownloaded,
 };
-use envstore::harmonic::Harmonics;
+use envstore::harmonic::{Event, Harmonics, Kind};
 
 use crate::download::{self, Failed};
 use crate::forecast::line::{Line, pause};
@@ -85,6 +85,18 @@ impl Tides {
     }
 }
 
+impl Tides {
+    /// A kept station and what predicts it.
+    fn station(&self, id: &str) -> Result<(Kept, Harmonics), TideError> {
+        let kept = self
+            .store
+            .station(id)?
+            .ok_or_else(|| TideError::NotFound(id.to_owned()))?;
+        let harmonics = harmonics(kept.mean, &kept.constituents).map_err(TideError::Unreadable)?;
+        Ok((kept, harmonics))
+    }
+}
+
 /// An area that can be asked about, or why it is not one.
 pub(crate) fn checked(area: Area) -> Result<Area, TideError> {
     let latitude = |value: f64| (-90.0..=90.0).contains(&value);
@@ -127,16 +139,38 @@ impl TideRead for Tides {
                 "more than {MOST_TIMES} times"
             )));
         }
-        let kept = self
-            .store
-            .station(id)?
-            .ok_or_else(|| TideError::NotFound(id.to_owned()))?;
-        let harmonics = harmonics(kept.mean, &kept.constituents).map_err(TideError::Unreadable)?;
+        let (kept, harmonics) = self.station(id)?;
         Ok(TidePrediction {
             station: kept.station,
             values: times.iter().map(|&time| harmonics.at(time)).collect(),
         })
     }
+
+    fn events(&self, id: &str, from: i64, to: i64) -> Result<TideEvents, TideError> {
+        let (kept, harmonics) = self.station(id)?;
+        let found = match kept.station.kind {
+            TideKind::Height => harmonics.highs_and_lows(from, to),
+            TideKind::Stream { .. } => harmonics.slacks_and_maxima(from, to),
+        };
+        let events = found.ok_or_else(|| {
+            TideError::BadRequest("the span is backwards or longer than 366 days".to_owned())
+        })?;
+        Ok(TideEvents {
+            station: kept.station,
+            events: events.into_iter().map(event).collect(),
+        })
+    }
+}
+
+fn event(Event { time, kind, value }: Event) -> TideEvent {
+    let kind = match kind {
+        Kind::High => TideEventKind::High,
+        Kind::Low => TideEventKind::Low,
+        Kind::Slack => TideEventKind::Slack,
+        Kind::MaxFlood => TideEventKind::MaxFlood,
+        Kind::MaxEbb => TideEventKind::MaxEbb,
+    };
+    TideEvent { time, kind, value }
 }
 
 /// The prediction of these constants, or what is wrong with them.
