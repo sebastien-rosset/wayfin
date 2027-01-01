@@ -50,7 +50,7 @@ how it differs from now, so that I can look ahead without mistaking the future f
 11. **Given** a named zone and an instant, **then** `LocalTimes::offset_of` gives the seconds that
     zone is ahead of UTC then, and nothing for a zone it does not know.
 
-Not implemented: #1252, criteria 7 and 10
+Not implemented: #1252, criteria 10
 
 ## Design
 
@@ -65,10 +65,12 @@ None measured on a device: #1252.
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
-| 1 to 6, 8, 9 | `mapview::timeline::tests` | unit |
+| 1 to 9 | `mapview::timeline::tests` | unit |
 | 11 | `engine::local_time::tests` | unit |
 
-Criteria 7 and 10 are checked by screenshots of the desktop window.
+The screen's part of criteria 5, 8 and 10 (which input reaches what, the 8 seconds, the tap on
+the pill, the layouts) is checked by hand and screenshots on a desktop window; a pinch has not
+been tried on a touch screen (#1252).
 
 ## Out of scope
 

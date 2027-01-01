@@ -1,0 +1,297 @@
+// The time slider (SPEC-0310). It shows what it is given and says what was touched.
+import { Palette } from "std-widgets.slint";
+
+export struct Mark {
+    // Where, in logical pixels from the ruler's left.
+    x: length,
+    label: string,
+    major: bool,
+}
+
+// A control at least 44 pixels each way.
+component Key inherits Rectangle {
+    in property <string> text;
+    in property <string> name: root.text;
+    in property <bool> on;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-action-default => { root.clicked(); }
+    min-width: max(44px, label.preferred-width + 16px);
+    height: 44px;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: #b9c6cf;
+    background: root.on ? #0f2233 : #ffffff;
+    label := Text {
+        text: root.text;
+        color: root.on ? #ffffff : #0f2233;
+        font-size: 15px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// The time looked at, in amber, which is only there while it is not now.
+component Chip inherits Rectangle {
+    in property <string> view;
+    in property <string> away;
+    background: #ffb52e;
+    border-color: #8a5a00;
+    border-width: 1px;
+    border-radius: 8px;
+    height: 48px;
+    min-width: lines.preferred-width;
+    lines := VerticalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        alignment: center;
+        Text { text: root.view; color: #1a1200; font-size: 16px; font-weight: 700; }
+        Text { text: root.away; color: #1a1200; font-size: 11px; }
+    }
+}
+
+export component TimeSlider inherits Rectangle {
+    in property <bool> narrow;
+    in property <length> inset-left;
+    in property <length> inset-right;
+    in property <length> inset-bottom;
+
+    in property <bool> open: true;
+    in property <bool> known;
+    in property <bool> live: true;
+    in property <bool> pinned;
+    in property <string> now;
+    in property <string> zone;
+    in property <string> view;
+    in property <string> away;
+    in property <string> span;
+    in property <[Mark]> marks;
+
+    // The ruler's width, which the marks are made for.
+    out property <length> ruler-width: root.width - root.inset-left - root.inset-right - 16px;
+
+    callback go-live();
+    callback step(bool);
+    callback zoom(bool);
+    callback fold(bool);
+    callback pin();
+    callback ruler-pressed();
+    callback ruler-dragged(length);
+    callback ruler-released();
+    // Long enough after a release that no pinch began with that finger.
+    callback ruler-settled();
+    callback ruler-tapped(length);
+    callback wheeled(length);
+    callback pinch-started();
+    callback pinched(float);
+
+    property <bool> pinching;
+    property <bool> settling;
+    // The finger left over from a pinch is not a tap.
+    Timer {
+        interval: 400ms;
+        running: root.settling;
+        triggered => {
+            root.settling = false;
+            root.pinching = false;
+            root.ruler-settled();
+        }
+    }
+
+    // How much of the window's bottom it covers.
+    out property <length> cover: root.inset-bottom
+        + (!root.open ? 64px : root.narrow ? 180px : 124px);
+
+    // The folded pill.
+    if !root.open: HorizontalLayout {
+        x: (root.width - self.width) / 2;
+        y: root.height - root.inset-bottom - 56px;
+        width: self.preferred-width;
+        height: 48px;
+        spacing: 8px;
+        Rectangle {
+            // A wheel or a pinch on the pill does not reach the map.
+            ScaleRotateGestureHandler {
+                TouchArea {
+                    scroll-event(event) => { accept }
+                }
+            }
+            background: root.live ? #ffffff : #ffb52e;
+            border-radius: 24px;
+            border-width: 1px;
+            border-color: root.live ? #b9c6cf : #8a5a00;
+            min-width: pill.preferred-width + 36px;
+            accessible-role: button;
+            accessible-label: "Show the time slider";
+            accessible-action-default => { root.fold(false); }
+            pill := Text {
+                text: root.live ? root.now + "  ⌃" : root.view + "  ⌃";
+                color: #0f2233;
+                font-size: 15px;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            TouchArea { clicked => { root.fold(false); } }
+        }
+        if !root.live: Key {
+            text: "Now";
+            height: 48px;
+            clicked => { root.go-live(); }
+        }
+    }
+
+    if root.open: Rectangle {
+        y: root.height - self.height;
+        height: root.cover;
+        background: #f7f9fb;
+        border-width: 1px;
+        border-color: #b9c6cf;
+
+        // Nothing under the panel is reached: a touch, a wheel or a pinch here is the slider's.
+        ScaleRotateGestureHandler {
+            started => {
+                root.pinching = true;
+                root.settling = false;
+                root.pinch-started();
+            }
+            updated => { root.pinched(self.scale); }
+            ended => { root.settling = true; }
+            cancelled => { root.settling = true; }
+            TouchArea {
+                scroll-event(event) => {
+                    root.wheeled(event.delta-y);
+                    accept
+                }
+            }
+        VerticalLayout {
+            padding-left: root.inset-left + 8px;
+            padding-right: root.inset-right + 8px;
+            padding-top: 8px;
+            padding-bottom: root.inset-bottom + 4px;
+            spacing: 4px;
+
+            HorizontalLayout {
+                height: 48px;
+                spacing: 8px;
+                VerticalLayout {
+                    alignment: center;
+                    Text { text: root.now; color: #0f2233; font-size: 15px; font-weight: 700; }
+                    Text { text: root.zone; color: #4a5d6c; font-size: 11px; }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                if !root.live: Chip {
+                    view: root.view;
+                    away: root.away;
+                }
+                if !root.live: Key {
+                    text: "Now";
+                    height: 48px;
+                    clicked => { root.go-live(); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                if !root.narrow: Key { text: "‹"; name: "Earlier"; clicked => { root.step(false); } }
+                if !root.narrow: Key { text: "›"; name: "Later"; clicked => { root.step(true); } }
+                if !root.narrow: Key { text: "+"; name: "Shorter span"; clicked => { root.zoom(true); } }
+                if !root.narrow: Text { text: root.span; color: #0f2233; vertical-alignment: center; }
+                if !root.narrow: Key { text: "−"; name: "Longer span"; clicked => { root.zoom(false); } }
+                if !root.narrow: Key { text: "Pin"; on: root.pinned; clicked => { root.pin(); } }
+                if !root.narrow: Key { text: "⌄"; name: "Fold the time slider"; clicked => { root.fold(true); } }
+            }
+
+            Rectangle {
+                height: 60px;
+                clip: true;
+                background: #ffffff;
+                if !root.known: Text {
+                    text: "No time can be chosen while the date is unknown.";
+                    color: #4a5d6c;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+                for mark in root.marks: Rectangle {
+                    x: mark.x;
+                    width: 0px;
+                    Rectangle {
+                        x: 0px;
+                        y: mark.major ? 8px : 20px;
+                        width: 1px;
+                        height: mark.major ? 28px : 16px;
+                        background: #6b7f8e;
+                    }
+                    Text {
+                        x: -self.width / 2;
+                        y: 40px;
+                        text: mark.label;
+                        color: #0f2233;
+                        font-size: 12px;
+                        font-weight: mark.major ? 700 : 400;
+                    }
+                }
+                // The playhead, a third along.
+                if root.known: Rectangle {
+                    x: parent.width / 3 - 1px;
+                    y: 0px;
+                    width: 2px;
+                    height: 38px;
+                    background: root.live ? #0f6b52 : #b36b00;
+                }
+                touch := TouchArea {
+                    property <bool> moved-far;
+                    pointer-event(event) => {
+                        if (event.button != PointerEventButton.left && event.kind != PointerEventKind.cancel) {
+                            return;
+                        }
+                        if (event.kind == PointerEventKind.down) {
+                            self.moved-far = false;
+                            root.ruler-pressed();
+                        } else if (event.kind == PointerEventKind.up) {
+                            if (!self.moved-far && !root.pinching) {
+                                root.ruler-tapped(self.mouse-x);
+                            }
+                            root.ruler-released();
+                            root.settling = true;
+                        } else if (event.kind == PointerEventKind.cancel) {
+                            root.ruler-released();
+                        }
+                    }
+                    moved => {
+                        if (!self.pressed || root.pinching) {
+                            return;
+                        }
+                        if (abs(self.mouse-x - self.pressed-x) > 6px) {
+                            self.moved-far = true;
+                        }
+                        if (self.moved-far) {
+                            root.ruler-dragged(self.mouse-x - self.pressed-x);
+                        }
+                    }
+                    scroll-event(event) => {
+                        root.wheeled(event.delta-y);
+                        accept
+                    }
+                }
+            }
+
+            if root.narrow: HorizontalLayout {
+                height: 44px;
+                spacing: 6px;
+                Key { text: "‹"; name: "Earlier"; clicked => { root.step(false); } }
+                Key { text: "›"; name: "Later"; clicked => { root.step(true); } }
+                Rectangle { horizontal-stretch: 1; }
+                Key { text: "+"; name: "Shorter span"; clicked => { root.zoom(true); } }
+                Text { text: root.span; color: #0f2233; vertical-alignment: center; }
+                Key { text: "−"; name: "Longer span"; clicked => { root.zoom(false); } }
+                Rectangle { horizontal-stretch: 1; }
+                Key { text: "Pin"; on: root.pinned; clicked => { root.pin(); } }
+                Key { text: "⌄"; name: "Fold the time slider"; clicked => { root.fold(true); } }
+            }
+        }
+        }
+    }
+}

@@ -43,6 +43,8 @@ pub struct Tick {
 pub const PLAYHEAD: f64 = 1.0 / 3.0;
 /// No time further than this from now can be chosen.
 const REACH: i64 = 366 * DAY;
+/// The logical pixels a wheel reports for one notch.
+const NOTCH: f64 = 60.0;
 /// A time closer to now than this part of the span is now.
 const SNAP: i64 = 150;
 /// How much further apart, or closer, two fingers get for each change of span.
@@ -136,6 +138,10 @@ pub struct Timeline {
     drag: Option<i64>,
     /// The zoom where the pinch under way started.
     pinch: Zoom,
+    /// The time chosen before the finger last down, until it is settled.
+    before: Option<Option<i64>>,
+    /// How far the wheel has turned towards its next notch.
+    turned: f64,
 }
 
 impl Default for Timeline {
@@ -147,6 +153,8 @@ impl Default for Timeline {
             pinned: false,
             drag: None,
             pinch: Zoom::default(),
+            before: None,
+            turned: 0.0,
         }
     }
 }
@@ -192,6 +200,7 @@ impl Timeline {
     pub fn go_live(&mut self) {
         self.chosen = None;
         self.drag = None;
+        self.before = None;
     }
 
     fn choose(&mut self, time: i64, now: i64) {
@@ -211,14 +220,38 @@ impl Timeline {
     }
 
     /// Ends the drag.
-    pub fn release(&mut self) {}
+    pub fn release(&mut self) {
+        self.drag = None;
+    }
+
+    /// What was done to the time by the finger last down is kept: no pinch follows it now.
+    pub fn settle(&mut self) {
+        self.before = None;
+    }
 
     /// Turns a wheel by `delta` logical pixels, away from the user to show a shorter span.
-    pub fn wheel(&mut self, _delta: f64) {}
+    pub fn wheel(&mut self, delta: f64) {
+        if !delta.is_finite() {
+            return;
+        }
+        // A turn back starts from nothing.
+        if delta * self.turned < 0.0 {
+            self.turned = 0.0;
+        }
+        self.turned += delta;
+        if self.turned >= NOTCH {
+            self.zoom_in();
+            self.turned = 0.0;
+        } else if self.turned <= -NOTCH {
+            self.zoom_out();
+            self.turned = 0.0;
+        }
+    }
 
     /// Starts a drag of the ruler.
     pub fn press(&mut self, now: Option<i64>) {
         self.drag = now.map(|now| self.view(now));
+        self.before = Some(self.chosen);
     }
 
     /// Drags the ruler, `dx` pixels from where the drag started, on a ruler `width` pixels wide.
@@ -238,6 +271,7 @@ impl Timeline {
     /// Moves by the step of the zoom, later or earlier.
     pub fn step(&mut self, later: bool, now: Option<i64>) {
         if let Some(now) = now {
+            self.before = None;
             let step = self.zoom.step();
             let step = if later { step } else { -step };
             // A step is never lost to the snap to now: it is longer than that reaches.
@@ -259,6 +293,10 @@ impl Timeline {
     pub fn pinch_start(&mut self) {
         self.pinch = self.zoom;
         self.drag = None;
+        // The first finger of a pinch may have come down on the ruler, which is no tap.
+        if let Some(chosen) = self.before.take() {
+            self.chosen = chosen;
+        }
     }
 
     /// `ratio` is how far apart the fingers are, over how far they began.

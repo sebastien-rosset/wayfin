@@ -2,6 +2,7 @@
 //! sets up the toolkit's backend and calls [`run`].
 
 mod controller;
+mod slider;
 
 use std::cell::RefCell;
 use std::path::Path;
@@ -17,6 +18,8 @@ mod ui {
     slint::slint! {
         #[edition = "1.19"]
     import { AboutSlint, Button, Palette, ScrollView } from "std-widgets.slint";
+    import { TimeSlider, Mark } from "slider.slint";
+    export { Mark }
 
         export component Screen inherits Window {
             in property <image> map;
@@ -26,6 +29,31 @@ mod ui {
         in property <string> version;
         in property <string> map-built;
         property <bool> menu-open;
+        in property <bool> slider-open <=> slider.open;
+        in property <bool> slider-known <=> slider.known;
+        in property <bool> slider-live <=> slider.live;
+        in property <bool> slider-pinned <=> slider.pinned;
+        in property <string> slider-now <=> slider.now;
+        in property <string> slider-zone <=> slider.zone;
+        in property <string> slider-view <=> slider.view;
+        in property <string> slider-away <=> slider.away;
+        in property <string> slider-span <=> slider.span;
+        in property <[Mark]> slider-marks <=> slider.marks;
+        out property <length> slider-ruler-width <=> slider.ruler-width;
+        callback slider-go-live <=> slider.go-live;
+        callback slider-step <=> slider.step;
+        callback slider-zoom <=> slider.zoom;
+        callback slider-fold <=> slider.fold;
+        callback slider-pin <=> slider.pin;
+        callback slider-ruler-pressed <=> slider.ruler-pressed;
+        callback slider-ruler-dragged <=> slider.ruler-dragged;
+        callback slider-ruler-released <=> slider.ruler-released;
+        callback slider-ruler-tapped <=> slider.ruler-tapped;
+        callback slider-wheeled <=> slider.wheeled;
+        callback slider-pinch-started <=> slider.pinch-started;
+        callback slider-pinched <=> slider.pinched;
+        callback slider-ruler-settled <=> slider.ruler-settled;
+        callback slider-resized();
         property <bool> about-open;
             callback pressed(length, length);
             callback dragged(length, length);
@@ -64,7 +92,7 @@ mod ui {
             // Texts stay clear of what a phone lays over the window: its bars and its cutout.
             if root.credit-shown: Text {
                 x: root.safe-area-insets.left + 4px;
-                y: parent.height - self.height - root.safe-area-insets.bottom - 4px;
+                y: parent.height - self.height - slider.cover - 4px;
                 width: parent.width - root.safe-area-insets.left - root.safe-area-insets.right - 8px;
                 text: root.credit;
                 wrap: word-wrap;
@@ -77,6 +105,21 @@ mod ui {
                 y: root.safe-area-insets.top + 64px;
                 text: root.note;
                 color: #282828;
+            }
+
+            slider := TimeSlider {
+                width: 100%;
+                height: 100%;
+                narrow: root.width < 900px;
+                inset-left: root.safe-area-insets.left;
+                inset-right: root.safe-area-insets.right;
+                inset-bottom: root.safe-area-insets.bottom;
+                changed ruler-width => { root.slider-resized(); }
+            }
+            // The frame that says the window is not looking at now.
+            if !slider.live: Rectangle {
+                border-width: 4px;
+                border-color: #b36b00;
             }
 
             // A tap beside the open menu closes it, and does not move the map.
@@ -349,6 +392,8 @@ pub fn run(data: &Path, bundled: Option<&Path>) -> Result<(), Box<dyn std::error
 
     let on = input();
     slint::Timer::single_shot(CREDIT_TIME, move || on(&|map, _| map.hide_credit()));
+
+    let _slider = slider::wire(&screen, data);
 
     screen.run()?;
     Ok(())

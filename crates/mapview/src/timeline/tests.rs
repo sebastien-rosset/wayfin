@@ -351,6 +351,14 @@ fn a_pinch_takes_back_what_its_first_finger_did() {
     slider.release();
     slider.pinch_start();
     assert_eq!(slider.view(NOW), NOW + 8 * HOUR);
+    // A settled tap is not taken back by a pinch elsewhere.
+    slider.go_live();
+    slider.press(NOW_);
+    slider.tap(600.0, WIDTH, NOW_);
+    slider.release();
+    slider.settle();
+    slider.pinch_start();
+    assert_eq!(slider.view(NOW), NOW + 8 * HOUR);
 }
 
 /// Criterion 5: a trackpad's small steps add up to a notch, and one swipe is one change.

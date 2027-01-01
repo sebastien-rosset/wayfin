@@ -82,3 +82,5 @@ departure times, a race countdown, replay, typing a date, and a rough weather mo
 ## Files
 
 `screens/` has one picture per artboard, with made-up data. `mockups/` has the design canvas sources.
+
+`built/` has pictures of the first slice as the app draws it (SPEC-0310).
