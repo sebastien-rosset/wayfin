@@ -194,6 +194,13 @@ fn a_route_or_a_picture_with_such_a_time_is_refused_and_it_is_named() {
     };
     assert_eq!(named(refused), "currents");
 
+    picture.currents = None;
+    picture.at = Some(skipped());
+    let Err(ChartPictureError::Time(refused)) = charts.draw_chart(&picture) else {
+        panic!("not refused");
+    };
+    assert_eq!(named(refused), "at");
+
     let engine = engine::start(&data).expect("it starts");
     let route = Id::parse(ROUTE).expect("an id");
     let Err(ArrivalsRefused::Time(refused)) =

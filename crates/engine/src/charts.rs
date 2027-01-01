@@ -12,6 +12,10 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use chart::model::Header;
+use chart::pieces::Bounds;
+use timezones::ZoneFile;
+
+use crate::local_time::Zones;
 use chart::portray::{Arrow, Sheet};
 use chart::query::{AREA_CLASSES, DEPTH_CLASSES, Stored, area_answer, depth, search_box};
 use database::chart::{ChartError, Found};
@@ -34,6 +38,37 @@ pub(crate) struct Charts {
     store: database::chart::Charts,
     data: PathBuf,
     kept: route::router::Kept,
+}
+
+/// The middle of what a picture shows: of the area asked for, else of the box of the features.
+fn middle<'a>(area: Option<&Area>, features: impl Iterator<Item = &'a Found>) -> Option<Position> {
+    let [south, west, north, east] = match area {
+        Some(area) => [area.south, area.west, area.north, area.east],
+        None => {
+            let all = features
+                .flat_map(|feature| &feature.pieces)
+                .filter_map(|piece| piece.shape.bounds())
+                .reduce(|all, one| Bounds {
+                    west: all.west.min(one.west),
+                    east: all.east.max(one.east),
+                    south: all.south.min(one.south),
+                    north: all.north.max(one.north),
+                })?;
+            let degrees = |units: i32| f64::from(units) / 1e7;
+            [all.south, all.west, all.north, all.east].map(degrees)
+        }
+    };
+    // An area across the 180° meridian has its east below its west.
+    let across = if east < west { east + 360.0 } else { east } - west;
+    let longitude = (west + across / 2.0 + 180.0).rem_euclid(360.0) - 180.0;
+    Position::from_degrees(f64::midpoint(south, north), longitude).ok()
+}
+
+/// What the clocks at a position show at an instant; UTC where that cannot be told.
+fn local_millis(file: &ZoneFile, position: Option<Position>, unix_millis: i64) -> i64 {
+    position
+        .and_then(|position| crate::local_time::at(file, position, unix_millis).ok())
+        .map_or(unix_millis, |local| local.local_millis)
 }
 
 impl Charts {
@@ -135,12 +170,14 @@ impl ChartPictures for Charts {
             return Err(ChartPictureError::Size);
         }
         // Before any chart is read: a time that names no instant refuses the whole request.
-        let currents_at = request
-            .currents
-            .as_ref()
-            .map(|asked| crate::local_time::resolver(&self.data)("currents", asked.at.clone()))
-            .transpose()
-            .map_err(ChartPictureError::Time)?;
+        let resolve = crate::local_time::resolver(&self.data);
+        let time = |what, when: Option<&When>| {
+            when.map(|when| resolve(what, when.clone()))
+                .transpose()
+                .map_err(ChartPictureError::Time)
+        };
+        let at = time("at", request.at.as_ref())?;
+        let currents_at = time("currents", request.currents.as_ref().map(|c| &c.at))?;
         let failed = |error| ChartPictureError::Store(told(error));
         let installed = self.store.cells().map_err(failed)?;
         let mut cells = Vec::new();
@@ -171,8 +208,17 @@ impl ChartPictures for Charts {
                 topology: &whole.topology,
             })
             .collect();
+        // A picture with no time of its own is of now, and its day is the local one where the
+        // chart is (SPEC-0297).
+        let at = at.unwrap_or_else(crate::inputs::computer_clock);
+        let (zones, _) = Zones::load(&self.data);
+        let middle = middle(
+            request.area.as_ref(),
+            cells.iter().flat_map(|(_, _, whole)| &whole.features),
+        );
+        let local = Some(local_millis(&zones.file(), middle, at));
         let Some(time) = currents_at else {
-            return chart::portray::draw_cells(&sheets, request, None);
+            return chart::portray::draw_cells(&sheets, request, local, None);
         };
         let store = database::forecast::Forecasts::open(&self.data)
             .map_err(|error| ChartPictureError::Forecast(error.to_string()))?;
@@ -191,7 +237,7 @@ impl ChartPictures for Charts {
                 })
                 .collect())
         };
-        let mut picture = chart::portray::draw_cells(&sheets, request, Some(&flow))?;
+        let mut picture = chart::portray::draw_cells(&sheets, request, local, Some(&flow))?;
         picture.issued = issued.into_inner().into_iter().collect();
         Ok(picture)
     }

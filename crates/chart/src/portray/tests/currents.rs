@@ -59,7 +59,7 @@ fn picture_of_width(
         features: &features,
         topology: &Topology::default(),
     };
-    draw_cells(&[sheet], &request, Some(flow)).map(super::Painted::of)
+    draw_cells(&[sheet], &request, None, Some(flow)).map(super::Painted::of)
 }
 
 /// SPEC-0277, criteria 2 and 3.

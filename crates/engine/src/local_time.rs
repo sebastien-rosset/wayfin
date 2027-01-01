@@ -15,7 +15,8 @@ use engine_api::{
 };
 use engine_api::{OFFSETS, When, WhenError, Zone, ZoneReading, offset_label, utc_millis};
 use navcore::date::DateKeeper;
-use timezones::{BUILT_IN, MOST_BYTES, Shown, ZoneFile};
+pub(crate) use timezones::BUILT_IN;
+use timezones::{MOST_BYTES, Shown, ZoneFile};
 
 use crate::download;
 
@@ -295,6 +296,19 @@ pub fn resolver(data: &Path) -> impl Fn(&str, When) -> Result<i64, TimeRefused> 
 /// [`resolver`] for one time of a data directory.
 pub fn at_data(data: &Path, what: &str, when: When) -> Result<i64, TimeRefused> {
     resolver(data)(what, when)
+}
+
+/// The local time at a position at an instant.
+pub fn at(file: &ZoneFile, position: Position, unix_millis: i64) -> Result<LocalTime, WhenError> {
+    let zone = file.zone_at(position);
+    let offset = file
+        .offset(zone, unix_millis.div_euclid(1000))
+        .ok_or(WhenError::OutOfRange)?;
+    Ok(LocalTime {
+        zone: zone.to_owned(),
+        offset,
+        local_millis: unix_millis.saturating_add(i64::from(offset) * 1000),
+    })
 }
 
 /// The name of the computer's zone: the `TZ` variable where it names a zone of the file, else the

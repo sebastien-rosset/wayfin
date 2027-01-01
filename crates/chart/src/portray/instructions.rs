@@ -1,6 +1,6 @@
 //! The drawing instructions of S-100 Part 9a: `Name:parameters;Name:parameters`.
 
-use engine_api::{ChartLayer, TextAcross, TextDown};
+use engine_api::{ChartLayer, TextAcross, TextDown, TextFace};
 
 use super::augmented::{self, Augmented};
 use std::collections::BTreeMap;
@@ -97,6 +97,8 @@ pub struct Label {
     pub across: TextAcross,
     /// How it lies down from its place.
     pub down: TextDown,
+    /// Its face.
+    pub face: TextFace,
 }
 
 /// How the rules have set the text that follows.
@@ -108,6 +110,8 @@ struct Lettering {
     down: TextDown,
     /// Millimetres up, beyond the offset.
     up: f64,
+    italic: bool,
+    light: bool,
 }
 
 impl Default for Lettering {
@@ -118,9 +122,14 @@ impl Default for Lettering {
             across: TextAcross::Start,
             down: TextDown::Bottom,
             up: 0.0,
+            italic: false,
+            light: false,
         }
     }
 }
+
+/// The most dates and seasons of one feature.
+const MAX_PERIODS: usize = 64;
 
 /// The most characters of one text.
 const MAX_TEXT: usize = 256;
@@ -179,6 +188,85 @@ pub enum Draw {
     Text(Place, Label),
 }
 
+/// A date as a chart writes it (`S100_TruncatedDate`): the parts it does not say are none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ChartDate {
+    year: Option<u16>,
+    month: Option<u8>,
+    day: Option<u8>,
+}
+
+/// `YYYYMMDD`, `--MMDD` or a shorter form of either, with dashes for what is not said; none for
+/// anything else, or for nothing said.
+fn chart_date(text: &str) -> Option<ChartDate> {
+    let (year, rest) = match text.strip_prefix("--") {
+        Some(rest) => (None, rest),
+        None => (text.get(..4), text.get(4..)?),
+    };
+    let year = match year {
+        Some(year) if year != "----" => Some(digits(year)?),
+        _ => None,
+    };
+    let part = |from: usize| -> Option<Option<u16>> {
+        match rest.get(from..from + 2) {
+            None if rest.len() <= from => Some(None),
+            Some("--") => Some(None),
+            Some(two) => digits(two).map(Some),
+            None => None,
+        }
+    };
+    let month = part(0)?.map(u8::try_from).transpose().ok()?;
+    let day = part(2)?.map(u8::try_from).transpose().ok()?;
+    let sound = rest.len() <= 4
+        && month.is_none_or(|month| (1..=12).contains(&month))
+        && day.is_none_or(|day| (1..=31).contains(&day))
+        && (year.is_some() || month.is_some());
+    sound.then_some(ChartDate { year, month, day })
+}
+
+fn digits(text: &str) -> Option<u16> {
+    let all = text.bytes().all(|byte| byte.is_ascii_digit());
+    (all && !text.is_empty()).then(|| text.parse().ok())?
+}
+
+/// The days that a `Date` instruction names, from its start to its end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Period {
+    start: Option<ChartDate>,
+    end: Option<ChartDate>,
+}
+
+impl Period {
+    /// Whether it returns every year.
+    fn yearly(self) -> bool {
+        [self.start, self.end]
+            .iter()
+            .flatten()
+            .all(|date| date.year.is_none())
+    }
+
+    fn holds(self, year: u16, month: u8, day: u8) -> bool {
+        let year = if self.yearly() { 0 } else { year };
+        // What a date does not say is the earliest of a start and the latest of an end.
+        let from = self.start.map(|at| {
+            let year = at.year.unwrap_or(0);
+            (year, at.month.unwrap_or(1), at.day.unwrap_or(1))
+        });
+        let to = self.end.map(|at| {
+            let year = at.year.unwrap_or(0);
+            (year, at.month.unwrap_or(12), at.day.unwrap_or(31))
+        });
+        let today = (year, month, day);
+        let after = from.is_none_or(|from| today >= from);
+        let before = to.is_none_or(|to| today <= to);
+        match (from, to) {
+            // A season over the new year.
+            (Some(from), Some(to)) if self.yearly() && from > to => after || before,
+            _ => after && before,
+        }
+    }
+}
+
 /// What the instructions of one feature say.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Read {
@@ -186,9 +274,23 @@ pub struct Read {
     pub draws: Vec<Draw>,
     /// The smallest scale at which the feature is meant to be read, as its denominator.
     pub scale_minimum: Option<f64>,
+    /// The dates and seasons of the feature.
+    pub dates: Vec<Period>,
     /// How many drawing instructions of each name are not drawn. Instructions that only set
     /// how a later one draws are not counted.
     pub left_out: BTreeMap<String, usize>,
+}
+
+impl Read {
+    /// Whether the feature is there on a day: within each of its fixed periods, and in one of its
+    /// seasons if it has any (SPEC-0297).
+    #[must_use]
+    pub fn in_date(&self, year: u16, month: u8, day: u8) -> bool {
+        let holds = |period: &Period| period.holds(year, month, day);
+        let mut seasons = self.dates.iter().filter(|one| one.yearly()).peekable();
+        let fixed = self.dates.iter().filter(|one| !one.yearly()).all(holds);
+        fixed && (seasons.peek().is_none() || seasons.any(holds))
+    }
 }
 
 /// The line style that the rules declare inline.
@@ -224,6 +326,21 @@ pub fn read(text: &str) -> Read {
             "DrawingPriority" => set(&mut place.priority, parts.next()),
             "ScaleMinimum" => {
                 read.scale_minimum = number(rest).filter(|&scale| scale > 0.0);
+                true
+            }
+            "Date" => {
+                let (start, end) = rest.split_once(',').unwrap_or((rest, ""));
+                let period = Period {
+                    start: chart_date(start),
+                    end: chart_date(end),
+                };
+                // Garbage on one side leaves the feature in.
+                let sound = (start.is_empty() || period.start.is_some())
+                    && (end.is_empty() || period.end.is_some())
+                    && (period.start.is_some() || period.end.is_some());
+                if sound && read.dates.len() < MAX_PERIODS {
+                    read.dates.push(period);
+                }
                 true
             }
             "DisplayPlane" => {
@@ -341,6 +458,14 @@ pub fn read(text: &str) -> Read {
                 }
                 true
             }
+            "FontSlant" => {
+                lettering.italic = rest == "Italics";
+                true
+            }
+            "FontWeight" => {
+                lettering.light = rest == "Light";
+                true
+            }
             "TextAlignHorizontal" => {
                 lettering.across = match rest {
                     "Center" => TextAcross::Centre,
@@ -379,6 +504,11 @@ pub fn read(text: &str) -> Read {
                         colour: lettering.colour.clone(),
                         across: lettering.across,
                         down: lettering.down,
+                        face: match (lettering.italic, lettering.light) {
+                            (true, _) => TextFace::Italic,
+                            (false, true) => TextFace::Light,
+                            (false, false) => TextFace::Regular,
+                        },
                     };
                     read.draws.push(Draw::Text(place, label));
                 }

@@ -25,7 +25,7 @@ mod tests;
 pub use arrows::{Arrow, Flow};
 pub use catalogue::Colours;
 
-use engine_api::{ChartPicture, ChartPictureError, ChartPictureRequest};
+use engine_api::{ChartPicture, ChartPictureError, ChartPictureRequest, When, utc_text};
 
 use crate::pieces::Topology;
 use crate::query::Stored;
@@ -77,10 +77,19 @@ pub fn draw(
         features,
         topology,
     };
-    draw_cells(&[sheet], request, None)
+    // This crate has no zone rules: a time that needs them leaves nothing out, as none does.
+    let local = match request.at {
+        Some(When::Utc(millis)) => Some(millis),
+        _ => None,
+    };
+    draw_cells(&[sheet], request, local, None)
 }
 
 /// Draws several cells in one picture, the most detailed over the others (SPEC-0276).
+///
+/// `local` is the local time where the chart is, as milliseconds since 1970 on the clocks there:
+/// its day is the one that dated features are judged by (SPEC-0297). The store knows no time
+/// zones, so the caller converts. None leaves no feature out for its date.
 ///
 /// # Errors
 ///
@@ -88,6 +97,7 @@ pub fn draw(
 pub fn draw_cells(
     sheets: &[Sheet<'_>],
     request: &ChartPictureRequest,
+    local: Option<i64>,
     flow: Option<&Flow<'_>>,
 ) -> Result<ChartPicture, ChartPictureError> {
     let mut sheets = sheets.to_vec();
@@ -116,5 +126,19 @@ pub fn draw_cells(
         .hidden
         .iter()
         .fold(0, |all, &layer| all | instructions::bit(layer));
-    picture::draw(&sheets, &frame, &portrayed, &catalogue, currents, hidden)
+    let on = local.and_then(day_of);
+    picture::draw(
+        &sheets, &frame, &portrayed, &catalogue, currents, hidden, on,
+    )
+}
+
+/// The year, month and day of a time in milliseconds since 1970 UTC.
+fn day_of(at: i64) -> Option<(u16, u8, u8)> {
+    let text = utc_text(at);
+    let part = |from, to| text.get(from..to);
+    Some((
+        part(0, 4)?.parse().ok()?,
+        part(5, 7)?.parse().ok()?,
+        part(8, 10)?.parse().ok()?,
+    ))
 }
