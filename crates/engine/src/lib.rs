@@ -45,6 +45,7 @@ mod reference;
 mod replay;
 mod routing_profiles;
 mod signal_k;
+mod sun;
 mod tides;
 mod track_log;
 mod values;
@@ -55,7 +56,7 @@ use std::path::{Path, PathBuf};
 
 use engine_api::{
     ForecastChange, ForecastError, ForecastRead, LibraryChange, LibraryError, LibraryRead,
-    TideChange, TideError, TideRead,
+    SunTimes, TideChange, TideError, TideRead,
 };
 
 pub use handle::{ClientSafety, Handle, start};
@@ -83,6 +84,12 @@ pub fn forecasts(
     data: &Path,
 ) -> Result<impl ForecastRead + ForecastChange + std::fmt::Debug + use<>, ForecastError> {
     forecast::Forecasts::open(data)
+}
+
+/// Dawn, sunrise, sunset and dusk (SPEC-0304). The data directory is read only for a time that is
+/// not given in UTC.
+pub fn sun_times(data: &Path) -> impl SunTimes + std::fmt::Debug + use<> {
+    sun::Sun::new(data)
 }
 
 /// The tide stations of a data directory (SPEC-0256), made when there are none. It starts no

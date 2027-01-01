@@ -74,5 +74,4 @@ to the minute.
 
 ## Out of scope
 
-- The moon's rise, set and phase: #MOON.
 - A screen: #1275.

@@ -7,6 +7,97 @@ mod tests;
 
 use crate::{Angle, Position};
 
+/// How often the height is looked at for its highest and lowest points, which are about twelve
+/// hours apart.
+const STEP: i64 = 3_600_000;
+
+/// A time at which the sun passes a height.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Crossing {
+    /// When, in milliseconds since 1970-01-01 UTC, to a second.
+    pub millis: i64,
+    /// Whether the sun is going up.
+    pub rising: bool,
+}
+
+/// The times from `from` to `to`, both included, at which the sun's centre passes `height` at a
+/// place, in order (SPEC-0304). The work grows with the span: a caller bounds it.
+#[must_use]
+pub fn crossings(at: Position, from: i64, to: i64, height: Angle) -> Vec<Crossing> {
+    let mut found = Vec::new();
+    if to < from {
+        return found;
+    }
+    let value = |millis| elevation(at, millis).radians() - height.radians();
+    // The ends of the parts in which the height only rises or only falls are the ends of the span
+    // and the highest and lowest points in it. The step before the first and after the last show
+    // a turn next to an end.
+    // A crossing is dated at the first millisecond past the height, so looking from the one
+    // before `from` finds a crossing at `from` itself.
+    let first = from.saturating_sub(1);
+    let mut start = (first, value(first));
+    let mut before = (
+        first.saturating_sub(STEP),
+        value(first.saturating_sub(STEP)),
+    );
+    let mut here = start;
+    loop {
+        let next_at = here.0.saturating_add(STEP);
+        let next = (next_at, value(next_at));
+        if (here.1 - before.1) * (next.1 - here.1) < 0.0 {
+            let turn = turning(&value, before.0, next.0, here.1 > before.1);
+            if turn > start.0 && turn < to {
+                let end = (turn, value(turn));
+                found.extend(crossing(&value, start, end));
+                start = end;
+            }
+        }
+        if here.0 >= to {
+            break;
+        }
+        before = here;
+        here = next;
+    }
+    found.extend(crossing(&value, start, (to, value(to))));
+    found
+}
+
+/// The highest point (`highest`) or the lowest between two times with one between them.
+fn turning(value: &impl Fn(i64) -> f64, mut low: i64, mut high: i64, highest: bool) -> i64 {
+    while high - low > 1_000 {
+        let third = (high - low) / 3;
+        let (left, right) = (low + third, high - third);
+        if (value(left) < value(right)) == highest {
+            low = left;
+        } else {
+            high = right;
+        }
+    }
+    low.midpoint(high)
+}
+
+/// The crossing of zero between two points between which the value only rises or only falls. A
+/// value of zero counts as above, so a crossing at the joint of two parts is found once.
+fn crossing(value: &impl Fn(i64) -> f64, start: (i64, f64), end: (i64, f64)) -> Option<Crossing> {
+    let rising = end.1 >= 0.0;
+    if (start.1 >= 0.0) == rising {
+        return None;
+    }
+    let (mut low, mut high) = (start.0, end.0);
+    while high - low > 1 {
+        let middle = low.midpoint(high);
+        if (value(middle) >= 0.0) == rising {
+            high = middle;
+        } else {
+            low = middle;
+        }
+    }
+    Some(Crossing {
+        millis: high,
+        rising,
+    })
+}
+
 /// The height of the sun's centre above the horizon at a place, at a time in milliseconds since
 /// 1970-01-01 UTC. UT1 and terrestrial time are taken as UTC.
 #[must_use]

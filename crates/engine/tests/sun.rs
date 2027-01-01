@@ -162,8 +162,14 @@ fn a_span_includes_its_ends_and_its_parts_make_the_whole() {
             .all(|pair| pair[0].time < pair[1].time)
     );
     let (first, last) = (whole.events[0], whole.events[27]);
-    let ends = asked(47.6, -122.33, &utc_text(first.time), &utc_text(last.time));
-    assert_eq!(ends.events.len(), 28, "the ends are included");
+    let ends = engine::sun_times(&data("ends"))
+        .sun_events(
+            Position::from_degrees(47.6, -122.33).expect("a position"),
+            &When::Utc(first.time),
+            &When::Utc(last.time),
+        )
+        .expect("events");
+    assert_eq!(ends.events, whole.events, "the ends are included");
     let mut parts = Vec::new();
     for day in 1..8 {
         parts.extend(

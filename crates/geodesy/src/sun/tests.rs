@@ -89,6 +89,19 @@ fn a_span_in_parts_has_the_crossings_of_the_whole() {
     }
 }
 
+// SPEC-0304, criterion 1: a crossing at an end of the span is of it.
+#[test]
+fn a_crossing_at_an_end_is_found() {
+    let at = position(48.5, -122.6);
+    let height = Angle::from_radians(0.0);
+    let from = 1_798_761_600_000;
+    let whole = crossings(at, from, from + 48 * HOUR, height);
+    let (first, last) = (whole[0], whole[3]);
+    assert_eq!(crossings(at, first.millis, last.millis, height), whole[..4]);
+    assert_eq!(crossings(at, first.millis, first.millis, height), [first]);
+    assert_eq!(crossings(at, last.millis, last.millis, height), [last]);
+}
+
 // SPEC-0304, criterion 6: nothing from a span that is backwards.
 #[test]
 fn a_backwards_span_has_no_crossings() {
