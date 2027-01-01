@@ -27,6 +27,14 @@ fn picture(
     folder: PathBuf,
     flow: &Flow<'_>,
 ) -> Result<engine_api::ChartPicture, ChartPictureError> {
+    picture_of_width(folder, 80, flow)
+}
+
+fn picture_of_width(
+    folder: PathBuf,
+    width: u32,
+    flow: &Flow<'_>,
+) -> Result<engine_api::ChartPicture, ChartPictureError> {
     let made = land(0.0);
     let features = [Stored {
         cell: "TEST",
@@ -37,7 +45,7 @@ fn picture(
     }];
     let mut request = request();
     request.catalogue = catalogue();
-    request.width = 80;
+    request.width = width;
     request.area = Some(engine_api::Area {
         south: 0.0,
         west: 0.0,
@@ -111,5 +119,33 @@ fn a_folder_without_the_catalogue_gives_no_picture() {
         failed,
         Err(ChartPictureError::Forecast("no store".to_owned()))
     );
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// SPEC-0277, criterion 2: every arrow of a picture is drawn, two of a band among them, and one
+/// that is no number is left out.
+#[test]
+fn every_value_has_its_arrow() {
+    let folder = arrows();
+    let speed = 1.5 * 1852.0 / 3600.0;
+    let good = Arrow {
+        speed,
+        towards: 0.0,
+    };
+    let picture = picture_of_width(folder.clone(), 240, &|at| {
+        assert_eq!(at.len(), 9);
+        let mut all = vec![Some(good); 7];
+        all.push(Some(Arrow {
+            speed: f64::NAN,
+            towards: 0.0,
+        }));
+        all.push(Some(Arrow {
+            speed,
+            towards: f64::INFINITY,
+        }));
+        Ok(all)
+    })
+    .unwrap();
+    assert_eq!(picture.arrows, 7);
     std::fs::remove_dir_all(folder).unwrap();
 }

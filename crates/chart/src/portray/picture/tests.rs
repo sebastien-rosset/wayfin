@@ -237,3 +237,24 @@ fn the_scale_of_a_picture_is_that_of_its_middle() {
     };
     assert!((north.denominator() - 21_036_754.0).abs() < 100.0);
 }
+
+/// SPEC-0277: a pixel and its position are the same place, also off the equator and across the
+/// 180° meridian.
+#[test]
+fn a_pixel_has_its_position() {
+    for (west, top) in [(0.0, 5.0), (179.0, 60.0), (-123.0, 40.0)] {
+        let frame = Frame {
+            west,
+            top,
+            ..frame()
+        };
+        for at in [(0.0, 0.0), (40.0, 40.0), (95.0, 12.0)] {
+            let position = frame.position(at).unwrap();
+            let back = frame.pixel(Point::new(position));
+            assert!(
+                (back.0 - at.0).abs() < 1e-3 && (back.1 - at.1).abs() < 1e-3,
+                "{west} {top} {at:?} {back:?}"
+            );
+        }
+    }
+}
