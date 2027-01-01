@@ -19,8 +19,9 @@ The turns of the prediction of SPEC-0255 between two instants.
   **maximum flood** and **maximum ebb**, each with its speed. A current station whose stream does not
   turn has no slack. The weakest point between two maxima of the same direction is not an event.
 
-A high and a low (or two turns of a stream) next to each other that differ by less than 0.01 m or
-m/s are a wiggle, and neither is an event.
+A high, low or maximum is an event only where the water moves 0.01 m or m/s from it on both sides,
+within 24 hours, before it goes beyond it; less is a wiggle. A slack is one only where the stream
+reaches 0.005 m/s each way.
 
 `engine-api` gives the events of a station (`TideRead::events`); the tool has `tide events`.
 
@@ -41,6 +42,8 @@ m/s are a wiggle, and neither is an event.
    unknown station is refused.
 6. **Given** the tool, **then** `tide events ID [TIME] [--hours N]` lists them from a time or now,
    for 24 hours unless told.
+7. **Given** water that hardly moves, **then** its wiggles are not events: none where it moves less
+   than 0.01 m or m/s, and no two highs or lows a day or less apart without the other between.
 
 ## Design
 
@@ -60,9 +63,11 @@ Ordered by cost of changing later. Merging accepts them as written.
    same name as a maximum. Alternative: list it as a minimum flood or ebb, which tells a racer when
    a stream that never turns is weakest. A crew reading "maximum ebb" at the weakest point would be
    misled; a kind can be added later.
-2. **Wiggles under 0.01 m or m/s are left out.** Grand Isle's prediction has pairs of a high and a
-   low 1 mm apart that NOAA does not list. Alternative: list every turn, which gives a crew tides
-   that are not there. The number is from the five test stations; NOAA does not state its own rule.
+2. **A wiggle is less than 0.01 m or m/s, looked for 24 hours each side.** Grand Isle's prediction
+   has pairs of a high and a low 1 mm apart that NOAA does not list, and its smallest listed tide is
+   18 mm. NOAA does not state its rule. Alternative: list every turn, which gives a crew tides that
+   are not there. A microtidal water (Baltic, Mediterranean) can go days with no event, which is what
+   it does; a smaller number lists more of it. One constant.
 3. **A span is at most 366 days.** A year of events is about 3,000 and is found from 90,000
    predictions. Alternative: no limit, which lets one call run for minutes. The number is one
    constant.
@@ -70,13 +75,19 @@ Ordered by cost of changing later. Merging accepts them as written.
 ## Tests
 
 NOAA's high and low waters for four tide stations and slacks and maxima for one current station, for
-the days of SPEC-0255's predictions, in `crates/envstore/tests/data/tides`.
+the days of SPEC-0255's predictions, in `crates/envstore/tests/data/tides`. The first and last hour
+of each run of days is not checked for events NOAA lacks, since its list is cut at midnight. Of the
+101 events NOAA lists for the current station, 9 are not compared: 4 weakest points that are not
+events here, and 5 weak ones that criterion 2 leaves out. The 0.12 m/s there is just above the
+largest of them (0.111 m/s).
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
 | 1 | `envstore/tests/events.rs::high_and_low_waters_agree_with_noaas` | integration |
 | 2 | `envstore/tests/events.rs::slacks_and_maxima_agree_with_noaas` | integration |
-| 3 | `envstore/tests/events.rs::a_span_gives_what_is_in_it_in_order` | integration |
+| 2 | `envstore/tests/events.rs::a_stream_that_does_not_turn_has_no_slack` | integration |
+| 3 | `envstore/tests/events.rs::a_span_gives_what_is_in_it_in_order`, `a_span_asked_day_by_day_gives_what_the_whole_gives` | integration |
+| 7 | `envstore/tests/events.rs::wiggles_are_not_events` | integration |
 | 4 | `envstore/tests/events.rs::a_span_that_is_backwards_or_too_long_is_refused` | integration |
 | 4, 5 | `engine::tides::tests::the_events_of_a_kept_station_are_read` | integration |
 | 6 | `cli/tests/tide.rs::the_tool_lists_the_events`, `cli::tide::tests::events_are_asked_and_said` | integration, unit |

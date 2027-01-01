@@ -99,6 +99,7 @@ fn agree(
         for noaa in published.iter().filter(|e| (from..to).contains(&e.time)) {
             assert!(found.iter().any(|e| like(e, noaa)), "not found: {noaa:?}");
         }
+        // NOAA's list is cut at midnight, and ours may be a quarter of an hour from its.
         for event in &found {
             if (from + HOUR..to - HOUR).contains(&event.time) {
                 assert!(
@@ -239,9 +240,13 @@ fn wiggles_are_not_events() {
     const MONTH: i64 = 30 * 24 * HOUR;
     let heights = weak(1.0, &SMALL).highs_and_lows(0, MONTH).expect("a span");
     assert!(!heights.is_empty());
+    // Events a day or less apart are a high and a low that differ; where the water hardly moves for
+    // longer, none is listed between.
     for pair in heights.windows(2) {
-        assert!(pair[0].kind != pair[1].kind, "{pair:?}");
-        assert!((pair[0].value - pair[1].value).abs() >= 0.01, "{pair:?}");
+        if pair[1].time - pair[0].time <= 24 * HOUR {
+            assert!(pair[0].kind != pair[1].kind, "{pair:?}");
+            assert!((pair[0].value - pair[1].value).abs() >= 0.01, "{pair:?}");
+        }
     }
     // Water that moves less than a wiggle, and a stream that does.
     let still = weak(0.0, &[("M2", 0.0015), ("K1", 0.001)]);

@@ -34,11 +34,13 @@ pub const LONGEST_SPAN: i64 = 366 * 24 * 3_600_000;
 /// How often the prediction is looked at for a turn: closer turns than this are not seen.
 const STEP: i64 = 6 * 60_000;
 
-/// A top and a bottom next to each other that differ by less than this, m or m/s, are a wiggle and
-/// neither is an event.
+/// A top or a bottom is an event only where the water moves this far from it on both sides, m or
+/// m/s, before it goes beyond it; less is a wiggle. A slack is one only where the stream reaches half
+/// of this each way.
 const WIGGLE: f64 = 0.01;
 
-/// How far beyond what is asked turns are looked for, so that a wiggle at an end is seen whole.
+/// How far on each side of a turn the water is looked at to tell it from a wiggle. It is also how
+/// far beyond what is asked turns are found, so that an event does not depend on the span asked.
 const AROUND: i64 = 24 * 3_600_000;
 
 /// How closely the time of a turn is found.
@@ -85,17 +87,18 @@ impl Harmonics {
         if !(0..=LONGEST_SPAN).contains(&span) {
             return None;
         }
-        let mut turns = self.turns(
+        let turns = self.turns(
             from.saturating_sub(AROUND),
             to.saturating_add(AROUND),
             zeros,
         );
-        without_wiggles(&mut turns);
         Some(
             turns
-                .into_iter()
-                .filter(|&(_, time, _)| (from..=to).contains(&time))
-                .filter_map(|(turn, time, value)| {
+                .iter()
+                .enumerate()
+                .filter(|&(_, &(_, time, _))| (from..=to).contains(&time))
+                .filter(|&(at, _)| stands_out(&turns, at))
+                .filter_map(|(_, &(turn, time, value))| {
                     kind(turn, value).map(|kind| Event { time, kind, value })
                 })
                 .collect(),
@@ -162,17 +165,53 @@ impl Harmonics {
     }
 }
 
-/// Takes out each top and bottom next to each other that hardly differ, the closest first.
-fn without_wiggles(turns: &mut Vec<(Turn, i64, f64)>) {
-    loop {
-        let closest = turns
-            .windows(2)
-            .enumerate()
-            .filter(|(_, pair)| pair[0].0 != Turn::Zero && pair[1].0 != Turn::Zero)
-            .map(|(at, pair)| (at, (pair[0].2 - pair[1].2).abs()))
-            .filter(|&(_, apart)| apart < WIGGLE)
-            .min_by(|a, b| a.1.total_cmp(&b.1));
-        let Some((at, _)) = closest else { break };
-        turns.drain(at..at + 2);
+/// Whether a turn is more than a wiggle, judged by the turns within [`AROUND`] of it.
+fn stands_out(turns: &[(Turn, i64, f64)], at: usize) -> bool {
+    let (turn, time, value) = turns[at];
+    let near = |other: &&(Turn, i64, f64)| other.1.abs_diff(time) <= AROUND.unsigned_abs();
+    let before = turns[..at].iter().rev().take_while(near);
+    let after = turns[at + 1..].iter().take_while(near);
+    match turn {
+        // Of two equal tops or bottoms, the first is the one.
+        Turn::Top => {
+            moves_away(before, |v| value - v, true) && moves_away(after, |v| value - v, false)
+        }
+        Turn::Bottom => {
+            moves_away(before, |v| v - value, true) && moves_away(after, |v| v - value, false)
+        }
+        // Of several passings between the same two strong streams, the first is the one: a
+        // passing between it and the strong stream before makes this one not it.
+        Turn::Zero => {
+            let strong = |other: &&(Turn, i64, f64)| other.2.abs() >= WIGGLE / 2.0;
+            let mut before = before;
+            let mut after = after.filter(|other| other.0 != Turn::Zero);
+            let before = before.find(|other| other.0 == Turn::Zero || strong(other));
+            let after = after.find(strong);
+            before.zip(after).is_some_and(|(before, after)| {
+                before.0 != Turn::Zero && (before.2 < 0.0) != (after.2 < 0.0)
+            })
+        }
     }
+}
+
+/// Whether the water goes [`WIGGLE`] from a turn before it goes beyond it; `drop` is how far a
+/// value is back from the turn's.
+fn moves_away<'a>(
+    side: impl Iterator<Item = &'a (Turn, i64, f64)>,
+    drop: impl Fn(f64) -> f64,
+    equal_is_beyond: bool,
+) -> bool {
+    for &(turn, _, value) in side {
+        if turn == Turn::Zero {
+            continue;
+        }
+        let back = drop(value);
+        if back >= WIGGLE {
+            return true;
+        }
+        if back < 0.0 || (equal_is_beyond && back <= 0.0) {
+            return false;
+        }
+    }
+    false
 }
