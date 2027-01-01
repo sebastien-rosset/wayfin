@@ -39,7 +39,7 @@ def packages(root: pathlib.Path = ROOT) -> list[tuple[str, list[str]]]:
 
 
 # Files that change how fuzzing runs: touching one of them runs every target.
-INFRA = {".github/workflows/fuzz.yml", "tools/fuzz-targets.py", "mise.toml", "mise.fuzz.toml"}
+INFRA = {".github/workflows/fuzz.yml", "tools/fuzz-targets.py", "mise.fuzz.toml"}
 
 
 def changed_files(base: str, root: pathlib.Path = ROOT) -> list[str]:

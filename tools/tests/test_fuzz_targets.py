@@ -97,8 +97,11 @@ class ChangedCratesTests(unittest.TestCase):
         self.assertEqual(fuzz_targets.crates_to_fuzz(["README.md", "specs/0005.md"]), set())
 
     def test_changing_the_fuzz_workflow_or_script_fuzzes_everything(self):
-        for path in (".github/workflows/fuzz.yml", "tools/fuzz-targets.py", "mise.toml"):
+        for path in (".github/workflows/fuzz.yml", "tools/fuzz-targets.py", "mise.fuzz.toml"):
             self.assertIsNone(fuzz_targets.crates_to_fuzz([path, "crates/ingest/src/lib.rs"]), path)
+
+    def test_a_change_to_the_shared_tool_file_fuzzes_nothing_by_itself(self):
+        self.assertEqual(fuzz_targets.crates_to_fuzz(["mise.toml", "mise.lock"]), set())
 
     def test_the_real_repository_has_the_geodesy_package(self):
         self.assertIn(("geodesy", ["geodesy", "magnetic_model"]), fuzz_targets.packages())
