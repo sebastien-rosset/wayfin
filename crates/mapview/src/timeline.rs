@@ -3,6 +3,7 @@
 
 mod calendar;
 pub mod lanes;
+pub mod light;
 mod marks;
 
 pub use calendar::{clock, date, distance};
