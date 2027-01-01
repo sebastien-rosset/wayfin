@@ -13,8 +13,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use chart::model::{Behind, Cell, Class, Code, Header, Signing, Staleness, Value};
 use chart::pieces::{
-    Piece, Shape, Topology, decode, decode_runs, edge_line, encode, encode_runs, pieces, qualities,
-    runs,
+    Piece, Shape, Topology, decode, decode_runs, edge_line, edge_quality, encode, encode_runs,
+    pieces, qualities, runs,
 };
 use chart::record::{self, Record};
 use engine_api::{Area, RasterChart};
@@ -44,7 +44,7 @@ const STORE: Store = Store {
     // 10: a cell says whether who signed it was established.
     // 11: raster charts and their tiles.
     // 12: the shared edges of each cell are kept.
-    version: 12,
+    version: 13,
     shrinks: true,
     checked: true,
     schema: "
@@ -116,6 +116,8 @@ const STORE: Store = Store {
             cell INTEGER NOT NULL,
             number INTEGER NOT NULL,
             shape BLOB NOT NULL,
+            -- How good its positions are (QUAPOS), where the cell says (SPEC-0296).
+            position INTEGER,
             PRIMARY KEY (cell, number)) WITHOUT ROWID;
         CREATE TABLE boundary(
             cell INTEGER NOT NULL,
@@ -577,8 +579,9 @@ fn insert(
         .prepare("INSERT INTO box(id, west, east, south, north) VALUES (?1,?2,?3,?4,?5)")?;
     let mut boundary_row =
         connection.prepare("INSERT INTO boundary(cell, place, runs) VALUES (?1,?2,?3)")?;
-    let mut edge_row =
-        connection.prepare("INSERT OR IGNORE INTO edge(cell, number, shape) VALUES (?1,?2,?3)")?;
+    let mut edge_row = connection.prepare(
+        "INSERT OR IGNORE INTO edge(cell, number, shape, position) VALUES (?1,?2,?3,?4)",
+    )?;
     let mut edges = BTreeSet::new();
     for (place, feature) in cell.features().iter().enumerate() {
         let Some(runs) = runs(feature) else {
@@ -590,7 +593,7 @@ fn insert(
     }
     for edge in edges {
         let shape = encode(&Shape::Line(edge_line(cell, edge)));
-        edge_row.execute(params![id, edge, shape])?;
+        edge_row.execute(params![id, edge, shape, edge_quality(cell, edge)])?;
     }
     let taken = cell.depths_taken();
     let beside = cell.water_beside();
@@ -1287,7 +1290,8 @@ impl Charts {
             }
         }
         let mut topology = Topology::default();
-        let mut statement = view.prepare("SELECT number, shape FROM edge WHERE cell=?1")?;
+        let mut statement =
+            view.prepare("SELECT number, shape, position FROM edge WHERE cell=?1")?;
         let mut rows = statement.query([id])?;
         while let Some(row) = rows.next()? {
             let number = u32::try_from(row.get::<_, i64>(0)?).map_err(|_| damaged("edge"))?;
@@ -1296,6 +1300,10 @@ impl Charts {
                 return Err(damaged("edge"));
             };
             topology.edges.insert(number, line);
+            if let Some(position) = row.get::<_, Option<i64>>(2)? {
+                let position = u8::try_from(position).map_err(|_| damaged("edge"))?;
+                topology.positions.insert(number, position);
+            }
         }
         let mut statement = view.prepare("SELECT place, runs FROM boundary WHERE cell=?1")?;
         let mut rows = statement.query([id])?;

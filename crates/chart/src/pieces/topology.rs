@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use super::Point;
 use super::bytes::{Reader, Writer};
-use crate::model::{Cell, EdgeUse, Feature, Geometry};
+use crate::model::{Cell, EdgeUse, Feature, Geometry, Value};
 
 const REVERSED: u8 = 1;
 const DATA_LIMIT: u8 = 2;
@@ -33,6 +33,8 @@ pub type Runs = Vec<Vec<EdgeRef>>;
 pub struct Topology {
     /// The positions of each edge that a feature uses, from its start, by its number.
     pub edges: HashMap<u32, Vec<Point>>,
+    /// How good the positions of an edge are (`QUAPOS`), by its number, where the cell says.
+    pub positions: HashMap<u32, u8>,
     /// The runs of each area or line feature, by its place in the cell.
     pub features: HashMap<usize, Runs>,
 }
@@ -61,6 +63,15 @@ pub fn runs(feature: &Feature) -> Option<Runs> {
                 .collect(),
         ),
         Geometry::None | Geometry::Point(_) | Geometry::Soundings(_) => None,
+    }
+}
+
+/// How good the positions of an edge of the cell are (`QUAPOS`), if it says.
+#[must_use]
+pub fn edge_quality(cell: &Cell, edge: u32) -> Option<u8> {
+    match cell.edges().get(edge as usize)?.quality.position {
+        Value::Given(code) => Some(code),
+        Value::Absent | Value::Unknown => None,
     }
 }
 

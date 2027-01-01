@@ -513,6 +513,7 @@ fn write(
             colour,
             across: label.across,
             down: label.down,
+            face: label.face,
         });
     }
     !places.is_empty()
@@ -557,6 +558,8 @@ pub(super) fn paint(
 struct Catalogued {
     /// The layers left out, a bit each.
     hidden: u8,
+    /// The day the picture is of: year, month and day (SPEC-0297).
+    on: Option<(u16, u8, u8)>,
     symbols: Files<Vec<Part>>,
     styles: Files<Style>,
     patterns: Files<Pattern>,
@@ -644,10 +647,12 @@ pub(super) fn draw(
     catalogue: &Catalogue,
     currents: Option<Currents>,
     hidden: u8,
+    on: Option<(u16, u8, u8)>,
 ) -> Result<ChartPicture, ChartPictureError> {
     let colours = &catalogue.colours;
     let mut files = Catalogued {
         hidden,
+        on,
         symbols: Files::new(&catalogue.symbols, "svg", symbols::read),
         styles: Files::new(&catalogue.line_styles, "xml", linestyles::read),
         patterns: Files::new(&catalogue.area_fills, "xml", patterns::read),
@@ -727,6 +732,13 @@ fn draw_sheet(
             continue;
         };
         let read = instructions::read(instructions);
+        if files
+            .on
+            .is_some_and(|(year, month, day)| !read.in_date(year, month, day))
+        {
+            *left_out.entry("Date".to_owned()).or_default() += 1;
+            continue;
+        }
         let kept = features
             .get(at)
             .is_some_and(|feature| matches!(feature.class.group(), Group::Mark | Group::Danger));

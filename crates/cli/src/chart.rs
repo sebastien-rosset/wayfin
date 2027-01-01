@@ -81,6 +81,7 @@ pub fn request(rest: &[OsString]) -> Option<Request> {
                     picture.hidden.retain(|&one| one != layer);
                 }
             }
+            "--at" => picture.at = Some(utc_millis(options.next()??)?),
             "--currents" => {
                 picture.currents = Some(ChartCurrents {
                     catalogue: options.next()??.into(),
