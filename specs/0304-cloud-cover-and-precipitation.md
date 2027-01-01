@@ -96,6 +96,9 @@ cloud and precipitation. Before is what that spec recorded.
 | ICON-EU, 48 h in steps of 3 | 69 MB | 94 MB |
 | IFS, wind only, 120 h in steps of 6 | | 70 MB |
 
+Sampling the reference load of SPEC-0220, criterion 12: 11 µs for one place and time and 148 ms for
+10,000, against 11 µs and 138 ms without this change.
+
 ## Tests
 
 | Criterion | Test (path::name) | Kind |
