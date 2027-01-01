@@ -1,0 +1,412 @@
+use engine_api::{
+    Amount, Area, DatasetId, Download, EmailRequest, ForecastError, ForecastQuality, ForecastRead,
+    ForecastSample, Measure, ModelRun, Position, Sampled, Source, TideError, TideKind,
+    TidePrediction, TideRead, TideStation,
+};
+
+use super::{Data, Drawing, LaneFace, LaneKind, Lanes, Station, Times, faces, read};
+use crate::timeline::{DAY, HOUR, Timeline};
+
+const KNOT: f64 = 1852.0 / 3600.0;
+const NOW: i64 = 1_798_804_800_000; // 2027-01-01 12:00 UTC
+const FIRST: i64 = NOW - 8 * HOUR;
+const LAST: i64 = NOW + 16 * HOUR;
+const WIDTH: f64 = 960.0;
+
+fn times() -> Times {
+    Times::new(FIRST, LAST, NOW, WIDTH)
+}
+
+fn only(kind: LaneKind) -> Lanes {
+    let mut lanes = Lanes::new();
+    for other in [
+        LaneKind::Wind,
+        LaneKind::Waves,
+        LaneKind::Current,
+        LaneKind::Tide,
+    ] {
+        let shown = lanes.shown().iter().any(|(k, _)| *k == other);
+        if shown != (other == kind) {
+            lanes.toggle(other);
+        }
+    }
+    lanes
+}
+
+fn face(lanes: &Lanes, data: &Data) -> LaneFace {
+    let faces = faces(lanes, data, &times(), NOW, WIDTH);
+    assert_eq!(faces.len(), 1);
+    faces[0].clone()
+}
+
+fn sample(id: u64, run: i64, measure: Measure, amount: Option<Amount>) -> ForecastSample {
+    ForecastSample {
+        dataset: DatasetId(id),
+        source: Source::Model(ModelRun {
+            centre: 7,
+            process: 96,
+            run,
+            member: None,
+        }),
+        age: NOW - run,
+        values: vec![Sampled {
+            measure,
+            quality: if amount.is_some() {
+                ForecastQuality::Interpolated
+            } else {
+                ForecastQuality::Missing
+            },
+            amount,
+        }],
+    }
+}
+
+/// One dataset whose amount at a time is `at(time)`; `None` is past its horizon.
+fn forecast(measure: Measure, at: impl Fn(i64) -> Option<Amount>) -> Data {
+    let forecasts = times()
+        .all
+        .iter()
+        .map(|&time| {
+            let mut sample = sample(1, NOW - 6 * HOUR, measure, at(time));
+            if at(time).is_none() {
+                sample.values[0].quality = ForecastQuality::BeyondHorizon;
+            }
+            vec![sample]
+        })
+        .collect();
+    Data {
+        forecasts,
+        ..Data::default()
+    }
+}
+
+fn wind(knots: f64, from: f64) -> Option<Amount> {
+    Some(Amount::Wind {
+        speed: knots * KNOT,
+        from,
+    })
+}
+
+fn station(at: impl Fn(i64) -> f64) -> Station {
+    Station {
+        name: "Seattle".to_owned(),
+        distance: 3.2,
+        flood: 0.0,
+        datum: Some("MLLW".to_owned()),
+        attribution: None,
+        values: times().all.iter().map(|&time| at(time)).collect(),
+    }
+}
+
+/// SPEC-0311, criterion 1.
+#[test]
+fn the_lanes_start_as_wind_waves_and_tide_and_each_is_there_once() {
+    let mut lanes = Lanes::new();
+    let kinds = |lanes: &Lanes| lanes.shown().iter().map(|(k, _)| *k).collect::<Vec<_>>();
+    use LaneKind::{Current, Tide, Waves, Wind};
+    assert_eq!(kinds(&lanes), [Wind, Waves, Tide]);
+    lanes.toggle(Waves);
+    lanes.toggle(Current);
+    assert_eq!(kinds(&lanes), [Wind, Tide, Current]);
+    lanes.toggle(Waves);
+    assert_eq!(kinds(&lanes), [Wind, Tide, Current, Waves]);
+}
+
+/// SPEC-0311, criterion 2.
+#[test]
+fn symbols_are_at_round_times_and_not_crowded() {
+    let times = times();
+    assert!(!times.symbols.is_empty());
+    assert!(times.symbols.iter().all(|t| t % HOUR == 0));
+    // 70 of 960 pixels of a day are 1.75 hours: every 2 hours.
+    assert!(times.symbols.windows(2).all(|w| w[1] - w[0] == 2 * HOUR));
+    // Moving the ruler a little does not move the times.
+    let moved = Times::new(FIRST + HOUR / 2, LAST + HOUR / 2, NOW, WIDTH);
+    assert!(
+        moved
+            .symbols
+            .iter()
+            .all(|t| times.symbols.contains(t) || *t > LAST)
+    );
+    assert!(times.all.windows(2).all(|w| w[0] < w[1]));
+    assert!(times.all.contains(&NOW));
+    assert!(times.all.len() < 400);
+    let year = Times::new(NOW - 120 * DAY, NOW + 245 * DAY, NOW, WIDTH);
+    assert!(year.symbols.len() <= 14 && year.all.len() < 400);
+    assert!(Times::new(FIRST, LAST, NOW, 0.0).symbols.is_empty());
+}
+
+/// SPEC-0311, criterion 3.
+#[test]
+fn wind_is_barbs_towards_where_it_comes_from() {
+    let lanes = only(LaneKind::Wind);
+    let east = std::f64::consts::FRAC_PI_2;
+    let data = forecast(Measure::Wind, |_| wind(65.0, east));
+    let barbs = face(&lanes, &data);
+    assert_eq!(barbs.drawing, Drawing::Barbs);
+    assert_eq!(barbs.value, "65 kn · E");
+    assert_eq!(barbs.numbers.len(), times().symbols.len());
+    assert!(barbs.numbers.iter().all(|(_, n)| n == "65"));
+    assert!(barbs.fills.contains('Z'), "a flag for 50 knots");
+    assert!(barbs.curve.is_empty());
+    // A shaft, a long tick and a short one: three lines for each symbol.
+    let barbs = face(&lanes, &forecast(Measure::Wind, |_| wind(15.0, east)));
+    assert_eq!(barbs.lines.matches('M').count(), 3 * times().symbols.len());
+    assert!(barbs.fills.is_empty());
+    // The first symbol's shaft runs from its station to the east.
+    let numbers: Vec<f64> = barbs
+        .lines
+        .split(['M', 'L', ' '])
+        .filter_map(|word| word.parse().ok())
+        .take(4)
+        .collect();
+    assert!(numbers[2] > numbers[0] && (numbers[3] - numbers[1]).abs() < 0.1);
+    let calm = face(&lanes, &forecast(Measure::Wind, |_| wind(2.0, east)));
+    assert!(calm.lines.contains('A'), "a circle: {}", calm.lines);
+
+    let mut curve = lanes.clone();
+    curve.next_drawing(LaneKind::Wind);
+    let curve = face(&curve, &data);
+    assert_eq!(curve.drawing, Drawing::Curve);
+    assert!(curve.curve.starts_with('M') && curve.lines.is_empty());
+}
+
+/// SPEC-0311, criterion 4.
+#[test]
+fn waves_are_a_curve_of_height_with_the_period() {
+    let lanes = only(LaneKind::Waves);
+    let mut data = forecast(Measure::WaveHeight, |_| Some(Amount::Number(2.84)));
+    for at in &mut data.forecasts {
+        at[0].values.push(Sampled {
+            measure: Measure::PrimaryWaveDirection,
+            quality: ForecastQuality::Exact,
+            amount: Some(Amount::From(0.0)),
+        });
+        at[0].values.push(Sampled {
+            measure: Measure::PrimaryWavePeriod,
+            quality: ForecastQuality::Exact,
+            amount: Some(Amount::Number(13.2)),
+        });
+    }
+    let curve = face(&lanes, &data);
+    assert_eq!(curve.drawing, Drawing::Curve);
+    assert_eq!(curve.value, "2.8 m · 13 s");
+    assert!(curve.curve.starts_with('M'));
+    let mut arrows = lanes;
+    arrows.next_drawing(LaneKind::Waves);
+    let arrows = face(&arrows, &data);
+    assert_eq!(arrows.drawing, Drawing::Arrows);
+    assert_eq!(arrows.numbers.len(), times().symbols.len());
+    assert!(!arrows.lines.is_empty() && arrows.curve.is_empty());
+}
+
+/// SPEC-0311, criterion 5.
+#[test]
+fn a_current_is_arrows_where_the_water_goes_from_a_forecast_or_a_station() {
+    let lanes = only(LaneKind::Current);
+    let data = forecast(Measure::Current, |_| {
+        Some(Amount::Current {
+            speed: 1.4 * KNOT,
+            towards: 0.0,
+        })
+    });
+    let arrows = face(&lanes, &data);
+    assert_eq!(arrows.drawing, Drawing::Arrows);
+    assert_eq!(arrows.value, "1.4 kn N");
+    assert!(arrows.numbers.iter().all(|(_, n)| n == "1.4"));
+
+    let stream = |knots: f64| Data {
+        stream: Some(station(move |_| knots * KNOT)),
+        ..Data::default()
+    };
+    assert_eq!(face(&lanes, &stream(2.0)).value, "2.0 kn flood");
+    assert_eq!(face(&lanes, &stream(-2.0)).value, "2.0 kn ebb");
+    assert_eq!(face(&lanes, &stream(0.1)).value, "slack");
+    assert!(
+        face(&lanes, &stream(2.0))
+            .source
+            .starts_with("Seattle · 3 nm")
+    );
+    // A forecast wins over a station.
+    let mut both = data;
+    both.stream = stream(2.0).stream;
+    assert_eq!(face(&lanes, &both).value, "1.4 kn N");
+    let mut curve = lanes;
+    curve.next_drawing(LaneKind::Current);
+    assert!(face(&curve, &both).curve.starts_with('M'));
+}
+
+/// SPEC-0311, criterion 6.
+#[test]
+fn a_tide_is_a_curve_that_says_rising_or_falling_and_names_its_station() {
+    let lanes = only(LaneKind::Tide);
+    let at = |slope: f64| Data {
+        #[allow(clippy::cast_precision_loss)]
+        tide: Some(station(move |t| {
+            1.3 + slope * (t - NOW) as f64 / HOUR as f64
+        })),
+        ..Data::default()
+    };
+    let rising = face(&lanes, &at(0.1));
+    assert_eq!(rising.value, "1.3 m rising");
+    assert_eq!(rising.source, "Seattle · 3 nm · MLLW");
+    assert!(rising.curve.starts_with('M'));
+    assert_eq!(face(&lanes, &at(-0.1)).value, "1.3 m falling");
+}
+
+/// SPEC-0311, criterion 7.
+#[test]
+fn a_lane_takes_one_dataset_the_latest_run_with_a_value_at_the_view_time() {
+    let lanes = only(LaneKind::Wind);
+    let data = |newer_has_view: bool| Data {
+        forecasts: times()
+            .all
+            .iter()
+            .map(|&time| {
+                let newer = (newer_has_view || time != NOW)
+                    .then(|| wind(20.0, 0.0))
+                    .flatten();
+                vec![
+                    sample(1, NOW - 12 * HOUR, Measure::Wind, wind(10.0, 0.0)),
+                    sample(2, NOW - 6 * HOUR, Measure::Wind, newer),
+                ]
+            })
+            .collect(),
+        ..Data::default()
+    };
+    let newer = face(&lanes, &data(true));
+    assert_eq!(newer.value, "20 kn · N");
+    assert_eq!(newer.source, "NOAA · 6 h old");
+    let older = face(&lanes, &data(false));
+    assert_eq!(older.value, "10 kn · N");
+    assert!(older.numbers.iter().all(|(_, n)| n == "10"));
+}
+
+/// SPEC-0311, criteria 8 and 9.
+#[test]
+fn past_the_horizon_is_hatched_and_no_data_is_said() {
+    let lanes = only(LaneKind::Wind);
+    let end = NOW + 4 * HOUR;
+    let data = forecast(Measure::Wind, |t| {
+        (t <= end).then(|| wind(10.0, 0.0)).flatten()
+    });
+    let wind_face = face(&lanes, &data);
+    assert_eq!(wind_face.hatched.len(), 1);
+    let (from, to) = wind_face.hatched[0];
+    assert!((from - WIDTH * 12.0 / 24.0).abs() < 20.0, "{from}");
+    assert!((to - WIDTH).abs() < 0.1);
+    assert!(wind_face.numbers.iter().all(|(x, _)| *x < from + 1.0));
+    let past = forecast(Measure::Wind, |_| None);
+    assert_eq!(face(&lanes, &past).value, "past the forecast");
+
+    let none = face(&lanes, &Data::default());
+    assert_eq!(none.value, "no forecast here");
+    assert!(none.lines.is_empty() && none.hatched.is_empty() && none.source.is_empty());
+    assert_eq!(
+        face(&only(LaneKind::Tide), &Data::default()).value,
+        "no station within 20 nm"
+    );
+    let unread = Data {
+        tides_unread: Some("damaged".to_owned()),
+        ..Data::default()
+    };
+    assert_eq!(face(&only(LaneKind::Tide), &unread).value, "cannot be read");
+
+    // The credit that a licence requires.
+    let mut ecmwf = forecast(Measure::Wind, |_| wind(10.0, 0.0));
+    for at in &mut ecmwf.forecasts {
+        at[0].source = Source::Model(ModelRun {
+            centre: 98,
+            process: 1,
+            run: NOW,
+            member: None,
+        });
+    }
+    let ecmwf = face(&lanes, &ecmwf);
+    assert!(ecmwf.credit.contains("ECMWF"), "{}", ecmwf.credit);
+}
+
+struct Kept(Vec<TideStation>);
+
+impl TideRead for Kept {
+    fn stations(&self, _: Area) -> Result<Vec<TideStation>, TideError> {
+        Ok(self.0.clone())
+    }
+    fn predict(&self, id: &str, times: &[i64]) -> Result<TidePrediction, TideError> {
+        let station = self.0.iter().find(|s| s.id == id).cloned();
+        let station = station.ok_or_else(|| TideError::NotFound(id.to_owned()))?;
+        Ok(TidePrediction {
+            station,
+            values: vec![1.0; times.len()],
+        })
+    }
+}
+
+struct NoForecasts;
+
+impl ForecastRead for NoForecasts {
+    fn datasets(&self) -> Result<Vec<engine_api::DatasetSummary>, ForecastError> {
+        Ok(Vec::new())
+    }
+    fn sample(&self, at: &[(Position, i64)]) -> Result<Vec<Vec<ForecastSample>>, ForecastError> {
+        Ok(at.iter().map(|_| Vec::new()).collect())
+    }
+    fn email_request(&self, _: &Download, _: f64) -> Result<EmailRequest, ForecastError> {
+        Err(ForecastError::BadRequest(String::new()))
+    }
+}
+
+/// SPEC-0311, criteria 5 and 6.
+#[test]
+fn the_nearest_station_of_each_kind_within_twenty_miles_is_read() {
+    let station = |id: &str, latitude: f64, kind| TideStation {
+        id: id.to_owned(),
+        name: id.to_owned(),
+        position: Position::from_degrees(latitude, -122.0).expect("a position"),
+        kind,
+        datum: None,
+        attribution: None,
+    };
+    let stream = TideKind::Stream {
+        flood: 0.0,
+        depth: None,
+    };
+    let stations = Kept(vec![
+        station("far", 48.2, TideKind::Height),
+        station("near", 48.1, TideKind::Height),
+        station("stream", 48.5, stream),
+    ]);
+    let here = Position::from_degrees(48.0, -122.0).expect("a position");
+    let data = read(&NoForecasts, &stations, here, &times());
+    let tide = data.tide.expect("a station");
+    assert_eq!(tide.name, "near");
+    assert!((tide.distance - 6.0).abs() < 0.1);
+    assert_eq!(tide.values.len(), times().all.len());
+    assert!(data.stream.is_none(), "30 nm away");
+}
+
+/// SPEC-0311, criteria 6 and 11.
+#[test]
+fn a_long_span_draws_no_tide_and_no_date_reads_nothing() {
+    let mut timeline = Timeline::new();
+    assert_eq!(timeline.times(WIDTH, None), None);
+    let day = timeline.times(WIDTH, Some(NOW)).expect("times");
+    assert_eq!(
+        (day.first, day.view, day.last),
+        (NOW - 8 * HOUR, NOW, NOW + 16 * HOUR)
+    );
+    for _ in 0..3 {
+        timeline.zoom_out();
+    }
+    let year = timeline.times(WIDTH, Some(NOW)).expect("times");
+    let data = Data {
+        tide: Some(Station {
+            values: vec![1.0; year.all.len()],
+            ..station(|_| 1.0)
+        }),
+        ..Data::default()
+    };
+    let faces = faces(&only(LaneKind::Tide), &data, &year, NOW, WIDTH);
+    assert!(faces[0].curve.is_empty());
+    assert_eq!(faces[0].source, "Seattle · 3 nm · MLLW");
+}

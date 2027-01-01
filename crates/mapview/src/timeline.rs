@@ -2,6 +2,7 @@
 //! of its ruler. No UI: a screen draws what this gives.
 
 mod calendar;
+pub mod lanes;
 mod marks;
 
 pub use calendar::{clock, date, distance};
@@ -330,6 +331,12 @@ impl Timeline {
         if self.is_live() && !self.pinned && self.drag.is_none() {
             self.open = false;
         }
+    }
+
+    /// The times the lanes of a ruler `width` pixels wide are read at; none without a date.
+    #[must_use]
+    pub fn times(&self, _width: f64, _now: Option<i64>) -> Option<lanes::Times> {
+        None
     }
 
     /// What to write and mark on a ruler `width` pixels wide, in a zone `offset` seconds ahead
