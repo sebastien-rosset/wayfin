@@ -4,7 +4,7 @@
 
 use std::ffi::OsString;
 
-use engine_api::{Distance, Palette};
+use engine_api::{ChartLayer, Distance, Palette};
 
 use super::{Request, request, run};
 
@@ -78,4 +78,47 @@ fn a_cell_that_is_not_installed_is_said_and_nothing_is_written() {
 fn cells_are_named_with_commas_between_them() {
     let read = of("draw US5A,US5B rules out.png").unwrap();
     assert_eq!(read.picture.cells, ["US5A", "US5B"]);
+}
+
+/// SPEC-0277, criterion 7.
+#[test]
+fn currents_are_asked_for_with_a_folder_and_a_time() {
+    let read = of("draw US5 rules out.png --currents s111 2026-12-31T12:00:00Z").unwrap();
+    let currents = read.picture.currents.unwrap();
+    assert_eq!(currents.catalogue.as_os_str(), "s111");
+    assert_eq!(
+        Some(currents.at),
+        engine_api::utc_millis("2026-12-31T12:00:00Z")
+    );
+    assert!(of("draw US5 rules out.png --currents s111").is_none());
+    assert!(of("draw US5 rules out.png --currents s111 noon").is_none());
+}
+
+/// SPEC-0278, criterion 6.
+#[test]
+fn layers_are_hidden_by_name() {
+    let read = of(
+        "draw US5 rules out.png --hide soundings,lights,information,restricted-areas,caution-areas,light-sectors",
+    )
+    .unwrap();
+    assert_eq!(
+        read.picture.hidden,
+        vec![
+            ChartLayer::Soundings,
+            ChartLayer::Lights,
+            ChartLayer::Information,
+            ChartLayer::RestrictedAreas,
+            ChartLayer::CautionAreas,
+            ChartLayer::LightSectors,
+        ]
+    );
+    assert!(
+        of("draw US5 rules out.png")
+            .unwrap()
+            .picture
+            .hidden
+            .is_empty()
+    );
+    assert!(of("draw US5 rules out.png --hide").is_none());
+    assert!(of("draw US5 rules out.png --hide buoys").is_none());
 }

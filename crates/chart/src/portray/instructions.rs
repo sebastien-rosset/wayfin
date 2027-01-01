@@ -1,5 +1,8 @@
 //! The drawing instructions of S-100 Part 9a: `Name:parameters;Name:parameters`.
 
+use engine_api::ChartLayer;
+
+use super::augmented::{self, Augmented};
 use std::collections::BTreeMap;
 
 /// The plane a drawing is in: under or over a radar picture.
@@ -19,8 +22,28 @@ pub struct Place {
     pub plane: Plane,
     /// The drawing priority: higher lies over lower.
     pub priority: i32,
-    /// The viewing group.
+    /// The viewing group, the first when it names several.
     pub viewing_group: i32,
+    /// The layers its viewing groups are of, a bit each (SPEC-0278).
+    pub layers: u8,
+}
+
+/// The bit of a layer in [`Place::layers`].
+#[must_use]
+pub fn bit(layer: ChartLayer) -> u8 {
+    1 << layer as u8
+}
+
+/// The bit of the layer that a viewing group is of; none for most.
+fn layer_of(group: &str) -> u8 {
+    match group {
+        "33010" => bit(ChartLayer::Soundings),
+        "27070" => bit(ChartLayer::Lights),
+        "90020" | "90021" | "90022" => bit(ChartLayer::Information),
+        "26010" | "26040" => bit(ChartLayer::RestrictedAreas),
+        "26150" => bit(ChartLayer::CautionAreas),
+        _ => 0,
+    }
 }
 
 /// How a simple line is stroked.
@@ -88,6 +111,8 @@ pub enum Draw {
     Symbol(Place, Symbol),
     /// The line, the outline or the named edges, drawn in a line style of the catalogue.
     Styled(Place, String, Vec<u32>),
+    /// A line that is not part of the chart, about the point of the feature (SPEC-0279).
+    Augmented(Place, LineStyle, Vec<Augmented>),
 }
 
 /// What the instructions of one feature say.
@@ -119,11 +144,18 @@ pub fn read(text: &str) -> Read {
     // The position that symbols are drawn at, when the rules give one.
     let mut point = None;
     let mut transform = Transform::default();
+    // The lines about the point of the feature that lines are drawn on instead, and the arcs
+    // that wait for their path.
+    let mut augmented: Vec<Augmented> = Vec::new();
+    let mut arcs: Vec<Augmented> = Vec::new();
     for instruction in text.split(';').filter(|one| !one.is_empty()) {
         let (name, rest) = instruction.split_once(':').unwrap_or((instruction, ""));
         let mut parts = rest.split(',');
         let done = match name {
-            "ViewingGroup" => set(&mut place.viewing_group, parts.next()),
+            "ViewingGroup" => {
+                place.layers = rest.split(',').map(layer_of).fold(0, |all, one| all | one);
+                set(&mut place.viewing_group, parts.next())
+            }
             "DrawingPriority" => set(&mut place.priority, parts.next()),
             "ScaleMinimum" => {
                 read.scale_minimum = number(rest).filter(|&scale| scale > 0.0);
@@ -158,6 +190,16 @@ pub fn read(text: &str) -> Read {
                 true
             }
             "LineInstruction" | "LineInstructionUnsuppressed" => match &style {
+                Some(style) if rest == SIMPLE && !augmented.is_empty() => {
+                    let figure = augmented.clone();
+                    // Those of a light are its sectors.
+                    let mut of = place;
+                    if of.layers & bit(ChartLayer::Lights) != 0 {
+                        of.layers |= bit(ChartLayer::LightSectors);
+                    }
+                    read.draws.push(Draw::Augmented(of, style.clone(), figure));
+                    true
+                }
                 Some(style) if rest == SIMPLE && !elsewhere => {
                     read.draws.push(if named.is_empty() {
                         Draw::Line(place, style.clone())
@@ -223,12 +265,30 @@ pub fn read(text: &str) -> Read {
                 read.draws.push(Draw::Symbol(place, symbol));
                 true
             }
-            "AugmentedRay" | "AugmentedPath" | "ArcByRadius" => {
+            // What follows is not drawn on the feature.
+            "AugmentedRay" => {
                 elsewhere = true;
-                true
+                augmented = augmented::ray(rest).into_iter().collect();
+                !augmented.is_empty()
+            }
+            "ArcByRadius" => {
+                elsewhere = true;
+                let arc = augmented::arc(rest).filter(|_| arcs.len() < augmented::MAX_ARCS);
+                arc.inspect(|&arc| arcs.push(arc)).is_some()
+            }
+            "AugmentedPath" => {
+                elsewhere = true;
+                augmented = std::mem::take(&mut arcs);
+                let read = augmented::path(rest);
+                if !read {
+                    augmented.clear();
+                }
+                read
             }
             "ClearGeometry" => {
                 named.clear();
+                augmented.clear();
+                arcs.clear();
                 elsewhere = false;
                 point = None;
                 true

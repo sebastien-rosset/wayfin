@@ -3,7 +3,10 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use engine_api::{Area, ChartPictureRequest, ChartPictures, Distance, Palette};
+use engine_api::{
+    Area, ChartCurrents, ChartLayer, ChartPictureRequest, ChartPictures, Distance, Palette,
+    utc_millis, utc_text,
+};
 
 use crate::say;
 
@@ -55,6 +58,25 @@ pub fn request(rest: &[OsString]) -> Option<Request> {
             "--shallow-contour" => picture.shallow_contour = Some(metres(options.next())?),
             "--deep-contour" => picture.deep_contour = Some(metres(options.next())?),
             "--four-shades" => picture.four_shades = Some(true),
+            "--hide" => {
+                for name in options.next()??.split(',') {
+                    picture.hidden.push(match name {
+                        "soundings" => ChartLayer::Soundings,
+                        "lights" => ChartLayer::Lights,
+                        "light-sectors" => ChartLayer::LightSectors,
+                        "information" => ChartLayer::Information,
+                        "restricted-areas" => ChartLayer::RestrictedAreas,
+                        "caution-areas" => ChartLayer::CautionAreas,
+                        _ => return None,
+                    });
+                }
+            }
+            "--currents" => {
+                picture.currents = Some(ChartCurrents {
+                    catalogue: options.next()??.into(),
+                    at: utc_millis(options.next()??)?,
+                });
+            }
             _ => return None,
         }
     }
@@ -82,6 +104,19 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
     ));
     for (name, count) in &picture.left_out {
         say(&format!("not drawn: {count} {name}"));
+    }
+    if let Some(asked) = &request.picture.currents {
+        let issued: Vec<String> = picture.issued.iter().map(|&at| utc_text(at)).collect();
+        say(&format!(
+            "current arrows: {} for {}, from forecasts issued {}",
+            picture.arrows,
+            utc_text(asked.at),
+            if issued.is_empty() {
+                "never: no forecast has a value here then".to_owned()
+            } else {
+                issued.join(", ")
+            },
+        ));
     }
     say("NOT FOR NAVIGATION: no text or area patterns are drawn");
     Ok(())

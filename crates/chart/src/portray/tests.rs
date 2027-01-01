@@ -18,9 +18,12 @@ use crate::pieces::{Piece, Point, Shape, Topology};
 use crate::query::Stored;
 use crate::record::Record;
 
+mod currents;
 mod edges;
+mod layers;
 mod line_styles;
 mod scale;
+mod sectors;
 mod several;
 mod symbols;
 

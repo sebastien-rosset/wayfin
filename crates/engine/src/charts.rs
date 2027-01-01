@@ -5,21 +5,22 @@ pub(crate) mod library;
 mod tests;
 
 use route::router::Halt;
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use chart::model::Header;
-use chart::portray::Sheet;
+use chart::portray::{Arrow, Sheet};
 use chart::query::{AREA_CLASSES, DEPTH_CLASSES, Stored, area_answer, depth, search_box};
 use database::chart::{ChartError, Found};
 use engine_api::{
-    Area, BoatDimensions, ChartCell, ChartClass, ChartFeatures, ChartPicture, ChartPictureError,
-    ChartPictureRequest, ChartPictures, ChartQueryError, ChartRead, ChartValue, CheckPoint,
-    CheckedRoute, CheckedSimplifyError, DepthAnswer, Distance, MAX_CHART_FEATURES,
-    MAX_DEPTH_RADIUS_METRES, MAX_PICTURE_CELLS, PlannedRoute, Position, ProfileEntry, ProfileRead,
-    RasterChart, Route, RouteAnswer, RouteTiming, RoutingProblem, Saved, Simplified, Simplify,
-    Stop,
+    Amount, Area, BoatDimensions, ChartCell, ChartClass, ChartFeatures, ChartPicture,
+    ChartPictureError, ChartPictureRequest, ChartPictures, ChartQueryError, ChartRead, ChartValue,
+    CheckPoint, CheckedRoute, CheckedSimplifyError, DepthAnswer, Distance, ForecastSample,
+    MAX_CHART_FEATURES, MAX_DEPTH_RADIUS_METRES, MAX_PICTURE_CELLS, PlannedRoute, Position,
+    ProfileEntry, ProfileRead, RasterChart, Route, RouteAnswer, RouteTiming, RoutingProblem, Saved,
+    Simplified, Simplify, Source as Forecast, Stop, WaterProduct,
 };
 use route::check::{Revision, Source};
 
@@ -104,6 +105,27 @@ impl Source for Charts {
     }
 }
 
+/// The stream to draw of what the datasets say of a place: of the shallowest depth, and of those
+/// the latest issued, with when that one was issued (SPEC-0277).
+fn stream(samples: &[ForecastSample]) -> Option<(Arrow, i64)> {
+    let currents = samples.iter().filter_map(|sample| {
+        let Forecast::Water(water) = &sample.source else {
+            return None;
+        };
+        let WaterProduct::Current { depth, .. } = water.product else {
+            return None;
+        };
+        let arrow = sample.values.iter().find_map(|value| match value.amount {
+            Some(Amount::Current { speed, towards }) => Some(Arrow { speed, towards }),
+            _ => None,
+        })?;
+        Some((depth, water.issued, arrow))
+    });
+    currents
+        .min_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))
+        .map(|(_, issued, arrow)| (arrow, issued))
+}
+
 impl ChartPictures for Charts {
     fn draw_chart(&self, request: &ChartPictureRequest) -> Result<ChartPicture, ChartPictureError> {
         let names: BTreeSet<&str> = request.cells.iter().map(String::as_str).collect();
@@ -140,7 +162,29 @@ impl ChartPictures for Charts {
                 topology: &whole.topology,
             })
             .collect();
-        chart::portray::draw_cells(&sheets, request)
+        let Some(asked) = &request.currents else {
+            return chart::portray::draw_cells(&sheets, request, None);
+        };
+        let store = database::forecast::Forecasts::open(&self.data)
+            .map_err(|error| ChartPictureError::Forecast(error.to_string()))?;
+        let issued = RefCell::new(BTreeSet::new());
+        let flow = |at: &[Position]| {
+            let times: Vec<_> = at.iter().map(|&at| (at, asked.at)).collect();
+            let samples = store
+                .sample(&times, crate::inputs::computer_clock())
+                .map_err(|error| error.to_string())?;
+            Ok(samples
+                .iter()
+                .map(|samples| {
+                    let (arrow, run) = stream(samples)?;
+                    issued.borrow_mut().insert(run);
+                    Some(arrow)
+                })
+                .collect())
+        };
+        let mut picture = chart::portray::draw_cells(&sheets, request, Some(&flow))?;
+        picture.issued = issued.into_inner().into_iter().collect();
+        Ok(picture)
     }
 }
 

@@ -32,6 +32,7 @@ serde_json.workspace = true
 toml_edit.workspace = true
 
 [dev-dependencies]
+s100-grid.workspace = true
 proptest.workspace = true
 # Only for the conformance tests of ADR-0014.
 chart-render.workspace = true

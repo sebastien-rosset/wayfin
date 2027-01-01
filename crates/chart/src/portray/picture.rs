@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use geodesy::Position;
 
+use super::arrows::Currents;
 use super::canvas::{At, Canvas};
 use super::catalogue::{Catalogue, read_text};
 use super::host::Portrayed;
@@ -12,6 +13,7 @@ use super::instructions::{self, Draw, LineStyle, Place, Symbol};
 use super::linestyles::{self, Style};
 use super::placement::{self, Anchor};
 use super::symbols::{self, Part};
+use super::thin;
 use super::{Colours, Sheet};
 use crate::model::{Class, Group, Value};
 use crate::pieces::{EdgeRef, Point, Shape, Topology};
@@ -22,7 +24,7 @@ use engine_api::{Area, ChartPicture, ChartPictureError, MAX_PICTURE_PIXELS, MIN_
 const METRES_A_DEGREE: f64 = 111_319.49;
 
 /// The pixels of a millimetre of the rules' widths, as on a screen of 96 pixels an inch.
-const PIXELS_A_MILLIMETRE: f64 = 96.0 / 25.4;
+pub(super) const PIXELS_A_MILLIMETRE: f64 = 96.0 / 25.4;
 /// The token of the colour where nothing is charted.
 const NO_DATA: &str = "NODTA";
 /// The latitude at which Web Mercator ends.
@@ -116,6 +118,20 @@ impl Frame {
         METRES_A_DEGREE * shrunk / self.scale * PIXELS_A_MILLIMETRE * 1000.0
     }
 
+    /// The position of a pixel.
+    pub(super) fn position(&self, at: At) -> Option<Position> {
+        // A longitude past 180 degrees is brought round.
+        let longitude = self.west + at.0 / self.scale;
+        let north = self.top - at.1 / self.scale;
+        let latitude = north.to_radians().sinh().atan().to_degrees();
+        Position::from_degrees(latitude, longitude).ok()
+    }
+
+    /// How many pixels a metre on the ground is at a latitude.
+    pub(super) fn pixels_a_metre(&self, latitude: f64) -> f64 {
+        self.scale / (METRES_A_DEGREE * latitude.to_radians().cos().max(1e-3))
+    }
+
     /// The pixel of a position, which may be outside the picture.
     pub(super) fn pixel(&self, at: Point) -> At {
         let (longitude, latitude) = at.degrees();
@@ -143,12 +159,17 @@ fn stroke(
     style: &LineStyle,
     colours: &Colours,
 ) -> bool {
+    stroke_pixels(picture, &frame.line(line), style, colours)
+}
+
+/// Strokes a line of pixels in a style. Says whether the palette has its colour.
+fn stroke_pixels(picture: &mut Canvas, line: &[At], style: &LineStyle, colours: &Colours) -> bool {
     let Some(&colour) = colours.0.get(&style.colour) else {
         return false;
     };
     let pixels = |millimetres: f64| millimetres * PIXELS_A_MILLIMETRE;
     picture.stroke(
-        &frame.line(line),
+        line,
         pixels(style.width),
         style.dash.map(|(on, every)| (pixels(on), pixels(every))),
         colour,
@@ -176,7 +197,7 @@ fn edges<'a>(
 
 /// The files of one kind of the catalogue that have been read; none is one that it does not
 /// have or that cannot be read.
-struct Files<T> {
+pub(super) struct Files<T> {
     directory: PathBuf,
     extension: &'static str,
     reader: fn(&str) -> Result<T, String>,
@@ -184,7 +205,7 @@ struct Files<T> {
 }
 
 impl<T> Files<T> {
-    fn new(
+    pub(super) fn new(
         directory: &Path,
         extension: &'static str,
         reader: fn(&str) -> Result<T, String>,
@@ -197,7 +218,7 @@ impl<T> Files<T> {
         }
     }
 
-    fn get(&mut self, name: &str) -> Option<&T> {
+    pub(super) fn get(&mut self, name: &str) -> Option<&T> {
         let (directory, extension, reader) = (&self.directory, self.extension, self.reader);
         self.read
             .entry(name.to_owned())
@@ -348,7 +369,7 @@ fn stamp(
 }
 
 /// Draws the parts of a symbol at an anchor.
-fn paint(
+pub(super) fn paint(
     picture: &mut Canvas,
     anchor: Anchor,
     symbol: &Symbol,
@@ -382,8 +403,10 @@ fn paint(
     drawn
 }
 
-/// The files of the catalogue that drawing reads.
+/// The files of the catalogue that drawing reads, and what is not to be drawn.
 struct Catalogued {
+    /// The layers left out, a bit each.
+    hidden: u8,
     symbols: Files<Vec<Part>>,
     styles: Files<Style>,
 }
@@ -414,6 +437,17 @@ fn draw_one(
         }
         // Drawn by `stamp` and `styled`, which need the files of the catalogue.
         Draw::Symbol(..) | Draw::Styled(..) => return false,
+        Draw::Augmented(_, style, figure) => {
+            let mut drawn = false;
+            for piece in feature.pieces {
+                if let Shape::Point(at) = piece.shape {
+                    for line in figure.iter().map(|one| one.line(frame, at)) {
+                        drawn |= stroke_pixels(picture, &line, style, colours);
+                    }
+                }
+            }
+            return drawn;
+        }
         Draw::Fill(..) => {}
     }
     let mut drawn = false;
@@ -441,7 +475,8 @@ fn place(draw: &Draw) -> Place {
         | Draw::Line(place, _)
         | Draw::Edges(place, ..)
         | Draw::Symbol(place, _)
-        | Draw::Styled(place, ..) => *place,
+        | Draw::Styled(place, ..)
+        | Draw::Augmented(place, ..) => *place,
     }
 }
 
@@ -450,9 +485,12 @@ pub(super) fn draw(
     frame: &Frame,
     portrayed: &[Portrayed],
     catalogue: &Catalogue,
+    currents: Option<Currents>,
+    hidden: u8,
 ) -> Result<ChartPicture, ChartPictureError> {
     let colours = &catalogue.colours;
     let mut files = Catalogued {
+        hidden,
         symbols: Files::new(&catalogue.symbols, "svg", symbols::read),
         styles: Files::new(&catalogue.line_styles, "xml", linestyles::read),
     };
@@ -480,6 +518,11 @@ pub(super) fn draw(
         rules_failed += portrayed.failed;
     }
 
+    let arrows = match &currents {
+        Some(currents) => currents.draw(&mut picture)?,
+        None => 0,
+    };
+
     let png = picture
         .png()
         .map_err(|why| ChartPictureError::Catalogue(why.to_string()))?;
@@ -489,6 +532,8 @@ pub(super) fn draw(
         height: frame.height,
         features_drawn,
         rules_failed,
+        arrows,
+        issued: Vec::new(),
         left_out,
     })
 }
@@ -535,7 +580,16 @@ fn draw_sheet(
         for (name, count) in read.left_out {
             *left_out.entry(name).or_default() += count;
         }
-        draws.extend(read.draws.into_iter().map(|draw| (at, draw)));
+        let shown = read
+            .draws
+            .into_iter()
+            .filter(|draw| place(draw).layers & files.hidden == 0);
+        draws.extend(shown.map(|draw| (at, draw)));
+    }
+    let crowded = thin::crowded(frame, features, &draws);
+    if !crowded.is_empty() {
+        *left_out.entry("SoundingOverlap".to_owned()).or_default() += crowded.len();
+        draws.retain(|(_, draw)| thin::figure(draw).is_none_or(|at| !crowded.contains(&at)));
     }
     // By plane, then by priority; at the same priority a line lies over a fill, and a symbol
     // over both.
@@ -543,7 +597,7 @@ fn draw_sheet(
         let place = place(draw);
         let kind = match draw {
             Draw::Fill(..) => 0,
-            Draw::Line(..) | Draw::Edges(..) | Draw::Styled(..) => 1,
+            Draw::Line(..) | Draw::Edges(..) | Draw::Styled(..) | Draw::Augmented(..) => 1,
             Draw::Symbol(..) => 2,
         };
         (place.plane, place.priority, kind)
