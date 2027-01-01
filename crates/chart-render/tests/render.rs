@@ -349,6 +349,10 @@ fn a_picture_is_drawn_into_a_texture_of_a_device_it_is_given() {
     let picture = picture(vec![fill(vec![square(8.0, 8.0, 40.0)], RED, 1.0)]);
     let texture = shared.texture(&picture).unwrap();
     assert_eq!((texture.width(), texture.height()), (64, 64));
-    assert!(texture.usage().contains(wgpu::TextureUsages::TEXTURE_BINDING));
+    assert!(
+        texture
+            .usage()
+            .contains(wgpu::TextureUsages::TEXTURE_BINDING)
+    );
     assert_eq!(shared.pixels(&picture).unwrap()[20 * 64 + 20], RED);
 }

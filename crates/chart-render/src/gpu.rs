@@ -191,6 +191,13 @@ impl Renderer {
             ..wgpu::DeviceDescriptor::default()
         }))
         .map_err(device_error)?;
+        Ok(Self::with_device(device, queue))
+    }
+
+    /// Draws with a device that something else opened, such as a screen's, so that what is
+    /// drawn can be shown without a copy (SPEC-0290).
+    #[must_use]
+    pub fn with_device(device: wgpu::Device, queue: wgpu::Queue) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: None,
             source: wgpu::ShaderSource::Wgsl(SHADER.into()),
@@ -200,12 +207,18 @@ impl Renderer {
             .map(|&step| pipeline(&device, &shader, step))
             .collect();
         let glyphs = glyphon::Cache::new(&device);
-        Ok(Self {
+        Self {
             glyphs,
             device,
             queue,
             pipelines,
-        })
+        }
+    }
+
+    /// The device and queue drawn with.
+    #[must_use]
+    pub fn device(&self) -> (&wgpu::Device, &wgpu::Queue) {
+        (&self.device, &self.queue)
     }
 
     /// The picture as PNG.
@@ -218,12 +231,13 @@ impl Renderer {
         crate::png::write(picture.width, picture.height, &pixels).map_err(device_error)
     }
 
-    /// Draws the picture, row by row from the top.
+    /// Draws the picture into a texture of its size, which can be read back or shown by a
+    /// screen that shares the device.
     ///
     /// # Errors
     ///
     /// The size is out of range, or the device fails.
-    pub fn pixels(&self, picture: &ChartPicture) -> Result<Vec<[u8; 3]>, RenderError> {
+    pub fn texture(&self, picture: &ChartPicture) -> Result<wgpu::Texture, RenderError> {
         let sides = 1..=MAX_PICTURE_PIXELS;
         if !(sides.contains(&picture.width) && sides.contains(&picture.height)) {
             return Err(RenderError::Size);
@@ -249,7 +263,8 @@ impl Renderer {
         let attachment = wgpu::TextureUsages::RENDER_ATTACHMENT;
         let samples = texture(FORMAT, SAMPLES, attachment);
         let stencil = texture(STENCIL, SAMPLES, attachment);
-        let resolved = texture(FORMAT, 1, attachment | wgpu::TextureUsages::COPY_SRC);
+        let shown = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC;
+        let resolved = texture(FORMAT, 1, attachment | shown);
         let view =
             |texture: &wgpu::Texture| texture.create_view(&wgpu::TextureViewDescriptor::default());
         let (samples, stencil, target) = (view(&samples), view(&stencil), view(&resolved));
@@ -285,13 +300,6 @@ impl Renderer {
             .map(|corners| self.buffer(corners))
             .collect::<Result<_, _>>()?;
 
-        let row = (picture.width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
-        let read = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: u64::from(row) * u64::from(picture.height),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
@@ -350,6 +358,31 @@ impl Renderer {
                 from = u32::try_from(to).unwrap_or(u32::MAX);
             }
         }
+        self.queue.submit([encoder.finish()]);
+        if let Some(error) = wait(scope.pop()) {
+            return Err(device_error(error));
+        }
+        Ok(resolved)
+    }
+
+    /// Draws the picture, row by row from the top.
+    ///
+    /// # Errors
+    ///
+    /// The size is out of range, or the device fails.
+    pub fn pixels(&self, picture: &ChartPicture) -> Result<Vec<[u8; 3]>, RenderError> {
+        let resolved = self.texture(picture)?;
+        let scope = self.device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+        let row = (picture.width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let read = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: u64::from(row) * u64::from(picture.height),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         encoder.copy_texture_to_buffer(
             resolved.as_image_copy(),
             wgpu::TexelCopyBufferInfo {
@@ -360,7 +393,7 @@ impl Renderer {
                     rows_per_image: None,
                 },
             },
-            size,
+            resolved.size(),
         );
         self.queue.submit([encoder.finish()]);
         if let Some(error) = wait(scope.pop()) {

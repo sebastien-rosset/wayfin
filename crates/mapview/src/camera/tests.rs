@@ -24,7 +24,10 @@ fn a_new_camera_fills_the_screen_and_goes_no_further_out() {
     assert_eq!(camera.size(), 800.0);
     camera.pan(0.0, 5000.0);
     // The top of the world is at the top of the screen.
-    assert!(near(camera.screen(place(85.051_128_779_806_59, 0.0)), (200.0, 0.0)));
+    assert!(near(
+        camera.screen(place(85.051_128_779_806_59, 0.0)),
+        (200.0, 0.0)
+    ));
     camera.zoom(1e12, (200.0, 400.0));
     assert_eq!(camera.size(), Camera::CLOSEST);
     let before = camera.clone();
@@ -76,7 +79,13 @@ fn the_area_holds_the_screen_across_180_degrees() {
 #[test]
 fn the_level_is_the_coarsest_whose_coast_is_within_a_pixel() {
     let mut camera = Camera::new(900, 900);
-    for (size, level) in [(900.0, 0), (7200.0, 0), (7300.0, 1), (72_000.0, 1), (73_000.0, 2)] {
+    for (size, level) in [
+        (900.0, 0),
+        (7200.0, 0),
+        (7300.0, 1),
+        (72_000.0, 1),
+        (73_000.0, 2),
+    ] {
         camera.zoom(size / camera.size(), (450.0, 450.0));
         assert_eq!(camera.level(), level, "{size}");
     }
