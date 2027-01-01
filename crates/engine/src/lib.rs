@@ -48,6 +48,7 @@ mod tides;
 mod track_log;
 mod values;
 mod watches;
+mod world;
 
 use std::path::{Path, PathBuf};
 
@@ -146,6 +147,16 @@ pub fn charts(
     engine_api::ChartQueryError,
 > {
     charts::Charts::open(data)
+}
+
+/// The world map of a data directory (SPEC-0286): the downloaded one, or the one that came with
+/// the program, whichever was built later. `bundled` is that file; none means `world-map.bin`
+/// beside the program that calls this. It starts no connection.
+pub fn world_map(
+    data: &Path,
+    bundled: Option<&Path>,
+) -> impl engine_api::WorldMapRead + std::fmt::Debug + use<> {
+    world::WorldMaps::open(data, bundled)
 }
 
 /// Adding and removing the charts of a data directory (SPEC-0198). `compiler` is the

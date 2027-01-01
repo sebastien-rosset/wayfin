@@ -347,3 +347,60 @@ fn chart_selection_jobs_are_added_and_listed() {
     assert_eq!(done(&data, &["catalogue", "10", "0", "11", "1"]), "");
     let _ = std::fs::remove_dir_all(&data);
 }
+
+/// A world map with one name and no tiles.
+fn named_map() -> Vec<u8> {
+    let mut out = b"WORLDMAP1\n".to_vec();
+    for text in ["2027-01-01", "credit"] {
+        out.extend(u16::try_from(text.len()).expect("short").to_le_bytes());
+        out.extend(text.as_bytes());
+    }
+    out.push(3);
+    for (side, rank) in [(90_u16, 1_u8), (30, 5), (5, 99)] {
+        out.extend(side.to_le_bytes());
+        out.push(rank);
+    }
+    // A zlib stream of one stored block.
+    let name = b"0\t-122.3000\t47.6000\tSeattle\n";
+    let length = u16::try_from(name.len()).expect("short");
+    let mut packed = vec![0x78, 0x01, 0x01];
+    packed.extend(length.to_le_bytes());
+    packed.extend((!length).to_le_bytes());
+    packed.extend(name);
+    let (mut low, mut high) = (1_u32, 0_u32);
+    for &byte in name {
+        low = (low + u32::from(byte)) % 65521;
+        high = (high + low) % 65521;
+    }
+    packed.extend((high << 16 | low).to_be_bytes());
+    out.extend(u32::try_from(packed.len()).expect("short").to_le_bytes());
+    out.extend(0_u32.to_le_bytes());
+    out.extend(packed);
+    out
+}
+
+// SPEC-0286, criterion 6
+#[test]
+fn the_world_map_is_read_and_its_job_added() {
+    let data = std::env::temp_dir().join(format!("cli-world-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(&data).expect("directory");
+    assert!(
+        !run(&data, &["world-map", "0", "0", "1", "1"]).0,
+        "none yet"
+    );
+    assert!(!run(&data, &["world-map", "0", "0", "1"]).0);
+    std::fs::write(data.join("world-map.bin"), named_map()).expect("a map");
+    assert_eq!(
+        done(&data, &["world-map", "47", "-123", "48", "-122"]),
+        "made 2027-01-01, level 0: 0 land rings, 0 lake rings, 1 names\n\
+         credit\n47.6000 -122.3000 Seattle\n"
+    );
+    done(&data, &["connection", "free"]);
+    done(&data, &["job", "add", "--every", "720", "world-map"]);
+    assert_eq!(
+        done(&data, &["jobs"]),
+        "1 waiting, priority 0, every 720 h: world map\n"
+    );
+    let _ = std::fs::remove_dir_all(&data);
+}
