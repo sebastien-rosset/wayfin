@@ -85,7 +85,7 @@ fn a_line_is_kept_while_its_width_reaches_the_picture() {
     assert_eq!(kept(-2.6), 0);
 }
 
-/// SPEC-0283, criterion 9: a text is held while it could reach the picture.
+/// SPEC-0289, criterion 9: a text is held while it could reach the picture.
 #[test]
 fn a_text_is_kept_while_it_could_reach_the_picture() {
     let kept = |at: (f64, f64)| {
