@@ -2,6 +2,7 @@
 
 pub(crate) mod build;
 mod cell;
+mod structure;
 pub(crate) mod update;
 
 use super::*;

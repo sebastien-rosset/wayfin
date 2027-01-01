@@ -1032,3 +1032,39 @@ fn the_marks_of_an_s57_light_are_what_it_wrote() {
         assert!(matches!(marks.sectors[0].to, Value::Given(_)));
     }
 }
+
+/// SPEC-0312, criterion 7.
+#[test]
+fn an_older_feature_name_is_read_as_the_current_one() {
+    for (name, category, current) in [
+        ("BuoyLateral", "", "LateralBuoy"),
+        ("BuoyCardinal", "", "CardinalBuoy"),
+        ("BuoyIsolatedDanger", "", "IsolatedDangerBuoy"),
+        ("BuoySafeWater", "", "SafeWaterBuoy"),
+        ("BuoySpecialPurposeGeneral", "", "SpecialPurposeGeneralBuoy"),
+        ("BuoyInstallation", "", "InstallationBuoy"),
+        ("BuoyNewDangerMarking", "", "EmergencyWreckMarkingBuoy"),
+        ("BeaconLateral", "", "LateralBeacon"),
+        ("BeaconCardinal", "", "CardinalBeacon"),
+        ("BeaconIsolatedDanger", "", "IsolatedDangerBeacon"),
+        ("BeaconSafeWater", "", "SafeWaterBeacon"),
+        (
+            "BeaconSpecialPurposeGeneral",
+            "",
+            "SpecialPurposeGeneralBeacon",
+        ),
+        ("RestrictedAreaNavigational", "", "RestrictedArea"),
+        ("RestrictedAreaRegulatory", "", "RestrictedArea"),
+        ("TrafficSeparationZone", "", "SeparationZoneOrLine"),
+        ("MooringWarpingFacility", "1", "Dolphin"),
+        ("MooringWarpingFacility", "2", "Dolphin"),
+        ("MooringWarpingFacility", "3", "Bollard"),
+        ("MooringWarpingFacility", "4", "ShorelineConstruction"),
+        ("MooringWarpingFacility", "5", "Pile"),
+        ("MooringWarpingFacility", "7", "MooringBuoy"),
+        ("MooringWarpingFacility", "6", "MooringWarpingFacility"),
+    ] {
+        let given = features::current_name(name, Some(category).filter(|c| !c.is_empty()));
+        assert_eq!(given, current, "{name} {category}");
+    }
+}
