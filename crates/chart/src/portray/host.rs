@@ -45,6 +45,8 @@ struct Feature {
     points: Vec<(f64, f64, Option<f64>)>,
     /// The edges a line or area runs along.
     runs: Option<Runs>,
+    /// How good the position of a point or of soundings is (`QUAPOS`), where the cell says.
+    quality: Option<u8>,
 }
 
 fn typed(to: &mut HashMap<String, Vec<String>>, name: &str, value: &Value<f64>) {
@@ -149,6 +151,10 @@ fn feature(stored: &Stored<'_>, topology: &Topology) -> Feature {
         attributes,
         points,
         runs: topology.features.get(&stored.place).cloned(),
+        quality: stored.record.qualities.iter().find_map(|one| match one.position {
+            Value::Given(code) => Some(code),
+            Value::Absent | Value::Unknown => None,
+        }),
     }
 }
 
@@ -257,14 +263,17 @@ fn catalogue_functions(lua: &Lua) -> mlua::Result<()> {
         "HostGetComplexAttributeTypeCodes",
         codes(COMPLEX.iter().map(|a| a.0).collect())?,
     )?;
-    for name in [
-        "HostGetInformationTypeCodes",
-        "HostGetRoleTypeCodes",
+    globals.set("HostGetInformationTypeCodes", codes(vec!["SpatialQuality"])?)?;
+    globals.set("HostGetRoleTypeCodes", codes(vec!["theQualityInformation"])?)?;
+    globals.set(
         "HostGetInformationAssociationTypeCodes",
-        "HostGetFeatureAssociationTypeCodes",
-    ] {
-        globals.set(name, codes(Vec::new())?)?;
-    }
+        codes(vec!["SpatialAssociation"])?,
+    )?;
+    globals.set("HostGetFeatureAssociationTypeCodes", codes(Vec::new())?)?;
+    globals.set(
+        "HostGetInformationTypeInfo",
+        lua.create_function(|lua, _: String| bindings(lua, &[("qualityOfHorizontalMeasurement", true)]))?,
+    )?;
     for (name, types) in [
         ("HostGetFeatureTypeInfo", FEATURES),
         ("HostGetComplexAttributeTypeInfo", COMPLEX),
@@ -373,13 +382,66 @@ fn feature_functions(lua: &Lua, features: &Rc<Vec<Feature>>) -> mlua::Result<()>
     for name in [
         "HostFeatureGetAssociatedFeatureIDs",
         "HostFeatureGetAssociatedInformationIDs",
-        "HostSpatialGetAssociatedInformationIDs",
     ] {
         globals.set(
             name,
             lua.create_function(|_, _: mlua::MultiValue| Ok(Vec::<String>::new()))?,
         )?;
     }
+    Ok(())
+}
+
+/// The name of a `SpatialQuality` of a position quality, which holds the quality.
+const QUALITY: &str = "Q/";
+
+/// How good positions are, as the rules ask: a `SpatialQuality` information type of a point or an
+/// edge (SPEC-0292).
+fn quality_functions(
+    lua: &Lua,
+    features: &Rc<Vec<Feature>>,
+    edges: &HashMap<u32, u8>,
+) -> mlua::Result<()> {
+    let globals = lua.globals();
+    let all = features.clone();
+    let edges = edges.clone();
+    globals.set(
+        "HostSpatialGetAssociatedInformationIDs",
+        lua.create_function(move |_, (spatial, _): (String, mlua::MultiValue)| {
+            let quality = match spatial.split_once('/') {
+                Some(("Point" | "MultiPoint", id)) => id
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|at| all.get(at)?.quality),
+                Some(("Curve", edge)) => edge
+                    .strip_prefix('e')
+                    .and_then(|edge| edges.get(&edge.parse().ok()?).copied()),
+                _ => None,
+            };
+            Ok(quality
+                .map(|code| format!("{QUALITY}{code}"))
+                .into_iter()
+                .collect::<Vec<_>>())
+        })?,
+    )?;
+    globals.set(
+        "HostInformationTypeGetCode",
+        lua.create_function(|_, _: String| Ok("SpatialQuality"))?,
+    )?;
+    globals.set(
+        "HostInformationTypeGetSimpleAttribute",
+        lua.create_function(|_, (id, _, code): (String, String, String)| {
+            let quality = id.strip_prefix(QUALITY);
+            Ok(quality
+                .filter(|_| code == "qualityOfHorizontalMeasurement")
+                .map(str::to_owned)
+                .into_iter()
+                .collect::<Vec<_>>())
+        })?,
+    )?;
+    globals.set(
+        "HostInformationTypeGetComplexAttributeCount",
+        lua.create_function(|_, _: mlua::MultiValue| Ok(0))?,
+    )?;
     Ok(())
 }
 
@@ -548,7 +610,7 @@ pub(super) fn portray(
         .unzip();
     let count = u64::try_from(asked.len()).unwrap_or(u64::MAX);
     let budget = INSTRUCTIONS.saturating_add(INSTRUCTIONS_A_FEATURE.saturating_mul(count));
-    let said = run(asked, catalogue, request, budget).map_err(ChartPictureError::Rules)?;
+    let said = run(asked, &topology.positions, catalogue, request, budget).map_err(ChartPictureError::Rules)?;
     let mut instructions = vec![None; features.len()];
     for (at, one) in places.into_iter().zip(said.instructions) {
         if let Some(slot) = instructions.get_mut(at) {
@@ -563,6 +625,7 @@ pub(super) fn portray(
 
 fn run(
     features: Vec<Feature>,
+    positions: &HashMap<u32, u8>,
     catalogue: &Catalogue,
     request: &ChartPictureRequest,
     budget: u64,
@@ -586,6 +649,7 @@ fn run(
     require(&lua, catalogue.rules.clone()).map_err(why)?;
     catalogue_functions(&lua).map_err(why)?;
     feature_functions(&lua, &features).map_err(why)?;
+    quality_functions(&lua, &features, positions).map_err(why)?;
 
     let emitted = instructions.clone();
     let emit = lua
