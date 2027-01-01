@@ -59,6 +59,14 @@ struct Tie {
     role: Option<Box<str>>,
 }
 
+impl Tie {
+    /// Whether it is of an association, with the other in a role where one is asked for.
+    fn is(&self, association: &str, role: Option<&str>) -> bool {
+        self.association.as_deref() == Some(association)
+            && role.is_none_or(|role| self.role.as_deref() == Some(role))
+    }
+}
+
 fn typed(to: &mut HashMap<String, Vec<String>>, name: &str, value: &Value<f64>) {
     let text = match value {
         Value::Absent => return,
@@ -267,10 +275,7 @@ fn associated(
     let links = features.get(at).map_or(&[][..], |feature| &feature.links);
     links
         .iter()
-        .filter(|tie| {
-            tie.association.as_deref() == Some(association)
-                && role.is_none_or(|role| tie.role.as_deref() == Some(role))
-        })
+        .filter(|tie| tie.is(association, role))
         .map(|tie| tie.to)
         .collect()
 }
@@ -849,3 +854,6 @@ fn run(
         failed: failed.get(),
     })
 }
+
+#[cfg(test)]
+mod tests;
