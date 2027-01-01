@@ -19,8 +19,8 @@ the reply file.
 **One account** per data directory: an address, a user name when it is not the address, the server
 that sends (SMTP), the server that holds the mailbox (IMAP or POP3), whether collected replies are
 deleted (POP3), how often a reply is looked for and after how long it is given up. It is kept in
-`mail.toml`; its password (an app password where the provider has those) in
-`secrets/mail-password`, readable by its owner only and never read back by a client.
+`mail.toml`; its password (an app password where the provider has those) is kept as SPEC-0311
+says, and never read back by a client.
 
 **Connections.** Each server is reached over TLS from the start, over TLS after `STARTTLS`, or
 without TLS. Without TLS is only for a server on the boat's own network (loopback, private or

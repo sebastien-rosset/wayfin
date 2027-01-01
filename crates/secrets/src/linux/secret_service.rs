@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::Path;
+use std::time::Duration;
 
 use dbus_secret_service::{EncryptionType, SecretService};
 
@@ -12,6 +13,8 @@ use crate::{Holder, Store, identifier};
 const APPLICATION: &str = "navigation engine secrets";
 /// How long a person has to unlock the key ring when a secret is given.
 const UNLOCK_WITHIN: u64 = 60;
+/// How long the session bus has to answer.
+const ANSWER_WITHIN: Duration = Duration::from_secs(10);
 
 #[derive(Debug)]
 pub(crate) struct SecretServiceStore;
@@ -22,12 +25,21 @@ pub(crate) fn session_bus(variable: impl Fn(&str) -> Option<OsString>) -> bool {
         || variable("XDG_RUNTIME_DIR").is_some_and(|folder| Path::new(&folder).join("bus").exists())
 }
 
-/// Without a session bus there is nobody to ask, and libdbus would try to start one.
+/// Connects to the key ring, giving a person so long to answer what it asks. A bus that does not
+/// answer is given up on first: libdbus would wait for it for ever.
 fn connect(prompt_seconds: u64) -> Result<SecretService, String> {
     if !session_bus(|name| std::env::var_os(name)) {
         return Err("there is no desktop session".to_owned());
     }
     // The bus is this user's own, so what is said on it needs no cipher of its own.
+    let answering =
+        SecretService::connect_with_connection_timeout(EncryptionType::Plain, ANSWER_WITHIN)
+            .map_err(said)?;
+    if prompt_seconds == 0 {
+        // Nothing that is then asked of it prompts: reading never unlocks.
+        return Ok(answering);
+    }
+    drop(answering);
     SecretService::connect_with_max_prompt_timeout(EncryptionType::Plain, prompt_seconds)
         .map_err(said)
 }

@@ -220,6 +220,7 @@ impl Secrets {
             write_private(&record, &format!("{}\n{found}", holder.word()))
                 .map_err(|error| failed(&error))?;
             remove_file(&file)?;
+            remove_file(&part_of(&file))?;
             self.forget(name, old, Some(&found));
             return Ok(holder);
         }
@@ -276,15 +277,21 @@ impl Secrets {
     pub fn remove(&self, name: &str) -> Result<(), Error> {
         let (file, record) = self.paths(name)?;
         match self.record(&record) {
-            Ok(Some((holder, found))) => self
-                .store(holder)?
-                .remove(name, holder, &found)
-                .map_err(|why| Error::Store(holder, why))?,
+            // One of another computer, in a copied directory, has nothing here but its record.
+            Ok(Some((holder, found))) => {
+                if let Ok(store) = self.store(holder) {
+                    store
+                        .remove(name, holder, &found)
+                        .map_err(|why| Error::Store(holder, why))?;
+                }
+            }
             // A record that says nothing leads nowhere, so it only has to go.
             Ok(None) | Err(Error::Damaged(_)) => {}
             Err(error) => return Err(error),
         }
         remove_file(&record)?;
+        // What a write that a crash cut short left behind holds the secret too.
+        remove_file(&part_of(&file))?;
         remove_file(&file)
     }
 
@@ -414,18 +421,28 @@ fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
-    let mut part = path.as_os_str().to_owned();
-    part.push(".part");
-    let part = PathBuf::from(part);
+    let part = part_of(path);
     // One left behind keeps its old permissions, so it is made anew.
     match std::fs::remove_file(&part) {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
         _ => {}
     }
     let mut file = options.open(&part)?;
-    file.write_all(text.as_bytes())?;
-    file.sync_all()?;
-    std::fs::rename(part, path)
+    let written = file
+        .write_all(text.as_bytes())
+        .and_then(|()| file.sync_all())
+        .and_then(|()| std::fs::rename(&part, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    written
+}
+
+/// Where a file is written before it takes its place.
+fn part_of(path: &Path) -> PathBuf {
+    let mut part = path.as_os_str().to_owned();
+    part.push(".part");
+    PathBuf::from(part)
 }
 
 fn remove_file(path: &Path) -> Result<(), Error> {

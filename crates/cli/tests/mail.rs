@@ -47,6 +47,10 @@ fn done(data: &Path, arguments: &[&str], input: &str) -> String {
 }
 
 /// Criterion 25: the account is set, read without its password, and forgotten.
+#[cfg_attr(
+    not(target_os = "linux"),
+    ignore = "would write to the system's key store"
+)]
 #[test]
 fn the_account_is_set_shown_and_removed() {
     let data = directory("account");
@@ -115,6 +119,10 @@ fn an_email_job_is_sent_and_answered_by_hand() {
 }
 
 /// Criterion 25: a POP3 account is set and shown.
+#[cfg_attr(
+    not(target_os = "linux"),
+    ignore = "would write to the system's key store"
+)]
 #[test]
 fn a_pop3_account_is_set() {
     let data = directory("pop3");

@@ -69,8 +69,13 @@ mod platform {
     pub(super) const HOLDER: Holder = Holder::Keystore;
 
     /// The app's context is the one that `android-activity` hands to `ndk-context`.
+    /// The crate panics in a program that handed no context to `ndk-context`.
     pub(super) fn open() -> keyring_core::Result<Arc<impl CredentialStoreApi>> {
-        android_native_keyring_store::Store::new()
+        std::panic::catch_unwind(android_native_keyring_store::Store::new).unwrap_or_else(|_| {
+            Err(keyring_core::Error::NoStorageAccess(
+                "the program gave no Android context".into(),
+            ))
+        })
     }
 
     pub(super) fn modifiers() -> Option<HashMap<&'static str, &'static str>> {

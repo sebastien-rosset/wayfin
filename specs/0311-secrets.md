@@ -23,7 +23,8 @@ A secret has a name of lower-case letters, digits and hyphens, and is UTF-8 text
 3. Of a secret in a store, the data directory holds `secrets/<name>.store`: which store, and what
    that store needs to find it. The secret is nowhere in it.
 4. Keeping a secret anew leaves one copy: the file or the item in a store that held the old one is
-   removed. Removing a secret removes it from where it is; removing one that is not there succeeds.
+   removed. Removing a secret removes it from where it is, with what a cut write left; removing one
+   that is not there succeeds, and so does removing the record of a store this computer lacks.
 5. Reading a secret whose store does not give it back is an error that names the store. No other
    store and no file is tried.
 6. What holds a secret can be asked without reading it.
@@ -79,5 +80,7 @@ Not implemented: #1288, criteria 12
 ## Out of scope
 
 - Trying the stores of Android and iOS on a real device: #1288; of Windows and macOS: #1289.
+- Keeping the Android store's preferences and the records out of the phone's backup, which the
+  shell's manifest has to say: #1287. Until then a restored phone has records it cannot read.
 - OAuth tokens (#1212, #1213) and the network API's keys (#311), which will use this.
 - A passphrase at start (ADR-0057).

@@ -280,7 +280,7 @@ pub fn add_permits(file: &Path, data: &Path) -> Result<Vec<PermitImported>, Perm
     let read = records(&bytes, &ours).ok_or_else(|| not_one("it has no list of permits"))?;
     if read.iter().any(|(_, record)| record.is_ok()) {
         let folder = data.join(PERMITS);
-        std::fs::create_dir_all(&folder).map_err(store)?;
+        crate::private_directory(&folder).map_err(store)?;
         let number = received(data)?
             .iter()
             .filter_map(|file| file.file_stem()?.to_str()?.parse::<u32>().ok())

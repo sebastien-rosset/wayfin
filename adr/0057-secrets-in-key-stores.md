@@ -44,7 +44,8 @@ Option 2.
   client can read what holds a secret, so a weaker store is never used silently.
 - A secret that is in a key store and cannot be read from it is an error that names the store. It
   does not move to a file by itself.
-- **A secret is never in the system's backup.**
+- **A phone's backup never holds a secret that can be read.** A backup of a computer copies its
+  private files, as it copies everything else.
 - **The engine makes its data directory readable by its owner only**, which covers tracks and other
   private data.
 - A secret that the crew writes by hand, as the S-63 key is, stays a file, in `secrets/`.

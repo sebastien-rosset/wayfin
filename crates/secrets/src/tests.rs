@@ -291,3 +291,32 @@ fn a_directory_it_makes_is_the_owners() {
     private_directory(&data.0).expect("there");
     assert_eq!(mode(&data.0) & 0o777, 0o750);
 }
+
+/// Criterion 4: a record of a store that is not here, as in a copied directory, can be removed.
+#[test]
+fn a_secret_of_another_system_can_be_removed() {
+    let data = Dir::new();
+    let store = Fake::new(Holder::Keychain, Like::Works);
+    with(&data, &[&store], false)
+        .put("mail", "x")
+        .expect("kept");
+    let secrets = with(&data, &[], true);
+    secrets.remove("mail").expect("removed");
+    assert_eq!(secrets.holder("mail"), Ok(None));
+}
+
+/// Criterion 4: a file that a crash left half written goes too.
+#[test]
+fn removing_takes_what_a_cut_write_left() {
+    let data = Dir::new();
+    let secrets = with(&data, &[], true);
+    secrets.put("mail", "hunter2").expect("kept");
+    std::fs::write(data.file("mail.part"), "hunter").expect("written");
+    secrets.remove("mail").expect("removed");
+    assert!(!data.file("mail.part").exists());
+    let store = Fake::new(Holder::Keychain, Like::Works);
+    let secrets = with(&data, &[&store], true);
+    std::fs::write(data.file("mail.part"), "hunter").expect("written");
+    secrets.put("mail", "hunter2").expect("kept");
+    assert!(!data.file("mail.part").exists());
+}
