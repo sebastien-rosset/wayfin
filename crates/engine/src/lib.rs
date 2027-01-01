@@ -39,6 +39,7 @@ mod jobs;
 mod limits;
 mod local_time;
 mod magnetic;
+mod mailbox;
 mod recording;
 mod reference;
 mod replay;
@@ -121,6 +122,14 @@ pub fn jobs(
     engine_api::JobError,
 > {
     jobs::Queue::open(data)
+}
+
+/// The mail account of a data directory (SPEC-0287). Reading it starts no connection.
+#[must_use]
+pub fn mail(
+    data: &Path,
+) -> impl engine_api::MailRead + engine_api::MailChange + std::fmt::Debug + use<> {
+    mailbox::Mail::new(data)
 }
 
 /// Reads an ECMWF index, for the fuzz target (SPEC-0222).

@@ -900,6 +900,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "encodify"
+version = "1.0.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f92334f4c594236f80f4f6a59d60d5c800fcac843a74c773602d862fa35d5390"
+dependencies = [
+ "memchr",
+ "simdutf8",
+]
+
+[[package]]
 name = "engine"
 version = "0.0.0"
 dependencies = [
@@ -913,6 +923,7 @@ dependencies = [
  "geodesy",
  "iana-time-zone",
  "ingest",
+ "mail",
  "navcore",
  "proptest",
  "route",
@@ -1346,6 +1357,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 dependencies = [
  "foldhash",
+]
+
+[[package]]
+name = "hashify"
+version = "0.3.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f1966622962302c79db357eb51f3ef711f31f484722dabda3fb1874d5edd82eb"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -1843,6 +1865,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d640282b302c0bb0a2a8e0233ead9035e3bed871f0b7e81fe4a1ec829765db44"
 dependencies = [
  "libc",
+]
+
+[[package]]
+name = "mail"
+version = "0.0.0"
+dependencies = [
+ "mail-parser",
+]
+
+[[package]]
+name = "mail-parser"
+version = "1.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4829854403a7f51f98df2a6d82eb772f808bb5e47b00bf3d553b2bbe85d76475"
+dependencies = [
+ "encodify",
+ "hashify",
+ "memchr",
+ "simdutf8",
 ]
 
 [[package]]
@@ -2940,6 +2981,12 @@ name = "simd-adler32"
 version = "0.3.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
+
+[[package]]
+name = "simdutf8"
+version = "0.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
 
 [[package]]
 name = "skrifa"

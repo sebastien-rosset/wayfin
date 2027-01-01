@@ -66,8 +66,16 @@ impl ForecastRead for Forecasts {
         wanted: &Download,
         spacing: f64,
     ) -> Result<EmailRequest, ForecastError> {
-        saildocs::request(wanted, spacing)
+        email_request(wanted, spacing)
     }
+}
+
+/// The email that asks Saildocs for a forecast (SPEC-0253).
+pub(crate) fn email_request(
+    wanted: &Download,
+    spacing: f64,
+) -> Result<EmailRequest, ForecastError> {
+    saildocs::request(wanted, spacing)
 }
 
 impl Forecasts {
@@ -249,7 +257,6 @@ fn refused(why: grib::Refusal) -> ForecastError {
     ForecastError::Refused(
         match why {
             Refusal::NotGrib => "it is not a GRIB file",
-            Refusal::Edition1 => "it is a GRIB edition 1 file, and edition 2 is read",
             Refusal::Truncated => "it ends early",
             Refusal::BadLength => "a length in it is wrong",
             Refusal::BadPointCount => "a field has a wrong number of points",

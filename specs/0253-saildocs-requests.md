@@ -15,8 +15,8 @@ spend as little air time as needed.
 
 A client asks for an area, wind or waves, a horizon, a step and a grid spacing, and gets the email to
 send to **Saildocs** (`query@saildocs.com`, a free service that answers with a GRIB file): its
-address, its one-line body and an estimate of the reply's size. The engine sends no mail and reads no
-mailbox. The reply file is imported as any GRIB file is (SPEC-0219, SPEC-0220).
+address, its one-line body and an estimate of the reply's size. This spec is the text only; sending it
+and collecting the reply is SPEC-0287. The reply file is imported as any GRIB file is (SPEC-0219, SPEC-0220).
 
 | Model | Name in the request | Wind asks | Waves ask | Furthest |
 | --- | --- | --- | --- | --- |
@@ -55,7 +55,6 @@ said.
 
 ## Out of scope
 
-- A test on a real reply file, which shows what Saildocs sends (GRIB edition and packing): part of
-  #983, added when such a file is at hand. GRIB1 is #984.
-- Other models Saildocs has and subscriptions: #1129. Sending the mail is left to the link's mail
-  program. A screen: #987.
+- Other models Saildocs has and subscriptions: #1129. A screen: #987.
+- Sending the request and collecting the reply: SPEC-0287. Reading Saildocs' GRIB1 reply: SPEC-0288.
+

@@ -23,6 +23,7 @@ route.workspace = true
 s100-grid.workspace = true
 transport.workspace = true
 geodesy.workspace = true
+mail.workspace = true
 flate2.workspace = true
 timezones.workspace = true
 iana-time-zone.workspace = true

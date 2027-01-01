@@ -15,7 +15,7 @@ pub const FILE: &str = "jobs.sqlite";
 const STORE: Store = Store {
     file: FILE,
     backup: "jobs.backup.sqlite",
-    version: 2,
+    version: 3,
     shrinks: false,
     checked: true,
     schema: "
@@ -33,7 +33,8 @@ const STORE: Store = Store {
             total INTEGER NOT NULL,
             problem TEXT,
             turn INTEGER NOT NULL,
-            regardless INTEGER NOT NULL);
+            regardless INTEGER NOT NULL,
+            mail TEXT);
         CREATE TABLE policy (id INTEGER PRIMARY KEY CHECK (id = 0), policy TEXT NOT NULL);
     ",
 };
@@ -76,9 +77,11 @@ pub struct Stored {
     pub turn: i64,
     /// Whether it runs whatever the policy says.
     pub regardless: bool,
+    /// What the engine remembers of an email job it has started on, as it writes it.
+    pub mail: Option<String>,
 }
 
-const COLUMNS: &str = "id, request, priority, state, not_before, every, attempts, done, total, problem, turn, regardless";
+const COLUMNS: &str = "id, request, priority, state, not_before, every, attempts, done, total, problem, turn, regardless, mail";
 
 fn stored(row: &Row<'_>) -> rusqlite::Result<Stored> {
     Ok(Stored {
@@ -94,6 +97,7 @@ fn stored(row: &Row<'_>) -> rusqlite::Result<Stored> {
         problem: row.get(9)?,
         turn: row.get(10)?,
         regardless: row.get(11)?,
+        mail: row.get(12)?,
     })
 }
 
@@ -105,7 +109,7 @@ fn one(connection: &Connection, id: i64) -> Result<Option<Stored>, Unusable> {
 fn write(change: &Transaction<'_>, job: &Stored) -> rusqlite::Result<usize> {
     change.execute(
         "UPDATE job SET state = ?2, not_before = ?3, attempts = ?4, done = ?5, total = ?6,
-             problem = ?7, turn = ?8 WHERE id = ?1",
+             problem = ?7, turn = ?8, mail = ?9 WHERE id = ?1",
         params![
             job.id,
             job.state,
@@ -114,7 +118,8 @@ fn write(change: &Transaction<'_>, job: &Stored) -> rusqlite::Result<usize> {
             job.done,
             job.total,
             job.problem,
-            job.turn
+            job.turn,
+            job.mail
         ],
     )
 }

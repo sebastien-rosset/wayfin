@@ -1,0 +1,15 @@
+[package]
+name = "mail"
+description = "SMTP, IMAP and POP3 over a stream the caller opens, and the messages they carry."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+mail-parser.workspace = true

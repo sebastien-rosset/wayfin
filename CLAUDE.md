@@ -180,7 +180,8 @@ and weather routing).
 Others: `chart-render` (wgpu; only `head` may use it, and `engine` in its tests) · `engine` (assembly,
 end-to-end chart conformance) · `cli` (the headless binary, a client of `engine-api`) · `chart-compiler` · `plugin-host` · `head`
 (native UI) · `signalk` (the Signal K server, a client of `engine-api` that `cli` starts; ADR-0039) · `transport` (serial ports, sockets and log files as lines; threads and I/O; only `engine`
-may use it; ADR-0028) · `database` (the SQLite stores; only `engine` and `chart-compiler` may use it; ADR-0032, ADR-0006).
+may use it; ADR-0028) · `mail` (SMTP, IMAP, POP3 and messages over a stream the caller opens; only
+`engine` may use it; ADR-0055) · `database` (the SQLite stores; only `engine` and `chart-compiler` may use it; ADR-0032, ADR-0006).
 
 Outside the crates: `garmin/` (the Garmin watch app in Monkey C, a client of the engine; `*:garmin`
 tasks of `mise.garmin.toml`; ADR-0043).
