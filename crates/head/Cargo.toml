@@ -1,6 +1,6 @@
 [package]
 name = "head"
-description = "Native head: the UI application (toolkit chosen in ADR-0004)."
+description = "Native head: the app's screens, shared by every platform, and the desktop program (ADR-0004, ADR-0056)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,5 +12,13 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+chart-render.workspace = true
 engine-api.workspace = true
 engine.workspace = true
+mapview.workspace = true
+slint.workspace = true
+
+# Slint's fonts load fontconfig when the program runs, so that building needs none of the system's
+# development packages. Only the feature is wanted: keep the version the one that Slint uses.
+[target.'cfg(target_os = "linux")'.dependencies]
+fontique = { workspace = true, features = ["fontconfig-dlopen"] }

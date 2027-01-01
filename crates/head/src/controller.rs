@@ -1,0 +1,146 @@
+//! What input does to the map, apart from any toolkit.
+
+use engine_api::{ChartPicture, Palette, WorldMapRead};
+use mapview::MapView;
+
+/// The zoom of one notch of a wheel.
+const NOTCH: f64 = 1.25;
+
+/// What the screen is to show.
+pub(crate) struct Frame {
+    /// The map's drawing data; none when the map cannot be read.
+    pub picture: Option<ChartPicture>,
+    /// The credit to give with it.
+    pub credit: String,
+    /// Why there is no map; empty when there is one.
+    pub note: String,
+}
+
+/// The map and the gesture under way.
+pub(crate) struct Controller {
+    pub view: MapView,
+    /// Whether the map's credit lies over the map. It does at start, and folds away.
+    pub credit_shown: bool,
+    /// Where a drag was last.
+    drag: Option<(f64, f64)>,
+    pinch: Pinch,
+    /// Whether the toolkit compounds the scale it reports for a pinch. Slint 1.19 multiplies it
+    /// at each step by one plus the change of the fingers' ratio, which is right for a trackpad
+    /// on macOS, whose steps are relative, and not for fingers on a screen.
+    compounded: bool,
+}
+
+/// A pinch at its last step.
+#[derive(Clone, Copy)]
+struct Pinch {
+    /// What the toolkit reported.
+    reported: f64,
+    /// How far apart the fingers were, over how far they began.
+    ratio: f64,
+    middle: Option<(f64, f64)>,
+}
+
+const NO_PINCH: Pinch = Pinch {
+    reported: 1.0,
+    ratio: 1.0,
+    middle: None,
+};
+
+impl Controller {
+    pub(crate) fn new() -> Self {
+        Self {
+            view: MapView::new(1, 1),
+            credit_shown: true,
+            drag: None,
+            pinch: NO_PINCH,
+            compounded: !cfg!(target_os = "macos"),
+        }
+    }
+
+    /// Takes the screen's size; whether it changed.
+    pub(crate) fn resize(&mut self, width: u32, height: u32) -> bool {
+        let changed = self.view.camera.screen_size() != (width, height);
+        if changed {
+            self.view.camera.resize(width, height);
+        }
+        changed
+    }
+
+    pub(crate) fn hide_credit(&mut self) {
+        self.credit_shown = false;
+    }
+
+    pub(crate) fn press(&mut self, at: (f64, f64)) {
+        self.hide_credit();
+        self.drag = Some(at);
+    }
+
+    pub(crate) fn drag(&mut self, at: (f64, f64)) {
+        if let Some(from) = self.drag.replace(at) {
+            self.view.camera.pan(at.0 - from.0, at.1 - from.1);
+        } else {
+            self.drag = None;
+        }
+    }
+
+    pub(crate) fn release(&mut self) {
+        self.drag = None;
+    }
+
+    pub(crate) fn wheel(&mut self, notches: f64, at: (f64, f64)) {
+        self.hide_credit();
+        self.view.camera.zoom(NOTCH.powf(notches), at);
+    }
+
+    pub(crate) fn pinch_start(&mut self) {
+        self.hide_credit();
+        self.drag = None;
+        self.pinch = NO_PINCH;
+    }
+
+    /// `reported` is the toolkit's scale of the gesture so far.
+    pub(crate) fn pinch(&mut self, reported: f64, middle: (f64, f64)) {
+        if !(reported.is_finite() && reported > 0.0) {
+            return;
+        }
+        let last = self.pinch;
+        let ratio = if self.compounded {
+            last.ratio + reported / last.reported - 1.0
+        } else {
+            reported
+        };
+        if let Some(from) = last.middle {
+            self.view.camera.pan(middle.0 - from.0, middle.1 - from.1);
+        }
+        if ratio > 0.0 {
+            self.view.camera.zoom(ratio / last.ratio, middle);
+            self.pinch = Pinch {
+                reported,
+                ratio,
+                middle: Some(middle),
+            };
+        }
+    }
+
+    pub(crate) fn frame(&mut self, map: &impl WorldMapRead, scale: f64) -> Frame {
+        match self.view.draw(map, Palette::Day, scale) {
+            Ok(view) => Frame {
+                picture: Some(view.picture),
+                note: if view.credit.is_some() {
+                    String::new()
+                } else {
+                    "No world map is installed".to_owned()
+                },
+                credit: view.credit.unwrap_or_default(),
+            },
+            Err(error) => Frame {
+                picture: None,
+                credit: String::new(),
+                note: error.to_string(),
+            },
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

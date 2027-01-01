@@ -37,3 +37,5 @@ tiff               # ADR-0050: the pictures of GeoTIFF maps (chart-compiler)
 grib               # ADR-0046: unpacking GRIB2 values (ingest crate), Rust decompressors only
 hdf5-pure          # ADR-0019: reading the HDF5 of S-104 and S-111 (s100-grid crate), default features off
 mail-parser        # ADR-0055: reading received email (mail crate)
+slint              # ADR-0004: the screens of the native head (head, head-android)
+fontique           # ADR-0004: only to have Slint load fontconfig when the program runs (head)
