@@ -1,4 +1,4 @@
-//! SPEC-0300: the links between features that the rules follow.
+//! SPEC-0301: the links between features that the rules follow.
 
 use engine_api::PictureShape;
 
@@ -84,7 +84,7 @@ fn placed(of_the_buoy: &[(u32, Relation)], of_the_place: &[(u32, Relation)]) -> 
     ]
 }
 
-/// SPEC-0300, criterion 1.
+/// SPEC-0301, criterion 1.
 #[test]
 fn a_name_goes_where_its_text_placement_says() {
     assert!(beside_the_buoy(&placed(&[], &[])));
@@ -92,13 +92,13 @@ fn a_name_goes_where_its_text_placement_says() {
     assert!(!beside_the_buoy(&placed(&[], &[(1, Relation::Peer)])));
 }
 
-/// SPEC-0300, criterion 1: a link to what is not there changes nothing.
+/// SPEC-0301, criterion 1: a link to what is not there changes nothing.
 #[test]
 fn a_link_to_nothing_is_passed_over() {
     assert!(beside_the_buoy(&placed(&[(9, Relation::Peer)], &[])));
 }
 
-/// SPEC-0300, criterion 2.
+/// SPEC-0301, criterion 2.
 #[test]
 fn a_distance_mark_on_a_structure_has_no_symbol_of_its_own() {
     let symbols = |links: &[(u32, Relation)]| {

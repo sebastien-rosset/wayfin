@@ -169,7 +169,7 @@ fn feature(stored: &Stored<'_>, topology: &Topology) -> Feature {
     }
 }
 
-/// Gives each feature those it is linked with, from either end (SPEC-0300). `ids` are the
+/// Gives each feature those it is linked with, from either end (SPEC-0301). `ids` are the
 /// identifiers of the features and `links` what each says.
 fn link(features: &mut [Feature], ids: &[FeatureId], links: &[&[Link]]) {
     let at: HashMap<FeatureId, usize> = ids.iter().copied().zip(0..).collect();

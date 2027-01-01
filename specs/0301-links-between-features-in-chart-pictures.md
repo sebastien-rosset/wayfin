@@ -1,4 +1,4 @@
-# SPEC-0300: Links between features in chart pictures
+# SPEC-0301: Links between features in chart pictures
 
 - **Charter job:** Plan, Navigate
 - **Owner:** product owner
