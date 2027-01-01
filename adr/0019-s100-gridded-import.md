@@ -2,9 +2,7 @@
 
 - **Date:** 2026-12-31 (first decided 2026-12-20)
 - **Decider:** product owner
-- **Open:** how much the files are checked before and around the reader, and whether the import
-  runs in the engine or in a process of its own. The import is designed as a library first; this is
-  decided later (#986).
+- **Open:** how much more the files are checked before and around the reader (#1197).
 
 ## Context
 
@@ -43,6 +41,10 @@ Option 2.
 - The S-100 profiles are read by a library crate of the project's own, a core crate (ADR-0014). It
   takes the bytes of a file and returns grids in SI units with their times, datum and provenance.
   No type of `hdf5-pure` appears in its interface, and nothing else depends on `hdf5-pure`.
+- The engine runs the import in its own process, as it does for GRIB2, not in a separate program
+  (2027-01-01). A panic of the reader refuses the file. An abort, or an allocation the limits miss,
+  would end the program that is importing. The library does not assume where it runs, so moving the
+  import out later is a small change.
 - The library checks a dataset's record size, shape and chunk size against its limits before reading
   it. The library gets a fuzz target (ADR-0023).
 - Editions and data coding formats that are read are listed by the library and checked. Anything
