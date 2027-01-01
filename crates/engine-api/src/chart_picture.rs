@@ -145,7 +145,7 @@ pub enum PictureShape {
         /// Where the repeats are.
         places: Vec<(f64, f64)>,
     },
-    /// A line of text, upright (SPEC-0283).
+    /// A line of text, upright (SPEC-0289).
     Text {
         /// The place it is aligned to.
         at: (f64, f64),

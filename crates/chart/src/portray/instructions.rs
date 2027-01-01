@@ -175,7 +175,7 @@ pub enum Draw {
     Augmented(Place, LineStyle, Vec<Augmented>),
     /// The area filled with a pattern of the catalogue (SPEC-0284).
     Pattern(Place, String),
-    /// A text (SPEC-0283).
+    /// A text (SPEC-0289).
     Text(Place, Label),
 }
 

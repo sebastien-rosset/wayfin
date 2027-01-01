@@ -1,4 +1,4 @@
-//! SPEC-0283. The picture of these tests is 100 pixels a degree, about 1:4,200,000.
+//! SPEC-0289. The picture of these tests is 100 pixels a degree, about 1:4,200,000.
 
 use engine_api::{ChartLayer, ChartPictureRequest, Palette, PictureShape, TextAcross, TextDown};
 
@@ -51,7 +51,7 @@ fn assert_place(found: (f64, f64), expected: (f64, f64)) {
     );
 }
 
-/// SPEC-0283, criteria 1 and 4.
+/// SPEC-0289, criteria 1 and 4.
 #[test]
 fn a_text_is_at_the_point_of_its_feature() {
     let picture = at_point("TextInstruction:Fl&mR&c 4s &a&sx");
@@ -80,7 +80,7 @@ fn a_text_is_at_the_point_of_its_feature() {
     assert_eq!(picture.features_drawn, 1);
 }
 
-/// SPEC-0283, criterion 1: a line has its text in the middle, an area inside.
+/// SPEC-0289, criterion 1: a line has its text in the middle, an area inside.
 #[test]
 fn a_line_and_an_area_have_their_text_within() {
     let line = Shape::Line(vec![point(1.0, 0.5), point(3.0, 0.5)]);
@@ -92,7 +92,7 @@ fn a_line_and_an_area_have_their_text_within() {
     assert!(at.1 > 0.0 && at.1 < 100.0, "{at:?}");
 }
 
-/// SPEC-0283, criteria 2 and 4. Ten millimetres are 37.8 pixels.
+/// SPEC-0289, criteria 2 and 4. Ten millimetres are 37.8 pixels.
 #[test]
 fn a_text_moves_and_takes_the_size_and_alignment_it_is_given() {
     let picture = at_point(
@@ -131,7 +131,7 @@ fn a_text_moves_and_takes_the_size_and_alignment_it_is_given() {
     );
 }
 
-/// SPEC-0283, criterion 3.
+/// SPEC-0289, criterion 3.
 #[test]
 fn a_text_goes_to_the_end_of_a_ray() {
     let picture = at_point(
@@ -143,7 +143,7 @@ fn a_text_goes_to_the_end_of_a_ray() {
     assert_place(found[1].1, (200.0, 50.0));
 }
 
-/// SPEC-0283, criterion 5.
+/// SPEC-0289, criterion 5.
 #[test]
 fn an_empty_text_and_an_unknown_colour_are_counted() {
     let picture = at_point("TextInstruction:;FontColor:NOSUCH;TextInstruction:a");
@@ -154,7 +154,7 @@ fn an_empty_text_and_an_unknown_colour_are_counted() {
     assert_eq!(texts(&picture)[0].0, "é".repeat(256));
 }
 
-/// SPEC-0283, criterion 6.
+/// SPEC-0289, criterion 6.
 #[test]
 fn text_lies_over_the_lines_of_its_priority_and_goes_with_its_layer() {
     let both = "ViewingGroup:23,27070;TextInstruction:a;TextInstruction:b;\
@@ -172,7 +172,7 @@ fn text_lies_over_the_lines_of_its_priority_and_goes_with_its_layer() {
     assert!(texts(&hidden).is_empty());
 }
 
-/// SPEC-0283, criterion 9.
+/// SPEC-0289, criterion 9.
 #[test]
 fn no_instruction_of_a_text_panics() {
     for instructions in [
@@ -184,7 +184,7 @@ fn no_instruction_of_a_text_panics() {
     }
 }
 
-/// SPEC-0283, criterion 4, and SPEC-0284, criterion 4.
+/// SPEC-0289, criterion 4, and SPEC-0284, criterion 4.
 #[test]
 fn a_size_out_of_range_and_a_pattern_without_a_place_are_not_taken() {
     let size = |points: &str| {

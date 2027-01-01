@@ -1,4 +1,4 @@
-//! The texts of a picture, drawn with glyphon from the font that is committed (SPEC-0283,
+//! The texts of a picture, drawn with glyphon from the font that is committed (SPEC-0289,
 //! ADR-0053). The fonts of the machine are never read.
 
 use std::sync::Arc;

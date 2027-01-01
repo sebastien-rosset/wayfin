@@ -3,7 +3,7 @@
 - **Charter job:** Plan, Navigate
 - **Owner:** product owner
 - **Decision records:** ADR-0053
-- **Issues:** closes #1192 with SPEC-0274 and SPEC-0283
+- **Issues:** closes #1192 with SPEC-0274 and SPEC-0289
 
 ## User story
 
