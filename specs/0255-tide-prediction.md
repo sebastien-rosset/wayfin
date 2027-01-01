@@ -48,6 +48,6 @@ each of 2016, 2025, 2026 and 2034. The furthest off are 2.5 cm and 0.012 m/s.
 ## Out of scope
 
 - Station data: import, storage, `engine-api` and `cli`: the next spec of #985.
-- High and low water, slack water and maximum stream as events, and subordinate stations (given only
-  as offsets from another station): #1137.
+- High and low water, slack water and maximum stream as events: SPEC-0300. Subordinate stations
+  (given only as offsets from another station): #1271.
 - A screen: #987.

@@ -276,7 +276,7 @@ fn a_passage_along_the_course_is_added_and_the_budget_changed() {
     );
     assert_eq!(
         done(&data, &["jobs"]),
-        "2 waiting, priority 0: gfs forecast 0 0 10 10, about 0.6 MB, \
+        "2 waiting, priority 0: gfs forecast 0 0 10 10, about 1 MB, \
          held by the budget\n"
     );
     for wrong in [

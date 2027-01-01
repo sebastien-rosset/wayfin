@@ -2,6 +2,10 @@
 //! arguments and nodal corrections of Schureman, *Manual of harmonic analysis and prediction of
 //! tides* (1958), with the mean longitudes of Meeus, *Astronomical algorithms*.
 
+mod events;
+
+pub use events::{Event, Kind, LONGEST_SPAN};
+
 /// Angles that move with the sun and the moon, in turns of the argument of a constituent: the hour
 /// angle of the mean sun, the mean longitudes of the moon, the sun, the lunar perigee and the solar
 /// perigee, and a fixed angle in quarter turns.

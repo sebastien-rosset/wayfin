@@ -4,3 +4,5 @@
 {"domain": "g", "date": "20261230", "time": "1200", "expver": "0001", "class": "od", "type": "fc", "stream": "oper", "levtype": "sfc", "step": "12", "param": "10fg", "_offset": 1045, "_length": 1053}
 {"domain": "g", "date": "20261230", "time": "1200", "expver": "0001", "class": "od", "type": "fc", "stream": "oper", "step": "12", "levtype": "sfc", "param": "10u", "_offset": 2098, "_length": 1029}
 {"domain": "g", "date": "20261230", "time": "1200", "expver": "0001", "class": "od", "type": "fc", "stream": "oper", "step": "12", "levtype": "sfc", "param": "10v", "_offset": 3127, "_length": 1029}
+{"domain": "g", "date": "20261230", "time": "1200", "expver": "0001", "class": "od", "type": "fc", "stream": "oper", "step": "12", "levtype": "sfc", "param": "tcc", "_offset": 4156, "_length": 1046}
+{"domain": "g", "date": "20261230", "time": "1200", "expver": "0001", "class": "od", "type": "fc", "stream": "oper", "step": "12", "levtype": "sfc", "param": "tprate", "_offset": 5202, "_length": 1046}

@@ -74,7 +74,7 @@ const STORE: Store = Store {
 };
 
 /// The measures that are not wind; component `n + 2` of a row is the `n`th.
-const SCALARS: [Measure; 9] = [
+const SCALARS: [Measure; 11] = [
     Measure::Gust,
     Measure::Pressure,
     Measure::WaveHeight,
@@ -84,10 +84,13 @@ const SCALARS: [Measure; 9] = [
     Measure::MeanWavePeriod,
     Measure::PeakWavePeriod,
     Measure::WaterLevel,
+    Measure::CloudCover,
+    Measure::Precipitation,
 ];
 /// The codes of the current's components, clear of those [`SCALARS`] grows into.
 const CURRENT_EAST: i64 = 100;
 const CURRENT_NORTH: i64 = 101;
+const PRECIPITATION_TOTAL: i64 = 102;
 /// What the store writes for a model's forecast, for currents and for water levels.
 const MODEL_PRODUCT: i64 = 0;
 const CURRENTS: i64 = 1;
@@ -132,6 +135,7 @@ fn code(component: Component) -> Result<i64, Failure> {
         Component::WindNorthward => Some(1),
         Component::CurrentEastward => return Ok(CURRENT_EAST),
         Component::CurrentNorthward => return Ok(CURRENT_NORTH),
+        Component::PrecipitationTotal => return Ok(PRECIPITATION_TOTAL),
         Component::Scalar(measure) => SCALARS.iter().position(|&m| m == measure).map(|n| n + 2),
     };
     found
@@ -145,6 +149,7 @@ fn component(code: i64) -> Result<Component, Failure> {
         1 => Component::WindNorthward,
         CURRENT_EAST => Component::CurrentEastward,
         CURRENT_NORTH => Component::CurrentNorthward,
+        PRECIPITATION_TOTAL => Component::PrecipitationTotal,
         n => Component::Scalar(
             usize::try_from(n - 2)
                 .ok()
@@ -607,6 +612,7 @@ fn summaries(connection: &Connection) -> Result<Vec<DatasetSummary>, Failure> {
                 .map(|step| match step.component {
                     Component::WindEastward | Component::WindNorthward => Measure::Wind,
                     Component::CurrentEastward | Component::CurrentNorthward => Measure::Current,
+                    Component::PrecipitationTotal => Measure::Precipitation,
                     Component::Scalar(measure) => measure,
                 })
                 .collect();

@@ -83,6 +83,12 @@ pub enum Quantity {
     Gust,
     /// Pressure at mean sea level, Pa.
     Pressure,
+    /// The part of the sky that cloud covers, 0 to 1 (SPEC-0305).
+    CloudCover,
+    /// Rain, snow and hail together as liquid water, kg/m²/s.
+    PrecipitationRate,
+    /// The same accumulated over the field's interval, kg/m².
+    Precipitation,
     /// Significant height of wind waves and swell together, m.
     WaveHeight,
     /// Direction the primary waves come from, radians.
@@ -106,6 +112,8 @@ pub enum Statistic {
     Maximum,
     /// The smallest value in it.
     Minimum,
+    /// The sum over the interval, as for a total of rain.
+    Accumulation,
 }
 
 /// Which run of which model a field is from.

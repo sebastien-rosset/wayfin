@@ -53,6 +53,7 @@ commands: waypoints | routes | tracks | import FILE | delete ID
           tide download SOUTH WEST NORTH EAST [--source noaa|openwaters]  (stations there)
           tide import FILE [SOUTH WEST NORTH EAST]  (an Open Waters database file)
           tide stations [SOUTH WEST NORTH EAST] | tide at ID [TIME] [--hours N] [--step MINUTES]
+          tide events ID [TIME] [--hours N]  (high and low water, slack and maximum stream)
           jobs | job add [--every HOURS] [--priority N] [--replace ID] [--regardless] forecast ... (as forecast download)
           job add [...] chart-set all|STATE|cgdN
           catalogue [SOUTH WEST NORTH EAST]  (NOAA's charts, once the catalogue is held)

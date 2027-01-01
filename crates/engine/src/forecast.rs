@@ -212,11 +212,12 @@ impl Forecasts {
             ));
         }
         // Decoded one at a time, inside the one change.
-        // A maximum over no time is no maximum: ECMWF writes a gust of 0 for hour 0.
+        // A maximum over no time is no maximum: ECMWF writes a gust of 0 for hour 0. Nor is a
+        // total over no time one.
         let mut empty = 0;
         let fields = fields.filter(|field| {
             let none = matches!(field, Ok(field) if field.interval_start == Some(field.valid)
-                && field.statistic == Some(Statistic::Maximum));
+                && matches!(field.statistic, Some(Statistic::Maximum | Statistic::Accumulation)));
             empty += usize::from(none);
             !none
         });
@@ -312,6 +313,9 @@ fn stored(field: grib::Field) -> Field {
         Quantity::WindNorthward => Component::WindNorthward,
         Quantity::Gust => Component::Scalar(Measure::Gust),
         Quantity::Pressure => Component::Scalar(Measure::Pressure),
+        Quantity::CloudCover => Component::Scalar(Measure::CloudCover),
+        Quantity::PrecipitationRate => Component::Scalar(Measure::Precipitation),
+        Quantity::Precipitation => Component::PrecipitationTotal,
         Quantity::WaveHeight => Component::Scalar(Measure::WaveHeight),
         Quantity::PrimaryWaveDirection => Component::Scalar(Measure::PrimaryWaveDirection),
         Quantity::MeanWaveDirection => Component::Scalar(Measure::MeanWaveDirection),
