@@ -48,4 +48,4 @@ None measured on a device: #1252.
 - Charts, other controls, dusk and night: #1226, #1225.
 - Slint's attribution: #1253.
 - The phone's position, alert sounds: #1128, #1126.
-- iOS: its shell and packaging are a further spec.
+- iOS: its shell and packaging, #1270.

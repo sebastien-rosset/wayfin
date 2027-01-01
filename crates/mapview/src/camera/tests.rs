@@ -42,9 +42,16 @@ fn a_new_camera_fills_the_screen_and_goes_no_further_out() {
 #[test]
 fn a_new_size_keeps_the_middle_and_stays_full() {
     let mut camera = Camera::new(400, 800);
+    // Away from where a new camera starts.
+    camera.zoom(8.0, (200.0, 400.0));
+    camera.pan(300.0, 100.0);
+    let middle = camera.position((200.0, 400.0)).unwrap();
+    camera.resize(1600, 900);
+    assert!(near(camera.screen(middle), (800.0, 450.0)));
+    // A screen wider than the world is across makes it wider.
+    let mut camera = Camera::new(400, 800);
     camera.resize(1600, 900);
     assert_eq!(camera.size(), 1600.0);
-    assert!(near(camera.screen(place(0.0, 0.0)), (800.0, 450.0)));
 }
 
 /// Criterion 2.

@@ -76,25 +76,36 @@ fn a_drag_and_a_wheel_move_the_map() {
 /// Criterion 2.
 #[test]
 fn a_pinch_zooms_by_the_change_of_the_fingers_and_follows_them() {
-    let mut controller = zoomed();
-    let size = controller.view.camera.size();
-    controller.press((500.0, 500.0));
-    controller.pinch_start();
-    controller.pinch(1.5, (500.0, 500.0));
-    controller.pinch(2.0, (520.0, 500.0));
-    assert!((controller.view.camera.size() / size - 2.0).abs() < 1e-9);
-    assert!((place(&controller).0 - 520.0).abs() < 1e-6);
-    // The finger that began the drag moves no more.
-    controller.drag((800.0, 800.0));
-    assert!((place(&controller).0 - 520.0).abs() < 1e-6);
+    // The fingers go to 1.5 and then 2 times as far apart, as each kind of toolkit report.
+    for (compounded, reports) in [(true, [1.5, 2.25]), (false, [1.5, 2.0])] {
+        let mut controller = zoomed();
+        controller.compounded = compounded;
+        let size = controller.view.camera.size();
+        controller.press((500.0, 500.0));
+        controller.pinch_start();
+        controller.pinch(reports[0], (500.0, 500.0));
+        controller.pinch(reports[1], (520.0, 500.0));
+        assert!((controller.view.camera.size() / size - 2.0).abs() < 1e-9);
+        assert!((place(&controller).0 - 520.0).abs() < 1e-6);
+        // The finger that began the drag moves no more.
+        controller.drag((800.0, 800.0));
+        assert!((place(&controller).0 - 520.0).abs() < 1e-6);
+    }
 }
 
 /// Criterion 3.
 #[test]
 fn a_new_size_keeps_the_middle() {
     let mut controller = zoomed();
+    // Away from where a new map starts.
+    controller.press((0.0, 0.0));
+    controller.drag((300.0, 100.0));
+    let middle = controller.view.camera.position((500.0, 500.0)).unwrap();
     assert!(!controller.resize(1000, 1000));
     assert!(controller.resize(600, 800));
-    let at = place(&controller);
-    assert!((at.0 - 300.0).abs() < 1e-6 && (at.1 - 400.0).abs() < 1e-6);
+    let at = controller.view.camera.screen(middle);
+    assert!(
+        (at.0 - 300.0).abs() < 1e-6 && (at.1 - 400.0).abs() < 1e-6,
+        "{at:?}"
+    );
 }

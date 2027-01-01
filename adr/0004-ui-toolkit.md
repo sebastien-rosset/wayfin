@@ -23,7 +23,8 @@ a texture that `chart-render` draws on the device Slint opened (SPEC-0290). Fram
 delay on the devices listed above are still to be measured (#1252).
 
 - Desktop: the winit backend with the femtovg-wgpu renderer. Android: Slint's android-activity
-  backend, which renders with Skia.
+  backend, which renders with Skia through wgpu. A phone is expected to need Vulkan for it (read
+  from the toolkit, not tried).
 - On Linux fontconfig is loaded when the program runs, through a feature of `fontique`, so that a
   build needs no development packages of the system.
 - The app is used under Slint's royalty-free licence for desktop, mobile and web applications. It

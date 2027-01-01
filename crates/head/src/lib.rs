@@ -54,14 +54,20 @@ mod ui {
                     }
                 }
             }
+            // Texts stay clear of what a phone lays over the window: its bars and its cutout.
             Text {
-                x: parent.width - self.width - 4px;
-                y: parent.height - self.height - 4px;
+                x: root.safe-area-insets.left + 4px;
+                y: parent.height - self.height - root.safe-area-insets.bottom - 4px;
+                width: parent.width - root.safe-area-insets.left - root.safe-area-insets.right - 8px;
                 text: root.credit;
+                wrap: word-wrap;
+                horizontal-alignment: right;
                 font-size: 10px;
                 color: #282828;
             }
             Text {
+                x: root.safe-area-insets.left + 4px;
+                y: root.safe-area-insets.top + 4px;
                 text: root.note;
                 color: #282828;
             }

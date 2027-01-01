@@ -21,16 +21,36 @@ pub(crate) struct Controller {
     pub view: MapView,
     /// Where a drag was last.
     drag: Option<(f64, f64)>,
-    /// The fingers' scale and middle at the last step of a pinch.
-    pinch: (f64, Option<(f64, f64)>),
+    pinch: Pinch,
+    /// Whether the toolkit compounds the scale it reports for a pinch. Slint 1.19 multiplies it
+    /// at each step by one plus the change of the fingers' ratio, which is right for a trackpad
+    /// on macOS, whose steps are relative, and not for fingers on a screen.
+    compounded: bool,
 }
+
+/// A pinch at its last step.
+#[derive(Clone, Copy)]
+struct Pinch {
+    /// What the toolkit reported.
+    reported: f64,
+    /// How far apart the fingers were, over how far they began.
+    ratio: f64,
+    middle: Option<(f64, f64)>,
+}
+
+const NO_PINCH: Pinch = Pinch {
+    reported: 1.0,
+    ratio: 1.0,
+    middle: None,
+};
 
 impl Controller {
     pub(crate) fn new() -> Self {
         Self {
             view: MapView::new(1, 1),
             drag: None,
-            pinch: (1.0, None),
+            pinch: NO_PINCH,
+            compounded: !cfg!(target_os = "macos"),
         }
     }
 
@@ -65,17 +85,30 @@ impl Controller {
 
     pub(crate) fn pinch_start(&mut self) {
         self.drag = None;
-        self.pinch = (1.0, None);
+        self.pinch = NO_PINCH;
     }
 
-    /// `scale` is how far apart the fingers are, over how far they began.
-    pub(crate) fn pinch(&mut self, scale: f64, middle: (f64, f64)) {
-        if let Some(from) = self.pinch.1 {
+    /// `reported` is the toolkit's scale of the gesture so far.
+    pub(crate) fn pinch(&mut self, reported: f64, middle: (f64, f64)) {
+        if !(reported.is_finite() && reported > 0.0) {
+            return;
+        }
+        let last = self.pinch;
+        let ratio = if self.compounded {
+            last.ratio + reported / last.reported - 1.0
+        } else {
+            reported
+        };
+        if let Some(from) = last.middle {
             self.view.camera.pan(middle.0 - from.0, middle.1 - from.1);
         }
-        self.view.camera.zoom(scale / self.pinch.0, middle);
-        if scale.is_finite() && scale > 0.0 {
-            self.pinch = (scale, Some(middle));
+        if ratio > 0.0 {
+            self.view.camera.zoom(ratio / last.ratio, middle);
+            self.pinch = Pinch {
+                reported,
+                ratio,
+                middle: Some(middle),
+            };
         }
     }
 
