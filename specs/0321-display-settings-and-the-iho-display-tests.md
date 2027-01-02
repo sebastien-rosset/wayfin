@@ -23,7 +23,8 @@ a chart picture did not have:
 | boundaries | plain or symbolized | the catalogue's (plain) |
 | point symbols | simplified or paper chart | the catalogue's (paper chart) |
 | full light lines | on or off | the catalogue's (off) |
-| text layers, to hide | important-text (viewing group 11), names (21, 26, 29), light-descriptions (23), other-text (24, 25, 27, 28, 30, 32) | none hidden |
+| isolated dangers in shallow water | marked or not | the catalogue's (marked) |
+| text layers, to hide | important-text (viewing group 11), names (21, 26, 29), light-descriptions (23), other-text (24, 25, 27, 28, 30, 32), and contour-labels (90030, 90031) | none hidden |
 
 A drawing is in a display category when every one of its viewing groups that a display mode holds is
 in that mode. A viewing group that no mode holds (the text groups and the mariner's independent
@@ -38,10 +39,11 @@ its checksum, into `target/test-data/s164/`. It is not committed: the files are 
    standard adds what its standard mode holds; all draws everything. What is left out is counted.
 2. **Given** a hidden text layer, **then** no text of its viewing groups is drawn, and the feature
    is.
-3. **Given** symbolized boundaries, simplified symbols or full light lines, **then** the rules are
+3. **Given** symbolized boundaries, simplified symbols, full light lines or no marks for isolated
+   dangers in shallow water, **then** the rules are
    told, and **given** none, **then** the catalogue's default holds.
-4. **Given** `chart draw`, **then** `--category`, `--boundaries`, `--symbols`, `--full-light-lines`
-   and `--hide` set these.
+4. **Given** `chart draw`, **then** `--category`, `--boundaries`, `--symbols`, `--full-light-lines`,
+   `--no-shallow-water-dangers` and `--hide` set these.
 5. **Given** the fetch of the test data, **then** each file has its recorded checksum, or the fetch
    fails and leaves no file of that name.
 6. **Given** the S-164 sets of the three display categories, **then** base draws of the standard and

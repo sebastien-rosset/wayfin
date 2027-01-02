@@ -47,8 +47,14 @@ run = "cargo build --workspace"
 description = "Run all tests"
 run = [{ task = "test:*" }]
 
+[tasks."data:s164"]
+description = "Fetch the IHO S-164 test data, which is not committed, into target/test-data/s164"
+run = "python3 tools/fetch_third_party_data.py fetch iho-s164-test-datasets"
+
 [tasks."test:rust"]
 description = "Workspace tests"
+depends = ["data:s164"]
+env = { S164_REQUIRED = "1" }
 # nextest runs the test binaries side by side, and `cargo test` one after another. nextest has no
 # doctests, so those run on their own.
 run = [

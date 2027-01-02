@@ -655,10 +655,7 @@ fn require(lua: &Lua, rules: std::path::PathBuf) -> mlua::Result<()> {
 }
 
 /// The context parameters, with those of the request in place of the catalogue's defaults.
-pub(super) fn parameters(
-    catalogue: &Catalogue,
-    request: &ChartPictureRequest,
-) -> Vec<[String; 3]> {
+pub(super) fn parameters(catalogue: &Catalogue, request: &ChartPictureRequest) -> Vec<[String; 3]> {
     let mut given = BTreeMap::new();
     let mut depth = |name, value: Option<Distance>| {
         if let Some(value) = value {
@@ -674,6 +671,7 @@ pub(super) fn parameters(
         ("PlainBoundaries", request.plain_boundaries),
         ("SimplifiedSymbols", request.simplified_symbols),
         ("FullLightLines", request.full_light_lines),
+        ("ShallowWaterDangers", request.shallow_water_dangers),
     ] {
         if let Some(value) = value {
             given.insert(name, value.to_string());

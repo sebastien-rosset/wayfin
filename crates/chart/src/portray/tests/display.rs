@@ -35,10 +35,13 @@ fn a_category_draws_what_its_display_mode_holds() {
         ("23,33010", [false, false, true]),
     ] {
         for (category, shown) in [Base, Standard, All].into_iter().zip(shown) {
-            let picture = picture(&format!("ViewingGroup:{groups};ColorFill:LANDA"), |request| {
-                request.category = category;
-                request.hidden.clear();
-            });
+            let picture = picture(
+                &format!("ViewingGroup:{groups};ColorFill:LANDA"),
+                |request| {
+                    request.category = category;
+                    request.hidden.clear();
+                },
+            );
             let context = format!("{groups} in {category:?}");
             assert_eq!(picture.features_drawn, usize::from(shown), "{context}");
             let left = picture.left_out.get("DisplayCategory").copied();
@@ -52,7 +55,8 @@ fn a_category_draws_what_its_display_mode_holds() {
 /// SPEC-0321, criterion 2.
 #[test]
 fn a_text_layer_hides_its_viewing_groups() {
-    let layers: [(ChartLayer, &[u32]); 4] = [
+    let layers: [(ChartLayer, &[u32]); 5] = [
+        (ChartLayer::ContourLabels, &[90030, 90031]),
         (ChartLayer::ImportantText, &[11]),
         (ChartLayer::Names, &[21, 26, 29]),
         (ChartLayer::LightDescriptions, &[23]),
@@ -85,13 +89,18 @@ fn the_rules_are_told_the_display_settings() {
             .collect::<std::collections::BTreeMap<_, _>>()
     };
     let mut request = request();
-    let names = ["PlainBoundaries", "SimplifiedSymbols", "FullLightLines"];
-    let values = |told: &std::collections::BTreeMap<String, String>| {
-        names.map(|name| told[name].clone())
-    };
-    assert_eq!(values(&told(&request)), ["true", "false", "false"]);
+    let names = [
+        "PlainBoundaries",
+        "SimplifiedSymbols",
+        "FullLightLines",
+        "ShallowWaterDangers",
+    ];
+    let values =
+        |told: &std::collections::BTreeMap<String, String>| names.map(|name| told[name].clone());
+    assert_eq!(values(&told(&request)), ["true", "false", "false", "true"]);
     request.plain_boundaries = Some(false);
     request.simplified_symbols = Some(true);
     request.full_light_lines = Some(true);
-    assert_eq!(values(&told(&request)), ["false", "true", "true"]);
+    request.shallow_water_dangers = Some(false);
+    assert_eq!(values(&told(&request)), ["false", "true", "true", "false"]);
 }

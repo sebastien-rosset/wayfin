@@ -49,6 +49,7 @@ fn layer_of(group: &str) -> u16 {
         "26150" => bit(ChartLayer::CautionAreas),
         "90000" => bit(ChartLayer::ShallowPattern),
         "90010" => bit(ChartLayer::DataQuality),
+        "90030" | "90031" => bit(ChartLayer::ContourLabels),
         "11" => bit(ChartLayer::ImportantText),
         "21" | "26" | "29" => bit(ChartLayer::Names),
         "23" => bit(ChartLayer::LightDescriptions),

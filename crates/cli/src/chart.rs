@@ -5,8 +5,7 @@ use std::path::{Path, PathBuf};
 
 use engine_api::{
     Area, ChartCurrents, ChartLayer, ChartPicture, ChartPictureRequest, ChartPictures,
-    DisplayCategory, Distance,
-    Palette, When, utc_text,
+    DisplayCategory, Distance, Palette, When, utc_text,
 };
 
 use crate::say;
@@ -72,6 +71,7 @@ pub fn request(rest: &[OsString]) -> Option<Request> {
                         "names" => ChartLayer::Names,
                         "light-descriptions" => ChartLayer::LightDescriptions,
                         "other-text" => ChartLayer::OtherText,
+                        "contour-labels" => ChartLayer::ContourLabels,
                         _ => return None,
                     });
                 }
@@ -99,6 +99,7 @@ pub fn request(rest: &[OsString]) -> Option<Request> {
                 });
             }
             "--full-light-lines" => picture.full_light_lines = Some(true),
+            "--no-shallow-water-dangers" => picture.shallow_water_dangers = Some(false),
             "--show" => {
                 for name in options.next()??.split(',') {
                     let layer = match name {

@@ -54,6 +54,8 @@ pub enum ChartLayer {
     LightDescriptions,
     /// The rest of the text (SPEC-0321).
     OtherText,
+    /// The depths written on depth contours (SPEC-0321).
+    ContourLabels,
 }
 
 /// How much of a chart is shown: the display modes of the portrayal catalogue (SPEC-0321).
@@ -115,6 +117,8 @@ pub struct ChartPictureRequest {
     pub simplified_symbols: Option<bool>,
     /// The lines of light sectors drawn to the light's range; the catalogue's when not given.
     pub full_light_lines: Option<bool>,
+    /// Isolated dangers marked in shallow water too; the catalogue's when not given.
+    pub shallow_water_dangers: Option<bool>,
 }
 
 /// The stream of one time, drawn as arrows (SPEC-0277).
@@ -150,6 +154,7 @@ impl ChartPictureRequest {
             plain_boundaries: None,
             simplified_symbols: None,
             full_light_lines: None,
+            shallow_water_dangers: None,
         }
     }
 }

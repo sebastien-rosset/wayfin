@@ -147,7 +147,8 @@ fn layers_are_hidden_by_name() {
 fn the_display_settings_are_read() {
     let read = of(
         "draw US5 rules out.png --category standard --boundaries symbolized --symbols simplified \
-         --full-light-lines --hide important-text,names,light-descriptions,other-text",
+         --full-light-lines --no-shallow-water-dangers \
+         --hide important-text,names,light-descriptions,other-text,contour-labels",
     )
     .unwrap()
     .picture;
@@ -155,6 +156,7 @@ fn the_display_settings_are_read() {
     assert_eq!(read.plain_boundaries, Some(false));
     assert_eq!(read.simplified_symbols, Some(true));
     assert_eq!(read.full_light_lines, Some(true));
+    assert_eq!(read.shallow_water_dangers, Some(false));
     assert_eq!(
         read.hidden[2..],
         [
@@ -162,20 +164,35 @@ fn the_display_settings_are_read() {
             ChartLayer::Names,
             ChartLayer::LightDescriptions,
             ChartLayer::OtherText,
+            ChartLayer::ContourLabels,
         ]
     );
     let category = |text: &str| of(text).unwrap().picture.category;
     assert_eq!(category("draw US5 rules out.png"), DisplayCategory::All);
-    assert_eq!(category("draw US5 rules out.png --category base"), DisplayCategory::Base);
-    assert_eq!(category("draw US5 rules out.png --category all"), DisplayCategory::All);
+    assert_eq!(
+        category("draw US5 rules out.png --category base"),
+        DisplayCategory::Base
+    );
+    assert_eq!(
+        category("draw US5 rules out.png --category all"),
+        DisplayCategory::All
+    );
     let other = of("draw US5 rules out.png --boundaries plain --symbols paper")
         .unwrap()
         .picture;
     assert_eq!(other.plain_boundaries, Some(true));
     assert_eq!(other.simplified_symbols, Some(false));
     assert_eq!(other.full_light_lines, None);
-    for wrong in ["--category none", "--category", "--boundaries x", "--symbols x"] {
-        assert!(of(&format!("draw US5 rules out.png {wrong}")).is_none(), "{wrong}");
+    for wrong in [
+        "--category none",
+        "--category",
+        "--boundaries x",
+        "--symbols x",
+    ] {
+        assert!(
+            of(&format!("draw US5 rules out.png {wrong}")).is_none(),
+            "{wrong}"
+        );
     }
 }
 

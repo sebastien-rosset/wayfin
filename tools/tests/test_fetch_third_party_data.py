@@ -64,6 +64,7 @@ class FetchTests(unittest.TestCase):
         self.assertEqual(tpd.selected([entry], ["demo"], lambda e: True), [entry])
 
     def test_an_http_file_may_be_in_a_folder_and_a_wrong_checksum_leaves_nothing(self):
+        # SPEC-0321, criterion 5.
         source = self.tmp / "served.bin"
         source.write_bytes(b"cell")
         spec = {"url": source.as_uri(), "filename": "set/ROOT/cell.000",

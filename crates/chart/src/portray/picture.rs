@@ -21,7 +21,8 @@ use crate::model::Group;
 use crate::pieces::{EdgeRef, Point, Shape, Topology};
 use crate::query::Stored;
 use engine_api::{
-    Area, ChartPicture, DisplayCategory, ChartPictureError, MAX_PICTURE_PIXELS, MIN_PICTURE_PIXELS, PictureShape,
+    Area, ChartPicture, ChartPictureError, DisplayCategory, MAX_PICTURE_PIXELS, MIN_PICTURE_PIXELS,
+    PictureShape,
 };
 
 /// Metres in a degree of longitude at the equator.
@@ -807,11 +808,13 @@ fn draw_sheet(
             let mut days = days.iter();
             days.any(|&(year, month, day)| read.in_date(year, month, day))
         };
-        if !read.dates.is_empty() && files
-            .shown
-            .on
-            .as_deref()
-            .is_some_and(|days| !on_a_day(days)) {
+        if !read.dates.is_empty()
+            && files
+                .shown
+                .on
+                .as_deref()
+                .is_some_and(|days| !on_a_day(days))
+        {
             *left_out.entry("Date".to_owned()).or_default() += 1;
             continue;
         }
