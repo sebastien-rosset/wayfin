@@ -21,7 +21,7 @@ use crate::model::Group;
 use crate::pieces::{EdgeRef, Point, Shape, Topology};
 use crate::query::Stored;
 use engine_api::{
-    Area, ChartPicture, ChartPictureError, MAX_PICTURE_PIXELS, MIN_PICTURE_PIXELS, PictureShape,
+    Area, ChartPicture, DisplayCategory, ChartPictureError, MAX_PICTURE_PIXELS, MIN_PICTURE_PIXELS, PictureShape,
 };
 
 /// Metres in a degree of longitude at the equator.
@@ -450,7 +450,7 @@ fn repeat(
     frame: &Frame,
     feature: &Stored<'_>,
     name: &str,
-    files: &mut Catalogued,
+    files: &mut Catalogued<'_>,
     colours: &Colours,
 ) -> Option<bool> {
     let pattern = files.patterns.get(name)?;
@@ -572,12 +572,21 @@ pub(super) fn paint(
     drawn
 }
 
-/// The files of the catalogue that drawing reads, and what is not to be drawn.
-struct Catalogued {
+/// What of the portrayal a request asks to see.
+pub(super) struct Shown {
     /// The layers left out, a bit each.
-    hidden: u8,
+    pub hidden: u16,
+    /// The display category (SPEC-0321).
+    pub category: DisplayCategory,
     /// The days the picture is of, each as year, month and day (SPEC-0297).
-    on: Option<Vec<(u16, u8, u8)>>,
+    pub on: Option<Vec<(u16, u8, u8)>>,
+}
+
+/// The files of the catalogue that drawing reads, and what is not to be drawn.
+struct Catalogued<'a> {
+    shown: Shown,
+    /// The least display category of each viewing group of a display mode.
+    categories: &'a BTreeMap<i32, DisplayCategory>,
     symbols: Files<Vec<Part>>,
     styles: Files<Style>,
     patterns: Files<Pattern>,
@@ -664,13 +673,12 @@ pub(super) fn draw(
     portrayed: &[Portrayed],
     catalogue: &Catalogue,
     currents: Option<Currents>,
-    hidden: u8,
-    on: Option<Vec<(u16, u8, u8)>>,
+    shown: Shown,
 ) -> Result<ChartPicture, ChartPictureError> {
     let colours = &catalogue.colours;
     let mut files = Catalogued {
-        hidden,
-        on,
+        shown,
+        categories: &catalogue.categories,
         symbols: Files::new(&catalogue.symbols, "svg", symbols::read),
         styles: Files::new(&catalogue.line_styles, "xml", linestyles::read),
         patterns: Files::new(&catalogue.area_fills, "xml", patterns::read),
@@ -783,7 +791,7 @@ fn draw_sheet(
     frame: &Frame,
     sheet: &Sheet<'_>,
     portrayed: &Portrayed,
-    files: &mut Catalogued,
+    files: &mut Catalogued<'_>,
     colours: &Colours,
     left_out: &mut BTreeMap<String, usize>,
 ) -> usize {
@@ -799,7 +807,11 @@ fn draw_sheet(
             let mut days = days.iter();
             days.any(|&(year, month, day)| read.in_date(year, month, day))
         };
-        if !read.dates.is_empty() && files.on.as_deref().is_some_and(|days| !on_a_day(days)) {
+        if !read.dates.is_empty() && files
+            .shown
+            .on
+            .as_deref()
+            .is_some_and(|days| !on_a_day(days)) {
             *left_out.entry("Date".to_owned()).or_default() += 1;
             continue;
         }
@@ -813,11 +825,25 @@ fn draw_sheet(
         for (name, count) in read.left_out {
             *left_out.entry(name).or_default() += count;
         }
-        let shown = read
-            .draws
-            .into_iter()
-            .filter(|draw| place(draw).layers & files.hidden == 0);
-        draws.extend(shown.map(|draw| (at, draw)));
+        let mut beyond = false;
+        for draw in read.draws {
+            let place = place(&draw);
+            if place.layers & files.shown.hidden != 0 {
+                continue;
+            }
+            let beyond_category = place.groups.iter().any(|group| {
+                let least = files.categories.get(group);
+                least.is_some_and(|&least| least > files.shown.category)
+            });
+            if beyond_category {
+                beyond = true;
+            } else {
+                draws.push((at, draw));
+            }
+        }
+        if beyond {
+            *left_out.entry("DisplayCategory".to_owned()).or_default() += 1;
+        }
     }
     let crowded = thin::crowded(frame, features, &draws);
     if !crowded.is_empty() {

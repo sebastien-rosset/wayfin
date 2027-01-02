@@ -7,6 +7,8 @@ The manifest `third-party-data/sources.json` describes every source. There are t
   `subdir` keeps one folder of it; `include`, a list of glob patterns relative to that folder, keeps
   only the files that match, at the same relative paths, less those that `exclude` names.
 * http with `sha256` on each file: a download pinned by hash (`fetch` recreates it).
+  With `"local": true` it is not committed (its `dest` is under target/): `fetch ID` downloads it
+  where a test needs it, and `verify` checks it only when it is there.
 * http `"mode": "snapshot"`: a source that changes under us (NOAA publishes weekly). `snapshot`
   downloads the current files, keeps what the entry selects and records the folder's hash. The
   folder is committed, so builds work offline; `fetch` does not touch it, and a refresh is an
@@ -129,6 +131,11 @@ def download(url: str, tries: int = 3) -> tuple:
 
 def is_snapshot(entry: dict) -> bool:
     return entry.get("mode") == "snapshot"
+
+
+def is_fetched_unasked(entry: dict) -> bool:
+    """Whether `fetch` with no id takes it: a pinned source that is committed."""
+    return not is_snapshot(entry) and not entry.get("local")
 
 
 def local(tag: str) -> str:
@@ -265,6 +272,7 @@ def fetch_files(entry: dict, work: pathlib.Path, out: pathlib.Path) -> list:
             extract_zip(data, out)
         else:
             reject_error_body(entry["id"], spec, data)
+            (out / spec["filename"]).parent.mkdir(parents=True, exist_ok=True)
             (out / spec["filename"]).write_bytes(data)
         record.append({"url": spec["url"], "sha256": digest, "bytes": len(data),
                        "last_modified": headers.get("Last-Modified")})
@@ -302,6 +310,8 @@ def check_entry(entry: dict, root: pathlib.Path | None = None) -> str | None:
         return None  # not snapshotted yet; verify reports it as pending
     dest = (root or ROOT) / entry["dest"]
     if not dest.is_dir():
+        if entry.get("local"):
+            return None  # not committed: fetched by name where a test needs it
         return f"{entry['id']}: {entry['dest']} is missing (run: fetch {entry['id']})"
     if tree_hash(dest) != entry["tree_sha256"]:
         return f"{entry['id']}: {entry['dest']} does not match the manifest"
@@ -330,7 +340,8 @@ def command_verify(args) -> int:
 
 
 def command_fetch(args) -> int:
-    for entry in selected(load_manifest(), args.ids, lambda e: not is_snapshot(e)):
+    wanted = (lambda e: not is_snapshot(e)) if args.ids else is_fetched_unasked
+    for entry in selected(load_manifest(), args.ids, wanted):
         fetch_entry(entry)
         problem = check_entry(entry)
         if problem:

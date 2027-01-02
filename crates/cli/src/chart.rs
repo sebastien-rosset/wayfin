@@ -4,7 +4,8 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use engine_api::{
-    Area, ChartCurrents, ChartLayer, ChartPicture, ChartPictureRequest, ChartPictures, Distance,
+    Area, ChartCurrents, ChartLayer, ChartPicture, ChartPictureRequest, ChartPictures,
+    DisplayCategory, Distance,
     Palette, When, utc_text,
 };
 
@@ -67,10 +68,37 @@ pub fn request(rest: &[OsString]) -> Option<Request> {
                         "information" => ChartLayer::Information,
                         "restricted-areas" => ChartLayer::RestrictedAreas,
                         "caution-areas" => ChartLayer::CautionAreas,
+                        "important-text" => ChartLayer::ImportantText,
+                        "names" => ChartLayer::Names,
+                        "light-descriptions" => ChartLayer::LightDescriptions,
+                        "other-text" => ChartLayer::OtherText,
                         _ => return None,
                     });
                 }
             }
+            "--category" => {
+                picture.category = match options.next()?? {
+                    "base" => DisplayCategory::Base,
+                    "standard" => DisplayCategory::Standard,
+                    "all" => DisplayCategory::All,
+                    _ => return None,
+                }
+            }
+            "--boundaries" => {
+                picture.plain_boundaries = Some(match options.next()?? {
+                    "plain" => true,
+                    "symbolized" => false,
+                    _ => return None,
+                });
+            }
+            "--symbols" => {
+                picture.simplified_symbols = Some(match options.next()?? {
+                    "simplified" => true,
+                    "paper" => false,
+                    _ => return None,
+                });
+            }
+            "--full-light-lines" => picture.full_light_lines = Some(true),
             "--show" => {
                 for name in options.next()??.split(',') {
                     let layer = match name {

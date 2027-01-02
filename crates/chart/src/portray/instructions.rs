@@ -25,17 +25,22 @@ pub struct Place {
     /// The viewing group, the first when it names several.
     pub viewing_group: i32,
     /// The layers its viewing groups are of, a bit each (SPEC-0278).
-    pub layers: u8,
+    pub layers: u16,
+    /// Its viewing groups, for the display category (SPEC-0321); nothing is 0.
+    pub groups: [i32; GROUPS],
 }
+
+/// The most viewing groups of a drawing that are kept.
+pub const GROUPS: usize = 4;
 
 /// The bit of a layer in [`Place::layers`].
 #[must_use]
-pub fn bit(layer: ChartLayer) -> u8 {
-    1 << layer as u8
+pub fn bit(layer: ChartLayer) -> u16 {
+    1 << layer as u16
 }
 
 /// The bit of the layer that a viewing group is of; none for most.
-fn layer_of(group: &str) -> u8 {
+fn layer_of(group: &str) -> u16 {
     match group {
         "33010" => bit(ChartLayer::Soundings),
         "27070" => bit(ChartLayer::Lights),
@@ -44,6 +49,10 @@ fn layer_of(group: &str) -> u8 {
         "26150" => bit(ChartLayer::CautionAreas),
         "90000" => bit(ChartLayer::ShallowPattern),
         "90010" => bit(ChartLayer::DataQuality),
+        "11" => bit(ChartLayer::ImportantText),
+        "21" | "26" | "29" => bit(ChartLayer::Names),
+        "23" => bit(ChartLayer::LightDescriptions),
+        "24" | "25" | "27" | "28" | "30" | "32" => bit(ChartLayer::OtherText),
         _ => 0,
     }
 }
@@ -323,6 +332,8 @@ pub fn read(text: &str) -> Read {
         let done = match name {
             "ViewingGroup" => {
                 place.layers = rest.split(',').map(layer_of).fold(0, |all, one| all | one);
+                let mut named = rest.split(',').filter_map(|one| one.parse().ok());
+                place.groups = std::array::from_fn(|_| named.next().unwrap_or(0));
                 set(&mut place.viewing_group, parts.next())
             }
             "DrawingPriority" => set(&mut place.priority, parts.next()),

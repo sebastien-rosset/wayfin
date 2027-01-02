@@ -6,7 +6,7 @@ use std::fs::File;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
-use engine_api::Palette;
+use engine_api::{DisplayCategory, Palette};
 use quick_xml::XmlVersion;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::reader::Reader;
@@ -35,6 +35,8 @@ pub(super) struct Catalogue {
     pub area_fills: PathBuf,
     pub colours: Colours,
     pub parameters: Vec<Parameter>,
+    /// The least display category that holds each viewing group of a display mode.
+    pub categories: BTreeMap<i32, DisplayCategory>,
 }
 
 impl Catalogue {
@@ -45,7 +47,9 @@ impl Catalogue {
         }
         let colours = read_text(&directory.join("ColorProfiles").join("colorProfile.xml"))?;
         let parameters = read_text(&directory.join("portrayal_catalogue.xml"))?;
+        let categories = categories_of(&parameters)?;
         Ok(Self {
+            categories,
             rules,
             symbols: directory.join("Symbols"),
             line_styles: directory.join("LineStyles"),
@@ -54,6 +58,67 @@ impl Catalogue {
             parameters: parameters_of(&parameters)?,
         })
     }
+}
+
+/// The least display category that holds each viewing group: a display mode is some layers,
+/// and a layer is some viewing groups. A group that no mode holds is not named.
+pub(super) fn categories_of(xml: &str) -> Result<BTreeMap<i32, DisplayCategory>, String> {
+    #[derive(Default)]
+    struct Found {
+        /// The layer or the mode that the walk is in.
+        layer: Option<String>,
+        mode: Option<DisplayCategory>,
+        layers: BTreeMap<String, Vec<i32>>,
+        modes: Vec<(DisplayCategory, String)>,
+    }
+    let found = std::cell::RefCell::new(Found::default());
+    walk(
+        xml,
+        |name, element| {
+            let mut found = found.borrow_mut();
+            match name {
+                // A layer is declared with its id, and named inside a mode by its text.
+                "viewingGroupLayer" => found.layer = attribute(element, "id")?,
+                "displayMode" => {
+                    found.mode = match attribute(element, "id")?.as_deref() {
+                        Some("DisplayBase") => Some(DisplayCategory::Base),
+                        Some("StandardDisplay") => Some(DisplayCategory::Standard),
+                        Some("OtherInformation") => Some(DisplayCategory::All),
+                        _ => None,
+                    };
+                }
+                "foundationMode" => found.layer = None,
+                _ => {}
+            }
+            Ok(())
+        },
+        |name, text| {
+            let mut found = found.borrow_mut();
+            let text = text.trim();
+            match name {
+                "viewingGroup" => {
+                    if let (Some(layer), Ok(group)) = (found.layer.clone(), text.parse()) {
+                        found.layers.entry(layer).or_default().push(group);
+                    }
+                }
+                "viewingGroupLayer" => {
+                    if let (Some(mode), false) = (found.mode, text.is_empty()) {
+                        found.modes.push((mode, text.to_owned()));
+                    }
+                }
+                _ => {}
+            }
+        },
+    )?;
+    let found = found.into_inner();
+    let mut categories = BTreeMap::new();
+    for (mode, layer) in &found.modes {
+        for &group in found.layers.get(layer).into_iter().flatten() {
+            let least = categories.entry(group).or_insert(*mode);
+            *least = (*least).min(*mode);
+        }
+    }
+    Ok(categories)
 }
 
 /// The text of a file of at most [`MOST_BYTES`].
