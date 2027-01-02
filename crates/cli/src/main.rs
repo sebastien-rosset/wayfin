@@ -39,6 +39,7 @@ const LOOK_EVERY: Duration = Duration::from_millis(50);
 
 const USAGE: &str = "usage: engine [--data-dir PATH] [--interactive | COMMAND]
 commands: waypoints | routes | tracks | import FILE | delete ID
+          thin ID [--tolerance M] [--every S] [--before TIME]  (drops points; no undo)
           export [--deltas | --vtk] [--from TIME] [--to TIME] [ID...]
           values [--from TIME] [--to TIME] [PATH...]
           variation LAT LON [TIME]

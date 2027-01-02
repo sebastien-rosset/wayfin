@@ -172,6 +172,27 @@ pub struct Track {
     pub segments: Vec<Vec<LoggedPoint>>,
 }
 
+/// Which points of a track to take away (SPEC-0371).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Thinning {
+    /// A point this close to the line that stays may go, in metres, 0.1 to 1,000.
+    pub tolerance: f64,
+    /// Timed points that stay are no farther apart than this many seconds, where the track had
+    /// points between them. Not 0.
+    pub keep_every: u32,
+    /// Only points before this time go, in milliseconds since 1970-01-01 UTC.
+    pub before: Option<i64>,
+}
+
+/// What thinning a track did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Thinned {
+    /// How many points went.
+    pub removed: u64,
+    /// The revision of the track now.
+    pub revision: u64,
+}
+
 /// A track in a list.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TrackSummary {
@@ -543,6 +564,19 @@ pub trait LibraryChange {
     ///
     /// When `revision` is not the saved one, or the name is not valid.
     fn rename_track(&mut self, id: &Id, revision: u64, name: &str) -> Result<u64, LibraryError>;
+
+    /// Takes away the points of a track that add nothing to its shape (SPEC-0371). They cannot be
+    /// brought back.
+    ///
+    /// # Errors
+    ///
+    /// When `revision` is not the saved one, or the rule is not valid.
+    fn thin_track(
+        &mut self,
+        id: &Id,
+        revision: u64,
+        rule: &Thinning,
+    ) -> Result<Thinned, LibraryError>;
 
     /// Ends the current track: the next point of the boat starts a new one. Nothing happens when
     /// there is none.

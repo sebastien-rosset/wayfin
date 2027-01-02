@@ -241,3 +241,30 @@ fn an_output_that_cannot_be_written_is_a_failure() {
     let errors = String::from_utf8_lossy(&output.stderr);
     assert!(errors.contains("could not be written"), "{errors}");
 }
+
+// SPEC-0371, criterion 8.
+#[test]
+fn a_track_is_thinned_from_the_command_line() {
+    let data = directory("thin");
+    let points: String = (0..21)
+        .map(|n| {
+            format!(
+                r#"<trkpt lat="{:.4}" lon="-4.5"><time>2027-01-01T00:{n:02}:00Z</time></trkpt>"#,
+                48.0 + 0.0001 * f64::from(n)
+            )
+        })
+        .collect();
+    let file = data.join("track.gpx");
+    let gpx = format!(
+        r#"<gpx version="1.1" creator="t" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>T</name><trkseg>{points}</trkseg></trk></gpx>"#
+    );
+    std::fs::write(&file, gpx).expect("written");
+    done(&data, &["import", file.to_str().expect("a path")]);
+    let track = id(&done(&data, &["tracks"]));
+    let out = done(&data, &["thin", &track, "--before", "2027-01-01T00:11:00Z"]);
+    assert_eq!(out, "removed 9 points\n");
+    let out = done(&data, &["thin", &track, "--every", "1200"]);
+    assert_eq!(out, "removed 10 points\n");
+    failed(&data, &["thin", &track, "--tolerance", "0"]);
+    failed(&data, &["thin"]);
+}

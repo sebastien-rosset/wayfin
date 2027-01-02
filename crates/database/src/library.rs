@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use engine_api::{
     Area, Extras, Id, Invalid, Leg, LegMargins, LegMethod, LibraryChange, LibraryError,
     LibraryRead, LoggedPoint, Path as Signal, Points, Report, Route, RoutePoint, Saved,
-    SavedCourse, SavedRoute, Simplified, Simplify, Summary, TimeRefused, Times, Track,
-    TrackSummary, Waypoint, When, WhenError, Within,
+    SavedCourse, SavedRoute, Simplified, Simplify, Summary, Thinned, Thinning, TimeRefused, Times,
+    Track, TrackSummary, Waypoint, When, WhenError, Within,
 };
 use geodesy::Position;
 use route::extent::{check_area, check_tolerance};
@@ -22,6 +22,7 @@ use crate::values::{self, ValuesStore};
 
 mod extent;
 mod long;
+mod thin;
 
 use extent::TrackRows;
 
@@ -1376,6 +1377,15 @@ impl LibraryChange for Library {
                 Ok(revision + 1)
             },
         )?)
+    }
+
+    fn thin_track(
+        &mut self,
+        id: &Id,
+        revision: u64,
+        rule: &Thinning,
+    ) -> Result<Thinned, LibraryError> {
+        thin::track(&mut self.connection, id, revision, rule)
     }
 
     fn finish_track(&mut self) -> Result<(), LibraryError> {

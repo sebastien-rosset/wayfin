@@ -5,7 +5,9 @@ use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
-use engine_api::{Id, LibraryChange, LibraryRead, MAX_GPX_BYTES, Position, Report, When, utc_text};
+use engine_api::{
+    Id, LibraryChange, LibraryRead, MAX_GPX_BYTES, Position, Report, Thinning, When, utc_text,
+};
 
 use crate::{USAGE, say};
 
@@ -32,6 +34,8 @@ pub enum Command {
     Import(PathBuf),
     Export(crate::values::Export),
     Delete(Id),
+    /// Taking away the points of a track that add nothing (SPEC-0371).
+    Thin(Id, Box<Thin>),
     /// What a setting or a field means (SPEC-0250).
     Describe(crate::describe::Request),
     /// A picture of a chart cell (SPEC-0270).
@@ -116,11 +120,44 @@ pub fn command(name: &OsStr, rest: Vec<OsString>) -> Result<Command, String> {
                 })
         }
         Some("delete") => Ok(Command::Delete(id(one()?)?)),
+        Some("thin") => {
+            let (first, options) = rest.split_first().ok_or_else(wrong)?;
+            let thin = thin(options).ok_or_else(wrong)?;
+            Ok(Command::Thin(id(first)?, Box::new(thin)))
+        }
         _ => Err(format!(
             "not an argument: {}\n{USAGE}",
             name.to_string_lossy()
         )),
     }
+}
+
+/// The rule of `thin`, with its `--before` as it was typed.
+#[derive(Debug)]
+pub struct Thin {
+    tolerance: f64,
+    every: u32,
+    before: Option<When>,
+}
+
+/// The options after the id of `thin`; 10 m and 600 s when they are not given.
+fn thin(options: &[OsString]) -> Option<Thin> {
+    let mut thin = Thin {
+        tolerance: 10.0,
+        every: 600,
+        before: None,
+    };
+    let mut options = options.iter();
+    while let Some(option) = options.next() {
+        let value = options.next()?.to_str()?;
+        match option.to_str()? {
+            "--tolerance" => thin.tolerance = value.parse().ok()?,
+            "--every" => thin.every = value.parse().ok()?,
+            "--before" => thin.before = Some(crate::values::time(value, "T00:00:00Z")?),
+            _ => return None,
+        }
+    }
+    Some(thin)
 }
 
 fn id(text: &OsStr) -> Result<Id, String> {
@@ -205,6 +242,27 @@ pub fn run(data: &Path, command: &Command) -> Result<(), String> {
         | Command::Catalogue(_)
         | Command::WorldMap(..) => {
             return Err("not a command of the library".to_owned());
+        }
+        Command::Thin(id, thin) => {
+            let before = match &thin.before {
+                Some(when) => Some(crate::time::instant(data, when)?),
+                None => None,
+            };
+            let rule = Thinning {
+                tolerance: thin.tolerance,
+                keep_every: thin.every,
+                before,
+            };
+            let revision = library.track(id).map_err(failed)?.revision;
+            let thinned = library.thin_track(id, revision, &rule).map_err(failed)?;
+            writeln!(
+                out,
+                "removed {}",
+                count(
+                    usize::try_from(thinned.removed).unwrap_or(usize::MAX),
+                    "point"
+                )
+            )
         }
         Command::Delete(id) => {
             library.delete(id).map_err(failed)?;
