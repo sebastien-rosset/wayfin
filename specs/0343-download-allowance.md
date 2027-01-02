@@ -25,7 +25,7 @@ receive, not mail and not what the protocols add.
 2. **Given** an allowance used up, **then** a job waits and is listed as held by the day's or the month's
    allowance; the next day, or month, it runs.
 3. **Given** a job estimated larger than what is left, **then** it waits; a passage is made to fit what is
-   left (SPEC-0280).
+   left (SPEC-0280), and one that cannot fit says so and is tried again, as under a budget.
 4. **Given** a running job, **when** the allowance is used up, **then** it stops at its next request.
 5. **Given** a job added regardless, **then** it runs, and what it receives is counted.
 6. **Given** a new data directory, **then** there is no allowance; a set one is read back.

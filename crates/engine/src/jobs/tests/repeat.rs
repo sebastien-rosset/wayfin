@@ -88,3 +88,45 @@ fn other_repeats_are_after_the_span() {
     let next = next_after(&data, instant, instant, 24 * HOUR);
     assert_eq!(next, utc("2027-03-14T14:00Z"));
 }
+
+// SPEC-0344, criterion 1: a run shortly before the time counts for it.
+#[test]
+fn a_run_shortly_before_the_time_is_not_repeated_the_same_morning() {
+    let data = Directory::new();
+    let start = "2027-01-10T06:00Z";
+    let local = "2027-01-10T06:00+00:00";
+    assert_eq!(utc(start), utc("2027-01-10T06:00Z"));
+    let late = next_after(&data, local, "2027-01-11T05:00Z", 24 * HOUR);
+    assert_eq!(late, utc("2027-01-12T06:00Z"));
+}
+
+// SPEC-0344, criterion 1: `display` is resolved at each run, where the boat is.
+#[test]
+fn the_display_zone_follows_the_boat() {
+    let data = Directory::new();
+    std::fs::write(
+        data.0.join("display.toml"),
+        "schema = 1\ntime_zone = \"position\"\n",
+    )
+    .expect("written");
+    let honolulu = engine_api::Position::from_degrees(21.3, -157.86).expect("a position");
+    let mut queue = data.open();
+    queue
+        .add(&NewJob {
+            not_before: Some(When::Local {
+                clock: utc("2027-01-10T06:00Z"),
+                zone: Zone::Display,
+            }),
+            every: Some(24 * HOUR),
+            ..job(6)
+        })
+        .expect("added");
+    drop(queue);
+    let mut queue = super::Queue::open_at(&data.0, Some(honolulu)).expect("open");
+    let now = utc("2027-01-12T17:00Z");
+    queue
+        .run_with(&move || now, &|_, _, _| Outcome::Complete, &|| true)
+        .expect("run");
+    // 06:00 in Honolulu is 16:00 UTC.
+    assert_eq!(only(&queue).not_before, Some(utc("2027-01-13T16:00Z")));
+}

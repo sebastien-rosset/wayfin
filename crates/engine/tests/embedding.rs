@@ -163,15 +163,15 @@ fn a_position_that_is_not_one_is_refused() {
 // SPEC-0345, criterion 6
 #[test]
 fn the_apps_player_sounds_the_alarm() {
-    let engine = engine::start(&data("sound")).expect("an engine");
     let played = Arc::new(Mutex::new(Vec::new()));
     let log = Arc::clone(&played);
-    engine.set_sound_player(Arc::new(move |priority: Priority, tone: &Path| {
+    let player = Arc::new(move |priority: Priority, tone: &Path| {
         log.lock()
             .expect("log")
             .push((priority, tone.to_path_buf(), tone.is_file()));
         Err("the speaker is muted".to_owned())
-    }));
+    });
+    let engine = engine::start_with_player(&data("sound"), player).expect("an engine");
     engine.safety("test").raise_mob().expect("raised");
     until(&engine, |view| {
         view.alerts().iter().any(|alert| {
@@ -182,4 +182,42 @@ fn the_apps_player_sounds_the_alarm() {
     let (priority, tone, there) = played.first().expect("played");
     assert_eq!(*priority, Priority::Emergency);
     assert!(*there, "{tone:?}");
+}
+
+// SPEC-0345, criterion 5
+#[test]
+fn a_position_made_before_the_engine_started_is_refused() {
+    let engine = engine::start(&data("before")).expect("an engine");
+    let old = AppFix {
+        age_ms: 10_000,
+        ..fix(48.0)
+    };
+    assert_eq!(engine.give_position(&old), Err(FixRefused::Old));
+    assert_eq!(latitude(&engine.read()), None);
+}
+
+// SPEC-0345, criterion 2: kept apart from the instruments, the app's positions are not recorded.
+#[test]
+fn the_apps_positions_are_not_recorded() {
+    let directory = data("recording");
+    let engine = engine::start(&directory).expect("an engine");
+    engine.give_position(&fix(48.0)).expect("taken");
+    until(&engine, |view| latitude(view).is_some());
+    drop(engine);
+    let mut folders = vec![directory];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).expect("read") {
+            let path = entry.expect("entry").path();
+            if path.is_dir() {
+                folders.push(path);
+            } else {
+                let bytes = std::fs::read(&path).expect("read");
+                assert!(
+                    !bytes.windows(5).any(|at| at == b"GNRMC"),
+                    "{}",
+                    path.display()
+                );
+            }
+        }
+    }
 }

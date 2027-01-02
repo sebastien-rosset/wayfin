@@ -19,8 +19,8 @@ Three things the application gives to the engine it embeds.
 - **A position** from the platform's location API: the position, its speed and course over the ground if
   known, and how long ago it was made. It is a source named `this device`, after every connection in
   the order of preference, so that the boat's instruments come first. It ages and fails over as any
-  source does.
-- **A sound player**: a function of the app, given the alert's priority and the tone's file. It is used
+  source does. It is not recorded (#1345): a replay could not keep it apart from the instruments.
+- **A sound player**, given when the engine is started so that an alert restored from before is heard: a function of the app, given the alert's priority and the tone's file. It is used
   instead of the system's player for the `sound` action, on every platform. It starts the sound and
   returns.
 
@@ -33,13 +33,14 @@ Three things the application gives to the engine it embeds.
 3. **Given** an instrument's position too, **then** the instrument's is used.
 4. **Given** no further position, **then** the app's goes stale as an instrument's does.
 5. **Given** a position that is not one (a speed below zero, a course out of the circle), one made more
-   than 10 s ago, or an engine that replays a log, **then** it is refused and nothing changes.
+   than 10 s ago or before the engine started, or an engine that replays a log, **then** it is refused and nothing changes.
 6. **Given** a sound player of the app, **when** an alert's `sound` action runs, **then** the player is
    called with the priority and the file of the tone; **given** it fails, **then** that is an
    `action.failed` alert as for any action.
 
 ## Out of scope
 
+- Recording the app's positions: #1345.
 - The app's other sensors (compass, barometer), and asking the platform for the location: the app does that.
 
 ## Tests
@@ -47,7 +48,7 @@ Three things the application gives to the engine it embeds.
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
 | 1 | `engine::data_directory::tests::a_phone_has_no_default_directory`, `engine/tests/embedding.rs::the_position_of_the_app_is_used_where_no_instrument_says_one` | unit, integration |
-| 2, 4 | `engine/tests/embedding.rs::the_position_of_the_app_is_used_where_no_instrument_says_one` | integration |
+| 2, 4 | `engine/tests/embedding.rs::the_position_of_the_app_is_used_where_no_instrument_says_one`, `engine/tests/embedding.rs::the_apps_positions_are_not_recorded` | integration |
 | 3 | `engine/tests/embedding.rs::an_instrument_comes_before_the_app` | integration |
 | 5 | `engine/tests/embedding.rs::a_position_that_is_not_one_is_refused` | integration |
 | 6 | `engine/tests/embedding.rs::the_apps_player_sounds_the_alarm` | integration |

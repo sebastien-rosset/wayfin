@@ -32,8 +32,8 @@ A job whose start is an instant, or that repeats every other span, repeats after
 
 ## Decisions
 
-- Repeating after days counts from the run that succeeded: a job that ran late starts at its time the
-  next day.
+- Repeating after days counts from the run that succeeded. A run within 6 hours before the time counts
+  for that time, so that a job that ran late at night is not run again the same morning.
 
 ## Out of scope
 
