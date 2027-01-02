@@ -646,6 +646,7 @@ fn a_simplified_route_is_checked_against_the_chart() {
 /// Keeps a tide station at the place, whose height is the metres of M2 about the mean.
 fn tide_station(dir: &Dir, position: Position, mean: f64, amplitude: f64) {
     let station = TideStation {
+        reference: None,
         id: "T1".into(),
         name: "Test".into(),
         position,
@@ -666,6 +667,7 @@ fn tide_station(dir: &Dir, position: Position, mean: f64, amplitude: f64) {
             mean,
             constituents: vec![term],
             high_water: None,
+            offsets: None,
         }])
         .unwrap();
 }

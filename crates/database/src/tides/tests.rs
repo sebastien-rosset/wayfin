@@ -20,6 +20,7 @@ fn what_is_kept_is_read_back() {
             kind: TideKind::Height,
             datum: Some("LAT".to_owned()),
             attribution: Some("by someone".to_owned()),
+            reference: None,
         },
         mean: 2.0,
         constituents: vec![
@@ -40,6 +41,7 @@ fn what_is_kept_is_read_back() {
             },
         ],
         high_water: Some(1.5),
+        offsets: None,
     };
     Tides::open(&data)
         .expect("made")

@@ -1,5 +1,6 @@
 //! The tide stations of a data directory (SPEC-0256): fetched from NOAA, kept, and predicted.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -147,6 +148,11 @@ impl TideRead for Tides {
             .collect::<Result<Vec<_>, _>>()
             .map_err(TideError::Time)?;
         let (kept, harmonics) = self.station(id)?;
+        if kept.offsets.is_some() {
+            return Err(TideError::BadRequest(format!(
+                "station {id} is subordinate: it gives highs and lows only, or slacks and maxima"
+            )));
+        }
         Ok(TidePrediction {
             station: kept.station,
             values: times.iter().map(|&time| harmonics.at(time)).collect(),
@@ -158,9 +164,10 @@ impl TideRead for Tides {
         let from = resolve("from", from.clone()).map_err(TideError::Time)?;
         let to = resolve("to", to.clone()).map_err(TideError::Time)?;
         let (kept, harmonics) = self.station(id)?;
-        let found = match kept.station.kind {
-            TideKind::Height => harmonics.highs_and_lows(from, to),
-            TideKind::Stream { .. } => harmonics.slacks_and_maxima(from, to),
+        let found = match (&kept.offsets, kept.station.kind) {
+            (Some(offsets), _) => harmonics.subordinate(offsets, from, to),
+            (None, TideKind::Height) => harmonics.highs_and_lows(from, to),
+            (None, TideKind::Stream { .. }) => harmonics.slacks_and_maxima(from, to),
         };
         let events = found.ok_or_else(|| {
             TideError::BadRequest("the span is backwards or longer than 366 days".to_owned())
@@ -317,13 +324,14 @@ impl Tides {
         );
         let mut done = TidesDownloaded::default();
         let mut lost = 0;
+        let mut references = References::new();
         for station in listed {
             line.told(0);
             if line.stopped {
                 break;
             }
             line.answer_begins();
-            match fetched(&mut line, &source, &station) {
+            match fetched(&mut line, &source, &station, &mut references) {
                 Ok(kept) => {
                     self.store.put(std::slice::from_ref(&kept))?;
                     done.stations += 1;
@@ -421,10 +429,13 @@ fn listed(line: &mut Line<'_>, source: &Source, area: Area) -> Result<Vec<Listed
         bytes.map_err(|why| TideError::Unfetched(why.to_string()))
     };
     let tides = noaa::tide_stations(&list("harcon")?).map_err(TideError::Unfetched)?;
+    let subordinates =
+        noaa::tide_subordinates(&list("tidepredictions")?).map_err(TideError::Unfetched)?;
     let currents =
         noaa::current_stations(&list("currentpredictions")?).map_err(TideError::Unfetched)?;
     Ok(tides
         .into_iter()
+        .chain(subordinates)
         .chain(currents)
         .filter(|station| inside(area, station.position))
         .collect())
@@ -446,29 +457,58 @@ impl From<String> for Missed {
     }
 }
 
-/// One station's constants, checked.
-fn fetched(line: &mut Line<'_>, source: &Source, station: &Listed) -> Result<Kept, Missed> {
-    let mut ask = |path: String| {
-        let bytes = line.get(&format!("{}/stations/{path}", source.address), MOST_ONE);
-        pause(source.pause);
-        bytes.map_err(|why| Missed {
-            unanswered: matches!(
-                why,
-                Failed::Unreached(_) | Failed::Slow(_) | Failed::CutOff(_)
-            ),
-            why: why.to_string(),
-        })
-    };
-    let id = &station.id;
-    let (mean, kind, constants, high_water) = if let Some((bin, depth)) = station.bin {
-        let answer = ask(format!("{id}/harcon.json?units=metric&bin={bin}"))?;
+/// What predicts at a station with constants of its own.
+#[derive(Debug, Clone)]
+struct Predictor {
+    mean: f64,
+    kind: TideKind,
+    constituents: Vec<Term>,
+    high_water: Option<f64>,
+}
+
+/// The references already fetched, by id and depth bin: several stations often share one.
+type References = HashMap<(String, Option<i64>), Predictor>;
+
+/// The answer of one request about a station.
+fn ask(line: &mut Line<'_>, source: &Source, path: &str) -> Result<Vec<u8>, Missed> {
+    let bytes = line.get(&format!("{}/stations/{path}", source.address), MOST_ONE);
+    pause(source.pause);
+    bytes.map_err(|why| Missed {
+        unanswered: matches!(
+            why,
+            Failed::Unreached(_) | Failed::Slow(_) | Failed::CutOff(_)
+        ),
+        why: why.to_string(),
+    })
+}
+
+/// The constants of a station and what they predict; `bin` is a current station's depth bin.
+fn constants(
+    line: &mut Line<'_>,
+    source: &Source,
+    id: &str,
+    bin: Option<(i64, Option<f64>)>,
+) -> Result<Predictor, Missed> {
+    let (mean, kind, constants, high_water) = if let Some((bin, depth)) = bin {
+        let answer = ask(
+            line,
+            source,
+            &format!("{id}/harcon.json?units=metric&bin={bin}"),
+        )?;
         let constants = noaa::current_constants(&answer, bin)?;
         let (mean, flood) = constants.flow.ok_or_else(|| "no constants".to_owned())?;
         (mean, TideKind::Stream { flood, depth }, constants, None)
     } else {
-        let constants: Constants =
-            noaa::tide_constants(&ask(format!("{id}/harcon.json?units=metric"))?)?;
-        let (mean, high) = noaa::levels(&ask(format!("{id}/datums.json?units=metric"))?)?;
+        let constants: Constants = noaa::tide_constants(&ask(
+            line,
+            source,
+            &format!("{id}/harcon.json?units=metric"),
+        )?)?;
+        let (mean, high) = noaa::levels(&ask(
+            line,
+            source,
+            &format!("{id}/datums.json?units=metric"),
+        )?)?;
         (mean, TideKind::Height, constants, high)
     };
     let constituents: Vec<Term> = constants
@@ -483,6 +523,60 @@ fn fetched(line: &mut Line<'_>, source: &Source, station: &Listed) -> Result<Kep
         .collect();
     // What cannot be predicted is not kept.
     harmonics(mean, &constituents)?;
+    Ok(Predictor {
+        mean,
+        kind,
+        constituents,
+        high_water,
+    })
+}
+
+/// One station, checked: its constants, or its offsets and its reference's constants.
+fn fetched(
+    line: &mut Line<'_>,
+    source: &Source,
+    station: &Listed,
+    references: &mut References,
+) -> Result<Kept, Missed> {
+    let id = &station.id;
+    let (predictor, reference, offsets) = if station.subordinate {
+        let found = if let Some((bin, _)) = station.bin {
+            let answer = ask(
+                line,
+                source,
+                &format!("{id}_{bin}/currentpredictionoffsets.json"),
+            )?;
+            noaa::current_offsets(&answer)?
+        } else {
+            let answer = ask(line, source, &format!("{id}/tidepredoffsets.json"))?;
+            noaa::tide_offsets(&answer)?
+        };
+        let key = (found.reference.clone(), found.bin);
+        let mut predictor = match references.get(&key) {
+            Some(predictor) => predictor.clone(),
+            None => {
+                let bin = found.bin.map(|bin| (bin, None));
+                let predictor = constants(line, source, &found.reference, bin)?;
+                references.insert(key, predictor.clone());
+                predictor
+            }
+        };
+        // The direction and the depth are the station's own.
+        if let (TideKind::Stream { .. }, Some(flood)) = (predictor.kind, found.flood) {
+            let depth = station.bin.and_then(|(_, depth)| depth);
+            predictor.kind = TideKind::Stream { flood, depth };
+        }
+        predictor.high_water = None;
+        (predictor, Some(found.reference), Some(found.offsets))
+    } else {
+        (constants(line, source, id, station.bin)?, None, None)
+    };
+    let Predictor {
+        mean,
+        kind,
+        constituents,
+        high_water,
+    } = predictor;
     Ok(Kept {
         station: TideStation {
             id: station.id.clone(),
@@ -491,9 +585,11 @@ fn fetched(line: &mut Line<'_>, source: &Source, station: &Listed) -> Result<Kep
             kind,
             datum: matches!(kind, TideKind::Height).then(|| "MLLW".to_owned()),
             attribution: None,
+            reference,
         },
         mean,
         constituents,
         high_water,
+        offsets,
     })
 }

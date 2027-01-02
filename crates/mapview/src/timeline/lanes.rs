@@ -322,7 +322,8 @@ fn nearest(
 ) -> Result<Option<Station>, String> {
     let found = stations
         .iter()
-        .filter(|station| wanted(station.kind))
+        // A curve needs a station with constants of its own (SPEC-0342).
+        .filter(|station| wanted(station.kind) && station.reference.is_none())
         .map(|station| {
             let away = geodesy::geodesic::inverse(at, station.position).distance;
             (away.metres() / MILE, station)

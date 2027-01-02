@@ -3,8 +3,10 @@
 //! tides* (1958), with the mean longitudes of Meeus, *Astronomical algorithms*.
 
 mod events;
+mod subordinate;
 
 pub use events::{Event, Kind, LONGEST_SPAN};
+pub use subordinate::{Offsets, Shift};
 
 /// Angles that move with the sun and the moon, in turns of the argument of a constituent: the hour
 /// angle of the mean sun, the mean longitudes of the moon, the sun, the lunar perigee and the solar

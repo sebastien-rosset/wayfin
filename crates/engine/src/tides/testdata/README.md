@@ -8,6 +8,6 @@ reduced to the fields that are read; `definitions.json` holds the database's
 lines for their constituents (MIT). The other stations in them are copies that must be left out.
 
 For SPEC-0342, NOAA's answers of 2027-01-02: the entries of `tidepredictions` and
-`currentpredictions` for the subordinate stations 9440563, 9440573 and PUG1716 with their offsets,
-the constants of their references (9439040, PUG1703 bin 16), and NOAA's own predictions from
+`currentpredictions` for the subordinate stations 9440563, 9440573 and PCT1321 with their offsets,
+the constants of their references (9439040, SFB1201 bin 26), and NOAA's own predictions from
 2026-03-01 for three days (`*-published.json`).

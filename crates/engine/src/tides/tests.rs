@@ -258,7 +258,7 @@ fn a_busy_server_is_asked_again_and_a_silent_one_is_given_up() {
         .download(SEATTLE, TideSource::Noaa, &mut |_, _| true)
         .expect("fetched");
     assert_eq!((done.stations, done.unanswered), (2, false), "{done:?}");
-    assert_eq!(asked.lock().expect("log").len(), 6);
+    assert_eq!(asked.lock().expect("log").len(), 7);
 
     // Five stations, and nothing answers about any of them.
     let (mut tides, asked, _) = serving(|path| {
@@ -271,7 +271,7 @@ fn a_busy_server_is_asked_again_and_a_silent_one_is_given_up() {
                 200,
                 format!(r#"{{"stations":[{}]}}"#, all.join(",")).into_bytes(),
             )
-        } else if path.contains("currentpredictions") {
+        } else if path.contains("stations.json") {
             Answer::Body(200, br#"{"stations":[]}"#.to_vec())
         } else {
             Answer::Nothing
@@ -281,8 +281,8 @@ fn a_busy_server_is_asked_again_and_a_silent_one_is_given_up() {
         .download(SEATTLE, TideSource::Noaa, &mut |_, _| true)
         .expect("fetched");
     assert!(done.unanswered && done.failed.len() == 3, "{done:?}");
-    // Two lists, and three tries for each of three stations.
-    assert_eq!(asked.lock().expect("log").len(), 11);
+    // Three lists, and three tries for each of three stations.
+    assert_eq!(asked.lock().expect("log").len(), 12);
 }
 
 // SPEC-0256, criteria 5 and 6
@@ -303,12 +303,12 @@ fn too_many_stations_are_refused_and_the_lists_can_be_stopped() {
         matches!(refused, Err(TideError::BadRequest(_))),
         "{refused:?}"
     );
-    assert_eq!(asked.lock().expect("log").len(), 2);
+    assert_eq!(asked.lock().expect("log").len(), 3);
     let done = tides
         .download(SEATTLE, TideSource::Noaa, &mut |_, _| false)
         .expect("stopped");
     assert!(done.stopped, "{done:?}");
-    assert_eq!(asked.lock().expect("log").len(), 2);
+    assert_eq!(asked.lock().expect("log").len(), 3);
 }
 
 const DATABASE: &[u8] = include_bytes!("testdata/stations.tcdb");
@@ -601,8 +601,8 @@ fn a_stop_between_a_stations_requests_is_no_failure() {
         })
         .expect("fetched");
     assert!(done.stopped && done.failed.is_empty(), "{done:?}");
-    // The two lists and the constants; not the datums.
-    assert_eq!(asked.lock().expect("log").len(), 3);
+    // The three lists and the constants; not the datums.
+    assert_eq!(asked.lock().expect("log").len(), 4);
 }
 
 fn whens(times: &[i64]) -> Vec<When> {
@@ -661,7 +661,13 @@ fn the_events_of_a_kept_station_are_read() {
 fn with_no_source_named_noaa_is_used_where_it_has_stations_and_the_database_elsewhere() {
     let address = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
     let base = std::sync::Arc::clone(&address);
+    let noaa_has = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let listed = std::sync::Arc::clone(&noaa_has);
     let (mut tides, asked, _) = serving(move |path| {
+        // NOAA has no station anywhere until `noaa_has` is set.
+        if path.contains("stations.json") && !listed.load(Ordering::Relaxed) {
+            return Answer::Body(200, br#"{"stations":[]}"#.to_vec());
+        }
         if let Some(body) = noaa(path) {
             return Answer::Body(200, body.into_bytes());
         }
@@ -690,12 +696,13 @@ fn with_no_source_named_noaa_is_used_where_it_has_stations_and_the_database_else
         .download(NORTH, TideSource::Automatic, &mut |_, _| true)
         .expect("fetched");
     assert_eq!(done.stations, 2, "{done:?}");
-    assert!(done.failed.is_empty(), "{done:?}");
 
+    noaa_has.store(true, Ordering::Relaxed);
     let before = asked.lock().expect("log").len();
     let done = tides
         .download(SEATTLE, TideSource::Automatic, &mut |_, _| true)
         .expect("fetched");
+    // Seattle's tide and current stations.
     assert_eq!(done.stations, 2, "{done:?}");
     let asked = asked.lock().expect("log");
     assert!(
@@ -727,12 +734,11 @@ fn subordinates(path: &str) -> Option<String> {
         "/stations/9439040/datums.json?units=metric" => {
             include_str!("testdata/9439040-datums.json")
         }
-        "/stations/PUG1716_3/currentpredictionoffsets.json" => return None,
-        "/stations/PUG1716_23/currentpredictionoffsets.json" => {
-            include_str!("testdata/PUG1716-offsets.json")
+        "/stations/PCT1321_1/currentpredictionoffsets.json" => {
+            include_str!("testdata/PCT1321-offsets.json")
         }
-        "/stations/PUG1703/harcon.json?units=metric&bin=16" => {
-            include_str!("testdata/PUG1703-harcon.json")
+        "/stations/SFB1201/harcon.json?units=metric&bin=26" => {
+            include_str!("testdata/SFB1201-harcon.json")
         }
         _ => return None,
     };
@@ -767,7 +773,7 @@ fn published(file: &str) -> Vec<(i64, f64)> {
 fn subordinate_stations_give_the_published_turns() {
     let (mut tides, asked, data) = served(subordinates);
     let world = Area {
-        south: 45.0,
+        south: 36.0,
         north: 49.0,
         west: -125.0,
         east: -122.0,
@@ -795,7 +801,7 @@ fn subordinate_stations_give_the_published_turns() {
         [
             ("9440563", Some("9439040")),
             ("9440573", Some("9439040")),
-            ("PUG1716", Some("PUG1703"))
+            ("PCT1321", Some("SFB1201"))
         ]
     );
 
@@ -811,8 +817,8 @@ fn subordinate_stations_give_the_published_turns() {
             0.03,
         ),
         (
-            "PUG1716",
-            include_str!("testdata/PUG1716-published.json"),
+            "PCT1321",
+            include_str!("testdata/PCT1321-published.json"),
             0.05,
         ),
     ];

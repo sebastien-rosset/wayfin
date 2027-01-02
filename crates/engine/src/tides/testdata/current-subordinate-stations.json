@@ -1,78 +1,28 @@
 {
- "count": 3,
+ "count": 1,
  "stations": [
   {
    "currentpredictionoffsets": {
-    "self": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/PUG1716_23/currentpredictionoffsets.json"
+    "self": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/PCT1321_1/currentpredictionoffsets.json"
    },
-   "currbin": 23,
+   "currbin": 1,
    "type": "S",
-   "depth": 8.23,
-   "depthType": "B",
-   "timezone_offset": "-8",
+   "depth": null,
+   "depthType": "U",
+   "timezone_offset": "",
    "harmonicConstituents": {
-    "self": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/PUG1716/harcon.json"
+    "self": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/PCT1321/harcon.json"
    },
-   "id": "PUG1716",
-   "name": "Waldron Island, 1.7 nm west of",
-   "lat": 48.704219818115234,
-   "lng": -123.10476684570312,
+   "id": "PCT1321",
+   "name": "Quillayute River entrance",
+   "lat": 47.91667,
+   "lng": -124.63333,
    "affiliations": "",
    "portscode": "",
    "products": null,
    "disclaimers": null,
    "notices": null,
-   "self": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/PUG1716.json",
-   "expand": "currentpredictionoffsets,harcon",
-   "tideType": ""
-  },
-  {
-   "currentpredictionoffsets": {
-    "self": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/PUG1716_13/currentpredictionoffsets.json"
-   },
-   "currbin": 13,
-   "type": "S",
-   "depth": 28.35,
-   "depthType": "B",
-   "timezone_offset": "-8",
-   "harmonicConstituents": {
-    "self": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/PUG1716/harcon.json"
-   },
-   "id": "PUG1716",
-   "name": "Waldron Island, 1.7 nm west of",
-   "lat": 48.704219818115234,
-   "lng": -123.10476684570312,
-   "affiliations": "",
-   "portscode": "",
-   "products": null,
-   "disclaimers": null,
-   "notices": null,
-   "self": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/PUG1716.json",
-   "expand": "currentpredictionoffsets,harcon",
-   "tideType": ""
-  },
-  {
-   "currentpredictionoffsets": {
-    "self": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/PUG1716_3/currentpredictionoffsets.json"
-   },
-   "currbin": 3,
-   "type": "S",
-   "depth": 48.46,
-   "depthType": "B",
-   "timezone_offset": "-8",
-   "harmonicConstituents": {
-    "self": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/PUG1716/harcon.json"
-   },
-   "id": "PUG1716",
-   "name": "Waldron Island, 1.7 nm west of",
-   "lat": 48.704219818115234,
-   "lng": -123.10476684570312,
-   "affiliations": "",
-   "portscode": "",
-   "products": null,
-   "disclaimers": null,
-   "notices": null,
-   "self": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/PUG1716.json",
+   "self": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/PCT1321.json",
    "expand": "currentpredictionoffsets,harcon",
    "tideType": ""
   }

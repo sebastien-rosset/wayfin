@@ -52,7 +52,7 @@ fn a_current_station_is_taken_at_its_shallowest_depth() {
 fn offsets_that_cannot_be_used_are_refused() {
     let tide = include_str!("../testdata/9440573-tidepredoffsets.json");
     assert!(super::tide_offsets(tide.as_bytes()).is_ok());
-    let current = include_str!("../testdata/PUG1716-offsets.json");
+    let current = include_str!("../testdata/PCT1321-offsets.json");
     assert!(super::current_offsets(current.as_bytes()).is_ok());
     for changed in [
         tide.replace("\"R\"", "\"X\""),
@@ -66,9 +66,9 @@ fn offsets_that_cannot_be_used_are_refused() {
         );
     }
     for changed in [
-        current.replace("0.48", "-1"),
-        current.replace("325.0", "null"),
-        current.replace("PUG1703", "a/b"),
+        current.replace("0.1", "-1"),
+        current.replace("15.0", "null"),
+        current.replace("SFB1201", "a/b"),
         "[]".to_owned(),
     ] {
         assert!(

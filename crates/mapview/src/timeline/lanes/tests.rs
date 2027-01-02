@@ -365,6 +365,7 @@ impl ForecastRead for NoForecasts {
 #[test]
 fn the_nearest_station_of_each_kind_within_twenty_miles_is_read() {
     let station = |id: &str, latitude: f64, kind| TideStation {
+        reference: None,
         id: id.to_owned(),
         name: id.to_owned(),
         position: Position::from_degrees(latitude, -122.0).expect("a position"),

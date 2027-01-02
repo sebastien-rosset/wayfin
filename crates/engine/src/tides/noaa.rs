@@ -1,6 +1,7 @@
 //! NOAA CO-OPS' answers about stations (SPEC-0256): untrusted bytes in, checked values out.
 
 use engine_api::Position;
+use envstore::harmonic::{Offsets, Shift};
 use serde_json::Value;
 
 #[cfg(test)]
@@ -14,6 +15,19 @@ pub(crate) struct Listed {
     pub position: Position,
     /// The depth bin and its depth, m, of a current station; `None` for a tide station.
     pub bin: Option<(i64, Option<f64>)>,
+    /// Whether it is given as offsets from another station (SPEC-0342).
+    pub subordinate: bool,
+}
+
+/// A subordinate station's offsets and what they are from.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Subordinate {
+    /// The id of the reference station, and of a current station its depth bin.
+    pub reference: String,
+    pub bin: Option<i64>,
+    /// The flood direction of a current station, radians.
+    pub flood: Option<f64>,
+    pub offsets: Offsets,
 }
 
 /// The constants of a station: names, amplitudes in m or m/s and Greenwich phases in radians.
@@ -75,20 +89,41 @@ pub(crate) fn tide_stations(bytes: &[u8]) -> Result<Vec<Listed>, String> {
                 name: station["name"].as_str()?.to_owned(),
                 position: place(station)?,
                 bin: None,
+                subordinate: false,
             })
         })
         .collect())
 }
 
-/// The current stations of a list that have constants of their own, each once, at its shallowest
-/// depth.
+/// The subordinate tide stations of a list.
+pub(crate) fn tide_subordinates(bytes: &[u8]) -> Result<Vec<Listed>, String> {
+    let value = parsed(bytes)?;
+    Ok(list(&value, "stations")?
+        .iter()
+        .filter(|station| station["type"].as_str() == Some("S"))
+        .filter_map(|station| {
+            Some(Listed {
+                id: id(station)?,
+                name: station["name"].as_str()?.to_owned(),
+                position: place(station)?,
+                bin: None,
+                subordinate: true,
+            })
+        })
+        .collect())
+}
+
+/// The current stations of a list, each once, at its shallowest depth: those that have constants of
+/// their own (type H) and the subordinate ones (type S). Weak and variable ones are passed over.
 pub(crate) fn current_stations(bytes: &[u8]) -> Result<Vec<Listed>, String> {
     let value = parsed(bytes)?;
     let mut found: std::collections::BTreeMap<String, Listed> = std::collections::BTreeMap::new();
     for station in list(&value, "stations")? {
-        if station["type"].as_str() != Some("H") {
-            continue;
-        }
+        let subordinate = match station["type"].as_str() {
+            Some("H") => false,
+            Some("S") => true,
+            _ => continue,
+        };
         let (Some(id), Some(name), Some(position), Some(bin)) = (
             id(station),
             station["name"].as_str(),
@@ -98,11 +133,17 @@ pub(crate) fn current_stations(bytes: &[u8]) -> Result<Vec<Listed>, String> {
             continue;
         };
         let depth = station["depth"].as_f64();
-        let shallower = |other: &Listed| match (depth, other.bin.and_then(|(_, depth)| depth)) {
-            (Some(new), Some(old)) => new < old,
-            (new, old) => new.is_some() && old.is_none(),
+        // Its own constants come before offsets, then the shallowest depth.
+        let better = |other: &Listed| {
+            if subordinate != other.subordinate {
+                return !subordinate;
+            }
+            match (depth, other.bin.and_then(|(_, depth)| depth)) {
+                (Some(new), Some(old)) => new < old,
+                (new, old) => new.is_some() && old.is_none(),
+            }
         };
-        if found.get(&id).is_none_or(shallower) {
+        if found.get(&id).is_none_or(better) {
             found.insert(
                 id.clone(),
                 Listed {
@@ -110,11 +151,106 @@ pub(crate) fn current_stations(bytes: &[u8]) -> Result<Vec<Listed>, String> {
                     name: name.to_owned(),
                     position,
                     bin: Some((bin, depth)),
+                    subordinate,
                 },
             );
         }
     }
     Ok(found.into_values().collect())
+}
+
+/// The longest a turn is moved, minutes; NOAA's offsets are within a day.
+const MOST_MINUTES: f64 = 24.0 * 60.0;
+
+/// An offset in minutes, as milliseconds.
+fn minutes(value: &Value, key: &str) -> Result<i64, String> {
+    let minutes = number(value, key)?;
+    if minutes.abs() <= MOST_MINUTES {
+        // Within a day, so the cast is exact to the millisecond.
+        #[allow(clippy::cast_possible_truncation)]
+        Ok((minutes * 60_000.0).round() as i64)
+    } else {
+        Err(format!("{key} is too large"))
+    }
+}
+
+/// A ratio of heights or speeds.
+fn ratio(value: &Value, key: &str) -> Result<f64, String> {
+    let ratio = number(value, key)?;
+    if (0.0..=20.0).contains(&ratio) {
+        Ok(ratio)
+    } else {
+        Err(format!("{key} is not a ratio"))
+    }
+}
+
+fn reference(value: &Value) -> Result<String, String> {
+    id(&serde_json::json!({ "id": value["refStationId"] })).ok_or_else(|| "no reference".to_owned())
+}
+
+/// The offsets of a subordinate tide station.
+pub(crate) fn tide_offsets(bytes: &[u8]) -> Result<Subordinate, String> {
+    let value = parsed(bytes)?;
+    let ratios = match text(&value, "heightAdjustedType")? {
+        "R" => true,
+        "F" => false,
+        other => return Err(format!("heights adjusted as {other} are not read")),
+    };
+    let height = |key: &str| {
+        if ratios {
+            ratio(&value, key)
+        } else {
+            // A fixed difference is in feet, whatever units are asked for.
+            let feet = number(&value, key)?;
+            if feet.abs() <= 100.0 {
+                Ok(feet * 0.3048)
+            } else {
+                Err(format!("{key} is too large"))
+            }
+        }
+    };
+    let shift = |time: &str, value_of: &str| {
+        Ok::<_, String>(Shift {
+            time: minutes(&value, time)?,
+            value: height(value_of)?,
+        })
+    };
+    Ok(Subordinate {
+        reference: reference(&value)?,
+        bin: None,
+        flood: None,
+        offsets: Offsets::Tide {
+            high: shift("timeOffsetHighTide", "heightOffsetHighTide")?,
+            low: shift("timeOffsetLowTide", "heightOffsetLowTide")?,
+            ratio: ratios,
+        },
+    })
+}
+
+/// The offsets of a subordinate current station.
+pub(crate) fn current_offsets(bytes: &[u8]) -> Result<Subordinate, String> {
+    let value = parsed(bytes)?;
+    let shift = |time: &str, amplitude: &str| {
+        Ok::<_, String>(Shift {
+            time: minutes(&value, time)?,
+            value: ratio(&value, amplitude)?,
+        })
+    };
+    Ok(Subordinate {
+        reference: reference(&value)?,
+        bin: Some(
+            value["refStationBin"]
+                .as_i64()
+                .ok_or_else(|| "no refStationBin".to_owned())?,
+        ),
+        flood: Some(number(&value, "meanFloodDir")?.to_radians()),
+        offsets: Offsets::Stream {
+            before_flood: minutes(&value, "sbfTimeAdjMin")?,
+            flood: shift("mfcTimeAdjMin", "mfcAmpAdj")?,
+            before_ebb: minutes(&value, "sbeTimeAdjMin")?,
+            ebb: shift("mecTimeAdjMin", "mecAmpAdj")?,
+        },
+    })
 }
 
 /// The constants of a tide station.
@@ -185,4 +321,7 @@ pub(crate) fn fuzz(bytes: &[u8]) {
     let _ = tide_constants(bytes);
     let _ = current_constants(bytes, 1);
     let _ = levels(bytes);
+    let _ = tide_subordinates(bytes);
+    let _ = tide_offsets(bytes);
+    let _ = current_offsets(bytes);
 }
