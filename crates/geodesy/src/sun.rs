@@ -132,6 +132,9 @@ fn sun_at(millis: i64) -> (f64, f64, f64) {
 const AZIMUTH: f64 = 1.0;
 /// A step of longitude above which the azimuth step is halved, in degrees: near a pole.
 const WIDEST: f64 = 5.0;
+/// The most samples of a boundary: a whole turn at the finest step. It bounds the loop whatever
+/// the arithmetic in it does.
+const MOST: u32 = 360 * 64;
 
 /// The part of the world where the sun is below a height, on the sphere that [`elevation`] uses
 /// (SPEC-0316).
@@ -177,7 +180,10 @@ fn circle(centre_latitude: f64, centre_longitude: f64, radius: f64) -> Vec<Point
     let mut points = vec![at(0.0, centre_longitude)];
     let mut azimuth = 0.0;
     let mut step = AZIMUTH;
-    while azimuth < 360.0 {
+    for _ in 0..MOST {
+        if azimuth >= 360.0 {
+            break;
+        }
         let near = points
             .last()
             .map_or(centre_longitude, |point: &Point| point.0);
