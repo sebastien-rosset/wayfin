@@ -31,7 +31,7 @@ const HEARTBEAT_PGN: u32 = 126_993;
 const PRODUCT: u32 = 126_996;
 
 /// What the engine writes to the bus.
-const TRANSMITTED: [u32; 26] = [
+const TRANSMITTED: [u32; 29] = [
     ACKNOWLEDGEMENT,
     REQUEST,
     CLAIM,
@@ -40,6 +40,9 @@ const TRANSMITTED: [u32; 26] = [
     PRODUCT,
     127_245,
     127_250,
+    127_488,
+    127_489,
+    127_493,
     128_259,
     128_267,
     129_025,

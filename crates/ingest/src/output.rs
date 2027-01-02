@@ -16,7 +16,9 @@ mod records;
 mod relay;
 pub use alerts::{AlertFormat, AlertLevel, AlertReport, carried_text};
 pub use records::{RelayRecord, Written};
-pub use relay::{EngineValues, Protocol, RelayKind, RelayValue};
+pub use relay::{
+    EngineValues, Protocol, RelayKind, RelayValue, TransmissionValues, engine_warnings,
+};
 
 /// Where the slots of an engine's slower message start among those limited apart.
 const SLOW: usize = 2;
@@ -329,8 +331,9 @@ struct Channel {
     /// When it was enabled: the watchdog counts from here until something is sent.
     since: Duration,
     last_sent: Option<Duration>,
-    /// The same for each of the two reports a channel can have: the magnetic heading is the second.
-    last_of: [Option<Duration>; 4],
+    /// The same for each report of a kind that has several: the magnetic heading is the second, and
+    /// an engine has one per message and engine.
+    last_of: [Option<Duration>; 6],
     stopped: bool,
 }
 

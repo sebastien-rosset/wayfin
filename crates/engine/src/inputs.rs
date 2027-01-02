@@ -993,6 +993,12 @@ impl Pipeline {
                     .report(&device, report, &mut self.alerts, at);
             }
             Record::EngineFaults { device, report } => {
+                let engine_bus = self
+                    .slots
+                    .get(index)
+                    .and_then(Option::as_ref)
+                    .is_some_and(|slot| slot.source.engine_bus);
+                self.relay.hear_faults(at, engine_bus, &device, &report);
                 self.engine_warnings
                     .faults(&device, &report, &mut self.alerts, at);
             }

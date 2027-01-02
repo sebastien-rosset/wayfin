@@ -260,3 +260,40 @@ fn an_engine_gateway_that_went_quiet_no_longer_counts() {
     can(&mut p, 0, 20_000, SPEED);
     assert_eq!(groups(&tick(&mut p, 20_000)), [127_488]);
 }
+
+/// Current gear forward and transmission oil, PGN 61445 and 65272 from address 3.
+const GEAR: &str = "18F00503#7DFFFF7EFFFFFFFF";
+/// A coolant temperature far too high, SPN 110 FMI 0, with the red stop lamp on.
+const OVERHEAT: &str = "18FECA00#10FF6E000001FFFF";
+
+/// SPEC-0252, criterion 10.
+#[test]
+fn the_gear_is_written_as_127493() {
+    let mut p = pipeline();
+    can(&mut p, 0, 100, GEAR);
+    let said = tick(&mut p, 100);
+    assert_eq!(groups(&said), [127_493]);
+    // Instance 0, forward, no warning.
+    assert_eq!(said[0].data[0], 0);
+    assert_eq!(said[0].data[1] & 0x03, 0);
+    assert_eq!(said[0].data[6], 0);
+    // Heard again from the boat's network, it is not taken for another gearbox.
+    can(&mut p, 0, 700, GEAR);
+    assert_eq!(groups(&tick(&mut p, 700)), [127_493]);
+}
+
+/// SPEC-0252, criterion 9.
+#[test]
+fn a_fault_raises_its_bits_in_127489_and_ends_with_the_list() {
+    let mut p = pipeline();
+    can(&mut p, 0, 100, OVERHEAT);
+    can(&mut p, 0, 200, COOLANT);
+    let said = tick(&mut p, 200);
+    assert_eq!(groups(&said), [127_489]);
+    // Check engine and over temperature.
+    assert_eq!(said[0].data[20..22], [0b11, 0]);
+    // The list is not repeated: after 5 s it says nothing.
+    can(&mut p, 0, 6000, COOLANT);
+    let said = tick(&mut p, 6000);
+    assert_eq!(said[0].data[20..22], [0, 0]);
+}
