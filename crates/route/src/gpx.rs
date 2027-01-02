@@ -61,6 +61,8 @@ pub enum Refused {
     NotUtf8,
     /// Not well-formed XML, or not a GPX document.
     NotGpx(String),
+    /// Not well-formed XML, or not an RTZ route.
+    NotRtz(String),
 }
 
 impl std::fmt::Display for Refused {
@@ -72,6 +74,7 @@ impl std::fmt::Display for Refused {
             Self::DocumentType => f.write_str("the file has a document type definition"),
             Self::NotUtf8 => f.write_str("the file is not UTF-8"),
             Self::NotGpx(why) => write!(f, "not a GPX file: {why}"),
+            Self::NotRtz(why) => write!(f, "not an RTZ file: {why}"),
         }
     }
 }

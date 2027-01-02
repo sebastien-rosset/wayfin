@@ -21,6 +21,8 @@ pub enum Form {
     Gpx,
     Deltas,
     Vtk,
+    /// One route (SPEC-0373).
+    Rtz,
 }
 
 /// What `export` asks for.
@@ -79,6 +81,7 @@ pub fn export(arguments: &[OsString]) -> Result<Export, Wrong> {
         match argument.ok_or(Wrong::Arguments)? {
             "--deltas" if asked.form == Form::Gpx => asked.form = Form::Deltas,
             "--vtk" if asked.form == Form::Gpx => asked.form = Form::Vtk,
+            "--rtz" if asked.form == Form::Gpx => asked.form = Form::Rtz,
             name if name.starts_with('-') => {
                 bound(&mut asked.times, name, &mut rest).ok_or(Wrong::Arguments)?;
             }
@@ -91,6 +94,7 @@ pub fn export(arguments: &[OsString]) -> Result<Export, Wrong> {
         Form::Gpx => true,
         Form::Deltas => asked.ids.len() <= 1,
         Form::Vtk => asked.ids.len() == 1,
+        Form::Rtz => asked.ids.len() == 1 && asked.times == Times::default(),
     };
     ids.then_some(asked).ok_or(Wrong::Arguments)
 }
@@ -147,11 +151,13 @@ pub fn write(data: &Path, asked: &Export) -> Result<(), String> {
     let mut out = io::stdout().lock();
     let kept = engine::values(data);
     let done = match asked.form {
-        Form::Gpx => {
+        Form::Gpx | Form::Rtz => {
             let library = engine::library(data).map_err(|error| error.to_string())?;
-            let file = library
-                .export(&asked.ids, asked.times.clone())
-                .map_err(|error| error.to_string())?;
+            let file = match (asked.form, asked.ids.first()) {
+                (Form::Rtz, Some(id)) => library.export_rtz(id),
+                _ => library.export(&asked.ids, asked.times.clone()),
+            }
+            .map_err(|error| error.to_string())?;
             return out
                 .write_all(file.as_bytes())
                 .and_then(|()| out.flush())

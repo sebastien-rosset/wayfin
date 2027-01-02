@@ -501,6 +501,13 @@ pub trait LibraryRead {
         tolerance: f64,
     ) -> Result<Vec<Vec<LoggedPoint>>, LibraryError>;
 
+    /// A route as an IEC 61174 RTZ file (SPEC-0373).
+    ///
+    /// # Errors
+    ///
+    /// When `id` is no route, or its route has one point.
+    fn export_rtz(&self, id: &Id) -> Result<String, LibraryError>;
+
     /// The GPX document of the chosen things, or of all waypoints and routes when none is chosen.
     /// Of a track only the points within `times` are written.
     ///

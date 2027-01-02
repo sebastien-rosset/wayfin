@@ -268,3 +268,24 @@ fn a_track_is_thinned_from_the_command_line() {
     failed(&data, &["thin", &track, "--tolerance", "0"]);
     failed(&data, &["thin"]);
 }
+
+// SPEC-0373, criteria 1 and 6 to 8.
+#[test]
+fn a_route_goes_out_and_comes_in_as_rtz() {
+    let (data, _) = imported("rtz");
+    let route = id(&done(&data, &["routes"]));
+    let out = done(&data, &["export", "--rtz", &route]);
+    assert!(out.contains("http://www.cirm.org/RTZ/1/1"), "{out}");
+    failed(&data, &["export", "--rtz"]);
+    let waypoint = id(&done(&data, &["waypoints"]));
+    failed(&data, &["export", "--rtz", &waypoint]);
+    done(&data, &["delete", &route]);
+    let file = data.join("route.rtz");
+    std::fs::write(&file, &out).expect("written");
+    done(&data, &["import", file.to_str().expect("a path")]);
+    let routes = done(&data, &["routes"]);
+    assert!(
+        routes.contains("2 points") && routes.trim().ends_with("Home"),
+        "{routes}"
+    );
+}

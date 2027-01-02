@@ -24,6 +24,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "rtz"
+path = "fuzz_targets/rtz.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "simplify"
 path = "fuzz_targets/simplify.rs"
 test = false
