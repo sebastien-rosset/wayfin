@@ -424,3 +424,24 @@ fn a_request_reads_now_once_and_refuses_it_when_the_date_is_unknown() {
     assert_eq!(ticking.instant(&file, &When::Now), Ok(1));
     assert_eq!(ticking.instant(&file, &When::Now), Ok(1));
 }
+
+// SPEC-0293, criterion 17.
+#[test]
+fn a_time_from_now_is_the_engines_date_and_the_span() {
+    let file = ZoneFile::read(BUILT_IN).expect("the built-in file reads");
+    let known = Asking::new(|| Some(10_000_000), |_| panic!("no display zone is needed"));
+    assert_eq!(
+        known.instant(&file, &When::FromNow(7_200_000)),
+        Ok(17_200_000)
+    );
+    assert_eq!(known.instant(&file, &When::FromNow(-1)), Ok(9_999_999));
+    assert_eq!(
+        known.instant(&file, &When::FromNow(i64::MAX)),
+        Err(WhenError::OutOfRange)
+    );
+    let unknown = Asking::new(|| None, |_| panic!("no display zone is needed"));
+    assert_eq!(
+        unknown.instant(&file, &When::FromNow(0)),
+        Err(WhenError::UnknownDate)
+    );
+}

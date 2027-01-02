@@ -19,6 +19,7 @@ and time takes it:
 | Form | Says | Resolved as |
 | --- | --- | --- |
 | now | nothing else | the engine's date when the request is made |
+| from now | a span, ahead or back | the engine's date when the request is made, and the span added |
 | UTC | an instant | itself |
 | local | a date and time of day, and a zone | the UTC instant at which a clock of that zone shows it |
 
@@ -57,6 +58,7 @@ after [RFC 9557](https://www.rfc-editor.org/rfc/rfc9557.html):
 | Text | Form |
 | --- | --- |
 | `now` | now |
+| `now+2:30`, `now-0:15` | that long after or before now, hours (one to four digits) and minutes |
 | `2027-06-01T21:00Z` | UTC |
 | `2027-06-01T14:00-07:00` | local, an offset |
 | `2027-06-01T14:00[America/Los_Angeles]` | local, a name |
@@ -113,6 +115,8 @@ brackets is refused, as it names no instant. The position and `display` brackets
     time there; **given** a name with an offset that the zone does not have then, it refuses.
 16. **Given** a position and a time in any form, **then** the magnetic variation is that of the instant
     it means.
+17. **Given** a time from now and a known date, **then** the instant is the engine's date plus the span,
+    ahead or back; **given** an unknown date, **then** it is refused as now is.
 
 ## Design
 
