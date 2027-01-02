@@ -27,6 +27,9 @@ const STORE: Store = Store {
     shrinks: true,
     // It holds gigabytes, and is opened for each question.
     checked: false,
+    // An import is one change however long it takes (SPEC-0220, criterion 9): 57 global fields
+    // took about 10 s, and a full run has several times as many.
+    waits: std::time::Duration::from_secs(300),
     schema: "
         CREATE TABLE meta (changes INTEGER NOT NULL);
         INSERT INTO meta VALUES (0);

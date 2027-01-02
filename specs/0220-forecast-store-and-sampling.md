@@ -76,6 +76,8 @@ The `cli` client gets `forecasts`, `forecast import FILE`, `forecast delete ID` 
     says so and no value is given.
 12. **Given** the reference load of `[timeline]` in `goals/budgets.toml`, **then** the time to sample one
     place at one time, and 10,000 places and times, is measured by a benchmark.
+13. **Given** an import that takes longer than 5 s, **when** a second import or a deletion is started
+    meanwhile, **then** it waits and succeeds. It gives up after 5 minutes.
 
 ## Budgets
 
@@ -97,6 +99,7 @@ The `cli` client gets `forecasts`, `forecast import FILE`, `forecast delete ID` 
 | 10 | `database/tests/forecast.rs::a_deleted_dataset_is_gone_and_its_room_is_given_back`, `engine/tests/forecast.rs::a_deleted_forecast_is_not_sampled`, `cli/tests/forecast.rs::a_forecast_is_deleted_and_what_cannot_be_done_fails` | integration |
 | 11 | `database/tests/forecast.rs::a_file_that_is_not_a_store_is_left_as_it_is`, `database/tests/forecast.rs::another_schema_version_is_unreadable`, `engine/tests/forecast.rs::a_store_that_cannot_be_read_is_said_to_be`, `cli/tests/forecast.rs::a_store_that_cannot_be_read_is_said_by_every_command` | integration |
 | 12 | `envstore` benchmarks | benchmark |
+| 13 | `database/tests/forecast.rs::another_writer_waits_for_a_long_import` | integration |
 
 `envstore` holds the sampling and is pure (ADR-0014); `database` holds the chunks; `engine` puts them
 together.

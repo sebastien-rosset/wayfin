@@ -44,6 +44,7 @@ const STORE: Store = Store {
     shrinks: false,
     checked: true,
     // `flood` is null for a tide station.
+    waits: store::BUSY,
     schema: "
         CREATE TABLE meta (changes INTEGER NOT NULL);
         INSERT INTO meta VALUES (0);
