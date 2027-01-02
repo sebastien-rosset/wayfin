@@ -51,6 +51,7 @@ mod track_log;
 mod values;
 mod watches;
 mod world;
+mod zone_map;
 
 use std::path::{Path, PathBuf};
 
@@ -244,8 +245,14 @@ pub fn magnetic(
 /// When the directory is not one.
 pub fn local_times(
     data: &Path,
-) -> Result<impl engine_api::LocalTimes + engine_api::ZoneUpdate + std::fmt::Debug + use<>, String>
-{
+) -> Result<
+    impl engine_api::LocalTimes
+    + engine_api::ZoneMaps
+    + engine_api::ZoneUpdate
+    + std::fmt::Debug
+    + use<>,
+    String,
+> {
     local_time::Standalone::open(data)
 }
 

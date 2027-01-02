@@ -3,10 +3,11 @@
 use std::path::{Path, PathBuf};
 
 use engine_api::{
-    Daylight, NightBegins, Position, SunError, SunEvent, SunEventKind, SunEvents, SunTimes, When,
+    Daylight, LightArea, NightBegins, Position, SunError, SunEvent, SunEventKind, SunEvents,
+    SunTimes, When,
 };
 use geodesy::Angle;
-use geodesy::sun::{crossings, elevation};
+use geodesy::sun::{below, crossings, elevation};
 
 /// The longest span one request asks for, as for tide events (SPEC-0300).
 const LONGEST: i64 = 366 * 86_400_000;
@@ -104,5 +105,31 @@ impl SunTimes for Sun {
             .collect();
         events.sort_by_key(|event| event.time);
         Ok(SunEvents { at_start, events })
+    }
+
+    fn light_areas(&self, when: &When) -> Result<Vec<LightArea>, SunError> {
+        let resolve = crate::local_time::resolver(&self.data);
+        let at = resolve("when", when.clone()).map_err(SunError::Time)?;
+        // Each level is the edge of the darkness inside it: the light below the one above.
+        let inside = [
+            Daylight::CivilTwilight,
+            Daylight::NauticalTwilight,
+            Daylight::AstronomicalTwilight,
+            Daylight::Night,
+        ];
+        Ok(LEVELS
+            .iter()
+            .zip(inside)
+            .map(|(level, inside)| {
+                let degrees = level.below.sun_elevation_degrees();
+                let dark = below(at, Angle::from_radians(degrees.to_radians()));
+                LightArea {
+                    inside,
+                    rings: dark.rings,
+                    dusk: dark.dusk,
+                    dawn: dark.dawn,
+                }
+            })
+            .collect())
     }
 }

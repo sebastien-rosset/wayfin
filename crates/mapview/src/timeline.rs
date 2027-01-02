@@ -125,6 +125,10 @@ pub struct Face {
     pub away: String,
     /// The ruler's marks.
     pub ticks: Vec<Tick>,
+    /// The time now without the word, for where there is no room for more.
+    pub clock: String,
+    /// How far the view time is from now; empty when it is now.
+    pub distance: String,
 }
 
 /// One screen's slider. Every time is `now`, the engine's date, when none is chosen; nothing can be
@@ -355,17 +359,20 @@ impl Timeline {
         let Some(now) = now else {
             return Face {
                 now: "Date unknown".to_owned(),
+                clock: "Date unknown".to_owned(),
                 ..Face::default()
             };
         };
         let mut face = Face {
             now: format!("Now {}", clock(now, offset(now))),
+            clock: clock(now, offset(now)),
             zone: offset_label(offset(now)),
             ticks: self.ruler(width, now, offset),
             ..Face::default()
         };
         if let Some(view) = self.chosen {
             face.view = format!("{} {}", date(view, offset(view)), clock(view, offset(view)));
+            face.distance = distance(view, now);
             face.away = format!("{} · {} UTC", distance(view, now), clock(view, 0));
         }
         face

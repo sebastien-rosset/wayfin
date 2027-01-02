@@ -12,7 +12,7 @@ use navcore::alerts::Times;
 use navcore::collision::Limits;
 use navcore::settings::{
     ALARM_CPA, ALARM_ESCALATION, ALARM_GUARD_RADIUS, ALARM_LOST_RANGE, ALARM_SILENCE, ALARM_TCPA,
-    DISPLAY_TIME_OFFSET, DISPLAY_TIME_ZONE,
+    DISPLAY_TIME_OFFSET, DISPLAY_TIME_ZONE, DISPLAY_ZONE_NAME,
 };
 
 /// Every definition of the app, as declared.
@@ -209,9 +209,22 @@ pub fn display_zone(
         Some(Value::Integer(minutes)) => *minutes,
         _ => in_force.offset_minutes,
     };
+    let zone_name = match kept(DISPLAY_ZONE_NAME) {
+        Some(Value::Text(name)) => Some(name.clone()),
+        // Taken out of the file: there is none.
+        None if !written.iter().any(|k| k == DISPLAY_ZONE_NAME)
+            && !problems
+                .iter()
+                .any(|p| p.split(':').next() == Some(DISPLAY_ZONE_NAME)) =>
+        {
+            None
+        }
+        _ => in_force.zone_name,
+    };
     let display = Display {
         choice,
         offset_minutes,
+        zone_name,
     };
     (display, problems)
 }

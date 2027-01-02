@@ -2,7 +2,9 @@
 //! looks, how a drag or a zoom moves it, and the world map as drawing data. No UI and no GPU.
 
 mod camera;
+pub mod controls;
 mod draw;
+pub mod layers;
 pub mod timeline;
 mod view;
 

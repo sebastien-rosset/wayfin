@@ -567,3 +567,21 @@ fn months_are_marked_each_or_every_second_one() {
         ["2027", "Mar", "May", "Jul", "Sep", "Nov", "2028"]
     );
 }
+
+/// SPEC-0319, criteria 3 and 4: what the small clock is written from.
+#[test]
+fn the_face_has_the_bare_time_and_how_far_the_view_is_from_now() {
+    let mut slider = Timeline::new();
+    let none = |_| 0;
+    let now = 1_798_803_000_000;
+    let face = slider.face(900.0, Some(now), &none);
+    assert_eq!(format!("Now {}", face.clock), face.now);
+    assert_eq!(face.distance, "");
+    slider.step(true, Some(now));
+    let face = slider.face(900.0, Some(now), &none);
+    assert!(
+        face.away.starts_with(&format!("{} · ", face.distance)),
+        "{face:?}"
+    );
+    assert_eq!(slider.face(900.0, None, &none).clock, "Date unknown");
+}

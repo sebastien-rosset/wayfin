@@ -286,3 +286,50 @@ fn a_document_that_states_nothing_has_what_the_entry_says() {
         assert!(on.absent.contains(name), "{name}");
     }
 }
+
+// SPEC-0317, criteria 10 and 11.
+#[test]
+fn the_saved_zone_follows_the_file_and_a_value_that_cannot_be_taken_keeps_the_one_in_force() {
+    use crate::local_time::Display;
+    use engine_api::ZoneChoice;
+
+    let registry = registry().expect("registry");
+    let data = std::env::temp_dir().join(format!("display-zone-{}", std::process::id()));
+    std::fs::create_dir_all(&data).expect("a directory");
+    let read = |text: &str| {
+        std::fs::write(data.join("display.toml"), text).expect("written");
+        let held = Display {
+            choice: ZoneChoice::Utc,
+            offset_minutes: 60,
+            zone_name: Some("Europe/Paris".to_owned()),
+        };
+        let (display, problems) = display_zone(&registry, &data, held);
+        (
+            display.choice,
+            display.offset_minutes,
+            display.zone_name,
+            problems.len(),
+        )
+    };
+    let held = || Some("Europe/Paris".to_owned());
+
+    // Taken out of the file, the defaults are back and there is no zone.
+    assert_eq!(
+        read("schema = 1\ntime_zone = \"fixed\"\n"),
+        (ZoneChoice::Fixed, 0, None, 0)
+    );
+    assert_eq!(
+        read("schema = 1\ntime_zone = \"named\"\nzone_name = \"Asia/Tokyo\"\n"),
+        (ZoneChoice::Named, 0, Some("Asia/Tokyo".to_owned()), 0)
+    );
+    // Written and not taken, whether out of its pattern or of another kind.
+    for bad in ["\"no such zone\"", "5", "[5]"] {
+        let (_, _, name, problems) = read(&format!("schema = 1\nzone_name = {bad}\n"));
+        assert_eq!((name, problems), (held(), 1), "{bad}");
+    }
+    assert_eq!(
+        read("schema = 1\ntime_zone = \"mars\"\ntime_offset = 9999\n"),
+        (ZoneChoice::Utc, 60, None, 2)
+    );
+    std::fs::remove_dir_all(&data).expect("removed");
+}

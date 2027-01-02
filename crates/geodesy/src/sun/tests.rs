@@ -193,3 +193,103 @@ fn a_turn_is_found_wherever_it_lies() {
         }
     }
 }
+
+/// Whether a place is inside an odd number of rings, by latitude and longitude.
+fn held(rings: &[Vec<Position>], latitude: f64, longitude: f64) -> bool {
+    let mut inside = false;
+    for ring in rings {
+        for pair in ring.windows(2) {
+            let (ax, ay) = (pair[0].longitude_degrees(), pair[0].latitude_degrees());
+            let (bx, by) = (pair[1].longitude_degrees(), pair[1].latitude_degrees());
+            if (ay > latitude) != (by > latitude)
+                && longitude < ax + (bx - ax) * (latitude - ay) / (by - ay)
+            {
+                inside = !inside;
+            }
+        }
+    }
+    inside
+}
+
+// SPEC-0316, criteria 2, 3 and 4: the area, its rings and its boundary, over a year and a day.
+#[test]
+fn the_world_below_a_height_is_where_the_sun_is_below_it() {
+    // 2027-01-01T00:00:00Z, then steps of 33 days and 5 hours, and both equinoxes.
+    let mut times: Vec<i64> = (0..12)
+        .map(|n| 1_798_761_600_000 + n * (33 * 86_400_000 + 5 * 3_600_000))
+        .collect();
+    times.extend([1_805_574_240_000, 1_821_765_720_000]);
+    for time in times {
+        for height in [-0.833, -6.0, -12.0, -18.0] {
+            let dark = below(time, Angle::from_radians(f64::to_radians(height)));
+            for row in 0..60 {
+                for column in 0..90 {
+                    let latitude = -89.3 + f64::from(row) * 3.0;
+                    let longitude = -179.6 + f64::from(column) * 4.0;
+                    let place = Position::from_degrees(latitude, longitude).unwrap();
+                    let sun = elevation(place, time).degrees();
+                    if (sun - height).abs() > 0.1 {
+                        assert_eq!(
+                            held(&dark.rings, latitude, longitude),
+                            sun < height,
+                            "{time} {height} {latitude} {longitude} {sun}"
+                        );
+                    }
+                }
+            }
+            checked_rings(&dark);
+            checked_boundary(&dark, time, height);
+        }
+    }
+}
+
+/// Rings that close, are no longer than they need be and cross no meridian.
+fn checked_rings(dark: &Dark) {
+    assert!((1..=2).contains(&dark.rings.len()));
+    let points: usize = dark.rings.iter().map(Vec::len).sum();
+    assert!((361..600).contains(&points), "{points}");
+    for ring in &dark.rings {
+        assert_eq!(ring.first(), ring.last());
+        for pair in ring.windows(2) {
+            let across = pair[1].longitude_degrees() - pair[0].longitude_degrees();
+            assert!(across.abs() <= 180.0, "{across}");
+        }
+    }
+}
+
+/// A boundary that is all of the circle, on the height, marked by which way the sun goes, its
+/// points near each other.
+fn checked_boundary(dark: &Dark, time: i64, height: f64) {
+    let mut total = 0;
+    for (lines, evening) in [(&dark.dusk, true), (&dark.dawn, false)] {
+        assert!((1..=3).contains(&lines.len()), "{}", lines.len());
+        for line in lines {
+            total += line.len();
+            assert!(line.len() > 1);
+            for &place in line {
+                let now = elevation(place, time).degrees();
+                // A point on the meridian lies between two of the circle.
+                let on_meridian = place.longitude_degrees().abs() > 179.99;
+                let within = if on_meridian { 0.1 } else { 0.001 };
+                assert!(
+                    (now - height).abs() < within,
+                    "{now} for {height} at {place:?}"
+                );
+                let later = elevation(place, time + 60_000).degrees();
+                if (later - now).abs() > 0.02 {
+                    assert_eq!(later < now, evening, "{place:?} at {time}");
+                }
+            }
+            for pair in line.windows(2) {
+                let across = pair[1].longitude_degrees() - pair[0].longitude_degrees();
+                let up = pair[1].latitude_degrees() - pair[0].latitude_degrees();
+                // The azimuth step is halved near a pole, down to a sixty-fourth.
+                let steep = pair[0].latitude_degrees().abs() > 88.0;
+                let widest = if steep { 40.0 } else { 5.0 };
+                assert!(across.abs() <= widest, "{across} {pair:?}");
+                assert!(up.abs() <= 1.01, "{up}");
+            }
+        }
+    }
+    assert!((360..600).contains(&total), "{total}");
+}

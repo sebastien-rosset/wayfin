@@ -39,7 +39,7 @@ fn colours(palette: Palette) -> Colours {
 
 /// The rings that meet the screen, on each turn of the world that shows them. No ring of the
 /// world map crosses 180°, which its tiles cut.
-fn placed(rings: &[Vec<Position>], camera: &Camera) -> Vec<Vec<(f64, f64)>> {
+pub(crate) fn placed(rings: &[Vec<Position>], camera: &Camera) -> Vec<Vec<(f64, f64)>> {
     let (width, height) = camera.screen_size();
     let mut found = Vec::new();
     for ring in rings {

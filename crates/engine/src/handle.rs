@@ -19,6 +19,7 @@ use engine_api::{
     SignalKServer, TimeRefused, TrackPoint, Tracked, Transition, UpdateError, Updated, View, When,
     WhenError, Zone, ZoneFileStatus, ZoneUpdate,
 };
+use engine_api::{Area, ZoneChange, ZoneCrossing, ZoneMap, ZoneMapError, ZoneMaps};
 use geodesy::magnetic::{Date, LegCourse, Variation};
 use geodesy::{Distance, Leg, Position};
 use navcore::alerts::{AlertsCell, RefusedCell, Times};
@@ -161,7 +162,7 @@ pub(crate) fn start_on(data: &Path, clock: Option<Arc<RunClock>>) -> Result<Hand
         anchor: None,
         course: None,
         dates: inputs.pipeline().dates().clone(),
-        display: documents.display,
+        display: documents.display.clone(),
         position: None,
         arrival: None,
     }));
@@ -533,6 +534,7 @@ enum Ask {
         SyncSender<Result<Placed, AnchorRefused>>,
     ),
     SetAnchorRadius(f64, SyncSender<Result<(), AnchorRefused>>),
+    DisplayZone(String, SyncSender<Result<(), String>>),
     StopAnchor(SyncSender<Result<(), AnchorRefused>>),
     Course(CourseOp, SyncSender<Result<(), CourseRefused>>),
     RaiseMob(String, SyncSender<Result<(), NotRaised>>),
@@ -594,6 +596,7 @@ impl Handle {
         local_time::Facts {
             choice: shared.display.choice,
             offset_minutes: shared.display.offset_minutes,
+            zone_name: shared.display.zone_name.clone(),
             computer: computer_zone,
             position: shared
                 .position
@@ -630,7 +633,54 @@ impl LocalTimes for Handle {
     }
 }
 
+impl ZoneMaps for Handle {
+    fn zone_map(&self, area: &Area, when: &When) -> Result<ZoneMap, ZoneMapError> {
+        let at = self
+            .instant(when)
+            .map_err(|why| local_time::refused("when", why))?;
+        crate::zone_map::map(&self.zones.file(), area, at)
+    }
+
+    fn next_zone_change(
+        &self,
+        position: Position,
+        when: &When,
+    ) -> Result<Option<ZoneChange>, ZoneMapError> {
+        let at = self
+            .instant(when)
+            .map_err(|why| local_time::refused("when", why))?;
+        Ok(crate::zone_map::next_change(
+            &self.zones.file(),
+            position,
+            at,
+        ))
+    }
+
+    fn zone_crossings(
+        &self,
+        route: &[Position],
+        departure: &When,
+        speed: f64,
+    ) -> Result<Vec<ZoneCrossing>, ZoneMapError> {
+        let at = self
+            .instant(departure)
+            .map_err(|why| local_time::refused("departure", why))?;
+        crate::zone_map::crossings(&self.zones.file(), route, at, speed)
+    }
+}
+
 impl ZoneUpdate for Handle {
+    fn set_display_zone(&self, zone: &str) -> Result<(), String> {
+        // On the engine's thread, which holds the settings in force.
+        let (reply, answer) = mpsc::sync_channel(1);
+        let asked = self.asks.send(Ask::DisplayZone(zone.to_owned(), reply));
+        // An engine that stopped drops what it was asked, and with it the way to answer.
+        asked
+            .ok()
+            .and_then(|()| answer.recv().ok())
+            .unwrap_or_else(|| Err("the engine has stopped".to_owned()))
+    }
+
     fn update_zone_file(&self) -> Result<Updated, UpdateError> {
         // On the caller's thread: the input goes on while the file is fetched.
         self.zones.update_by_hand()
@@ -1170,6 +1220,15 @@ impl Running {
         Ok(())
     }
 
+    fn set_display_zone(&mut self, zone: &str) -> Result<(), String> {
+        let documents = &mut self.documents;
+        local_time::save_display_zone(&documents.data, &self.zones.file(), zone)?;
+        documents.display.choice = engine_api::ZoneChoice::Named;
+        documents.display.zone_name = Some(zone.to_owned());
+        self.publish(Said::default());
+        Ok(())
+    }
+
     fn set_anchor(
         &mut self,
         anchor: Option<Position>,
@@ -1283,6 +1342,7 @@ impl Running {
                 }
                 Ask::SetAnchorRadius(radius, to) => answer(to, self.set_anchor_radius(radius)),
                 Ask::StopAnchor(to) => answer(to, self.stop_anchor()),
+                Ask::DisplayZone(zone, to) => answer(to, self.set_display_zone(&zone)),
                 Ask::Course(op, to) => answer(to, self.keeper.act(op, &mut self.inputs)),
                 Ask::RaiseMob(client, to) => answer(to, self.inputs.raise_mob(&client)),
                 Ask::EndAlert(id, client, to) => answer(to, self.inputs.end_alert(id, &client)),
@@ -1336,7 +1396,7 @@ impl Running {
             Some(position) => Some((position, true)),
             None => shared.position.map(|(position, _)| (position, false)),
         };
-        shared.display = self.documents.display;
+        shared.display = self.documents.display.clone();
         shared.dates = self.inputs.pipeline().dates().clone();
         shared.connections = connections;
         shared.outputs = outputs;
@@ -1586,7 +1646,8 @@ impl Documents {
 
     /// Follows the display zone as its file changes (SPEC-0155).
     fn look_at_display(&mut self, said: &mut Said) {
-        let (display, problems) = config::display_zone(&self.registry, &self.data, self.display);
+        let (display, problems) =
+            config::display_zone(&self.registry, &self.data, self.display.clone());
         for new in problems
             .iter()
             .filter(|p| !self.display_problems.contains(*p))

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>1 · Layer control: chart parts (try it)</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#14648f}a:hover{color:#0d4664}
+</style>
+</helmet>
+<div style="width:1280px;height:760px;position:relative;overflow:hidden;font-family:system-ui,sans-serif;background:#5fb6ff">
+<sc-if value="{{ chartOn }}" hint-placeholder-val="{{ true }}"><img src="{{ chartImg }}" alt="Sample chart of the Golden Gate" style="position:absolute;inset:0;width:1280px;height:760px;object-fit:cover;object-position:center 78%"></sc-if><div style="position:absolute;left:12px;top:12px;background:#fbfcfd;color:#0d2230;border:1px solid #c3ced6;border-radius:12px;box-shadow:0 2px 12px rgba(0,0,0,.18);display:flex;align-items:center;gap:10px;padding:0 14px;height:44px;font-weight:600;font-size:14px;white-space:nowrap"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 2l7 4-7 4-7-4zM2 10l7 4 7-4" fill="none" stroke="#0d2230" stroke-width="1.6"></path></svg>{{ badge }}</div><div style="position:absolute;left:12px;top:700px;box-sizing:border-box;background:#fbfcfd;color:#0d2230;border:1px solid #c3ced6;border-radius:12px;box-shadow:0 2px 12px rgba(0,0,0,.18);"><div style="padding:9px 14px;font-size:13px;white-space:nowrap"><b>UTC−8 everywhere in view</b> · same as boat clock</div></div><div style="position:absolute;right:12px;top:12px;bottom:12px;width:340px;border-radius:14px;box-sizing:border-box;background:#fbfcfd;color:#0d2230;box-shadow:0 2px 18px rgba(0,0,0,.28);display:flex;flex-direction:column;overflow:hidden">
+<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 14px;flex:none"><div style="font-size:18px;font-weight:700">Layers</div><button aria-label="Close" style="width:44px;height:36px;border:0;background:none;color:#4a6170;font-size:18px">✕</button></div>
+<div style="display:flex;gap:6px;align-items:center;padding:0 14px 10px;flex:none"><span style="font-size:12px;color:#4a6170;margin-right:2px">Views</span><sc-for list="{{ views }}" as="v" hint-placeholder-count="3"><button onClick="{{ v.pick }}" aria-pressed="{{ v.pressed }}" style="{{ v.style }}">{{ v.name }}</button></sc-for></div>
+<div style="overflow-y:auto;padding:0 14px 10px;flex:1;min-height:0">
+<sc-for list="{{ groups }}" as="g" hint-placeholder-count="4">
+<button onClick="{{ g.flip }}" aria-expanded="{{ g.expanded }}" style="display:flex;width:100%;align-items:center;justify-content:space-between;min-height:46px;padding:0;border:0;border-top:2px solid #c3ced6;background:none;color:#0d2230;font:700 15px system-ui,sans-serif;cursor:pointer;text-align:left"><span>{{ g.chevron }}&nbsp; {{ g.name }}</span><span style="font-weight:500;font-size:12px;color:#4a6170">{{ g.sum }}</span></button>
+<sc-if value="{{ g.isOpen }}" hint-placeholder-val="{{ false }}"><sc-for list="{{ g.rows }}" as="r" hint-placeholder-count="3"><div style="{{ r.row }}"><div><div style="{{ r.nameStyle }}">{{ r.name }}</div><div style="font-size:11px;color:#4a6170">{{ r.sub }}</div></div><sc-if value="{{ r.has }}" hint-placeholder-val="{{ true }}"><button onClick="{{ r.toggle }}" aria-label="{{ r.name }}" aria-pressed="{{ r.pressed }}" style="border:0;background:none;padding:10px 0 10px 8px;cursor:pointer;flex:none"><span style="{{ r.track }}"><span style="{{ r.knob }}"></span></span></button></sc-if></div></sc-for></sc-if>
+</sc-for>
+<div style="border-top:2px solid #c3ced6;padding-top:8px;font-size:12px;color:#4a6170">Always shown: own boat, dangers, buoys and beacons.</div>
+</div></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":760}}'>
+class Component extends DCLogic {
+constructor(p){super(p); this.state={open:{"charts": true},on:{"enc": true, "soundings": true, "lights": true, "sectors": true, "info": true, "restricted": true, "caution": true, "shallow": false, "quality": false, "raster": false, "tz": true, "marks": true, "daynight": false, "excl": true, "currents": false, "ais": true, "routes": true, "tracks": true},view:"Everything"};}
+renderVals(){
+var self=this, G=[["charts", "Charts", [["enc", "Vector charts (ENC)", "", 0, true], ["soundings", "Depth soundings", "", 1, true], ["lights", "Lights", "", 1, true], ["sectors", "Light sectors", "", 2, true], ["info", "Information boxes", "", 1, true], ["restricted", "Restricted areas", "Route checks still use them", 1, true], ["caution", "Caution areas", "", 1, true], ["shallow", "Shallow-water pattern", "", 1, false], ["quality", "Data quality", "", 1, false], ["raster", "Raster charts", "KAP, MBTiles, GeoTIFF", 0, false]]], ["areas", "Areas", [["tz", "Time zones", "Where clocks differ", 0, true], ["marks", "Mark clock changes on route", "", 1, true], ["daynight", "Day and night", "Shaded by the sun at the viewed time", 0, false], ["excl", "My exclusion zones", "Routes keep out, shown or not", 0, true]]], ["weather", "Weather and sea", [["currents", "Tidal current arrows", "", 0, false], ["wind", "Wind", "No forecast yet \u00b7 Get one", 0, null], ["waves", "Waves", "No forecast yet", 0, null]]], ["boats", "Boats and routes", [["ais", "AIS targets", "Alarms still sound if hidden", 0, true], ["routes", "Routes and waypoints", "", 0, true], ["tracks", "Tracks", "", 0, true]]]], C=this.props;
+var on=this.state.on, open=this.state.open, view=this.state.view;
+var P={"panel": "#fbfcfd", "edge": "#c3ced6", "ink": "#0d2230", "btn": "#eef2f5", "boat": "#0b6a57"};
+var chartParts=['soundings','lights','sectors','info','restricted','caution'];
+var off=chartParts.filter(function(k){return !on[k];}).length;
+function sw(v){return {track:'display:block;width:42px;height:24px;border-radius:12px;position:relative;background:'+(v?P.boat:P.edge),knob:'display:block;position:absolute;top:3px;width:18px;height:18px;border-radius:9px;background:#fff;left:'+(v?'21px':'3px')};}
+var groups=G.map(function(g){
+ var rows=g[2].map(function(r){var k=r[0], has=r[4]!==null, v=has&&on[k], s=sw(v);
+  return {name:r[1],sub:r[2],has:has,off:!has,pressed:v?'true':'false',track:s.track,knob:s.knob,
+   row:'display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;border-top:1px solid '+P.edge+';padding-left:'+(r[3]*18+(r[3]?6:0))+'px',
+   nameStyle:'font-size:14px;line-height:1.25;font-weight:'+(r[3]?500:700),
+   toggle:function(){var n=Object.assign({},self.state.on);n[k]=!n[k];self.setState({on:n,view:''});}};});
+ var tops=g[2].filter(function(r){return r[4]!==null;});
+ var n=tops.filter(function(r){return on[r[0]];}).length;
+ var sum=g[0]==='charts'?(off?off+' parts off':'All parts on'):(tops.length?n+' of '+tops.length+' on':'No data');
+ var isOpen=!!open[g[0]];
+ return {name:g[1],rows:rows,isOpen:isOpen,expanded:isOpen?'true':'false',chevron:isOpen?'\u25be':'\u25b8',sum:sum,
+  flip:function(){var o=Object.assign({},self.state.open);o[g[0]]=!o[g[0]];self.setState({open:o});}};});
+var views=['Everything','Clean','Passage'].map(function(name){var sel=view===name;
+ return {name:name,pressed:sel?'true':'false',style:'height:36px;padding:0 12px;border-radius:9px;border:1px solid '+P.edge+';background:'+(sel?P.ink:P.btn)+';color:'+(sel?P.panel:P.ink)+';font:600 13px system-ui,sans-serif;cursor:pointer',
+ pick:function(){var n=Object.assign({},self.state.on);
+  var all=name!=='Clean';
+  ['soundings','lights','sectors','restricted','caution'].forEach(function(k){n[k]=true;});
+  n.info=name==='Everything'; n.sectors=all; n.tz=name==='Passage'?true:n.tz; n.excl=true; if(name==='Clean'){n.sectors=false;n.info=false;n.tz=false;}
+  self.setState({on:n,view:name});}};});
+return {groups:groups,views:views,badge:off?'Layers \u00b7 '+off+' chart parts off':'Layers',
+ chartOn:on.enc, chartImg:on.info?'../prototypes/assets/chart-all.png':'../prototypes/assets/chart-clean.png', tz:on.tz, marks:on.tz&&on.marks, excl:on.excl, light:on.daynight, routes:on.routes, ais:on.ais};
+}}
+</script>
+</body>
+</html>

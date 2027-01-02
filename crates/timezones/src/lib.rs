@@ -3,7 +3,10 @@
 //! The file is read from bytes. There is no clock, network or file access here: the caller gives
 //! the bytes, the position and the instant. The format is written by `tools/build_zone_file.py`.
 
+mod map;
 mod read;
+
+pub use map::{Bounds, Crossing, Label, Map, MapError};
 
 use std::collections::BTreeMap;
 
@@ -213,6 +216,24 @@ impl ZoneFile {
                 after: after.seconds(),
             },
         })
+    }
+}
+
+impl ZoneFile {
+    /// The first instant after `unix_seconds` at which a zone's offset changes, with the offset
+    /// from then; `None` for a zone that keeps one offset, or a name the file does not have.
+    #[must_use]
+    pub fn next_change(&self, zone: &str, unix_seconds: i64) -> Option<(i64, i32)> {
+        // Transitions that keep the offset (a new name only) are few in a row.
+        const LOOKED: usize = 16;
+        let rules = self.rules.get(*self.zones.get(zone)?)?;
+        let instant = Timestamp::from_second(unix_seconds).ok()?;
+        let now = rules.to_offset(instant).seconds();
+        rules
+            .following(instant)
+            .take(LOOKED)
+            .find(|change| change.offset().seconds() != now)
+            .map(|change| (change.timestamp().as_second(), change.offset().seconds()))
     }
 }
 

@@ -158,12 +158,23 @@ How many minutes ahead of UTC the clock of screens is when display.time_zone is 
 
 Which time zone screens show times in.
 
-Which zone times are shown in: that of the computer, UTC, that where the course arrives, that where the boat is, or a fixed offset. It changes no stored time.
+Which zone times are shown in: that of the computer, UTC, that where the course arrives, that where the boat is, a fixed offset, or a named zone. It changes no stored time.
 
-- Type: one of computer, utc, arrival, position, fixed
+- Type: one of computer, utc, arrival, position, fixed, named
 - Default: computer
 - A change applies: at once
-- Related: display.time_offset
+- Related: display.time_offset, display.zone_name
+
+### `display.zone_name`
+
+The time zone when the choice is a named one.
+
+A name of the IANA time zone database, such as Europe/Paris, used when display.time_zone is named. A name that the zone file does not have leaves the computer's zone.
+
+- Type: text matching `^[A-Za-z0-9_+/-]{1,64}$`
+- Not stated: the computer's zone is shown
+- A change applies: at once
+- Related: display.time_zone
 
 ## navigation
 
