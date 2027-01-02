@@ -81,6 +81,7 @@ pub fn eta(times: &impl ArrivalTimes, line: &str) -> Option<Result<String, Strin
                 ArrivalsRefused::NoCourse => "there is no course".to_owned(),
                 ArrivalsRefused::UnknownRoute => "there is no such route".to_owned(),
                 ArrivalsRefused::Speed => "the speed is from 0.5 to 97 knots".to_owned(),
+                ArrivalsRefused::TooMany => "more times than one question may name".to_owned(),
                 ArrivalsRefused::Library(why) => format!("the library cannot be read: {why}"),
                 ArrivalsRefused::EngineStopped => "the engine stopped".to_owned(),
             };

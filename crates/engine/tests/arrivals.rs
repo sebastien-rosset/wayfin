@@ -366,3 +366,32 @@ fn a_saved_route_says_where_the_boat_will_be() {
         Err(ArrivalsRefused::NoCourse)
     );
 }
+
+// SPEC-0349, criteria 3 and 4.
+#[test]
+fn the_course_is_sailed_from_the_boat_now() {
+    let data = data("places-course");
+    let (id, _) = route(&data);
+    let (engine, _peer) = under_way(&data);
+    engine
+        .safety("deck")
+        .follow(&id, false, 1)
+        .expect("followed");
+    let now = engine.read().date().millis.expect("a date");
+    let found = engine
+        .course_positions(&[When::Utc(now + 60_000)], Some(5.0))
+        .expect("positions");
+    let Whereabouts::At {
+        position,
+        ahead,
+        distance,
+    } = found.places[0].whereabouts
+    else {
+        panic!("{found:?}");
+    };
+    // A minute at 5 m/s from where the boat is, give or take the seconds since the date was read.
+    assert_eq!(ahead, 0);
+    assert!((distance - 300.0).abs() < 20.0, "{distance}");
+    let boat = at(48.1173, 11.516_667);
+    assert!((rhumb_line::inverse(boat, position).distance.metres() - distance).abs() < 5.0);
+}

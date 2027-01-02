@@ -15,9 +15,10 @@ use engine_api::{
     KEPT_TRANSITIONS, Known, LimitControl, LimitRefused, LimitSetting, LinkState, LocalTime,
     LocalTimes, LoggedPoint, Magnetic, MagneticError, MagneticModel, MagneticUpdate, ModelKind,
     ModelUpdateError, ModelUpdated, Monotonic, NotAcknowledged, NotEnded, NotRaised, NotSilenced,
-    Notice, Output, OutputChoice, OutputControl, OutputRefused, Placed, ReplayControl, ReplayPace,
-    ReplayRefused, Route, Safety, Sample, SignalKServer, TimeRefused, TrackPoint, Tracked,
-    Transition, UpdateError, Updated, View, When, WhenError, Zone, ZoneFileStatus, ZoneUpdate,
+    Notice, Output, OutputChoice, OutputControl, OutputRefused, Placed, Positions, ReplayControl,
+    ReplayPace, ReplayRefused, Route, Safety, Sample, SignalKServer, TimeRefused, TrackPoint,
+    Tracked, Transition, UpdateError, Updated, View, When, WhenError, Zone, ZoneFileStatus,
+    ZoneUpdate,
 };
 use engine_api::{Area, ZoneChange, ZoneCrossing, ZoneMap, ZoneMapError, ZoneMaps};
 use geodesy::magnetic::{Date, LegCourse, Variation};
@@ -608,6 +609,11 @@ enum Ask {
         SyncSender<Result<engine_api::Saved<Route>, ArrivalsRefused>>,
     ),
     CourseArrivals(Option<f64>, SyncSender<Result<Arrivals, ArrivalsRefused>>),
+    CoursePositions(
+        Vec<i64>,
+        Option<f64>,
+        SyncSender<Result<Positions, ArrivalsRefused>>,
+    ),
 }
 
 /// An answer that is ready, to be given once what it did can be read.
@@ -1480,6 +1486,9 @@ impl Running {
                 }
                 Ask::Route(id, to) => answer(to, self.saved_route(&id)),
                 Ask::CourseArrivals(speed, to) => answer(to, self.course_arrivals(speed)),
+                Ask::CoursePositions(times, speed, to) => {
+                    answer(to, self.course_positions(&times, speed))
+                }
                 Ask::Known(of, at, to) => {
                     let now = self.inputs.now();
                     answer(to, self.inputs.pipeline().history().known(of, at, now))

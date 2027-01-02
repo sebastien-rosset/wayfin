@@ -2,10 +2,11 @@
 //! made from; the zones are looked up on the caller's.
 
 use engine_api::{
-    ArrivalTimes, Arrivals, ArrivalsRefused, CourseRefused, Engine, Id, LocalTimes, Monotonic,
-    Pace, Path, Route, Saved, TimeRefused, Value, When, Zone,
+    ArrivalTimes, Arrivals, ArrivalsRefused, CourseRefused, Engine, Id, LocalTimes, MOST_TIMES,
+    Monotonic, Pace, Path, PlaceAtTime, Positions, Route, RoutePoint, Saved, TimeRefused, Value,
+    When, Whereabouts, Zone,
 };
-use navcore::arrivals::{average, estimate, in_order, usable};
+use navcore::arrivals::{average, estimate, in_order, places, usable};
 
 use super::{Ask, Handle, Running};
 
@@ -30,6 +31,57 @@ impl ArrivalTimes for Handle {
         if !usable(speed) {
             return Err(ArrivalsRefused::Speed);
         }
+        let (start, points) = self.saved_points(route, reversed, departure)?;
+        let pace = Pace::Given(speed);
+        Ok(self.with_local_times(Arrivals {
+            pace,
+            points: estimate(&points, Some(0.0), pace, start),
+        }))
+    }
+
+    fn course_positions(
+        &self,
+        times: &[When],
+        speed: Option<f64>,
+    ) -> Result<Positions, ArrivalsRefused> {
+        if speed.is_some_and(|speed| !usable(speed)) {
+            return Err(ArrivalsRefused::Speed);
+        }
+        let times = self.instants(times)?;
+        self.question(|reply| Ask::CoursePositions(times, speed, reply))
+            .unwrap_or(Err(ArrivalsRefused::EngineStopped))
+    }
+
+    fn route_positions(
+        &self,
+        route: &Id,
+        reversed: bool,
+        departure: Option<&When>,
+        speed: f64,
+        times: &[When],
+    ) -> Result<Positions, ArrivalsRefused> {
+        if !usable(speed) {
+            return Err(ArrivalsRefused::Speed);
+        }
+        let times = self.instants(times)?;
+        let (start, points) = self.saved_points(route, reversed, departure)?;
+        let pace = Pace::Given(speed);
+        let arrivals = estimate(&points, Some(0.0), pace, start);
+        let places = points.first().map_or_else(Vec::new, |first| {
+            places(&points, first.position, &arrivals, start, &times)
+        });
+        Ok(Positions { pace, places })
+    }
+}
+
+impl Handle {
+    /// The start and the points of a saved route, for a question about it.
+    fn saved_points(
+        &self,
+        route: &Id,
+        reversed: bool,
+        departure: Option<&When>,
+    ) -> Result<(Option<i64>, Vec<RoutePoint>), ArrivalsRefused> {
         let start = match departure {
             Some(when) => Some(self.instant(when).map_err(|why| {
                 ArrivalsRefused::Time(TimeRefused {
@@ -42,16 +94,29 @@ impl ArrivalTimes for Handle {
         let saved = self
             .question(|reply| Ask::Route(route.clone(), reply))
             .unwrap_or(Err(ArrivalsRefused::EngineStopped))?;
-        let points = in_order(&saved.data, reversed);
-        let pace = Pace::Given(speed);
-        Ok(self.with_local_times(Arrivals {
-            pace,
-            points: estimate(&points, Some(0.0), pace, start),
-        }))
+        Ok((start, in_order(&saved.data, reversed)))
     }
 }
 
 impl Handle {
+    /// The instants of the times asked about.
+    fn instants(&self, times: &[When]) -> Result<Vec<i64>, ArrivalsRefused> {
+        if times.len() > MOST_TIMES {
+            return Err(ArrivalsRefused::TooMany);
+        }
+        times
+            .iter()
+            .map(|when| {
+                self.instant(when).map_err(|why| {
+                    ArrivalsRefused::Time(TimeRefused {
+                        what: "times".to_owned(),
+                        why,
+                    })
+                })
+            })
+            .collect()
+    }
+
     fn with_local_times(&self, mut found: Arrivals) -> Arrivals {
         for point in &mut found.points {
             point.local = point
@@ -99,6 +164,33 @@ impl Running {
         Ok(Arrivals {
             pace,
             points: estimate(ahead, first, used, start),
+        })
+    }
+
+    pub(super) fn course_positions(
+        &mut self,
+        times: &[i64],
+        speed: Option<f64>,
+    ) -> Result<Positions, ArrivalsRefused> {
+        let found = self.course_arrivals(speed)?;
+        let (saved, _) = self.inputs.course();
+        let saved = saved.ok_or(ArrivalsRefused::NoCourse)?;
+        let ahead = saved.points.get(saved.index..).unwrap_or_default();
+        let now = self.inputs.now();
+        let start = self.inputs.pipeline().date(now).millis;
+        let places = match self.inputs.fresh_position() {
+            Some(from) => places(ahead, from, &found.points, start, times),
+            None => times
+                .iter()
+                .map(|&time| PlaceAtTime {
+                    time,
+                    whereabouts: Whereabouts::Unknown,
+                })
+                .collect(),
+        };
+        Ok(Positions {
+            pace: found.pace,
+            places,
         })
     }
 
