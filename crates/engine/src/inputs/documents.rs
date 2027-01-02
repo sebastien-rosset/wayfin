@@ -77,6 +77,8 @@ pub struct Connection {
     pub interface: Option<String>,
     /// How late its data is known to be (SPEC-0074); zero for most.
     pub late: Duration,
+    /// A line that says its time is as late as that says (SPEC-0372).
+    pub late_from_tags: bool,
     /// What the user says its transducers measure (SPEC-0075).
     pub transducers: Vec<Assignment>,
     /// The sentences of the active course to write to it; none for most (SPEC-0147).
@@ -257,6 +259,13 @@ pub const DOCUMENT: DocumentType = DocumentType {
                 "late",
                 Holds::Integer { min: 0, max: 600 },
                 "How many seconds late its data is known to be.", Doc::new("connection", "Tells the engine that this data is old when it arrives, so that its age is right. A connection with any lateness ranks after every one with none, whatever the priority. Larger counts its data as older.")),
+        ),
+        or(
+            Literal::Bool(false),
+            field(
+                "late_from_tags",
+                Holds::Bool,
+                "Whether the time in a line's tag block says how late it is.", Doc::new("connection", "For a feed that puts its own time before each sentence. Once satellite time has confirmed the date, such a line is as old as that time says, instead of the late figure. Turn it on only for a sender whose clock is right. The connection ranks after every live one.").related(&["late"])),
         ),
         field(
             "host",
@@ -574,6 +583,7 @@ pub fn read(id: &str, text: &str) -> Result<Connection, Vec<String>> {
             format,
             interface: interface.map(str::to_owned),
             late: Duration::from_secs(late.unwrap_or_default()),
+            late_from_tags: fields.yes("late_from_tags").unwrap_or(false),
             transducers,
             course_output,
             course_bearings: course_bearings.unwrap_or_default(),
@@ -835,14 +845,14 @@ fn transducers(document: &Document, gateway: bool, problems: &mut Vec<String>) -
 /// by id.
 pub fn preference(connections: &[Connection]) -> Vec<&Connection> {
     let mut order: Vec<&Connection> = connections.iter().collect();
-    order.sort_by_key(|c| (tier(c.priority, c.late), &c.id));
+    order.sort_by_key(|c| (tier(c.priority, c.late, c.late_from_tags), &c.id));
     order
 }
 
 /// How preferred a connection with this `priority` and lateness is, a lower one coming first: one
 /// that is not late before one that is, then by the number (SPEC-0169).
-pub(crate) fn tier(priority: u16, late: Duration) -> u32 {
-    (u32::from(!late.is_zero()) << 16) | u32::from(priority)
+pub(crate) fn tier(priority: u16, late: Duration, late_from_tags: bool) -> u32 {
+    (u32::from(!late.is_zero() || late_from_tags) << 16) | u32::from(priority)
 }
 
 /// The files of one reading: for each id its text, or why it cannot be read.

@@ -32,7 +32,7 @@ use ingest::mapping::{Origin, source_prefixes, store_config_ranked};
 use ingest::n2k::candump::{CandumpLine, parse_candump};
 use ingest::n2k::claim::Identity as BusIdentity;
 use ingest::n2k::stream::GatewayFormat;
-use ingest::nmea0183::tag;
+use ingest::nmea0183::tag::{self, TagTime};
 use ingest::output::OutputPolicy;
 use ingest::receive::senders::Senders;
 use ingest::receive::{Gateway, Received, Rejection, Sentences};
@@ -85,6 +85,11 @@ pub const TICK: Duration = Duration::from_millis(50);
 
 /// Events that may wait for the engine; more lines than this are dropped and counted.
 const QUEUE: usize = 1024;
+
+/// How far a line's time may be from the engine's date and still be taken to be now, in
+/// milliseconds: a date from satellite time is right to about a second, and a tag time is often a
+/// whole second (SPEC-0372).
+const DATE_ACCURACY: i64 = 2000;
 
 /// How long a connection may take to open for the first time before what cannot be handed to it
 /// counts as lost (SPEC-0145, criterion 13).
@@ -165,6 +170,8 @@ pub struct Source {
     pub interface: Option<String>,
     /// How late its data is known to be (SPEC-0074).
     pub late: Duration,
+    /// A line that says its time is as late as that says (SPEC-0372).
+    pub late_from_tags: bool,
     /// What its transducers measure (SPEC-0075).
     pub transducers: Vec<Assignment>,
     /// A log that is being played: its times are never the date now (SPEC-0153).
@@ -519,6 +526,29 @@ impl Pipeline {
     /// The engine's date at `now` (SPEC-0153).
     pub fn date(&self, now: Monotonic) -> EngineDate {
         self.dates.date(now, self.computer_at(now))
+    }
+
+    /// How late a line that says its time is, by the engine's date; `None` when it says none, or
+    /// when either time cannot be relied on (SPEC-0372).
+    fn measured_lateness(&self, at: Monotonic, bytes: &[u8]) -> Option<Duration> {
+        let line = std::str::from_utf8(bytes).ok()?;
+        let said = match tag::split(line).ok()?.tag?.ok()?.time? {
+            TagTime::Seconds(seconds) => seconds.checked_mul(1000)?,
+            TagTime::Milliseconds(millis) => millis,
+        };
+        let date = self.date(at);
+        if !matches!(
+            date.source,
+            DateSource::ComputerChecked | DateSource::Satellites
+        ) {
+            return None;
+        }
+        let age = date.millis?.checked_sub(i64::try_from(said).ok()?)?;
+        if age > DATE_ACCURACY {
+            u64::try_from(age).ok().map(Duration::from_millis)
+        } else {
+            (age >= -DATE_ACCURACY).then_some(Duration::ZERO)
+        }
     }
 
     /// Gives the date keeper the satellite time that a line of a live connection said.
@@ -881,6 +911,7 @@ impl Pipeline {
     }
 
     fn line(&mut self, index: usize, at: Monotonic, sender: Option<IpAddr>, bytes: &[u8]) {
+        let measured = self.measured_lateness(at, bytes);
         let (Some(Some(slot)), Some(status)) =
             (self.slots.get_mut(index), self.statuses.get_mut(index))
         else {
@@ -892,7 +923,9 @@ impl Pipeline {
         let read = Duration::from_nanos(at.as_nanos());
         // What the line says is as old as the connection is late. `None`: from before the engine
         // started, which the store has no time for.
-        let late = slot.source.late;
+        let late = measured
+            .filter(|_| slot.source.late_from_tags && !slot.source.log)
+            .unwrap_or(slot.source.late);
         let stamp = read.checked_sub(late).map(monotonic);
         let source = &slot.source;
         let Some(mut turn) = slot
@@ -1755,7 +1788,11 @@ impl Inputs {
             .into_iter()
             .filter_map(|c| self.running.iter().find(|r| r.connection.id == c.id))
             .flat_map(|r| {
-                let tier = documents::tier(r.connection.priority, r.connection.late);
+                let tier = documents::tier(
+                    r.connection.priority,
+                    r.connection.late,
+                    r.connection.late_from_tags,
+                );
                 r.ids.iter().map(move |&id| (id, tier))
             })
             .collect();
@@ -1827,7 +1864,12 @@ impl Inputs {
                 format: connection.format,
                 interface: connection.interface.clone(),
                 late: connection.late,
-                tier: documents::tier(connection.priority, connection.late),
+                late_from_tags: connection.late_from_tags,
+                tier: documents::tier(
+                    connection.priority,
+                    connection.late,
+                    connection.late_from_tags,
+                ),
                 transducers: connection.transducers.clone(),
                 log: matches!(connection.kind, Kind::Log(_)),
                 can: matches!(connection.kind, Kind::SocketCan(_)),

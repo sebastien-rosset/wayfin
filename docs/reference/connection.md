@@ -151,6 +151,16 @@ Tells the engine that this data is old when it arrives, so that its age is right
 - Type: whole number, 0 to 600
 - Default: 0
 
+### `late_from_tags`
+
+Whether the time in a line's tag block says how late it is.
+
+For a feed that puts its own time before each sentence. Once satellite time has confirmed the date, such a line is as old as that time says, instead of the late figure. Turn it on only for a sender whose clock is right. The connection ranks after every live one.
+
+- Type: true or false
+- Default: false
+- Related: late
+
 ## output
 
 ### `course_output`

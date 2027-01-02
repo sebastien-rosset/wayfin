@@ -19,15 +19,15 @@ fn tank_source(pipeline: &Pipeline) -> Option<String> {
 // Criterion 6.
 #[test]
 fn a_late_connection_comes_after_a_live_one_on_a_path_without_a_table() {
-    let live = documents::tier(100, Duration::ZERO);
-    let late = documents::tier(1, Duration::from_secs(5));
+    let live = documents::tier(100, Duration::ZERO, false);
+    let late = documents::tier(1, Duration::from_secs(5), false);
     let mut p = pipeline(&["a", "b"]);
     p.prefer(&[(1, live), (0, late)]);
     line(&mut p, 0, 0, tank());
     line(&mut p, 1, 0, tank());
     p.tick(ms(100));
     assert_eq!(tank_source(&p).as_deref(), Some("nmea2000:b:35.0:127505"));
-    p.prefer(&[(0, documents::tier(1, Duration::ZERO)), (1, live)]);
+    p.prefer(&[(0, documents::tier(1, Duration::ZERO, false)), (1, live)]);
     p.tick(ms(200));
     assert_eq!(tank_source(&p).as_deref(), Some("nmea2000:a:35.0:127505"));
 }

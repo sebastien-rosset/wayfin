@@ -32,6 +32,7 @@ mod restart;
 mod safety;
 mod senders;
 mod serial_speed;
+mod tag_time;
 mod way_back;
 
 const POSITION: &str = "navigation.position";
@@ -1515,8 +1516,8 @@ fn a_distress_call_is_ended_by_hand() {
 // the messages say, and a new priority is followed at once.
 #[test]
 fn a_late_connection_comes_after_a_live_one() {
-    let live = documents::tier(100, Duration::ZERO);
-    let late = documents::tier(1, Duration::from_secs(5));
+    let live = documents::tier(100, Duration::ZERO, false);
+    let late = documents::tier(1, Duration::from_secs(5), false);
     assert!(live < late);
     let mut p = pipeline(&["a", "b"]);
     p.prefer(&[(1, live), (0, late)]);
@@ -1527,7 +1528,7 @@ fn a_late_connection_comes_after_a_live_one() {
     line(&mut p, 1, 0, gll());
     p.tick(ms(100));
     assert_eq!(selected(&p).as_deref(), Some("nmea0183:b:GPGLL"));
-    p.prefer(&[(0, documents::tier(1, Duration::ZERO)), (1, live)]);
+    p.prefer(&[(0, documents::tier(1, Duration::ZERO, false)), (1, live)]);
     p.tick(ms(200));
     assert_eq!(selected(&p).as_deref(), Some("nmea0183:a:GPGGA"));
 }
