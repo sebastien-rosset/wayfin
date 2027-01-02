@@ -355,18 +355,19 @@ fn little_can_wait_in_a_connection() {
 #[test]
 fn what_has_not_left_is_discarded_when_the_connection_closes() {
     let (listener, address) = server();
-    // A small room that the system does not grow, so that it fills and the sender still holds
-    // what was written last. macOS otherwise took everything before the close now and then.
-    socket2::SockRef::from(&listener)
-        .set_recv_buffer_size(4096)
-        .unwrap();
     let mut endpoint = Tcp::new(address);
     let reader = endpoint.open(None).unwrap();
     let mut peer = accept(&listener);
     let mut writer = endpoint.writer(&reader).unwrap().unwrap();
     let mut written = 0usize;
-    while let Ok(n) = writer.write(&[b'x'; 1024]) {
-        written += n;
+    // Until nothing has been taken for a while: one write that times out may only wait for a late
+    // acknowledgement, as on macOS, with room still on the other side and nothing left unsent.
+    let mut took = Instant::now();
+    while took.elapsed() < Duration::from_secs(1) {
+        if let Ok(n) = writer.write(&[b'x'; 1024]) {
+            written += n;
+            took = Instant::now();
+        }
     }
     drop(writer);
     drop(reader);
