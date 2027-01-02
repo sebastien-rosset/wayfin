@@ -55,6 +55,39 @@ pub struct MailAccount {
     pub give_up_after: i64,
 }
 
+/// What holds a secret, such as the mail password (SPEC-0311).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SecretHolder {
+    /// A file that only its owner reads.
+    PrivateFile,
+    /// systemd's credential service, with a TPM.
+    SystemdTpm,
+    /// systemd's credential service, with its host key.
+    SystemdHostKey,
+    /// The desktop's key ring (Secret Service).
+    DesktopKeyRing,
+    /// The Windows Credential Manager.
+    CredentialManager,
+    /// The Keychain of macOS and iOS.
+    Keychain,
+    /// Android, under a Keystore key.
+    AndroidKeystore,
+}
+
+impl fmt::Display for SecretHolder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::PrivateFile => "a private file",
+            Self::SystemdTpm => "systemd credentials with a TPM",
+            Self::SystemdHostKey => "systemd credentials with the host key",
+            Self::DesktopKeyRing => "the desktop key ring",
+            Self::CredentialManager => "the Windows Credential Manager",
+            Self::Keychain => "the Keychain",
+            Self::AndroidKeystore => "the Android Keystore",
+        })
+    }
+}
+
 /// Why an operation on the mail account failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MailError {
@@ -95,6 +128,13 @@ pub trait MailRead {
     ///
     /// When it cannot be read.
     fn account(&self) -> Result<Option<MailAccount>, MailError>;
+
+    /// What holds the account's password, when one is kept. The password is not read.
+    ///
+    /// # Errors
+    ///
+    /// When that cannot be told.
+    fn password_holder(&self) -> Result<Option<SecretHolder>, MailError>;
 }
 
 /// The operations on the mail account (ADR-0003, the change group).

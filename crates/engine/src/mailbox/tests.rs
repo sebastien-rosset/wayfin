@@ -4,7 +4,9 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::sync::Arc;
 
-use engine_api::{MailChange, MailError, MailProtocol, MailRead, MailSecurity, MailServer};
+use engine_api::{
+    MailChange, MailError, MailProtocol, MailRead, MailSecurity, MailServer, SecretHolder,
+};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use rustls::{RootCertStore, ServerConfig, ServerConnection, StreamOwned};
 
@@ -208,4 +210,17 @@ fn tls_is_used_from_the_start_or_after_starttls() {
             }
         }
     }
+}
+
+/// SPEC-0311, criterion 13: what holds the password is told, and it is in no debug form.
+#[test]
+fn what_holds_the_password_is_told() {
+    let (data, server) = (Directory::new("holder"), Server::start());
+    let mut mail = Mail::new(&data.0);
+    let account = server.account(MailProtocol::Imap);
+    assert_eq!(mail.password_holder(), Ok(None));
+    mail.set_account(&account, Some(PASSWORD)).expect("set");
+    assert_eq!(mail.password_holder(), Ok(Some(SecretHolder::PrivateFile)));
+    let session = mail.session().expect("read").expect("there");
+    assert!(!format!("{session:?}").contains(PASSWORD));
 }

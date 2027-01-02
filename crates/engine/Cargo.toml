@@ -24,6 +24,7 @@ s100-grid.workspace = true
 transport.workspace = true
 geodesy.workspace = true
 mail.workspace = true
+secrets.workspace = true
 flate2.workspace = true
 timezones.workspace = true
 iana-time-zone.workspace = true

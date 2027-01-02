@@ -17,6 +17,9 @@ use chart_compiler::s57::Warning;
 use chart_compiler::s63::{add_permits, permits, user_permit};
 use database::chart::Charts;
 
+/// IHO's generic credentials for testing.
+const CREDENTIALS: &str = "m_id = \"10\"\nm_key = \"10121\"\nhw_id = \"12345\"\n";
+
 struct Dir(PathBuf);
 
 impl Dir {
@@ -25,9 +28,8 @@ impl Dir {
         let n = MADE.fetch_add(1, Ordering::Relaxed);
         let path = std::env::temp_dir().join(format!("s63-{}-{n}", std::process::id()));
         std::fs::create_dir_all(&path).unwrap();
-        // IHO's generic credentials for testing.
-        let credentials = "m_id = \"10\"\nm_key = \"10121\"\nhw_id = \"12345\"\n";
-        std::fs::write(path.join("s63.toml"), credentials).unwrap();
+        std::fs::create_dir_all(path.join("secrets")).unwrap();
+        std::fs::write(path.join("secrets/s63"), CREDENTIALS).unwrap();
         Self(path)
     }
 }

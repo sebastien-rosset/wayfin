@@ -46,7 +46,7 @@ pub fn install_certificate(file: &Path, data: &Path) -> Result<ChartCertificate,
         ));
     }
     let store = |error: std::io::Error| CertificateError::Store(error.to_string());
-    std::fs::create_dir_all(data).map_err(store)?;
+    crate::private_directory(data).map_err(store)?;
     replace(data, &bytes).map_err(store)?;
     Ok(read)
 }

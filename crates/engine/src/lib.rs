@@ -131,6 +131,16 @@ pub fn jobs(
     jobs::Queue::open(data)
 }
 
+/// Makes a data directory, for its owner only (SPEC-0311, criterion 15); one that is there is left
+/// as it is.
+///
+/// # Errors
+///
+/// When it cannot be made.
+pub fn private_directory(data: &Path) -> std::io::Result<()> {
+    secrets::private_directory(data)
+}
+
 /// The mail account of a data directory (SPEC-0287). Reading it starts no connection.
 #[must_use]
 pub fn mail(
