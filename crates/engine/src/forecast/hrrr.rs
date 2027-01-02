@@ -37,13 +37,21 @@ fn longitudes(area: Area) -> (f64, f64) {
 }
 
 /// The quantities asked for.
-pub(super) const WANTED: [Quantity; 6] = [
+pub(super) const WANTED: [Quantity; 14] = [
     Quantity::WindEastward,
     Quantity::WindNorthward,
     Quantity::Gust,
     Quantity::Pressure,
     Quantity::CloudCover,
     Quantity::PrecipitationRate,
+    Quantity::LowCloud,
+    Quantity::MiddleCloud,
+    Quantity::HighCloud,
+    Quantity::Visibility,
+    Quantity::RainFlag,
+    Quantity::FreezingRainFlag,
+    Quantity::IcePelletsFlag,
+    Quantity::SnowFlag,
 ];
 
 /// The program of the filter and what it is asked.
@@ -57,8 +65,11 @@ pub(super) fn query(run: i64, hour: u32, area: Area) -> String {
     format!(
         "filter_hrrr_2d.pl?dir=%2Fhrrr.{day}%2Fconus&file=hrrr.t{cycle}z.wrfsfcf{hour:02}.grib2\
          &var_UGRD=on&var_VGRD=on&var_GUST=on&var_MSLMA=on&var_TCDC=on&var_PRATE=on\
+         &var_LCDC=on&var_MCDC=on&var_HCDC=on&var_VIS=on\
+         &var_CRAIN=on&var_CFRZR=on&var_CICEP=on&var_CSNOW=on\
          &lev_10_m_above_ground=on&lev_surface=on&lev_mean_sea_level=on\
-         &lev_entire_atmosphere=on&subregion=&leftlon={}&rightlon={}&toplat={}\
+         &lev_entire_atmosphere=on&lev_low_cloud_layer=on\
+         &lev_middle_cloud_layer=on&lev_high_cloud_layer=on&subregion=&leftlon={}&rightlon={}&toplat={}\
          &bottomlat={}",
         degrees(west),
         degrees(east),

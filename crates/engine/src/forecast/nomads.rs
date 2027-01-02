@@ -429,8 +429,11 @@ fn query(product: Product, run: i64, hour: u32, area: Area) -> String {
             "atmos",
             format!("gfs.t{cycle}z.pgrb2.0p25.f{hour:03}"),
             "var_UGRD=on&var_VGRD=on&var_GUST=on&var_PRMSL=on&var_TCDC=on&var_PRATE=on\
+             &var_LCDC=on&var_MCDC=on&var_HCDC=on&var_VIS=on\
+             &var_CRAIN=on&var_CFRZR=on&var_CICEP=on&var_CSNOW=on\
              &lev_10_m_above_ground=on&lev_surface=on&lev_mean_sea_level=on\
-             &lev_entire_atmosphere=on",
+             &lev_entire_atmosphere=on&lev_low_cloud_layer=on\
+             &lev_middle_cloud_layer=on&lev_high_cloud_layer=on",
         ),
         Product::Waves => (
             "filter_gfswave.pl",
@@ -466,6 +469,14 @@ fn verify(
             Quantity::Pressure,
             Quantity::CloudCover,
             Quantity::PrecipitationRate,
+            Quantity::LowCloud,
+            Quantity::MiddleCloud,
+            Quantity::HighCloud,
+            Quantity::Visibility,
+            Quantity::RainFlag,
+            Quantity::FreezingRainFlag,
+            Quantity::IcePelletsFlag,
+            Quantity::SnowFlag,
         ],
         (ForecastModel::Gfs, Product::Waves) => vec![
             Quantity::WaveHeight,

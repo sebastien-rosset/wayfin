@@ -72,9 +72,26 @@ pub fn sample<V: Values>(
     time: i64,
 ) -> Result<Vec<Sampled>, V::Error> {
     let mut sampled = Vec::new();
+    // Which components there are, so that a measure the dataset lacks costs no pass over its steps.
+    let mut held: Vec<Component> = Vec::new();
+    for step in steps {
+        if !held.contains(&step.component) {
+            held.push(step.component);
+        }
+    }
     for measure in MEASURES {
         if measure == Measure::PrecipitationType {
-            sampled.extend(precipitation_type(steps, values, position, time)?);
+            sampled.extend(precipitation_type(steps, &held, values, position, time)?);
+            continue;
+        }
+        let there = match measure {
+            Measure::Wind => held.contains(&Component::WindEastward),
+            Measure::Current => held.contains(&Component::CurrentEastward),
+            // Rain may be there as a rate or as totals.
+            Measure::Precipitation => true,
+            _ => held.contains(&Component::Scalar(measure)),
+        };
+        if !there {
             continue;
         }
         let kind = Kind::of(measure);
@@ -262,11 +279,18 @@ fn ordered(times: &mut Vec<At<'_>>) {
 /// dataset's own, else its flags put together; `None` when it has neither there.
 fn precipitation_type<V: Values>(
     steps: &[Step],
+    held: &[Component],
     values: &mut V,
     position: Position,
     time: i64,
 ) -> Result<Option<Sampled>, V::Error> {
-    let of = |component: Component| times_of_component(steps, component, position);
+    let of = |component: Component| {
+        if held.contains(&component) {
+            times_of_component(steps, component, position)
+        } else {
+            Vec::new()
+        }
+    };
     let mut fields = vec![of(Component::Scalar(Measure::PrecipitationType))];
     let flagged = fields.iter().all(Vec::is_empty);
     if flagged {
@@ -317,14 +341,14 @@ fn precipitation_type<V: Values>(
         exact &= stencil.on_point;
         found.push(value);
     }
-    let kind = match found.as_slice() {
+    let kind = match *found.as_slice() {
         // Packing leaves a code a little off its number.
-        &[code] => PrecipitationType::ALL
+        [code] => PrecipitationType::ALL
             .into_iter()
             .zip(0_u8..)
             .find(|&(_, place)| (code - f64::from(place)).abs() < 0.5)
             .map(|(kind, _)| kind),
-        &[rain, freezing, pellets, snow] => Some(together(
+        [rain, freezing, pellets, snow] => Some(together(
             rain >= 0.5,
             freezing >= 0.5,
             pellets >= 0.5,

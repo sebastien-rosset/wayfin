@@ -395,17 +395,17 @@ mod course {
     // SPEC-0280, criterion 5
     #[test]
     fn a_passage_over_the_budget_takes_longer_steps_then_reaches_less_far() {
-        // About 1,000 kB as asked, 512 kB every 6 hours and 268 kB every 12.
+        // About 1,900 kB as asked, 980 kB every 6 hours and 510 kB every 12.
         let got = |budget| fit(wanted(120), budget).map(|got| (got.hours, got.step));
-        assert_eq!(got(1_100_000), Some((120, 3)));
-        assert_eq!(got(600_000), Some((120, 6)));
-        assert_eq!(got(300_000), Some((120, 12)));
-        assert_eq!(got(160_000), Some((60, 12)));
-        assert_eq!(got(100_000), Some((36, 12)));
+        assert_eq!(got(2_100_000), Some((120, 3)));
+        assert_eq!(got(1_150_000), Some((120, 6)));
+        assert_eq!(got(575_000), Some((120, 12)));
+        assert_eq!(got(305_000), Some((60, 12)));
+        assert_eq!(got(191_000), Some((36, 12)));
         // Four forecast times are the fewest.
-        assert_eq!(got(90_000), None);
+        assert_eq!(got(171_000), None);
         // A short passage keeps its step rather than end with fewer times.
-        let short = fit(wanted(12), 90_000).map(|got| (got.hours, got.step));
+        let short = fit(wanted(12), 171_000).map(|got| (got.hours, got.step));
         assert_eq!(short, None);
     }
 }

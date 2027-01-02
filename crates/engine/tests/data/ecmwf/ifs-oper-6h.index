@@ -1,8 +1,11 @@
 {"domain": "g", "date": "20261230", "time": "1200", "expver": "0001", "class": "od", "type": "fc", "stream": "oper", "step": "6", "levelist": "4", "levtype": "sol", "param": "vsw", "_offset": 0, "_length": 8}
-{"domain": "g", "date": "20261230", "time": "1200", "expver": "0001", "class": "od", "type": "fc", "stream": "oper", "step": "6", "levtype": "sfc", "param": "lcc", "_offset": 8, "_length": 8}
 {"domain": "g", "date": "20261230", "time": "1200", "expver": "0001", "class": "od", "type": "fc", "stream": "oper", "step": "6", "levtype": "sfc", "param": "msl", "_offset": 16, "_length": 1029}
 {"domain": "g", "date": "20261230", "time": "1200", "expver": "0001", "class": "od", "type": "fc", "stream": "oper", "levtype": "sfc", "step": "6", "param": "10fg", "_offset": 1045, "_length": 1053}
 {"domain": "g", "date": "20261230", "time": "1200", "expver": "0001", "class": "od", "type": "fc", "stream": "oper", "step": "6", "levtype": "sfc", "param": "10u", "_offset": 2098, "_length": 1029}
 {"domain": "g", "date": "20261230", "time": "1200", "expver": "0001", "class": "od", "type": "fc", "stream": "oper", "step": "6", "levtype": "sfc", "param": "10v", "_offset": 3127, "_length": 1029}
 {"domain": "g", "date": "20261230", "time": "1200", "expver": "0001", "class": "od", "type": "fc", "stream": "oper", "step": "6", "levtype": "sfc", "param": "tcc", "_offset": 4156, "_length": 1046}
 {"domain": "g", "date": "20261230", "time": "1200", "expver": "0001", "class": "od", "type": "fc", "stream": "oper", "step": "6", "levtype": "sfc", "param": "tprate", "_offset": 5202, "_length": 1046}
+{"domain": "g", "date": "20261230", "time": "1200", "expver": "0001", "class": "od", "type": "fc", "stream": "oper", "step": "6", "levtype": "sfc", "param": "lcc", "_offset": 6248, "_length": 1046}
+{"domain": "g", "date": "20261230", "time": "1200", "expver": "0001", "class": "od", "type": "fc", "stream": "oper", "step": "6", "levtype": "sfc", "param": "mcc", "_offset": 7294, "_length": 1046}
+{"domain": "g", "date": "20261230", "time": "1200", "expver": "0001", "class": "od", "type": "fc", "stream": "oper", "step": "6", "levtype": "sfc", "param": "hcc", "_offset": 8340, "_length": 1046}
+{"domain": "g", "date": "20261230", "time": "1200", "expver": "0001", "class": "od", "type": "fc", "stream": "oper", "step": "6", "levtype": "sfc", "param": "ptype", "_offset": 9386, "_length": 196}

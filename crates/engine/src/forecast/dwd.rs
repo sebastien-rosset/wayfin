@@ -22,19 +22,24 @@ pub(super) const AREA: Area = Area {
 };
 
 /// The quantities asked of a forecast hour, by DWD's names and ours.
-const WANTED: [(&str, Quantity); 6] = [
+const WANTED: [(&str, Quantity); 10] = [
     ("U_10M", Quantity::WindEastward),
     ("V_10M", Quantity::WindNorthward),
     ("PMSL", Quantity::Pressure),
     ("CLCT", Quantity::CloudCover),
     // The total since the run.
     ("TOT_PREC", Quantity::Precipitation),
+    ("CLCL", Quantity::LowCloud),
+    ("CLCM", Quantity::MiddleCloud),
+    ("CLCH", Quantity::HighCloud),
+    // The type of precipitation, from the significant weather.
+    ("WW", Quantity::PrecipitationType),
     ("VMAX_10M", Quantity::Gust),
 ];
 
 pub(super) fn wanted(hour: u32) -> impl Iterator<Item = (&'static str, Quantity)> {
     // The gust is the maximum of the hour before, so hour 0 has none.
-    WANTED.into_iter().take(if hour == 0 { 5 } else { 6 })
+    WANTED.into_iter().take(if hour == 0 { 9 } else { 10 })
 }
 
 /// The positions of the cells, fetched once for a run: the files of their latitudes and longitudes.

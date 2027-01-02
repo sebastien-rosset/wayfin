@@ -30,6 +30,9 @@ pub(super) fn wanted(
             ("tcc", Quantity::CloudCover),
             // AIFS has no rate, only the total since the run.
             ("tp", Quantity::Precipitation),
+            ("lcc", Quantity::LowCloud),
+            ("mcc", Quantity::MiddleCloud),
+            ("hcc", Quantity::HighCloud),
         ],
         (Product::Wind, _) => &[
             ("10u", Quantity::WindEastward),
@@ -39,6 +42,10 @@ pub(super) fn wanted(
             ("msl", Quantity::Pressure),
             ("tcc", Quantity::CloudCover),
             ("tprate", Quantity::PrecipitationRate),
+            ("lcc", Quantity::LowCloud),
+            ("mcc", Quantity::MiddleCloud),
+            ("hcc", Quantity::HighCloud),
+            ("ptype", Quantity::PrecipitationType),
         ],
     }
 }

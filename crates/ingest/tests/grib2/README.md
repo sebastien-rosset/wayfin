@@ -22,3 +22,5 @@ ECMWF does not accept liability for any error or omission in the data.
 - `polar-north`, `polar-pole`, `polar-south` and `mercator` (SPEC-0341): made-up values written by
   ecCodes 2.50 with `projected.py DIRECTORY`; each `.expected-places` holds some of the points as
   ecCodes places them, with the way the grid's x axis points there.
+- `layers-*` (SPEC-0355), made by `make_layers.py`: cloud layers, visibility and precipitation type of the
+  GFS, IFS and AIFS runs of 00 UTC 1 January 2027, cut to the same area, under the terms above.

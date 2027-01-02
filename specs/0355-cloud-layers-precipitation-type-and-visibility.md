@@ -97,12 +97,34 @@ The `cli` client prints the layers in percent, the type in words and visibility 
 
 ## Budgets
 
-The reference download of each model is measured again and recorded here.
+Measured on 2027-01-02 from a cloud container: the reference download of each model's spec with the
+new fields (10° by 10°). Before is what SPEC-0305 recorded, or `-` where it recorded none.
+
+| Model | Before | Now |
+| --- | --- | --- |
+| GFS, wind and waves, 120 h in steps of 3 | 970 KB | 1.9 MB |
+| HRRR, 18 h in steps of 3 | 6.4 MB | 11 MB |
+| AROME, 48 h in steps of 3 | 59 MB | 79 MB |
+| ICON-EU, 48 h in steps of 3 | 94 MB | 146 MB |
+| IFS, wind only, 120 h in steps of 6 | 70 MB | 120 MB |
+| AIFS, wind only, 120 h in steps of 6 | - | 69 MB |
+
+Sampling the reference load of SPEC-0220, criterion 12 (`cargo bench -p envstore --bench sampling`):
+12 µs for one place and time and 152 ms for 10,000, against 11 µs and 154 ms without this change.
 
 ## Tests
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
+| 1 | `ingest/src/grib/tests/layers.rs::gfs_layers_visibility_and_flags_are_those_eccodes_reads`, `ingest/src/grib/tests/layers.rs::ifs_layers_and_type_are_those_eccodes_reads`, `ingest/src/grib/tests/layers.rs::aifs_layers_are_those_eccodes_reads`, `ingest/src/grib/tests/layers.rs::dwd_layers_are_told_apart_by_their_first_surface`, `ingest/src/grib/tests/layers.rs::visibility_below_zero_is_none` | unit |
+| 2 | `ingest/src/grib/tests/layers.rs::precipitation_type_codes`, `ingest/src/grib/tests/layers.rs::significant_weather_codes` | unit |
+| 3 | `ingest/src/grib/tests/layers.rs::other_levels_and_statistics_are_skipped` | unit |
+| 4 | `ingest/src/grib/tests/cells.rs::a_type_of_cells_is_that_of_the_nearest_cell` | unit |
+| 5 | `envstore/src/sample/tests.rs::layers_and_visibility_are_interpolated`, `cli/tests/layers.rs::layers_type_and_visibility_are_imported_and_printed` | unit and integration |
+| 6 | `envstore/src/sample/tests.rs::a_type_is_not_interpolated`, `envstore/src/sample/tests.rs::flags_are_put_together_into_a_type`, `envstore/src/sample/tests.rs::a_missing_flag_gives_no_type_and_a_type_answers_before_flags` | unit |
+| 7 | `engine/src/forecast/nomads/tests.rs::the_newest_published_run_is_downloaded_and_kept`, `engine/src/forecast/hrrr/tests.rs::hrrr_is_downloaded_from_the_filter_and_cut_to_the_area`, `engine/src/forecast/ecmwf/tests.rs::an_answer_without_cloud_or_precipitation_is_refused`, `engine/src/forecast/meteofrance/tests.rs::arome_is_downloaded_message_by_message_and_cut_to_the_area`, `engine/src/forecast/dwd/tests.rs::icon_eu_is_downloaded_with_its_positions_and_cut_to_the_area` | integration |
+| 8 | `engine/src/jobs/size/tests.rs::a_forecast_is_estimated_by_its_source` | unit |
+| 9 | `cli/tests/layers.rs::layers_type_and_visibility_are_imported_and_printed` | integration |
 
 ## Out of scope
 
