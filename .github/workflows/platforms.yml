@@ -86,8 +86,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:
-      # A build needs none of mise's tools, and cargo-deny has no build for ARM Windows.
-      MISE_DISABLE_TOOLS: python,aqua:EmbarkStudios/cargo-deny
+      # A build needs none of mise's tools. cargo-deny has no build for ARM Windows, and mise.lock
+      # has none of cargo-nextest for it.
+      MISE_DISABLE_TOOLS: python,aqua:EmbarkStudios/cargo-deny,aqua:nextest-rs/nextest/cargo-nextest
     steps:
       - uses: actions/checkout@v7
       - uses: actions-rust-lang/setup-rust-toolchain@v2
