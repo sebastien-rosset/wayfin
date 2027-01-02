@@ -24,4 +24,4 @@ that I do not have to turn the chart back to read them.
 
 ## Out of scope
 
-- The head asking for the turned map: a screen matter, issue to follow.
+- The head asking for the turned map: #1359.
