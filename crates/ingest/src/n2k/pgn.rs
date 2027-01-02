@@ -18,7 +18,7 @@ pub fn is_j1939(pgn: u32) -> bool {
 }
 
 /// The version of the database the catalogue was generated from.
-pub const DATABASE_VERSION: &str = "10.1.0";
+pub const DATABASE_VERSION: &str = "10.2.0";
 
 /// How a PGN is sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -241,6 +241,9 @@ fn every_definition_writes_what_it_reads() {
             .iter()
             // Part of `spn`, which is written whole (SPEC-0176).
             .filter(|info| !(definition.pgn == 65_226 && info.id == "spnHigh"))
+            // Reserved bits are written as ones and are not given by name, also where they tell a
+            // definition apart.
+            .filter(|info| info.kind != FieldKind::Reserved)
             .filter_map(|info| {
                 let value = match info.match_value {
                     Some(wanted) => Value::Code(u64::try_from(wanted).ok()?),
@@ -594,4 +597,46 @@ fn the_writer_fills_with_ones_and_stops_at_the_longest_message() {
     writer.put(longest - 7, 8, 0);
     assert!(writer.over);
     assert_eq!(writer.bytes.len(), longest / 8);
+}
+
+/// A key whose value is text of a fixed width takes it padded, and refuses what would not read back.
+#[test]
+fn a_text_value_of_a_key_is_ten_bytes_at_most() {
+    let definition = definitions(130845)
+        .iter()
+        .find(|d| d.id == "simnetKeyValue")
+        .expect("a definition");
+    let given = |name: &str| {
+        let value = |id, value| FieldValue {
+            id,
+            repetition: 0,
+            inner: 0,
+            value,
+        };
+        encode(
+            definition,
+            &[
+                value("address", Value::Code(1)),
+                value("key", Value::Code(8_390_680)),
+                value("value", Value::Text(name.to_owned())),
+            ],
+        )
+    };
+    for name in ["Cruising", "Ten chars."] {
+        let data = given(name).expect("written");
+        let read = decode(130845, &data).expect("decodes");
+        let found = read
+            .fields
+            .iter()
+            .find(|f| f.info.name == "Steering profile name")
+            .expect("the name");
+        assert_eq!(found.value, Value::Text(name.to_owned()));
+    }
+    for refused in ["Eleven char", "padded@"] {
+        assert_eq!(
+            given(refused),
+            Err(EncodeError::Range("value")),
+            "{refused}"
+        );
+    }
 }

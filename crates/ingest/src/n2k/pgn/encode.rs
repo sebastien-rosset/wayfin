@@ -387,6 +387,18 @@ fn keyed_value(
             Some(_) => Err(wrong),
         };
     }
+    if entry.kind == FieldKind::StringFix {
+        return match given {
+            None | Some(Value::Unknown) => Ok(vec![0xFF; width]),
+            Some(Value::Text(text)) if keeps(text) && text.len() <= width => {
+                let mut bytes = text.as_bytes().to_vec();
+                bytes.resize(width, 0xFF);
+                Ok(bytes)
+            }
+            Some(Value::Text(_)) => Err(EncodeError::Range("value")),
+            Some(_) => Err(wrong),
+        };
+    }
     let read = sized(entry, entry.bit_length);
     let raw = raw_of(&read, given.unwrap_or(&Value::Unknown))?;
     Ok(raw.to_le_bytes().iter().copied().take(width).collect())

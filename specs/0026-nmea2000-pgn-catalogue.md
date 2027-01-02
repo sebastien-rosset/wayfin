@@ -16,7 +16,7 @@ the decoders of #81 start from the same data.
 Part of #81. This spec does the first layer of ADR-0026, option 4: the definitions are pinned and
 vendored, a script in `tools/` generates Rust from them, the generated source is checked in, and a
 test fails when it differs from what the script makes. What is generated here is the **catalogue**:
-one row per message definition (646 rows for 346 PGN numbers in canboat 10.1.0): number, id, description,
+one row per message definition (691 rows in canboat 10.2.0): number, id, description,
 how it is sent (single frame, fast packet, ISO transport), priority and length. The **fields** of each
 PGN (bit positions, units, resolutions, lookups) and their decoding are the next spec (SPEC-0027): tracked
 on #81.
@@ -25,8 +25,8 @@ on #81.
 
 ### Data and generator
 
-1. canboat 10.1.0's `docs/canboat.json` and `LICENSE` are in `third-party-data/canboat/canboat-10.1.0/`,
-   pinned by URL (tag `v10.1.0`) and SHA-256 in `third-party-data/sources.json`, with a folder README
+1. canboat 10.2.0's `docs/canboat.json` and `LICENSE` are in `third-party-data/canboat/canboat-10.2.0/`,
+   pinned by URL (tag `v10.2.0`) and SHA-256 in `third-party-data/sources.json`, with a folder README
    that gives the source, the terms and the open legal question (ADR-0026 "Open").
    `fetch_third_party_data.py verify` passes.
 2. `tools/gen_pgn_tables.py` reads that file and writes `crates/ingest/src/n2k/pgn/catalogue.rs`;
@@ -44,7 +44,7 @@ on #81.
 
 6. `entries()` lists every row, sorted by PGN; `lookup(pgn)` gives the rows with that number (several for
    the manufacturer-specific numbers and for 126208's seven group functions), or none.
-   `DATABASE_VERSION` is `"10.1.0"`.
+   `DATABASE_VERSION` is `"10.2.0"`.
 7. A row has `pgn`, `id`, `description`, `transmission` (`Single`, `Fast` or `Iso`), `priority`,
    `length` (fixed bytes) and `min_length` (when the length varies), and `complete` (the database says the
    definition has every field). Values are as in the database: 129025 is `positionRapidUpdate`,

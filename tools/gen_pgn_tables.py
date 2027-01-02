@@ -4,8 +4,8 @@
     python3 tools/gen_pgn_tables.py            # write catalogue.rs and fields.rs in crates/ingest/src/n2k/pgn/
     python3 tools/gen_pgn_tables.py --check    # fail if either file is not what would be written
 
-The database is `third-party-data/canboat/canboat-10.1.0/canboat.json` (ADR-0026, option 4). Canboat's J1939
-database, `canboat-j1939-10.1.0/canboat-j1939.json`, adds the definitions of the numbers it lacks (ADR-0026
+The database is `third-party-data/canboat/canboat-10.2.0/canboat.json` (ADR-0026, option 4). Canboat's J1939
+database, `canboat-j1939-10.2.0/canboat-j1939.json`, adds the definitions of the numbers it lacks (ADR-0026
 decision 6, SPEC-0176). The output is
 the same for the same input: rows sorted by PGN and, within a number, in the database's order; no dates.
 The eight "fallback" definitions describe a range of numbers, not a PGN: they are not rows, but the
@@ -30,12 +30,12 @@ import pathlib
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-SOURCE = ROOT / "third-party-data" / "canboat" / "canboat-10.1.0" / "canboat.json"
+SOURCE = ROOT / "third-party-data" / "canboat" / "canboat-10.2.0" / "canboat.json"
 OUTPUT = ROOT / "crates" / "ingest" / "src" / "n2k" / "pgn" / "catalogue.rs"
 FIELDS_OUTPUT = OUTPUT.with_name("fields.rs")
 SUPPLEMENT = ROOT / "data" / "nmea2000" / "supplement.json"
 SUPPLEMENT_NAME = SUPPLEMENT.relative_to(ROOT).as_posix()
-J1939_SOURCE = ROOT / "third-party-data" / "canboat" / "canboat-j1939-10.1.0" / "canboat-j1939.json"
+J1939_SOURCE = ROOT / "third-party-data" / "canboat" / "canboat-j1939-10.2.0" / "canboat-j1939.json"
 # Where `take_j1939` marks a definition as J1939's, and where `load` notes the file for the headers.
 J1939_MARK = "_j1939"
 J1939_FILE = "_j1939_file"
@@ -114,7 +114,7 @@ FIELD_KINDS = {
 STRING_TYPES = {"STRING_LAU", "STRING_LZ"}
 
 # The types a key can give its value (SPEC-0091).
-KEY_VALUE_TYPES = {"NUMBER", "DURATION", "LOOKUP", "BITLOOKUP", "ISO_NAME"}
+KEY_VALUE_TYPES = {"NUMBER", "DURATION", "LOOKUP", "BITLOOKUP", "ISO_NAME", "STRING_FIX"}
 
 # The field that counts the bits of a binary field, as the database names it.
 COUNT_OF_BITS = "numberOfBitsInBinaryDataField"

@@ -735,6 +735,12 @@ fn value_of_key<'a>(
         _ => Value::Unknown,
     };
     let value = match entry {
+        Some(entry) if entry.kind == FieldKind::StringFix => {
+            // A string's key has a width in whole bytes.
+            let value = bytes_at(payload, start, width / 8)
+                .map_or(Value::Unknown, |b| Value::Text(text(b)));
+            (value, described.unit)
+        }
         Some(entry) if width <= 64 => {
             // `width` is at most 64.
             let read = sized(entry, width as u16);

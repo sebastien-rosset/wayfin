@@ -40,9 +40,9 @@ pub struct EnergyStorageStatus {
     pub lowest_cell_temperature: Option<f64>,
     /// Kelvin.
     pub average_cell_temperature: Option<f64>,
-    /// Amperes, signed as sent.
+    /// Amperes, as sent.
     pub max_discharge_current: Option<f64>,
-    /// Amperes, signed as sent.
+    /// Amperes, as sent.
     pub max_charge_current: Option<f64>,
     /// As sent: the database names no values.
     pub cooling_system_status: Option<u8>,
@@ -84,10 +84,10 @@ pub struct ElectricDriveInformation {
 pub struct EnergyStorageInformation {
     /// The energy storage identifier, as sent.
     pub identifier: Option<u8>,
-    /// As sent: the field has this name in the database, which names no values.
-    pub motor_type: Option<u8>,
-    /// Chemistry or conversion, as sent: the database names no values.
-    pub storage_chemistry: Option<u8>,
+    /// The storage mode, as sent.
+    pub mode: Option<u8>,
+    /// Chemistry or conversion, as sent.
+    pub storage_chemistry: Option<u16>,
     /// Kelvin.
     pub derating_temperature_high: Option<f64>,
     /// Kelvin.
@@ -98,18 +98,18 @@ pub struct EnergyStorageInformation {
     pub shut_off_temperature_low: Option<f64>,
     /// Joules.
     pub usable_energy: Option<f64>,
-    /// As sent: the database names no unit.
-    pub state_of_health: Option<u8>,
+    /// A ratio, 0 to 1.
+    pub state_of_health: Option<f64>,
     /// Charge cycles.
     pub cycle_count: Option<u16>,
-    /// As sent: the database names no values.
+    /// The full status, as sent.
     pub full_status: Option<u8>,
-    /// As sent: the database names no values.
+    /// The empty status, as sent.
     pub empty_status: Option<u8>,
-    /// As sent: the database names no unit.
-    pub maximum_charge: Option<u8>,
-    /// As sent: the database names no unit.
-    pub minimum_charge: Option<u8>,
+    /// The highest state of charge to charge to, a ratio.
+    pub maximum_charge: Option<f64>,
+    /// The lowest state of charge to discharge to, a ratio.
+    pub minimum_charge: Option<f64>,
 }
 
 /// The typed value of an electric drive message. The rules have judged it (SPEC-0140).
@@ -157,19 +157,19 @@ pub(super) fn typed(message: &Message) -> Option<Typed> {
         Message::ElectricEnergyStorageInformation(m) => {
             Typed::EnergyStorageInformation(EnergyStorageInformation {
                 identifier: small(m.energy_storage_identifier),
-                motor_type: small(m.motor_type),
-                storage_chemistry: small(m.storage_chemistry_conversion),
+                mode: small(m.energy_storage_mode.map(|named| named.code)),
+                storage_chemistry: small(m.storage_chemistry_conversion.map(|named| named.code)),
                 derating_temperature_high: m.maximum_temperature_derating,
                 shut_off_temperature_high: m.maximum_temperature_shut_off,
                 derating_temperature_low: m.minimum_temperature_derating,
                 shut_off_temperature_low: m.minimum_temperature_shut_off,
                 usable_energy: m.usable_battery_energy,
-                state_of_health: small(m.state_of_health),
+                state_of_health: m.state_of_health,
                 cycle_count: small(m.battery_cycle_counter),
-                full_status: small(m.battery_full_status),
-                empty_status: small(m.battery_empty_status),
-                maximum_charge: small(m.maximum_charge_soc),
-                minimum_charge: small(m.minimum_charge_soc),
+                full_status: small(m.battery_full_status.map(|named| named.code)),
+                empty_status: small(m.battery_empty_status.map(|named| named.code)),
+                maximum_charge: m.maximum_charge_soc,
+                minimum_charge: m.minimum_charge_soc,
             })
         }
         _ => return None,
