@@ -690,7 +690,7 @@ pub fn store_config_ranked(
         entry.0 = entry.0.min(timeout);
         entry.1.push(source);
     }
-    let mut config = Config::new().with_contracts();
+    let mut config = Config::new().with_contracts().with_plausibility();
     for (path, (timeout, mut sources)) in by_path {
         // Numbered places that NMEA 2000 fills without a row, on paths that sentences or an assigned
         // transducer fill too (SPEC-0092, SPEC-0159).
