@@ -1,0 +1,111 @@
+# S-164 edition 2.0.1, Parts 3 and 4: each test reference of the manual, whether a test of
+# ../s164.rs runs it, and the test or the reason (SPEC-0321, criterion 10). Tab separated.
+Dataset Selection	not run	Loads or names datasets; no picture
+DatasetRendering	not run	Loads or names datasets; no picture
+DisplayBase	run	display_base
+DisplayStandard	run	display_standard
+DisplayOther	run	display_other
+ViewingGroupsStandard	not run	The picture has no control for each viewing group layer of the catalogue: #1327
+ViewingGroupsOther	not run	The picture has no control for each viewing group layer of the catalogue: #1327
+TextGrouping	not run	The IHO expects a particular look that only a comparison of pictures can check; no test compares them with IHO's: #1325
+InvalidFeaturesA	not run	The IHO expects a particular look that only a comparison of pictures can check; no test compares them with IHO's: #1325
+InvalidFeaturesB	not run	The IHO expects a particular look that only a comparison of pictures can check; no test compares them with IHO's: #1325
+InvalidFeaturesPickA	not run	Needs a pick report of a feature: #1324
+InvalidFeaturesPickB	not run	Needs a pick report of a feature: #1324
+InvalidFeaturesPickC	not run	Needs a pick report of a feature: #1324
+InvalidFeaturesPickD	not run	Needs a pick report of a feature: #1324
+SimplifiedSymbolsFalse	not run	The IHO expects a particular look that only a comparison of pictures can check; no test compares them with IHO's: #1325
+SimplifiedSymbolsTrue	run	independent_selections_change_the_picture
+PlainBoundaries	run	independent_selections_change_the_picture
+Symbolisedboundaries	not run	The IHO expects a particular look that only a comparison of pictures can check; no test compares them with IHO's: #1325
+FixedDateRange	run	fixed_date_range
+PeriodicDateRange	run	periodic_date_range
+SafetyContourDisplay	run	safety_contour_display
+UserSelectedSafetyContour	not run	Needs a screen that a crew operates: #1332
+SafetyDepth	run	independent_selections_change_the_picture
+ShallowPattern	run	independent_selections_change_the_picture
+ContourLabels	run	independent_selections_change_the_picture
+ColourPalettes1	run	colour_palettes
+AdditionalInformation1	not run	The IHO expects a particular look that only a comparison of pictures can check; no test compares them with IHO's: #1325
+ScaleMinimum	run	scale_minimum
+FullLightLines	run	full_light_lines
+OtherLanguages	not run	A request has no choice of language: #1331
+Language Selections	not run	A request has no choice of language: #1331
+LanguagePacks	not run	A request has no choice of language: #1331
+DifferentPriority	not run	The set's cell 1012J4X0001 is refused as damaged: #1328
+SamePriority	not run	The IHO expects a particular look that only a comparison of pictures can check; no test compares them with IHO's: #1325
+LineSuppression	not run	The IHO expects a particular look that only a comparison of pictures can check; no test compares them with IHO's: #1325
+ManualUpdates	not run	Manual updates are not implemented: #1330
+TextDisplay1	not run	The IHO expects a particular look that only a comparison of pictures can check; no test compares them with IHO's: #1325
+AreaBorders	not run	The IHO expects a particular look that only a comparison of pictures can check; no test compares them with IHO's: #1325
+UnknownSymbols	not run	The IHO expects a particular look that only a comparison of pictures can check; no test compares them with IHO's: #1325
+BoundaryDisplay1	not run	The IHO expects a particular look that only a comparison of pictures can check; no test compares them with IHO's: #1325
+BoundaryDisplay2	not run	The IHO expects a particular look that only a comparison of pictures can check; no test compares them with IHO's: #1325
+OverscalePattern1	not run	The IHO expects a particular look that only a comparison of pictures can check; no test compares them with IHO's: #1325
+ComplexPortrayal	not run	The IHO expects a particular look that only a comparison of pictures can check; no test compares them with IHO's: #1325
+CentredSymbols1	not run	The IHO expects a particular look that only a comparison of pictures can check; no test compares them with IHO's: #1325
+OverscaleIndication1	run	overscale_indication
+LargerScaleData	not run	Needs a screen that a crew operates: #1332
+ScaleBoundary	not run	The IHO expects a particular look that only a comparison of pictures can check; no test compares them with IHO's: #1325
+DifferentScale1	not run	The IHO expects a particular look that only a comparison of pictures can check; no test compares them with IHO's: #1325
+OverlappingData	not run	The IHO expects a particular look that only a comparison of pictures can check; no test compares them with IHO's: #1325
+GraphicalIndex	not run	Needs a screen that a crew operates: #1332
+DisplayScaleChange	not run	Needs a screen that a crew operates: #1332
+ScaleMinimumImpact	run	scale_minimum
+WaterLevelAdjustment	not run	Water level adjustment is not implemented: #1326
+AdjustmentOfDepthValues	not run	Water level adjustment is not implemented: #1326
+WLAFeatureInformation	not run	Water level adjustment is not implemented: #1326
+UncertaintyWLA	not run	Water level adjustment is not implemented: #1326
+WLATimePeriod	not run	Water level adjustment is not implemented: #1326
+IncompatibleDatums	not run	Water level adjustment is not implemented: #1326
+WLAPlanning1	not run	Water level adjustment is not implemented: #1326
+PolarData1	not run	The IHO expects a particular look that only a comparison of pictures can check; no test compares them with IHO's: #1325
+HighLatitudeScaleBar	not run	Needs a screen that a crew operates: #1332
+PolarData2	not run	The IHO expects a particular look that only a comparison of pictures can check; no test compares them with IHO's: #1325
+ModeOrientation1	not run	Needs a screen that a crew operates: #1332
+ModeOrientation2	not run	Needs a screen that a crew operates: #1332
+ModeOrientation3	not run	Needs a screen that a crew operates: #1332
+NoDataAvailable	not run	Needs a screen that a crew operates: #1332
+NonNorthUp	not run	Needs a screen that a crew operates: #1332
+ScaleBar	not run	Needs a screen that a crew operates: #1332
+LatitudeBar	not run	Needs a screen that a crew operates: #1332
+FeatureInformation1	not run	Needs a pick report of a feature: #1324
+FeatureInformation2	not run	Needs a pick report of a feature: #1324
+FeatureInformation3	not run	Needs a pick report of a feature: #1324
+FeatureInformation4	not run	Needs a pick report of a feature: #1324
+FeatureInformation5	not run	Needs a pick report of a feature: #1324
+InteroperabilityIdentifer	not run	Navigational warnings (S-124) are not implemented: #1329
+TidalStreamPanelData	not run	Needs a screen that a crew operates: #1332
+TidalPanels2	not run	Needs a screen that a crew operates: #1332
+SupplementaryFile2	not run	Needs a pick report of a feature: #1324
+PictorialRepresentation	not run	Needs a pick report of a feature: #1324
+RadarOverlay	not run	A radar image under the chart is not part of a chart picture, and no radar is drawn yet
+Accuracy1	not run	Tests the measurement of distances and bearings, which no chart picture draws
+Accuracy2	not run	Tests the measurement of distances and bearings, which no chart picture draws
+Accuracy3	not run	Tests the measurement of distances and bearings, which no chart picture draws
+Accuracy4	not run	Tests the measurement of distances and bearings, which no chart picture draws
+Accuracy5	not run	Tests the measurement of distances and bearings, which no chart picture draws
+Accuracy6	not run	Tests the measurement of distances and bearings, which no chart picture draws
+Accuracy7	not run	Tests the measurement of distances and bearings, which no chart picture draws
+Accuracy8	not run	Tests the measurement of distances and bearings, which no chart picture draws
+Accuracy9	not run	Tests the measurement of distances and bearings, which no chart picture draws
+Accuracy10	not run	Tests the measurement of distances and bearings, which no chart picture draws
+Accuracy11	not run	Tests the measurement of distances and bearings, which no chart picture draws
+Accuracy12	not run	Tests the measurement of distances and bearings, which no chart picture draws
+Accuracy13	not run	Tests the measurement of distances and bearings, which no chart picture draws
+Accuracy14	not run	Tests the measurement of distances and bearings, which no chart picture draws
+Accuracy15	not run	Tests the measurement of distances and bearings, which no chart picture draws
+SymbolSize	not run	Needs a screen that a crew operates: #1332
+Chart1Symbols	not run	Needs a screen that a crew operates: #1332
+CheckSym	not run	Needs a screen that a crew operates: #1332
+TextSize	not run	Needs a screen that a crew operates: #1332
+Chart 1	not run	The IHO expects a particular look that only a comparison of pictures can check; no test compares them with IHO's: #1325
+Redraw	not run	Needs a screen that a crew operates: #1332
+UnitsLegend	not run	Needs a screen that a crew operates: #1332
+LegendItems	not run	Needs a screen that a crew operates: #1332
+ChartOne	not run	Needs a screen that a crew operates: #1332
+ChartOne2	not run	Needs a screen that a crew operates: #1332
+ColourDifferentiation	not run	Needs a screen that a crew operates: #1332
+ColourCalibration	not run	Needs a screen that a crew operates: #1332
+DataQualityPortrayal	not run	The IHO expects a particular look that only a comparison of pictures can check; no test compares them with IHO's: #1325
+ENC encoding	not run	Loads or names datasets; no picture

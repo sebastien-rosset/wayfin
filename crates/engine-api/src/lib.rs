@@ -64,8 +64,8 @@ pub use chart::*;
 pub use chart_catalogue::*;
 pub use chart_picture::{
     ChartCurrents, ChartLayer, ChartPicture, ChartPictureError, ChartPictureRequest, ChartPictures,
-    MAX_PICTURE_CELLS, MAX_PICTURE_PIXELS, MIN_PICTURE_PIXELS, Palette, PictureShape, TextAcross,
-    TextDown, TextFace,
+    DisplayCategory, MAX_PICTURE_CELLS, MAX_PICTURE_PIXELS, MIN_PICTURE_PIXELS, Palette,
+    PictureShape, TextAcross, TextDown, TextFace,
 };
 pub use course::*;
 pub use date::*;

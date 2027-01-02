@@ -46,6 +46,28 @@ pub enum ChartLayer {
     ShallowPattern,
     /// How well the depths are surveyed; left out unless asked.
     DataQuality,
+    /// The text that the catalogue calls important (SPEC-0321).
+    ImportantText,
+    /// Names of places and aids to navigation (SPEC-0321).
+    Names,
+    /// What a light shows (SPEC-0321).
+    LightDescriptions,
+    /// The rest of the text (SPEC-0321).
+    OtherText,
+    /// The depths written on depth contours (SPEC-0321).
+    ContourLabels,
+}
+
+/// How much of a chart is shown: the display modes of the portrayal catalogue (SPEC-0321).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum DisplayCategory {
+    /// What is always on display.
+    Base,
+    /// An ECDIS's default display.
+    Standard,
+    /// Everything.
+    #[default]
+    All,
 }
 
 /// The most cells in one picture.
@@ -87,6 +109,16 @@ pub struct ChartPictureRequest {
     /// What is left out of the chart. A new request leaves out the two overlays that the
     /// catalogue has off until a navigator selects them.
     pub hidden: Vec<ChartLayer>,
+    /// The display category (SPEC-0321).
+    pub category: DisplayCategory,
+    /// Plain boundaries of areas, or symbolized ones; the catalogue's when not given.
+    pub plain_boundaries: Option<bool>,
+    /// Simplified point symbols, or those of paper charts; the catalogue's when not given.
+    pub simplified_symbols: Option<bool>,
+    /// The lines of light sectors drawn to the light's range; the catalogue's when not given.
+    pub full_light_lines: Option<bool>,
+    /// Isolated dangers marked in shallow water too; the catalogue's when not given.
+    pub shallow_water_dangers: Option<bool>,
 }
 
 /// The stream of one time, drawn as arrows (SPEC-0277).
@@ -118,6 +150,11 @@ impl ChartPictureRequest {
             until: None,
             currents: None,
             hidden: vec![ChartLayer::ShallowPattern, ChartLayer::DataQuality],
+            category: DisplayCategory::All,
+            plain_boundaries: None,
+            simplified_symbols: None,
+            full_light_lines: None,
+            shallow_water_dangers: None,
         }
     }
 }

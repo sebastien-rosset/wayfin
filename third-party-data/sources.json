@@ -328,6 +328,376 @@
         }
       ],
       "tree_sha256": "5e274fbcde49462a1af490278b2aad3207c04b2151d5625250218720246fdb98"
+    },
+    {
+      "id": "iho-s164-test-datasets",
+      "name": "IHO S-164 test datasets",
+      "dest": "target/test-data/s164",
+      "kind": "http",
+      "local": true,
+      "files": [
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/Chart1/S100_ROOT/CATALOG.SIGN",
+          "filename": "Chart1/S100_ROOT/CATALOG.SIGN",
+          "sha256": "edeeafd9653bed267fdd9436f17c9a076e7a35d4356295a62d30cdda05b021ea"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/Chart1/S100_ROOT/CATALOG.XML",
+          "filename": "Chart1/S100_ROOT/CATALOG.XML",
+          "sha256": "447ee9e816b68d7faaf81bb9144e072bb3726f832c991c1de8a232e226e96eb8"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/Chart1/S100_ROOT/S-101/DATASET_FILES/101AA004C1XMS.000",
+          "filename": "Chart1/S100_ROOT/S-101/DATASET_FILES/101AA004C1XMS.000",
+          "sha256": "7f57b77c5e06fbc39e82775bdc5d1f6a171bdd62115e9f7705c53961272d4468"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/Chart1/S100_ROOT/S-101/DATASET_FILES/101AA005C1AB1.000",
+          "filename": "Chart1/S100_ROOT/S-101/DATASET_FILES/101AA005C1AB1.000",
+          "sha256": "03bfc1a34ee40b06c5e902783c956f515512677d32121b895d467b690626c9f5"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/Chart1/S100_ROOT/S-101/DATASET_FILES/101AA005C1AB2.000",
+          "filename": "Chart1/S100_ROOT/S-101/DATASET_FILES/101AA005C1AB2.000",
+          "sha256": "b7b100f62ea621410030f22d6ea746f47b90c0b40984549310e8d2197ff0e510"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/Chart1/S100_ROOT/S-101/DATASET_FILES/101AA005C1CDE.000",
+          "filename": "Chart1/S100_ROOT/S-101/DATASET_FILES/101AA005C1CDE.000",
+          "sha256": "3d82dcb0c0fdc464b60184aba13ad237c88cf1e9585fc5c92caf499cd40d4506"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/Chart1/S100_ROOT/S-101/DATASET_FILES/101AA005C1FOO.000",
+          "filename": "Chart1/S100_ROOT/S-101/DATASET_FILES/101AA005C1FOO.000",
+          "sha256": "369b3c057812a46a24ca112e75792c37c32917c72b3b967a82c80cd40be2528f"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/Chart1/S100_ROOT/S-101/DATASET_FILES/101AA005C1HIO.000",
+          "filename": "Chart1/S100_ROOT/S-101/DATASET_FILES/101AA005C1HIO.000",
+          "sha256": "c89c7c0c29b0c7ceb2bb7b90c0eae60f8656ad5b4c1e5cf04a2101fe798eaf9c"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/Chart1/S100_ROOT/S-101/DATASET_FILES/101AA005C1JKL.000",
+          "filename": "Chart1/S100_ROOT/S-101/DATASET_FILES/101AA005C1JKL.000",
+          "sha256": "4bb07c258b8f5bc7a7a6342cb5b93a9f4b9283dbf69742c1245aa9fa1b62dd34"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/Chart1/S100_ROOT/S-101/DATASET_FILES/101AA005C1MNS.000",
+          "filename": "Chart1/S100_ROOT/S-101/DATASET_FILES/101AA005C1MNS.000",
+          "sha256": "e5b6aaa57d4b0cd112b7aff0bb58e0588d2620a2ad4af3b143c51f475e9844fc"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/Chart1/S100_ROOT/S-101/DATASET_FILES/101AA005C1MOO.000",
+          "filename": "Chart1/S100_ROOT/S-101/DATASET_FILES/101AA005C1MOO.000",
+          "sha256": "26b4cea5bb903c3477a7e7967f0247791931d0f491b24a18823e5c23c694b0ec"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/Chart1/S100_ROOT/S-101/DATASET_FILES/101AA005C1NOO.000",
+          "filename": "Chart1/S100_ROOT/S-101/DATASET_FILES/101AA005C1NOO.000",
+          "sha256": "8a83bbfba2622093e73aef8d6beaccef5b8e153cd91e23c7ffa9ee2cd99850ae"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/Chart1/S100_ROOT/S-101/DATASET_FILES/101AA005C1PRS.000",
+          "filename": "Chart1/S100_ROOT/S-101/DATASET_FILES/101AA005C1PRS.000",
+          "sha256": "7accd2b86c13b26ebb9779af619af4c2bdf3b1641bc0514993baf928b35511c9"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/Chart1/S100_ROOT/S-101/DATASET_FILES/101AA005C1QO1.000",
+          "filename": "Chart1/S100_ROOT/S-101/DATASET_FILES/101AA005C1QO1.000",
+          "sha256": "2dce910d92c9b818a66e61dbfc3bc008ff5ac841a5761766dd1f452e72eb6ece"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/Chart1/S100_ROOT/S-101/DATASET_FILES/101AA005C1QO2.000",
+          "filename": "Chart1/S100_ROOT/S-101/DATASET_FILES/101AA005C1QO2.000",
+          "sha256": "1da799706aade89e1cacab3ad6db9d62c14c1ceac0c0898fc0cdaaa224332742"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/Chart1/S100_ROOT/S-101/DATASET_FILES/101AA005C1WOO.000",
+          "filename": "Chart1/S100_ROOT/S-101/DATASET_FILES/101AA005C1WOO.000",
+          "sha256": "209dbb005cd6bd7da6a028864f8c88d58d29d129bb0fbf84c8eb4a8f8df48cc9"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/DisplayBase/S100_ROOT/CATALOG.SIGN",
+          "filename": "DisplayBase/S100_ROOT/CATALOG.SIGN",
+          "sha256": "83d94999db47cd1fc7fd3e320abf6fafecbc86be6cd9c307a460f4bba98122b5"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/DisplayBase/S100_ROOT/CATALOG.XML",
+          "filename": "DisplayBase/S100_ROOT/CATALOG.XML",
+          "sha256": "3b3119bd11a258888e565aeef8e1e734b3a21bd21244fd17da4f457c7a7e45bf"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/DisplayBase/S100_ROOT/S-101/DATASET_FILES/10100AA_DBASE.000",
+          "filename": "DisplayBase/S100_ROOT/S-101/DATASET_FILES/10100AA_DBASE.000",
+          "sha256": "d37ec963c3642caf648a09afd19d907562802fe1373d2bf6cc6be37709d1e910"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/DisplayOther/S100_ROOT/CATALOG.SIGN",
+          "filename": "DisplayOther/S100_ROOT/CATALOG.SIGN",
+          "sha256": "ff989fc7fcd7969d7021097614ab2bf6532e7e53cf98b799d7883bad90bd27fa"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/DisplayOther/S100_ROOT/CATALOG.XML",
+          "filename": "DisplayOther/S100_ROOT/CATALOG.XML",
+          "sha256": "46fce55416e9dca492682e5d59db62a80bd11d615a35e53525779cd99b766269"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/DisplayOther/S100_ROOT/S-101/DATASET_FILES/10100AA_OTHER.000",
+          "filename": "DisplayOther/S100_ROOT/S-101/DATASET_FILES/10100AA_OTHER.000",
+          "sha256": "c79f5a2813f3b13e31ee9b81a259f0530cac943491ffd3618892a8541aad672f"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/DisplayPriorities/S100_ROOT/CATALOG.SIGN",
+          "filename": "DisplayPriorities/S100_ROOT/CATALOG.SIGN",
+          "sha256": "957028bbdedae4ec7b35f0d3a8a5ba298cc0464b78b3e3d2e486597135126a18"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/DisplayPriorities/S100_ROOT/CATALOG.XML",
+          "filename": "DisplayPriorities/S100_ROOT/CATALOG.XML",
+          "sha256": "9308a715a6801b9e7fba8ce2b3ba73c19639ddf1c7d1f48785c45f3149ba666f"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/DisplayPriorities/S100_ROOT/S-101/DATASET_FILES/1012J4X0001.000",
+          "filename": "DisplayPriorities/S100_ROOT/S-101/DATASET_FILES/1012J4X0001.000",
+          "sha256": "bb9bee68ec9486de29595faad16248334b47f98fe3c38ff2435f23bc8f238b0b"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/DisplayPriorities/S100_ROOT/S-101/DATASET_FILES/1012J5X0001.000",
+          "filename": "DisplayPriorities/S100_ROOT/S-101/DATASET_FILES/1012J5X0001.000",
+          "sha256": "e525147014c845746b154676aea19206a9a3aedb5ff4d98baa08e569c29714ac"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/DisplayPriorities/S100_ROOT/S-101/DATASET_FILES/1012J5X0002.000",
+          "filename": "DisplayPriorities/S100_ROOT/S-101/DATASET_FILES/1012J5X0002.000",
+          "sha256": "d55100e5579aee3e692c23f6d38d7330835edb4438a58a9b936e99baaf3b776c"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/DisplayPriorities1/S100_ROOT/CATALOG.SIGN",
+          "filename": "DisplayPriorities1/S100_ROOT/CATALOG.SIGN",
+          "sha256": "5cd7c8c9acf7b0780eed5a812e252ae8a9fc039c4c56477158869e7a3a09431a"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/DisplayPriorities1/S100_ROOT/CATALOG.XML",
+          "filename": "DisplayPriorities1/S100_ROOT/CATALOG.XML",
+          "sha256": "09dc8c37b01763dd503539bb853d51c62c5d4742e2ddee9b1afb6ee629d7ba64"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/DisplayPriorities1/S100_ROOT/S-101/DATASET_FILES/1012J4X0001.000",
+          "filename": "DisplayPriorities1/S100_ROOT/S-101/DATASET_FILES/1012J4X0001.000",
+          "sha256": "248bf01f82c849f2a65f1135733ff11dca7379a53c7d4c5f869c69c2c4832f6a"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/DisplayStandard/S100_ROOT/CATALOG.SIGN",
+          "filename": "DisplayStandard/S100_ROOT/CATALOG.SIGN",
+          "sha256": "cb2a59b4824dae72c2277dce835a57d99127a1b694e1a243f9a059d9349627ae"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/DisplayStandard/S100_ROOT/CATALOG.XML",
+          "filename": "DisplayStandard/S100_ROOT/CATALOG.XML",
+          "sha256": "42e476d66f6c1d9d585648698e2d286eb540a0474792df0800f5a52f77904f4b"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/DisplayStandard/S100_ROOT/S-101/DATASET_FILES/10100AA_STNDR.000",
+          "filename": "DisplayStandard/S100_ROOT/S-101/DATASET_FILES/10100AA_STNDR.000",
+          "sha256": "915e2046828d22c90a18bad03e9e1d7f33b84fef33c5894da505b33e77ec403e"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/InitialPowerUp/S100_ROOT/CATALOG.SIGN",
+          "filename": "InitialPowerUp/S100_ROOT/CATALOG.SIGN",
+          "sha256": "f118204a55fc91ec477419ea395352c72c9a66558714ffd0e83069611a41351b"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/InitialPowerUp/S100_ROOT/CATALOG.XML",
+          "filename": "InitialPowerUp/S100_ROOT/CATALOG.XML",
+          "sha256": "a5890b06e2c9960f5ae3a4aebf8876a7b1f904b4030034d241911bf5d283f20b"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/InitialPowerUp/S100_ROOT/S-101/DATASET_FILES/10100AA_X0000.000",
+          "filename": "InitialPowerUp/S100_ROOT/S-101/DATASET_FILES/10100AA_X0000.000",
+          "sha256": "119db5b52285623e03c8800195330d3a9e5fc88f08b3d00783a30f49fda7d2df"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/InitialPowerUp/S100_ROOT/S-101/DATASET_FILES/10100AA_X01NW.000",
+          "filename": "InitialPowerUp/S100_ROOT/S-101/DATASET_FILES/10100AA_X01NW.000",
+          "sha256": "5440eb9cb3f49a22ff195662c57eb7f14dc01fb3f990c4a9c5d4da4b9cbc0f8d"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/InitialPowerUp/S100_ROOT/S-101/SUPPORT_FILES/10100AACHAINS.TXT",
+          "filename": "InitialPowerUp/S100_ROOT/S-101/SUPPORT_FILES/10100AACHAINS.TXT",
+          "sha256": "0c4c4ba9f8a85c3e0cb40a2c2d2c2ee056aa11db5a582491a9ff3317ab5a1380"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/InitialPowerUp/S100_ROOT/S-101/SUPPORT_FILES/10100AADEVARE.TXT",
+          "filename": "InitialPowerUp/S100_ROOT/S-101/SUPPORT_FILES/10100AADEVARE.TXT",
+          "sha256": "a076a983a80e9b592e075939f72e1b55e0bdcd3b50a7de8dcf30d321e8c81814"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/InitialPowerUp/S100_ROOT/S-101/SUPPORT_FILES/10100AAIECTMP.TXT",
+          "filename": "InitialPowerUp/S100_ROOT/S-101/SUPPORT_FILES/10100AAIECTMP.TXT",
+          "sha256": "4e98c5ee2edb602a592ae845baa37e86373b7d930f89296a898a2df9fba350da"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/InitialPowerUp/S100_ROOT/S-101/SUPPORT_FILES/10100AATESTPC.TIF",
+          "filename": "InitialPowerUp/S100_ROOT/S-101/SUPPORT_FILES/10100AATESTPC.TIF",
+          "sha256": "173895e070bdaf90ff4d85cc2508f543be0263a08a7cdcd01ee92e4cd58e65b6"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/InitialPowerUp/S100_ROOT/S-101/SUPPORT_FILES/10100AAX4000T.TIF",
+          "filename": "InitialPowerUp/S100_ROOT/S-101/SUPPORT_FILES/10100AAX4000T.TIF",
+          "sha256": "49b1541e7296eacb4e86aaf5aeb482f96ca5844c484721f3eb63bcbb6b829b12"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/InvalidObjects/S100_ROOT/CATALOG.SIGN",
+          "filename": "InvalidObjects/S100_ROOT/CATALOG.SIGN",
+          "sha256": "3a5c45b7e5cc096928d85dbdc86ca04e518c1356d0e8680d26b1b102c1dd5443"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/InvalidObjects/S100_ROOT/CATALOG.XML",
+          "filename": "InvalidObjects/S100_ROOT/CATALOG.XML",
+          "sha256": "4a3ba357ff423db43c70f2a5ba2457b017ccc4d0d0eee6df51018b957fafb53a"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/InvalidObjects/S100_ROOT/S-101/DATASET_FILES/101AA003INVOB.000",
+          "filename": "InvalidObjects/S100_ROOT/S-101/DATASET_FILES/101AA003INVOB.000",
+          "sha256": "24e0c00e7075238b3f7f08a5d34adce6d664cc664333c25557fff9fa53e86a81"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/Overlap/S100_ROOT/CATALOG.SIGN",
+          "filename": "Overlap/S100_ROOT/CATALOG.SIGN",
+          "sha256": "a7bc3054caae1b22dce0df27411324454363e6ac4acbe240e908894cd1df00c9"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/Overlap/S100_ROOT/CATALOG.XML",
+          "filename": "Overlap/S100_ROOT/CATALOG.XML",
+          "sha256": "0e8c3e4ed04239044e86432a6f0ce542288716adab4641cdfa84ab6ae9b0f233"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/Overlap/S100_ROOT/S-101/DATASET_FILES/10100AA_OVRLP.000",
+          "filename": "Overlap/S100_ROOT/S-101/DATASET_FILES/10100AA_OVRLP.000",
+          "sha256": "44f834f4b861109d1be02ae921b97383ca7084a923f2e49f5f49ab908d94fff4"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/PolarData/S100_ROOT/CATALOG.SIGN",
+          "filename": "PolarData/S100_ROOT/CATALOG.SIGN",
+          "sha256": "31f37fcfc515d0ceca9cf465badbdcb7668aed727567a63e21feaabc5c593256"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/PolarData/S100_ROOT/CATALOG.XML",
+          "filename": "PolarData/S100_ROOT/CATALOG.XML",
+          "sha256": "e4bfd99102bfd046a4d113ec7011812ad032fa1afc4eb61b8db72780ecb9de2a"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/PolarData/S100_ROOT/S-101/DATASET_FILES/101AA00AA1NPOL3.000",
+          "filename": "PolarData/S100_ROOT/S-101/DATASET_FILES/101AA00AA1NPOL3.000",
+          "sha256": "880747c1861306f6afa83e5d92fe81155aa8827a44e05699faf4700b42ec1b0f"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/PolarData/S100_ROOT/S-101/DATASET_FILES/101AA00AA1NPOLA.000",
+          "filename": "PolarData/S100_ROOT/S-101/DATASET_FILES/101AA00AA1NPOLA.000",
+          "sha256": "805607951ef7bacf1523f41dcc7dd99ab4a504f66bb9ea0f52fa7709f8f4ffa6"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/PolarData/S100_ROOT/S-101/DATASET_FILES/101AA00AA1NPOLB.000",
+          "filename": "PolarData/S100_ROOT/S-101/DATASET_FILES/101AA00AA1NPOLB.000",
+          "sha256": "58df3ccc17cbabe202c95093a08b58c34d58b8f9e1648851be2540a585bb7368"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/PowerUp/S100_ROOT/CATALOG.SIGN",
+          "filename": "PowerUp/S100_ROOT/CATALOG.SIGN",
+          "sha256": "229205c9252df4be8b9b973593b77bcdde1118ae2888a6fac5e3f5a8edb0cbd8"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/PowerUp/S100_ROOT/CATALOG.XML",
+          "filename": "PowerUp/S100_ROOT/CATALOG.XML",
+          "sha256": "cded83b205ae1f1acb897338ca645ea8c77d06d75d8a06e90ccab76397cf7db2"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/PowerUp/S100_ROOT/S-101/DATASET_FILES/10100AA_X0000.000",
+          "filename": "PowerUp/S100_ROOT/S-101/DATASET_FILES/10100AA_X0000.000",
+          "sha256": "119db5b52285623e03c8800195330d3a9e5fc88f08b3d00783a30f49fda7d2df"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/PowerUp/S100_ROOT/S-101/DATASET_FILES/10100AA_X01NE.000",
+          "filename": "PowerUp/S100_ROOT/S-101/DATASET_FILES/10100AA_X01NE.000",
+          "sha256": "803866de5023482003c7c9ea3502bfa46a1f47fb5d0ebc24e7db7353dab12b15"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/PowerUp/S100_ROOT/S-101/DATASET_FILES/10100AA_X01NW.000",
+          "filename": "PowerUp/S100_ROOT/S-101/DATASET_FILES/10100AA_X01NW.000",
+          "sha256": "5440eb9cb3f49a22ff195662c57eb7f14dc01fb3f990c4a9c5d4da4b9cbc0f8d"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/PowerUp/S100_ROOT/S-101/DATASET_FILES/10100AA_X01SE.000",
+          "filename": "PowerUp/S100_ROOT/S-101/DATASET_FILES/10100AA_X01SE.000",
+          "sha256": "12e49967b3c1bf65567e72d19b67f1f8de00c286c326397e82d44ffa1f07d498"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/PowerUp/S100_ROOT/S-101/DATASET_FILES/10100AA_X01SW.000",
+          "filename": "PowerUp/S100_ROOT/S-101/DATASET_FILES/10100AA_X01SW.000",
+          "sha256": "9f7d3dbc30148232090204138b395b985efbacdfa65f8630950f919b744602aa"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/PowerUp/S100_ROOT/S-101/DATASET_FILES/10100AA_X02SE.000",
+          "filename": "PowerUp/S100_ROOT/S-101/DATASET_FILES/10100AA_X02SE.000",
+          "sha256": "fe6e7c4498ee4296f7fe002fadb9822ee56e4873dbcc7ffb5c554c6a5373523a"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/PowerUp/S100_ROOT/S-101/SUPPORT_FILES/10100AACHAINS.TXT",
+          "filename": "PowerUp/S100_ROOT/S-101/SUPPORT_FILES/10100AACHAINS.TXT",
+          "sha256": "0c4c4ba9f8a85c3e0cb40a2c2d2c2ee056aa11db5a582491a9ff3317ab5a1380"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/PowerUp/S100_ROOT/S-101/SUPPORT_FILES/10100AADEVARE.TXT",
+          "filename": "PowerUp/S100_ROOT/S-101/SUPPORT_FILES/10100AADEVARE.TXT",
+          "sha256": "a076a983a80e9b592e075939f72e1b55e0bdcd3b50a7de8dcf30d321e8c81814"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/PowerUp/S100_ROOT/S-101/SUPPORT_FILES/10100AAIECTMP.TXT",
+          "filename": "PowerUp/S100_ROOT/S-101/SUPPORT_FILES/10100AAIECTMP.TXT",
+          "sha256": "4e98c5ee2edb602a592ae845baa37e86373b7d930f89296a898a2df9fba350da"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/PowerUp/S100_ROOT/S-101/SUPPORT_FILES/10100AATESTPC.TIF",
+          "filename": "PowerUp/S100_ROOT/S-101/SUPPORT_FILES/10100AATESTPC.TIF",
+          "sha256": "173895e070bdaf90ff4d85cc2508f543be0263a08a7cdcd01ee92e4cd58e65b6"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/PowerUp/S100_ROOT/S-101/SUPPORT_FILES/10100AAX4000T.TIF",
+          "filename": "PowerUp/S100_ROOT/S-101/SUPPORT_FILES/10100AAX4000T.TIF",
+          "sha256": "49b1541e7296eacb4e86aaf5aeb482f96ca5844c484721f3eb63bcbb6b829b12"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/ScaleMinimum/S100_ROOT/CATALOG.SIGN",
+          "filename": "ScaleMinimum/S100_ROOT/CATALOG.SIGN",
+          "sha256": "81fa4e5a1a5d7e176d027e9b931f3bfbfd7857f48bbf81496fbd234283f57e77"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/ScaleMinimum/S100_ROOT/CATALOG.XML",
+          "filename": "ScaleMinimum/S100_ROOT/CATALOG.XML",
+          "sha256": "239c6f1377de92c2fd906eff471678d8db448fb1dd0aa065d8211b043cf9dbf6"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/ScaleMinimum/S100_ROOT/S-101/DATASET_FILES/10100AA_SCAMN.000",
+          "filename": "ScaleMinimum/S100_ROOT/S-101/DATASET_FILES/10100AA_SCAMN.000",
+          "sha256": "eddc6cb7f7270b119d70b7429a15fb9ee615e26bae5ed1c4fb1f08feb6b8d557"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/Settings/S100_ROOT/CATALOG.SIGN",
+          "filename": "Settings/S100_ROOT/CATALOG.SIGN",
+          "sha256": "dc84a2ed7f111d42dff2cbe77db17ec268eea5ecd5fca812c231283f2ad8937e"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/Settings/S100_ROOT/CATALOG.XML",
+          "filename": "Settings/S100_ROOT/CATALOG.XML",
+          "sha256": "74efb4492a93bf4999fc0738274870bcec83e2889bd88e6ca5b9bae9633ed3b8"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/iho-ohi/S-164-Sub-Group/09ada64d3e165ea5e748ff5bf88f9f2153b1a537/data/ExchangeSets/S-100/Settings/S100_ROOT/S-101/DATASET_FILES/10100AA_X0001.000",
+          "filename": "Settings/S100_ROOT/S-101/DATASET_FILES/10100AA_X0001.000",
+          "sha256": "d8c2cd6e90d52efa7f5359d0f5fc7eda040cfec7b304c4d4902170405637823e"
+        }
+      ],
+      "tree_sha256": "ef706a4fd2b06e1a62ba7f10e026ae2778afdc7481a8a25671de99c5a30fed02"
     }
   ]
 }

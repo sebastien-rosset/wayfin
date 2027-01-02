@@ -4,17 +4,20 @@ Run: python3 -m unittest discover -s tools/tests
 """
 
 import functools
+import hashlib
 import http.server
 import importlib.util
 import io
 import json
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
 import threading
 import unittest
 import zipfile
+from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
 SPEC = importlib.util.spec_from_file_location("fetch_tpd", HERE.parent / "fetch_third_party_data.py")
@@ -52,6 +55,44 @@ class FetchTests(unittest.TestCase):
 
     def tearDown(self):
         self._tmp.cleanup()
+
+    def test_a_local_entry_is_checked_only_once_fetched_and_fetched_only_when_named(self):
+        entry = {**self.entry, "local": True, "dest": "target/demo", "tree_sha256": "0" * 64}
+        self.assertIsNone(tpd.check_entry(entry, root=self.root))
+        (self.root / "target" / "demo").mkdir(parents=True)
+        self.assertIn("does not match", tpd.check_entry(entry, root=self.root))
+        self.assertEqual(tpd.selected([entry], [], tpd.is_fetched_unasked), [])
+        self.assertEqual(tpd.selected([entry], ["demo"], lambda e: True), [entry])
+
+    def test_an_http_file_may_be_in_a_folder_and_a_wrong_checksum_leaves_nothing(self):
+        # SPEC-0321, criterion 5.
+        source = self.tmp / "served.bin"
+        source.write_bytes(b"cell")
+        spec = {"url": source.as_uri(), "filename": "set/ROOT/cell.000",
+                "sha256": hashlib.sha256(b"cell").hexdigest()}
+        entry = {"id": "files", "dest": "target/files", "kind": "http", "local": True, "files": [spec]}
+        tpd.fetch_entry(entry, root=self.root)
+        dest = self.root / "target" / "files"
+        self.assertEqual((dest / "set" / "ROOT" / "cell.000").read_bytes(), b"cell")
+        shutil.rmtree(dest)
+        spec["sha256"] = "0" * 64
+        with self.assertRaises(SystemExit):
+            tpd.fetch_entry(entry, root=self.root)
+        self.assertFalse(dest.exists())
+
+    def test_a_local_folder_that_matches_is_not_fetched_again(self):
+        # SPEC-0321, criterion 5.
+        dest = self.root / "target" / "files"
+        dest.mkdir(parents=True)
+        (dest / "cell").write_bytes(b"cell")
+        # A source that is not there: fetching it would fail.
+        spec = {"url": (self.tmp / "gone").as_uri(), "filename": "cell", "sha256": "0" * 64}
+        entry = {"id": "files", "dest": "target/files", "kind": "http", "local": True,
+                 "files": [spec], "tree_sha256": tpd.tree_hash(dest)}
+        manifest = self.tmp / "sources.json"
+        tpd.save_manifest([entry], manifest)
+        with mock.patch.object(tpd, "ROOT", self.root), mock.patch.object(tpd, "MANIFEST", manifest):
+            self.assertEqual(tpd.main(["fetch", "files"]), 0)
 
     def test_tree_hash_depends_on_names_and_bytes(self):
         a = self.tmp / "a"; a.mkdir(); (a / "f").write_text("x")

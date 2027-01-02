@@ -22,6 +22,7 @@ use crate::record::Record;
 mod associations;
 mod currents;
 mod dates;
+mod display;
 mod edges;
 mod failures;
 mod layers;

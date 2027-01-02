@@ -44,6 +44,7 @@ pub fn fuzz_portray(bytes: &[u8]) {
         let _ = catalogue::colours_of(&text, palette);
     }
     let _ = catalogue::parameters_of(&text);
+    let _ = catalogue::categories_of(&text);
     let _ = crate::pieces::decode_runs(bytes);
     let _ = symbols::read(&text);
     let _ = linestyles::read(&text);
@@ -127,9 +128,12 @@ pub fn draw_cells(
         .iter()
         .fold(0, |all, &layer| all | instructions::bit(layer));
     let on = local.and_then(|from| days(request, from));
-    picture::draw(
-        &sheets, &frame, &portrayed, &catalogue, currents, hidden, on,
-    )
+    let shown = picture::Shown {
+        hidden,
+        category: request.category,
+        on,
+    };
+    picture::draw(&sheets, &frame, &portrayed, &catalogue, currents, shown)
 }
 
 /// The most days of a range that are looked at: after a year every season has come round.

@@ -22,4 +22,8 @@ need these files read them from these folders.
 - **S-52 Annex A:100 Edition 5.0.0** (the presentation library for S-57 ENCs). The IHO says it is
   supplied as part of the package for those who sign up to the S-100 Security Scheme, so it is not
   a public download. Needed only if the S-57 path uses it (the open question in ADR-0011).
-- The **S-164** and **S-158** test datasets (about 25 MB) and the older S-101 1.2 cells.
+- The **S-164** test datasets: `mise run data:s164` fetches the exchange sets that the tests read
+  into `target/test-data/s164/`, from the working group's repository
+  https://github.com/iho-ohi/S-164-Sub-Group at the commit in `sources.json`. They are not committed,
+  because they are IHO material (#40).
+- The **S-158** test datasets and the older S-101 1.2 cells.
