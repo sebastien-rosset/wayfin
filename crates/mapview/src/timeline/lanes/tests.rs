@@ -1093,9 +1093,10 @@ const FAIR: Weather = Weather {
 impl Weather {
     fn amounts(self) -> Vec<(Measure, Amount)> {
         vec![
-            (Measure::CloudCover, Amount::Number(self.cloud)),
-            (Measure::LowCloud, Amount::Number(self.low)),
-            (Measure::MiddleCloud, Amount::Number(self.middle)),
+            // As the engine gives them: parts of the sky from 0 to 1.
+            (Measure::CloudCover, Amount::Number(self.cloud / 100.0)),
+            (Measure::LowCloud, Amount::Number(self.low / 100.0)),
+            (Measure::MiddleCloud, Amount::Number(self.middle / 100.0)),
             (Measure::Precipitation, Amount::Number(self.rain / 3600.0)),
             (Measure::PrecipitationType, Amount::Precipitation(self.kind)),
             (Measure::Visibility, Amount::Number(self.seen)),
@@ -1284,7 +1285,7 @@ fn a_missing_value_is_said_and_never_made_up() {
     assert_eq!(full.source, "NOAA · 6 h old");
     let blind = face(
         &lanes,
-        &sky(|_| vec![(Measure::CloudCover, Amount::Number(10.0))]),
+        &sky(|_| vec![(Measure::CloudCover, Amount::Number(0.1))]),
     );
     assert_eq!(blind.source, "NOAA · 6 h old · no fog forecast");
     assert_eq!(blind.value, "Clear · 10 %");
