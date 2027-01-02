@@ -355,6 +355,11 @@ fn little_can_wait_in_a_connection() {
 #[test]
 fn what_has_not_left_is_discarded_when_the_connection_closes() {
     let (listener, address) = server();
+    // A small room that the system does not grow, so that it fills and the sender still holds
+    // what was written last. macOS otherwise took everything before the close now and then.
+    socket2::SockRef::from(&listener)
+        .set_recv_buffer_size(4096)
+        .unwrap();
     let mut endpoint = Tcp::new(address);
     let reader = endpoint.open(None).unwrap();
     let mut peer = accept(&listener);
