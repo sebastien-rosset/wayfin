@@ -34,4 +34,4 @@ As a sailor, I want to know where the clock changes, so that I arrive knowing th
 
 ## Out of scope
 
-Legal time zone boundaries at sea beyond what the zone map holds.
+Nothing is postponed. At sea the zones are those of the zone map: territorial waters and nautical zones.

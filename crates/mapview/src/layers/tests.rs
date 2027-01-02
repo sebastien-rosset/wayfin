@@ -184,13 +184,15 @@ fn a_card_says_the_zone_and_the_light() {
         zone_card("Etc/GMT-1", NOON, 3600, 3600, None)[0],
         "Open sea, nautical zone"
     );
+    let sunset = |time| Some((SunEventKind::Sunset, time, 3600));
     assert_eq!(
-        light_card(
-            Daylight::Day,
-            Some((SunEventKind::Sunset, NOON + 3_600_000)),
-            3600
-        ),
+        light_card(Daylight::Day, NOON, 3600, sunset(NOON + 3_600_000)),
         ["Day", "Sunset at 14:00"]
+    );
+    // Another day is said, and the event has the clock of its own time.
+    assert_eq!(
+        light_card(Daylight::Day, NOON, 0, sunset(NOON + 86_400_000)),
+        ["Day", "Sunset at 13:00 on 16 Jan"]
     );
 }
 

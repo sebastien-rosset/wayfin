@@ -27,4 +27,5 @@ The answer is at most 2,000 positions for each area.
 
 ## Out of scope
 
-Refraction other than that of sunrise and sunset, and the height of the observer.
+Nothing is postponed. Refraction other than that of sunrise and sunset, and the height of the observer, are not modelled,
+as for `sun_events` (SPEC-0304).

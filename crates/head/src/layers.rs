@@ -245,9 +245,11 @@ impl Layers {
                 self.sun
                     .sun_events(place, &When::Utc(at), &When::Utc(at.saturating_add(AHEAD)))
         {
-            let next = events.first().map(|event| (event.kind, event.time));
+            let next = events
+                .first()
+                .map(|event| (event.kind, event.time, self.clock_offset(event.time)));
             card.lines
-                .extend(layers::light_card(at_start, next, offset));
+                .extend(layers::light_card(at_start, at, offset, next));
         }
         card
     }

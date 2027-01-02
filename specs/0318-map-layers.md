@@ -33,6 +33,7 @@ where they matter and hide them otherwise.
 
 ## Out of scope
 
-Switches for chart parts, boats, routes and areas, views, route time marks, keeping the choice
-between starts and night colours of the panel: the app does not draw those things yet, or keeps no
-settings of its own.
+- Switches for chart parts, boats, routes and areas, views, route time marks, keeping the choice between
+  starts and the night themes: the app does not draw those things yet, or keeps no settings of its own
+  (#1302).
+- Reading the zone map off the thread that draws (#1303).

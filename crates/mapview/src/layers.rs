@@ -384,9 +384,15 @@ pub fn zone_card(
     lines
 }
 
-/// The lines of the card of a place with the day and night layer on; `offset` is the clock's.
+/// The lines of the card of a place with the day and night layer on, seen at the instant `at` on
+/// a clock `offset` ahead. The next change has the clock's offset at its own time.
 #[must_use]
-pub fn light_card(light: Daylight, next: Option<(SunEventKind, i64)>, offset: i32) -> Vec<String> {
+pub fn light_card(
+    light: Daylight,
+    at: i64,
+    offset: i32,
+    next: Option<(SunEventKind, i64, i32)>,
+) -> Vec<String> {
     let light = match light {
         Daylight::Day => "Day",
         Daylight::CivilTwilight => "Civil twilight",
@@ -395,7 +401,7 @@ pub fn light_card(light: Daylight, next: Option<(SunEventKind, i64)>, offset: i3
         Daylight::Night => "Night",
     };
     let mut lines = vec![light.to_owned()];
-    if let Some((kind, time)) = next {
+    if let Some((kind, time, then)) = next {
         let kind = match kind {
             SunEventKind::AstronomicalDawn => "Astronomical dawn",
             SunEventKind::NauticalDawn => "Nautical dawn",
@@ -406,7 +412,12 @@ pub fn light_card(light: Daylight, next: Option<(SunEventKind, i64)>, offset: i3
             SunEventKind::NauticalDusk => "Nautical dusk",
             SunEventKind::AstronomicalDusk => "Astronomical dusk",
         };
-        lines.push(format!("{kind} at {}", clock_time(local(time, offset))));
+        let (now, then) = (local(at, offset), local(time, then));
+        let mut line = format!("{kind} at {}", clock_time(then));
+        if clock_date(now) != clock_date(then) {
+            line.push_str(&format!(" on {}", clock_date(then)));
+        }
+        lines.push(line);
     }
     lines
 }

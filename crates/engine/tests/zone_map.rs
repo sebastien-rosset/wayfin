@@ -64,6 +64,50 @@ fn the_channel_has_a_line_and_labels_for_the_offsets_of_the_date() {
     }
 }
 
+/// Criterion 1: a line does not break up when the whole world is asked for.
+#[test]
+fn the_line_in_the_channel_is_whole_on_a_map_of_the_world() {
+    let times = engine::local_times(&data("world")).expect("opens");
+    let length = |map: engine_api::ZoneMap| -> f64 {
+        let inside = |point: &Position| {
+            (49.0..51.3).contains(&point.latitude_degrees())
+                && (-4.0..2.0).contains(&point.longitude_degrees())
+        };
+        map.lines
+            .iter()
+            .flat_map(|line| line.windows(2))
+            .filter(|pair| pair.iter().all(inside))
+            .map(|pair| {
+                (pair[1].longitude_degrees() - pair[0].longitude_degrees())
+                    .hypot(pair[1].latitude_degrees() - pair[0].latitude_degrees())
+            })
+            .sum()
+    };
+    let ask = |area| {
+        times
+            .zone_map(&area, &When::Utc(JANUARY))
+            .expect("answered")
+    };
+    let near = length(ask(area(48.5, 51.5, -4.0, 2.0)));
+    let far = length(ask(area(-85.0, 85.0, -180.0, 180.0)));
+    // The coarser outline is shorter, but not in pieces.
+    assert!(far > 0.6 * near, "{far} of {near}");
+}
+
+/// Criterion 11: a running engine answers with the new zone at once.
+#[test]
+fn a_running_engine_keeps_the_zone_that_was_set() {
+    let engine = engine::start(&data("running")).expect("it starts");
+    for zone in ["Asia/Tokyo", "Europe/Paris", "Asia/Tokyo"] {
+        engine.set_display_zone(zone).expect("set");
+        for _ in 0..20 {
+            assert_eq!(engine.display_zone().zone.as_deref(), Some(zone));
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+    assert!(engine.set_display_zone("Mars/Olympus").is_err());
+}
+
 /// Criterion 1: no line where both sides keep the same time.
 #[test]
 fn there_is_no_line_between_france_and_spain() {
@@ -142,6 +186,8 @@ fn a_route_across_the_channel_enters_france_once() {
         (&route[..1], 3.0),
         (&route[..], 0.0),
         (&route[..], f64::NAN),
+        // It would arrive after the end of the calendar.
+        (&route[..], 1e-300),
     ] {
         assert!(
             times

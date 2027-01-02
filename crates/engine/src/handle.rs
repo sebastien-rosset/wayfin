@@ -517,6 +517,7 @@ enum Ask {
         SyncSender<Result<Placed, AnchorRefused>>,
     ),
     SetAnchorRadius(f64, SyncSender<Result<(), AnchorRefused>>),
+    DisplayZone(String, SyncSender<Result<(), String>>),
     StopAnchor(SyncSender<Result<(), AnchorRefused>>),
     Course(CourseOp, SyncSender<Result<(), CourseRefused>>),
     RaiseMob(String, SyncSender<Result<(), NotRaised>>),
@@ -653,11 +654,14 @@ impl ZoneMaps for Handle {
 
 impl ZoneUpdate for Handle {
     fn set_display_zone(&self, zone: &str) -> Result<(), String> {
-        local_time::save_display_zone(&self.data, &self.zones.file(), zone)?;
-        let mut shared = lock(&self.shared);
-        shared.display.choice = engine_api::ZoneChoice::Named;
-        shared.display.zone_name = Some(zone.to_owned());
-        Ok(())
+        // On the engine's thread, which holds the settings in force.
+        let (reply, answer) = mpsc::sync_channel(1);
+        let asked = self.asks.send(Ask::DisplayZone(zone.to_owned(), reply));
+        // An engine that stopped drops what it was asked, and with it the way to answer.
+        asked
+            .ok()
+            .and_then(|()| answer.recv().ok())
+            .unwrap_or_else(|| Err("the engine has stopped".to_owned()))
     }
 
     fn update_zone_file(&self) -> Result<Updated, UpdateError> {
@@ -1199,6 +1203,15 @@ impl Running {
         Ok(())
     }
 
+    fn set_display_zone(&mut self, zone: &str) -> Result<(), String> {
+        let documents = &mut self.documents;
+        local_time::save_display_zone(&documents.data, &self.zones.file(), zone)?;
+        documents.display.choice = engine_api::ZoneChoice::Named;
+        documents.display.zone_name = Some(zone.to_owned());
+        self.publish(Said::default());
+        Ok(())
+    }
+
     fn set_anchor(
         &mut self,
         anchor: Option<Position>,
@@ -1312,6 +1325,7 @@ impl Running {
                 }
                 Ask::SetAnchorRadius(radius, to) => answer(to, self.set_anchor_radius(radius)),
                 Ask::StopAnchor(to) => answer(to, self.stop_anchor()),
+                Ask::DisplayZone(zone, to) => answer(to, self.set_display_zone(&zone)),
                 Ask::Course(op, to) => answer(to, self.keeper.act(op, &mut self.inputs)),
                 Ask::RaiseMob(client, to) => answer(to, self.inputs.raise_mob(&client)),
                 Ask::EndAlert(id, client, to) => answer(to, self.inputs.end_alert(id, &client)),

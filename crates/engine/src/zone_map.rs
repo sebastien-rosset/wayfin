@@ -67,19 +67,23 @@ impl Offsets<'_> {
     }
 }
 
-/// A ring with one point for each cell of a grid that it passes through.
-fn thinned(ring: &[(f64, f64)], cell: f64) -> Vec<(f64, f64)> {
+/// The outline of a ring with one point for each cell of a grid that it passes through: the places
+/// of those points in the ring, which closes on itself.
+fn thinned(ring: &[(f64, f64)], cell: f64) -> Vec<usize> {
     let key = |(x, y): (f64, f64)| ((x / cell).floor(), (y / cell).floor());
-    let mut out: Vec<(f64, f64)> = Vec::new();
-    for &point in ring {
-        if out.last().is_none_or(|&last| key(last) != key(point)) {
-            out.push(point);
+    let mut out: Vec<usize> = Vec::new();
+    let mut held = None;
+    for (index, &point) in ring.iter().enumerate() {
+        if held != Some(key(point)) {
+            held = Some(key(point));
+            out.push(index);
         }
     }
-    if let Some(&first) = out.first()
-        && out.last() != Some(&first)
+    // The last point closes it.
+    if let Some(last) = ring.len().checked_sub(1)
+        && out.last() != Some(&last)
     {
-        out.push(first);
+        out.push(last);
     }
     out
 }
@@ -128,37 +132,49 @@ pub(crate) fn map(file: &ZoneFile, area: &Area, at: i64) -> Result<ZoneMap, Zone
     };
     for (west, east) in boxes(area) {
         for polygon in file.polygons_in(area.south, area.north, west, east) {
-            let rings: Vec<_> = polygon
-                .rings
-                .iter()
-                .map(|ring| thinned(ring, cell))
-                .filter(|ring| ring.len() > 3)
-                .collect();
-            for ring in &rings {
+            let mut sea = Vec::new();
+            for ring in &polygon.rings {
+                let mut ring = ring.clone();
+                if let Some(&first) = ring.first()
+                    && ring.last() != Some(&first)
+                {
+                    ring.push(first);
+                }
+                let kept = thinned(&ring, cell);
+                if kept.len() <= 3 {
+                    continue;
+                }
                 let seen = |a: (f64, f64), b: (f64, f64)| {
                     a.0.max(b.0) >= west
                         && a.0.min(b.0) <= east
                         && a.1.max(b.1) >= area.south
                         && a.1.min(b.1) <= area.north
                 };
-                lines(&mut offsets, ring, longest, &seen, &mut found.lines);
+                lines(&mut offsets, &ring, &kept, longest, &seen, &mut found.lines);
+                if at_sea(polygon.zone) {
+                    sea.push(
+                        kept.iter()
+                            .filter_map(|&index| ring.get(index))
+                            .filter_map(|&(x, y)| place(x, y))
+                            .collect(),
+                    );
+                }
             }
-            if at_sea(polygon.zone) && !rings.is_empty() {
-                let rings = rings
-                    .iter()
-                    .map(|ring| ring.iter().filter_map(|&(x, y)| place(x, y)).collect())
-                    .collect();
-                found.sea.push(rings);
+            if !sea.is_empty() {
+                found.sea.push(sea);
             }
         }
     }
     Ok(found)
 }
 
-/// Adds the stretches of a ring across which the offset differs.
+/// Adds the stretches of the outline of a ring across which the offset differs. What is drawn is
+/// the outline; where the sides are compared is on the ring itself, since an outline strays from
+/// it by more than the distance to a side.
 fn lines(
     offsets: &mut Offsets<'_>,
     ring: &[(f64, f64)],
+    kept: &[usize],
     longest: f64,
     seen: &impl Fn((f64, f64), (f64, f64)) -> bool,
     out: &mut Vec<Vec<Position>>,
@@ -170,8 +186,11 @@ fn lines(
         }
         run.clear();
     };
-    for pair in ring.windows(2) {
-        let [a, b] = [pair[0], pair[1]];
+    for pair in kept.windows(2) {
+        let (first, last) = (pair[0], pair[1]);
+        let (Some(&a), Some(&b)) = (ring.get(first), ring.get(last)) else {
+            continue;
+        };
         let (dx, dy) = (b.0 - a.0, b.1 - a.1);
         let length = dx.hypot(dy);
         if !seen(a, b) || length == 0.0 {
@@ -184,14 +203,20 @@ fn lines(
             let share = piece / f64::from(pieces);
             (a.0 + dx * share, a.1 + dy * share)
         };
-        let (nx, ny) = (-dy / length * BESIDE, dx / length * BESIDE);
         for piece in 0..pieces {
             let from = along(f64::from(piece));
             let to = along(f64::from(piece) + 1.0);
-            let middle = along(f64::from(piece) + 0.5);
+            // The point of the ring that stands for the middle of the piece.
+            #[allow(clippy::cast_precision_loss)]
+            let place_in_ring =
+                (f64::from(piece) + 0.5) / f64::from(pieces) * (last - first) as f64;
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let segment = first + place_in_ring.floor() as usize;
             let differs = seen(from, to)
-                && offsets.at(middle.0 + nx, middle.1 + ny)
-                    != offsets.at(middle.0 - nx, middle.1 - ny);
+                && match (ring.get(segment), ring.get(segment + 1)) {
+                    (Some(&c), Some(&d)) => sides_differ(offsets, c, d, place_in_ring.fract()),
+                    _ => false,
+                };
             if !differs {
                 end(&mut run);
                 continue;
@@ -203,6 +228,18 @@ fn lines(
         }
     }
     end(&mut run);
+}
+
+/// Whether the offset differs beside a segment of a ring, at a share of the way along it.
+fn sides_differ(offsets: &mut Offsets<'_>, a: (f64, f64), b: (f64, f64), share: f64) -> bool {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let length = dx.hypot(dy);
+    if length == 0.0 {
+        return false;
+    }
+    let middle = (a.0 + dx * share, a.1 + dy * share);
+    let (nx, ny) = (-dy / length * BESIDE, dx / length * BESIDE);
+    offsets.at(middle.0 + nx, middle.1 + ny) != offsets.at(middle.0 - nx, middle.1 - ny)
 }
 
 /// One label for each connected part of the places with one offset, on land or at sea.
@@ -317,17 +354,25 @@ pub(crate) fn crossings(
         return Err(bad("a route has two positions at least"));
     };
     let mut last = file.zone_at(start).to_owned();
-    let mut sailed = 0.0;
-    let mut found = Vec::new();
+    let whole: f64 = route
+        .windows(2)
+        .map(|pair| rhumb_line::inverse(pair[0], pair[1]).distance.metres())
+        .sum();
+    if whole.is_nan() || whole > LONGEST {
+        return Err(bad("the route is too long"));
+    }
     #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
     let time = |metres: f64| departure.saturating_add((metres / speed * 1000.0) as i64);
+    // A speed so low that no calendar has the arrival would be answered with nothing.
+    if file.offset(&last, time(whole).div_euclid(1000)).is_none() {
+        return Err(bad("the route ends beyond the calendar"));
+    }
+    let mut sailed = 0.0;
+    let mut found = Vec::new();
     for pair in route.windows(2) {
         let [from, to]: [Place; 2] = [pair[0], pair[1]];
         let leg = rhumb_line::inverse(from, to);
         let length = leg.distance.metres();
-        if (sailed + length).is_nan() || sailed + length > LONGEST {
-            return Err(bad("the route is too long"));
-        }
         let point = |metres: f64| {
             rhumb_line::direct(from, leg.course, Distance::from_metres(metres)).unwrap_or(to)
         };
