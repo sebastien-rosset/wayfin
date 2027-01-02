@@ -277,10 +277,13 @@ fn parts<T: PartialEq>(places: &[T], columns: usize) -> Vec<Vec<usize>> {
             continue;
         }
         taken[start] = true;
-        let mut part = Vec::new();
-        let mut open = vec![start];
-        while let Some(index) = open.pop() {
-            part.push(index);
+        // The part is its own queue, looked at no further than there are places: whatever is
+        // wrong below, this ends.
+        let mut part = vec![start];
+        for next in 0..places.len() {
+            let Some(&index) = part.get(next) else {
+                break;
+            };
             let column = index % columns;
             let beside = [
                 (column > 0).then(|| index - 1),
@@ -291,7 +294,7 @@ fn parts<T: PartialEq>(places: &[T], columns: usize) -> Vec<Vec<usize>> {
             for other in beside.into_iter().flatten() {
                 if places.get(other) == places.get(start) && !taken[other] {
                     taken[other] = true;
-                    open.push(other);
+                    part.push(other);
                 }
             }
         }
