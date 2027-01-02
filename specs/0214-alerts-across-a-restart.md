@@ -17,7 +17,9 @@ while I slept, so that a power dip does not lose a man overboard or what was don
 nothing about a full, slow or damaged disk delays or stops an alert.
 
 **What is saved.** Every alert on the list with all its fields but the silence, and the next id. A change
-is on disk within 1 s. They are kept in `alerts.db` in the data directory.
+is on disk within 1 s, on a disk that completes a synced write within that time. They are kept in
+`alerts.db` in the data directory, which is made when the engine starts, so that the first change needs
+no more than the later ones.
 
 **Restoring.** The engine puts the saved alerts back before any producer speaks, each with its id,
 priority, times and acknowledgement:
@@ -56,7 +58,8 @@ same way; the engine starts with no alerts and saves nothing until it is moved a
    one already escalated is still an alarm.
 6. **Given** a restored alert whose condition is gone, **when** its producer has the inputs to judge,
    **then** it ends.
-7. **Given** a kill 1 s or more after a change, **then** the change is there after the restart.
+7. **Given** a running engine whose file is made, **when** it is killed 1 s or more after a change,
+   **then** the change is there after the restart.
 8. **Given** a disk that refuses writes, **then** alerts are raised, acknowledged and ended as before, and
    `alerts.not-saved` is raised once.
 9. **Given** a file that cannot be read, **then** it is left unchanged and `alerts.not-saved` says why.

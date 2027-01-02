@@ -141,6 +141,17 @@ fn killed() {
         return;
     };
     let engine = engine::start(Path::new(&data)).expect("it starts");
+    // The engine makes the file as it starts. A change raised before that also waits for the
+    // making, which no bound on a change covers (#1119).
+    wait("the file", || {
+        let history = engine::alert_history(Path::new(&data));
+        let made = Path::new(&data).join("alerts.db").exists();
+        (made
+            && history
+                .alert_history(&AlertHistoryRequest::default())
+                .is_ok())
+        .then_some(())
+    });
     engine.safety("crew").raise_mob().expect("raised");
     listed(&engine, "mob");
     std::fs::write(Path::new(&data).join("raised"), "").expect("written");

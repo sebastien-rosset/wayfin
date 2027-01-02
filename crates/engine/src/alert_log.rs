@@ -98,7 +98,7 @@ pub struct AlertLog {
 
 /// Reads what was saved, and says why it cannot be.
 fn load(data: &Path) -> (Option<AlertStore>, Option<Saved>, Option<String>) {
-    // A directory with no file has nothing saved; the file is made at the first write.
+    // A directory with no file has nothing saved; the writer makes one as it starts.
     if std::fs::symlink_metadata(data.join(FILE)).is_err() {
         return (None, None, None);
     }
@@ -194,6 +194,11 @@ struct Writer {
 
 impl Writer {
     fn run(mut self) {
+        // The file is made now, on this thread, so that the first change takes one write and is on
+        // disk in time on a slow one (#1119). A disk that refuses is reported by the first write.
+        if self.store.is_none() && !self.blocked {
+            self.store = AlertStore::open(&self.data).ok();
+        }
         let mut failed = false;
         loop {
             let mut pending = lock(&self.shared);
