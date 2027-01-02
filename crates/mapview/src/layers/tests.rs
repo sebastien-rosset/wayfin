@@ -102,7 +102,7 @@ fn with_no_line_in_view_one_note_says_the_offset() {
 
 /// Criterion 4.
 #[test]
-fn darker_light_is_shaded_over_lighter_and_boundaries_are_named() {
+fn darker_light_is_shaded_over_lighter_and_boundaries_are_lines_without_names() {
     let camera = Camera::new(800, 600);
     let area = |inside, west: f64| LightArea {
         inside,
@@ -120,11 +120,7 @@ fn darker_light_is_shaded_over_lighter_and_boundaries_are_named() {
         .filter(|s| matches!(s, PictureShape::Fill { cover, .. } if *cover > 0.0 && *cover < 0.5))
         .count();
     assert_eq!(fills, 2);
-    let words = texts(&shapes);
-    assert!(
-        words.contains(&"dusk") && words.contains(&"dawn"),
-        "{words:?}"
-    );
+    assert!(texts(&shapes).is_empty());
     assert!(!all_day(&camera, &areas));
     assert!(all_day(&camera, &[]));
 }
@@ -341,9 +337,9 @@ fn a_label_makes_room_down_then_up() {
     assert_eq!(placed_at(&names), None);
 }
 
-/// Criterion 4: the boundary's name is at its own height, and nothing is drawn of no boundary.
+/// Criterion 4: a stroke for each boundary, and nothing is drawn of no boundary.
 #[test]
-fn a_boundary_is_named_at_its_height_of_the_screen() {
+fn each_boundary_is_one_stroke_of_the_screens_scale() {
     let camera = close();
     let upright = |x: f64| -> Vec<Position> {
         (0..=60)
@@ -365,23 +361,6 @@ fn a_boundary_is_named_at_its_height_of_the_screen() {
         &[area(100.0, None), area(200.0, Some(300.0))],
         Palette::Day,
         2.0,
-    );
-    let names: Vec<(&str, f64, f64, f64)> = shapes
-        .iter()
-        .filter_map(|shape| match shape {
-            PictureShape::Text { text, at, size, .. } => {
-                Some((text.as_str(), at.0.round(), at.1.round(), *size))
-            }
-            _ => None,
-        })
-        .collect();
-    assert_eq!(
-        names,
-        [
-            ("dusk", 100.0, 150.0, 22.0),
-            ("dusk", 200.0, 240.0, 22.0),
-            ("dawn", 300.0, 240.0, 22.0),
-        ]
     );
     let strokes: Vec<f64> = shapes
         .iter()

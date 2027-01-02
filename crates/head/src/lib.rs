@@ -73,7 +73,7 @@ mod ui {
         in-out property <bool> layer-zones <=> layers.zones;
         in-out property <bool> layer-light <=> layers.light;
         in property <string> layer-note <=> layers.note;
-        in property <string> layer-credit <=> layers.credit;
+        in property <string> layer-credit;
         in property <[string]> layer-card <=> layers.card;
         in property <bool> layer-can-set-clock <=> layers.can-set-clock;
         callback layer-toggled <=> layers.toggled;
@@ -82,6 +82,27 @@ mod ui {
             callback pressed(length, length);
             callback dragged(length, length);
             callback released();
+            callback held();
+            callback pinch-ended();
+            // A finger that may be resting, and the moment after a pinch.
+            property <bool> holding;
+            property <bool> settling;
+            Timer {
+                interval: 600ms;
+                running: root.holding;
+                triggered => {
+                    root.holding = false;
+                    root.held();
+                }
+            }
+            Timer {
+                interval: 400ms;
+                running: root.settling;
+                triggered => {
+                    root.settling = false;
+                    root.pinch-ended();
+                }
+            }
             callback wheeled(length, length, length);
             callback pinch-started();
             callback pinched(float, length, length);
@@ -96,13 +117,26 @@ mod ui {
                 source: root.map;
             }
             ScaleRotateGestureHandler {
-                started => { root.pinch-started(); }
+                started => {
+                    root.holding = false;
+                    root.settling = false;
+                    root.pinch-started();
+                }
+                ended => { root.settling = true; }
+                cancelled => { root.settling = true; }
                 updated => { root.pinched(self.scale, self.center.x, self.center.y); }
                 TouchArea {
                     pointer-event(event) => {
                         if (event.kind == PointerEventKind.down) {
                             root.pressed(self.mouse-x, self.mouse-y);
+                            // A right click asks at once what a finger asks by resting.
+                            if (event.button == PointerEventButton.right) {
+                                root.held();
+                            } else {
+                                root.holding = true;
+                            }
                         } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                            root.holding = false;
                             root.released();
                         }
                     }
@@ -182,20 +216,28 @@ mod ui {
                 x: root.safe-area-insets.left + 8px;
                 y: root.safe-area-insets.top + 60px;
                 width: 160px;
-                height: 48px;
+                height: 96px;
                 border-radius: 4px;
                 background: Palette.background;
-                Text {
-                    x: 16px;
-                    text: "About";
-                    color: Palette.foreground;
-                    vertical-alignment: center;
-                    height: 100%;
-                }
-                TouchArea {
-                    clicked => {
-                        root.menu-open = false;
-                        root.about-open = true;
+                for entry[index] in ["Layers", "About"]: Rectangle {
+                    y: index * 48px;
+                    height: 48px;
+                    Text {
+                        x: 16px;
+                        text: entry;
+                        color: Palette.foreground;
+                        vertical-alignment: center;
+                        height: 100%;
+                    }
+                    TouchArea {
+                        clicked => {
+                            root.menu-open = false;
+                            if (index == 0) {
+                                root.layers-open = true;
+                            } else {
+                                root.about-open = true;
+                            }
+                        }
                     }
                 }
             }
@@ -247,6 +289,17 @@ mod ui {
                                 }
                                 Text {
                                     text: root.credit == "" ? root.note : root.credit;
+                                    wrap: word-wrap;
+                                }
+                            }
+                            if root.layer-credit != "": VerticalLayout {
+                                spacing: 4px;
+                                Text {
+                                    text: "Time zone map";
+                                    font-weight: 700;
+                                }
+                                Text {
+                                    text: root.layer-credit;
                                     wrap: word-wrap;
                                 }
                             }
@@ -476,12 +529,24 @@ pub fn run(data: &Path, bundled: Option<&Path>) -> Result<(), Box<dyn std::error
     screen.on_dragged(move |x, y| on(&|map, scale| map.drag(pixels(x, y, scale))));
     let tapped = Rc::new(std::cell::Cell::new(None));
     let (tap, on_map) = (tapped.clone(), input());
+    let resting = tapped.clone();
     let (weak, shared) = (screen.as_weak(), app.clone());
     screen.on_released(move || {
         on_map(&|map, _| tap.set(map.release()));
         let Some(screen) = weak.upgrade() else { return };
         let mut app = shared.borrow_mut();
-        if let Some(at) = tapped.take()
+        // A tap puts the card away.
+        if tapped.take().is_some() {
+            app.layers.tap(None);
+            read_layers(&mut app, &screen);
+        }
+    });
+    let (weak, shared, on_map) = (screen.as_weak(), app.clone(), input());
+    screen.on_held(move || {
+        on_map(&|map, _| resting.set(map.hold()));
+        let Some(screen) = weak.upgrade() else { return };
+        let mut app = shared.borrow_mut();
+        if let Some(at) = resting.take()
             && (app.layers.zones || app.layers.light)
         {
             let place = app.controller.view.camera.position(at);
@@ -529,6 +594,8 @@ pub fn run(data: &Path, bundled: Option<&Path>) -> Result<(), Box<dyn std::error
     });
     let on = input();
     screen.on_pinch_started(move || on(&|map, _| map.pinch_start()));
+    let on = input();
+    screen.on_pinch_ended(move || on(&|map, _| map.pinch_end()));
     let on = input();
     screen.on_pinched(move |factor, x, y| {
         on(&|map, scale| map.pinch(f64::from(factor), pixels(x, y, scale)));

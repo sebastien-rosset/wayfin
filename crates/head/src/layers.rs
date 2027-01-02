@@ -204,12 +204,9 @@ impl Layers {
         notes.join(" · ")
     }
 
-    /// The credit of what is drawn; empty when nothing asks for one.
+    /// The credit of the zone map, once it has been read; empty before.
     pub(crate) fn credit(&self) -> &str {
-        match (self.zones, &self.zone_map) {
-            (true, Some((_, _, map))) => &map.credit,
-            _ => "",
-        }
+        self.zone_map.as_ref().map_or("", |(_, _, map)| &map.credit)
     }
 
     pub(crate) fn tap(&mut self, place: Option<Position>) {

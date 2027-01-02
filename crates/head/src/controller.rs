@@ -26,8 +26,10 @@ pub(crate) struct Controller {
     pub credit_shown: bool,
     /// Where a drag was last.
     drag: Option<(f64, f64)>,
-    /// Where the press under way began, while it can still be a tap.
+    /// Where the press under way began, while it can still be a tap or a hold.
     pressed: Option<(f64, f64)>,
+    /// Whether two fingers are, or were a moment ago, on the map.
+    pinching: bool,
     pinch: Pinch,
     /// Whether the toolkit compounds the scale it reports for a pinch. Slint 1.19 multiplies it
     /// at each step by one plus the change of the fingers' ratio, which is right for a trackpad
@@ -58,6 +60,7 @@ impl Controller {
             credit_shown: true,
             drag: None,
             pressed: None,
+            pinching: false,
             pinch: NO_PINCH,
             compounded: !cfg!(target_os = "macos"),
         }
@@ -86,7 +89,8 @@ impl Controller {
     pub(crate) fn press(&mut self, at: (f64, f64)) {
         self.hide_credit();
         self.drag = Some(at);
-        self.pressed = Some(at);
+        // A finger of a pinch is neither a tap nor a hold.
+        self.pressed = (!self.pinching).then_some(at);
     }
 
     pub(crate) fn drag(&mut self, at: (f64, f64)) {
@@ -109,6 +113,12 @@ impl Controller {
         self.pressed.take()
     }
 
+    /// A press that has rested long enough; where it is, when the finger has not moved. It is
+    /// then no tap.
+    pub(crate) fn hold(&mut self) -> Option<(f64, f64)> {
+        self.pressed.take()
+    }
+
     pub(crate) fn wheel(&mut self, notches: f64, at: (f64, f64)) {
         self.hide_credit();
         self.view.camera.zoom(NOTCH.powf(notches), at);
@@ -118,7 +128,13 @@ impl Controller {
         self.hide_credit();
         self.drag = None;
         self.pressed = None;
+        self.pinching = true;
         self.pinch = NO_PINCH;
+    }
+
+    /// The pinch is over, and the fingers have had the time to leave.
+    pub(crate) fn pinch_end(&mut self) {
+        self.pinching = false;
     }
 
     /// `reported` is the toolkit's scale of the gesture so far.
@@ -126,6 +142,7 @@ impl Controller {
         if !(reported.is_finite() && reported > 0.0) {
             return;
         }
+        self.pressed = None;
         let last = self.pinch;
         let ratio = if self.compounded {
             last.ratio + reported / last.reported - 1.0

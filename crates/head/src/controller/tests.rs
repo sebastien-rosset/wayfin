@@ -129,3 +129,30 @@ fn a_new_size_keeps_the_middle() {
         "{at:?}"
     );
 }
+
+/// SPEC-0318, criteria 9 and 10: only a finger that rests is a hold, and no finger of a pinch is
+/// a tap or a hold.
+#[test]
+fn only_a_resting_finger_holds_and_a_pinch_neither_taps_nor_holds() {
+    let mut controller = zoomed();
+    controller.press((100.0, 100.0));
+    assert_eq!(controller.hold(), Some((100.0, 100.0)));
+    // What was a hold is no tap when the finger leaves.
+    assert_eq!(controller.release(), None);
+    controller.press((100.0, 100.0));
+    controller.drag((100.0, 150.0));
+    assert_eq!(controller.hold(), None);
+    controller.release();
+
+    controller.press((100.0, 100.0));
+    controller.pinch_start();
+    assert_eq!(controller.hold(), None);
+    // The toolkit may press again for a finger that stays, or for the other one.
+    controller.press((200.0, 200.0));
+    assert_eq!(controller.hold(), None);
+    controller.press((200.0, 200.0));
+    assert_eq!(controller.release(), None);
+    controller.pinch_end();
+    controller.press((300.0, 300.0));
+    assert_eq!(controller.release(), Some((300.0, 300.0)));
+}

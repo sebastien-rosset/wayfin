@@ -248,41 +248,19 @@ pub fn light_shapes(
             });
         }
     }
-    let mut names = Vec::new();
-    // Each boundary's name at its own height of the screen, so that they do not lie together.
-    let mut share = 0.25;
-    for area in areas {
-        for (lines, name) in [(&area.dusk, "dusk"), (&area.dawn, "dawn")] {
-            let found: Vec<_> = lines
-                .iter()
-                .flat_map(|line| segments(line, camera))
-                .collect();
-            let wanted = f64::from(camera.screen_size().1) * share;
-            let middle = found
-                .iter()
-                .map(|segment| segment[0])
-                .filter(|&at| on_screen(camera, at))
-                .min_by(|a, b| (a.1 - wanted).abs().total_cmp(&(b.1 - wanted).abs()));
-            if let Some(at) = middle {
-                names.push(text(
-                    at,
-                    name,
-                    SMALL * scale,
-                    colours.words,
-                    TextDown::Centre,
-                ));
-            }
-            if !found.is_empty() {
-                shapes.push(PictureShape::Stroke {
-                    segments: found,
-                    width: scale,
-                    colour: colours.boundary,
-                });
-            }
+    for lines in areas.iter().flat_map(|area| [&area.dusk, &area.dawn]) {
+        let found: Vec<_> = lines
+            .iter()
+            .flat_map(|line| segments(line, camera))
+            .collect();
+        if !found.is_empty() {
+            shapes.push(PictureShape::Stroke {
+                segments: found,
+                width: scale,
+                colour: colours.boundary,
+            });
         }
-        share += 0.15;
     }
-    shapes.extend(names);
     shapes
 }
 
