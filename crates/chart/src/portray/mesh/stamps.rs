@@ -22,9 +22,19 @@ pub(super) struct Stamp {
     pub symbol: u32,
 }
 
-/// The symbols that are placed, by name and scale; none is one that the catalogue lacks.
+/// What is stamped: the parts of a symbol at its scale, or a text.
+pub(super) enum Drawing {
+    Symbol(Vec<Part>, f64),
+    Text(Label),
+}
+
+/// The symbols that are placed, by name and scale, and the texts, by all that they look like;
+/// none is a symbol that the catalogue lacks.
 #[derive(Default)]
-pub(super) struct Known(HashMap<(String, u64), Option<u32>>);
+pub(super) struct Known {
+    symbols: HashMap<(String, u64), Option<u32>>,
+    texts: HashMap<String, Option<u32>>,
+}
 
 impl Known {
     /// The place of the symbol among those to draw, added when it is new.
@@ -32,13 +42,33 @@ impl Known {
         &mut self,
         symbol: &Symbol,
         files: &mut Files<Vec<Part>>,
-        symbols: &mut Vec<(Vec<Part>, f64)>,
+        symbols: &mut Vec<Drawing>,
     ) -> Option<u32> {
         let key = (symbol.name.clone(), symbol.scale.to_bits());
-        *self.0.entry(key).or_insert_with(|| {
+        *self.symbols.entry(key).or_insert_with(|| {
             let parts = files.get(&symbol.name)?.clone();
             let place = u32::try_from(symbols.len()).ok()?;
-            symbols.push((parts, symbol.scale));
+            symbols.push(Drawing::Symbol(parts, symbol.scale));
+            Some(place)
+        })
+    }
+
+    /// The place of the text among those to draw, added when it is new.
+    pub(super) fn text(&mut self, label: &Label, symbols: &mut Vec<Drawing>) -> Option<u32> {
+        let looks = format!(
+            "{:?}",
+            (
+                &label.text,
+                label.size.to_bits(),
+                &label.colour,
+                label.across,
+                label.down,
+                label.face
+            )
+        );
+        *self.texts.entry(looks).or_insert_with(|| {
+            let place = u32::try_from(symbols.len()).ok()?;
+            symbols.push(Drawing::Text(label.clone()));
             Some(place)
         })
     }
@@ -170,8 +200,23 @@ pub(super) fn build(
     mesh.symbols = styles
         .symbols
         .iter()
-        .map(|(parts, scale)| ChartMeshSymbol {
-            shapes: shapes(parts, *scale, table),
+        .map(|drawing| match drawing {
+            Drawing::Symbol(parts, scale) => ChartMeshSymbol {
+                shapes: shapes(parts, *scale, table),
+                text: None,
+            },
+            Drawing::Text(label) => ChartMeshSymbol {
+                shapes: Vec::new(),
+                text: table.place(&label.colour, 1.0).map(|colour| ChartMeshText {
+                    text: label.text.clone(),
+                    // A point is 1/72 of an inch.
+                    size: (label.size * 96.0 / 72.0) as f32,
+                    colour,
+                    across: label.across,
+                    down: label.down,
+                    face: label.face,
+                }),
+            },
         })
         .collect();
     let [west, north, ..] = mesh.bounds;

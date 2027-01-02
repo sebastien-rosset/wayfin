@@ -67,7 +67,7 @@ pub use chart::*;
 pub use chart_catalogue::*;
 pub use chart_mesh::{
     ChartMesh, ChartMeshCorner, ChartMeshLevel, ChartMeshLine, ChartMeshShape, ChartMeshStamp,
-    ChartMeshSymbol, ChartMeshes, ChartView, TILE_UNITS,
+    ChartMeshSymbol, ChartMeshText, ChartMeshes, ChartView, TILE_UNITS,
 };
 pub use chart_picture::{
     ChartCurrents, ChartLayer, ChartPicture, ChartPictureError, ChartPictureRequest, ChartPictures,

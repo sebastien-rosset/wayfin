@@ -5,7 +5,7 @@
 use chart_render::Renderer;
 use engine_api::{
     ChartMesh, ChartMeshCorner, ChartMeshLevel, ChartMeshShape, ChartMeshStamp, ChartMeshSymbol,
-    ChartView,
+    ChartMeshText, ChartView, TextAcross, TextDown, TextFace,
 };
 
 /// A square of 10 pixels about the pivot, covering what is east of it twice as wide.
@@ -23,6 +23,7 @@ fn symbol() -> ChartMeshSymbol {
             width: 0.0,
             colour: 0,
         }],
+        text: None,
     }
 }
 
@@ -107,4 +108,44 @@ fn symbols_keep_their_size_their_order_and_take_the_colours() {
     renderer.set_colours(&mut scene, [1, 1, 1], &night).unwrap();
     let dark = renderer.view_pixels(&scene, &view(100.0)).unwrap();
     assert_eq!(at(&dark, 20, 20), [9, 0, 0]);
+}
+
+/// SPEC-0351, criterion 2.
+#[test]
+fn a_text_keeps_its_size_and_takes_the_colours() {
+    let renderer = Renderer::new().unwrap();
+    let mut with = mesh(&[([0.2, 0.2], 0.0, 2)]);
+    with.symbols = vec![ChartMeshSymbol {
+        shapes: Vec::new(),
+        text: Some(ChartMeshText {
+            text: "HHHH".to_owned(),
+            size: 20.0,
+            colour: 0,
+            across: TextAcross::Start,
+            down: TextDown::Top,
+            face: TextFace::Regular,
+        }),
+    }];
+    let mut scene = renderer.scene(&with).unwrap();
+    // The pixels of a colour in the box to the right of and below a place.
+    let inked = |pixels: &[[u8; 3]], (x, y): (usize, usize), colour: [u8; 3]| {
+        (0..30)
+            .flat_map(|down| (0..60).map(move |across| (x + across, y + down)))
+            .filter(|&(x, y)| pixels[y * 100 + x] == colour)
+            .count()
+    };
+    let far = renderer.view_pixels(&scene, &view(100.0)).unwrap();
+    let near = renderer.view_pixels(&scene, &view(200.0)).unwrap();
+    let ink = inked(&far, (20, 20), RED);
+    assert!(ink > 20, "{ink}");
+    assert_eq!(inked(&near, (40, 40), RED), ink);
+    renderer
+        .set_colours(
+            &mut scene,
+            [255, 255, 255],
+            &[[0, 0, 255, 255], [0, 255, 0, 255]],
+        )
+        .unwrap();
+    let blue = renderer.view_pixels(&scene, &view(100.0)).unwrap();
+    assert_eq!(inked(&blue, (20, 20), [0, 0, 255]), ink);
 }

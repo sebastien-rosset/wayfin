@@ -62,6 +62,8 @@ pub(crate) struct Laid {
     pub(crate) buffer: Buffer,
     pub(crate) left: f32,
     pub(crate) top: f32,
+    /// Its width and height.
+    pub(crate) size: (f32, f32),
     colour: Color,
 }
 
@@ -126,6 +128,7 @@ pub(crate) fn lay(fonts: &mut FontSystem, shape: &PictureShape) -> Option<Laid> 
         buffer,
         left,
         top,
+        size: (width, height),
         colour: Color::rgb(r, g, b),
     })
 }

@@ -90,7 +90,7 @@ fn stamps_and_their_symbols_are_put_in_the_mesh_in_order() {
         symbol: 0,
     };
     let styles = Styles {
-        symbols: vec![(vec![part], 2.0)],
+        symbols: vec![Drawing::Symbol(vec![part], 2.0)],
         stamps: vec![(at(9), stamp(0.25)), (at(3), stamp(0.75))],
         ..Styles::default()
     };
@@ -111,4 +111,37 @@ fn stamps_and_their_symbols_are_put_in_the_mesh_in_order() {
     assert!(under.rank < over.rank);
     // The nearer way round from the origin, here 0.
     assert_eq!((under.at[0], over.at[0]), (-0.25, 0.25));
+}
+
+/// SPEC-0351, criteria 1 and 3.
+#[test]
+fn a_text_that_differs_is_set_once_and_lies_over_the_symbols() {
+    let label = |text: &str| Label {
+        text: text.to_owned(),
+        at: None,
+        ray: None,
+        offset: (0.0, 0.0),
+        size: 9.0,
+        colour: "F".to_owned(),
+        across: engine_api::TextAcross::Start,
+        down: engine_api::TextDown::Bottom,
+        face: engine_api::TextFace::Regular,
+        turn: 0.0,
+    };
+    let (mut known, mut symbols) = (Known::default(), Vec::new());
+    let first = known.text(&label("Fl 6s"), &mut symbols);
+    assert_eq!(known.text(&label("Fl 6s"), &mut symbols), first);
+    assert_ne!(known.text(&label("Iso 4s"), &mut symbols), first);
+    let styles = Styles {
+        symbols,
+        ..Styles::default()
+    };
+    let palette = [("F".to_owned(), [1, 0, 0])].into();
+    let mesh = built(&Default::default(), &styles, &palette);
+    let text = mesh.symbols[0].text.as_ref().unwrap();
+    assert_eq!(
+        (text.text.as_str(), text.size, text.colour),
+        ("Fl 6s", 12.0, 0)
+    );
+    const { assert!(TEXT > SYMBOL) };
 }

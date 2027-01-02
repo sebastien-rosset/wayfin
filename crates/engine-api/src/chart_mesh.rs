@@ -4,7 +4,10 @@
 
 use std::collections::BTreeMap;
 
-use crate::{Area, ChartPictureError, ChartPictureRequest, MAX_PICTURE_PIXELS};
+use crate::{
+    Area, ChartPictureError, ChartPictureRequest, MAX_PICTURE_PIXELS, TextAcross, TextDown,
+    TextFace,
+};
 
 /// The units to the side of a tile, which the places of a level are in.
 pub const TILE_UNITS: f64 = 4096.0;
@@ -53,11 +56,30 @@ pub struct ChartMeshShape {
     pub colour: u16,
 }
 
-/// A symbol as it is drawn upright, the shapes in the order they are drawn.
+/// A line of text about its pivot (SPEC-0351).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChartMeshText {
+    /// What it says.
+    pub text: String,
+    /// The size of its font, in pixels.
+    pub size: f32,
+    /// A place in [`ChartMesh::colours`].
+    pub colour: u16,
+    /// How it lies across its pivot.
+    pub across: TextAcross,
+    /// How it lies down from its pivot.
+    pub down: TextDown,
+    /// Its face.
+    pub face: TextFace,
+}
+
+/// A symbol or a text as it is drawn upright.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ChartMeshSymbol {
-    /// Its shapes.
+    /// The shapes of a symbol, in the order they are drawn.
     pub shapes: Vec<ChartMeshShape>,
+    /// A text, drawn over the shapes.
+    pub text: Option<ChartMeshText>,
 }
 
 /// One place of a symbol.

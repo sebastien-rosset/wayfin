@@ -4,12 +4,12 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use engine_api::{
     ChartMesh, ChartMeshCorner, ChartMeshLevel, ChartMeshLine, ChartMeshShape, ChartMeshStamp,
-    ChartMeshSymbol, ChartPictureError, ChartPictureRequest, TILE_UNITS,
+    ChartMeshSymbol, ChartMeshText, ChartPictureError, ChartPictureRequest, TILE_UNITS,
 };
 
 use super::Sheet;
 use super::catalogue::Catalogue;
-use super::instructions::{self, Draw, LineStyle, Place};
+use super::instructions::{self, Draw, Label, LineStyle, Place, Symbol};
 use super::picture::{Files, PIXELS_A_MILLIMETRE, place as placed};
 use super::symbols::{self, Part};
 use crate::tiles::{Address, Tile};
@@ -26,6 +26,8 @@ type Key = (u8, i32, u8);
 
 /// The kind of a symbol, which lies over a line and a fill of its priority.
 const SYMBOL: u8 = 2;
+/// The kind of a text, which lies over a symbol of its priority.
+const TEXT: u8 = 3;
 
 fn key(place: Place, line: bool) -> Key {
     (place.plane as u8, place.priority, u8::from(line))
@@ -43,7 +45,7 @@ struct Styles {
     fills: HashMap<u32, Vec<Fill>>,
     edges: HashMap<u32, Vec<(Key, LineStyle)>>,
     /// The symbols that are stamped, each at its scale, and their stamps.
-    symbols: Vec<(Vec<Part>, f64)>,
+    symbols: Vec<stamps::Drawing>,
     stamps: Vec<(Key, stamps::Stamp)>,
 }
 
@@ -168,7 +170,28 @@ pub fn mesh_cell(
                     let stamps = stamps::stamps(feature.pieces, &symbol, shown);
                     styles.stamps.extend(stamps.map(|stamp| (key, stamp)));
                 }
-                Draw::Text(..) => count("TextInstruction", 1),
+                Draw::Text(at, label) => {
+                    // A text at the end of a light's leg is not placed yet.
+                    let shown = (label.ray.is_none())
+                        .then(|| known.text(&label, &mut styles.symbols))
+                        .flatten();
+                    let Some(shown) = shown else {
+                        count("TextInstruction", 1);
+                        continue;
+                    };
+                    let middle = Symbol {
+                        name: String::new(),
+                        at: label.at,
+                        offset: label.offset,
+                        rotation: label.turn,
+                        along: false,
+                        scale: 1.0,
+                        place: 0.5,
+                    };
+                    let key = (at.plane as u8, at.priority, TEXT);
+                    let stamps = stamps::stamps(feature.pieces, &middle, shown);
+                    styles.stamps.extend(stamps.map(|stamp| (key, stamp)));
+                }
                 Draw::Pattern(..) => count("AreaFillReference", 1),
                 Draw::Styled(..) => count("LineInstruction", 1),
                 Draw::Augmented(..) => count("AugmentedRay", 1),

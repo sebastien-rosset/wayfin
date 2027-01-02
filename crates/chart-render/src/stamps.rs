@@ -3,15 +3,17 @@
 //! atlas again; the stamps stay on the device.
 
 use engine_api::{
-    ChartMesh, ChartMeshShape, ChartMeshSymbol, ChartPicture, MAX_PICTURE_PIXELS, PictureShape,
+    ChartMesh, ChartMeshShape, ChartMeshSymbol, ChartMeshText, ChartPicture, MAX_PICTURE_PIXELS,
+    PictureShape,
 };
 
 use crate::RenderError;
 use crate::gpu::{FORMAT, Renderer, SAMPLES, device_error, wait};
 use crate::scene::{DEPTH, pair, words};
+use crate::text::{fonts, lay};
 
-/// The width of an atlas, unless a symbol is wider.
-const WIDTH: u32 = 1024;
+/// The widths tried for an atlas, until its height fits.
+const WIDTHS: [u32; 3] = [1024, 2048, MAX_PICTURE_PIXELS];
 /// The bytes of a stamp.
 const STRIDE: u64 = 48;
 
@@ -23,9 +25,25 @@ struct Slot {
     from: [f32; 2],
 }
 
+/// A text at a pivot, in a colour.
+fn words_at(text: &ChartMeshText, at: (f64, f64), [r, g, b]: [u8; 3]) -> PictureShape {
+    PictureShape::Text {
+        at,
+        text: text.text.clone(),
+        size: f64::from(text.size),
+        colour: [r, g, b],
+        across: text.across,
+        down: text.down,
+        face: text.face,
+        turn: 0.0,
+    }
+}
+
 /// The slots of the symbols, in rows, and the size of the atlas. A symbol that is empty or too
 /// large for any atlas has a slot without a size.
 fn pack(symbols: &[ChartMeshSymbol]) -> (Vec<Slot>, u32, u32) {
+    // The font is read only for a mesh that has text.
+    let mut fonts = symbols.iter().any(|one| one.text.is_some()).then(fonts);
     let most = MAX_PICTURE_PIXELS as f32;
     let boxes: Vec<Option<([f32; 2], [f32; 2])>> = symbols
         .iter()
@@ -43,6 +61,17 @@ fn pack(symbols: &[ChartMeshSymbol]) -> (Vec<Slot>, u32, u32) {
                     ]);
                 }
             }
+            if let Some(text) = &symbol.text
+                && let Some(fonts) = fonts.as_mut()
+                && let Some(laid) = lay(fonts, &words_at(text, (0.0, 0.0), [0; 3]))
+            {
+                // Slanted letters reach a little past their line.
+                let lean = text.size / 4.0;
+                let (left, top) = (laid.left - lean, laid.top);
+                let (right, bottom) = (laid.left + laid.size.0 + lean, laid.top + laid.size.1);
+                let [w, n, e, s] = bounds.unwrap_or([left, top, right, bottom]);
+                bounds = Some([w.min(left), n.min(top), e.max(right), s.max(bottom)]);
+            }
             // A pixel more on each side for the softened edges.
             let [w, n, e, s] = bounds?;
             let low = [w.floor() - 1.0, n.floor() - 1.0];
@@ -53,11 +82,24 @@ fn pack(symbols: &[ChartMeshSymbol]) -> (Vec<Slot>, u32, u32) {
         })
         .collect();
     let widest = boxes.iter().flatten().map(|one| one.1[0] as u32).max();
-    let width = widest.unwrap_or(0).max(WIDTH);
+    let mut packed = (Vec::new(), 1, 1);
+    for width in WIDTHS {
+        let width = width.max(widest.unwrap_or(0));
+        let (slots, height) = rows(&boxes, width);
+        packed = (slots, width, height);
+        if height <= MAX_PICTURE_PIXELS {
+            break;
+        }
+    }
+    packed
+}
+
+/// The boxes side by side in rows of a width, and the height that takes.
+fn rows(boxes: &[Option<([f32; 2], [f32; 2])>], width: u32) -> (Vec<Slot>, u32) {
     let (mut x, mut y, mut row) = (0.0_f32, 0.0_f32, 0.0_f32);
     let slots = boxes
-        .into_iter()
-        .map(|one| {
+        .iter()
+        .map(|&one| {
             let Some((low, size)) = one else {
                 return Slot::default();
             };
@@ -74,7 +116,7 @@ fn pack(symbols: &[ChartMeshSymbol]) -> (Vec<Slot>, u32, u32) {
             slot
         })
         .collect();
-    (slots, width, (y + row).max(1.0) as u32)
+    (slots, (y + row).max(1.0) as u32)
 }
 
 /// A shape of a symbol in its slot, in a colour of the table.
@@ -279,10 +321,16 @@ impl Stamps {
             .zip(&self.slots)
             .filter(|(_, slot)| slot.size[0] > 0.0)
             .flat_map(|(symbol, &slot)| {
+                let text = symbol.text.as_ref().and_then(|text| {
+                    let &[r, g, b, _] = colours.get(usize::from(text.colour))?;
+                    let pivot = (slot.from[0] - slot.low[0], slot.from[1] - slot.low[1]);
+                    Some(words_at(text, (pivot.0.into(), pivot.1.into()), [r, g, b]))
+                });
                 symbol
                     .shapes
                     .iter()
                     .filter_map(move |one| shape(one, slot, colours))
+                    .chain(text)
             })
             .collect();
         let (width, height) = self.size;
