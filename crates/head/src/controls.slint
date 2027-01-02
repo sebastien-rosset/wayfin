@@ -9,6 +9,8 @@ export global Icons {
     out property <string> unfold: "M 5 15 L 12 8 L 19 15";
     out property <string> plus: "M 12 5 L 12 19 M 5 12 L 19 12";
     out property <string> minus: "M 5 12 L 19 12";
+    // What is on a list.
+    out property <string> check: "M 5 13 L 10 18 L 19 7";
     // Taking a thing off a list.
     out property <string> remove: "M 6 6 L 18 18 M 18 6 L 6 18";
     out property <string> pin: "M 8 3 L 16 3 M 9 3 L 9 10 L 6 14 L 18 14 L 15 10 L 15 3 M 12 14 L 12 21";
@@ -31,6 +33,8 @@ export global Style {
     out property <color> on-ink: #ffffff;
     out property <color> fill: #e8eef3;
     out property <color> pressed: #d3dee6;
+    // Behind a row of a list that is on.
+    out property <color> chosen: #d6e9f8;
     out property <length> radius: 12px;
 }
 

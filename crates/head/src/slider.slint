@@ -1,6 +1,6 @@
 // The time slider (SPEC-0310). It shows what it is given and says what was touched.
 import { Palette } from "std-widgets.slint";
-import { Group, Icon, Icons, Key } from "controls.slint";
+import { Group, Icon, Icons, Key, Style } from "controls.slint";
 
 export struct Mark {
     // Where, in logical pixels from the ruler's left.
@@ -624,19 +624,41 @@ export component TimeSlider inherits Rectangle {
                 Text { text: "Lanes"; color: #0d2230; font-size: 16px; font-weight: 700; vertical-alignment: center; }
                 Key { text: "Done"; width: 72px; clicked => { root.sheet = false; } }
             }
-            for name[index] in ["Wind", "Waves", "Current", "Tide"]: HorizontalLayout {
-                spacing: 6px;
-                Text { text: name; color: #0d2230; vertical-alignment: center; horizontal-stretch: 1; }
-                if root.ways[index] != "": Key {
-                    text: root.ways[index];
-                    icon: Icons.of-drawing(root.ways[index]);
-                    name: "Draw " + name + " another way";
-                    clicked => { root.lane-redrawn(index); }
-                }
-                Key {
-                    icon: root.offered[index] ? Icons.remove : Icons.plus;
-                    name: (root.offered[index] ? "Remove " : "Add ") + name;
-                    clicked => { root.lane-toggled(index); }
+            // A lane that is shown has a check and a tinted row; one that is not is greyed.
+            for name[index] in ["Wind", "Waves", "Current", "Tide"]: Rectangle {
+                height: 44px;
+                border-radius: Style.radius;
+                background: root.offered[index] ? Style.chosen : transparent;
+                HorizontalLayout {
+                    padding-left: 6px;
+                    spacing: 6px;
+                    Rectangle {
+                        width: 24px;
+                        if root.offered[index]: Icon {
+                            y: (parent.height - self.height) / 2;
+                            commands: Icons.check;
+                        }
+                    }
+                    Text {
+                        text: name;
+                        color: root.offered[index] ? Style.ink : #5d6f7e;
+                        font-weight: root.offered[index] ? 700 : 400;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    if root.ways[index] != "": Key {
+                        grouped: true;
+                        text: root.ways[index];
+                        icon: Icons.of-drawing(root.ways[index]);
+                        name: "Draw " + name + " another way";
+                        clicked => { root.lane-redrawn(index); }
+                    }
+                    Key {
+                        grouped: root.offered[index];
+                        icon: root.offered[index] ? Icons.remove : Icons.plus;
+                        name: (root.offered[index] ? "Remove " : "Add ") + name;
+                        clicked => { root.lane-toggled(index); }
+                    }
                 }
             }
         }
