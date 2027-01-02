@@ -48,7 +48,7 @@ const STATES: [(PermitState, &str); 3] = [
     (PermitState::Expired, "expired"),
 ];
 
-const STALENESS: [Staleness; 7] = [
+const STALENESS: [Staleness; 8] = [
     Staleness::Missing,
     Staleness::Sequence,
     Staleness::Checksum,
@@ -56,6 +56,7 @@ const STALENESS: [Staleness; 7] = [
     Staleness::OtherCell,
     Staleness::NewEdition,
     Staleness::PermitExpired,
+    Staleness::Listed,
 ];
 
 /// A field as it stands in a line: no tab or line end in it.

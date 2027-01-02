@@ -91,6 +91,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "s63_products"
+path = "fuzz_targets/s63_products.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "s63_signature"
 path = "fuzz_targets/s63_signature.rs"
 test = false

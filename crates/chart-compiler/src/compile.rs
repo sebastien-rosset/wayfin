@@ -979,8 +979,45 @@ pub fn compile_each(
         .map(|(root, product)| Set::open(root, product, data))
         .collect::<Result<Vec<_>, _>>()?;
     let mut charts = Charts::open(data)?;
+    let mut listings = vec![folder.to_owned()];
+    for set in &sets {
+        listings.push(set.root.clone());
+        if set.root.ends_with("ENC_ROOT") {
+            listings.extend(set.root.parent().map(Path::to_owned));
+        }
+    }
     for set in sets {
         set.compile(&mut charts, data, then)?;
+    }
+    listings.sort();
+    listings.dedup();
+    for root in listings {
+        mark_listed(&mut charts, &root)?;
+    }
+    Ok(())
+}
+
+/// Marks the stored protected cells that the product listing of the set says are out of date
+/// (SPEC-0218). The listing is not signed: it only ever adds a warning.
+fn mark_listed(charts: &mut Charts, root: &Path) -> Result<(), ChartError> {
+    use crate::s63::products;
+    let Some(bytes) = read_most(root, "INFO/PRODUCTS.TXT", products::LONGEST_LISTING) else {
+        return Ok(());
+    };
+    for listed in products::read(&bytes) {
+        if charts.protection(&listed.cell)?.is_none() {
+            continue;
+        }
+        let Some(stored) = charts.header(&listed.cell)? else {
+            continue;
+        };
+        let cancelled = listed.edition == 0;
+        let newer_edition = listed.edition > stored.edition;
+        let newer_update = listed.edition == stored.edition && listed.update > stored.update;
+        if cancelled || newer_edition || newer_update {
+            let newest = newer_update.then_some(listed.update);
+            mark(charts, &listed.cell, Staleness::Listed, newest)?;
+        }
     }
     Ok(())
 }

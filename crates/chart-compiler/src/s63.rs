@@ -2,6 +2,7 @@
 //! installed in the data directory, and the opening of protected cell files.
 
 mod cell;
+pub(crate) mod products;
 mod signature;
 
 use std::collections::BTreeMap;
@@ -175,6 +176,12 @@ struct Permit {
 pub fn fuzz_permits(bytes: &[u8], m_id: [u8; 2], m_key: [u8; 5], hw_id: [u8; 5]) {
     let ours = Credentials { m_id, m_key, hw_id };
     let _ = records(bytes, &ours);
+}
+
+/// Reads any bytes as a product listing, for the fuzz target.
+#[doc(hidden)]
+pub fn fuzz_products(bytes: &[u8]) {
+    let _ = products::read(bytes);
 }
 
 /// Reads any bytes as a certificate, a signature file and a cell file, for the fuzz target.

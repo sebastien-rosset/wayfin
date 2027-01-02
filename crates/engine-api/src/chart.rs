@@ -712,6 +712,9 @@ pub enum ChartStaleness {
     NewEdition,
     /// The permit of a protected cell has expired, so newer data may not be had (SPEC-0218).
     PermitExpired,
+    /// The data server's product listing names a newer edition or update, or says the cell is
+    /// cancelled (SPEC-0218).
+    Listed,
 }
 
 /// A cell that is older than the updates published for it.

@@ -585,7 +585,7 @@ fn a_palette_picture_in_a_bigtiff_has_its_colours() {
 /// A classic TIFF of 32 by 8 RGB pixels stored plane by plane, which the encoder does not write.
 fn plane_by_plane(planes: [Vec<u8>; 3]) -> Vec<u8> {
     let mut bytes = b"II*\0\0\0\0\0".to_vec();
-    let mut put = |bytes: &mut Vec<u8>, data: &[u8]| {
+    let put = |bytes: &mut Vec<u8>, data: &[u8]| {
         let at = bytes.len() as u32;
         bytes.extend(data);
         at

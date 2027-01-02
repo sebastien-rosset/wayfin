@@ -290,7 +290,7 @@ fn damaged(what: &str) -> ChartError {
 }
 
 /// The names the reasons to be behind are stored by.
-const WHY: [(Staleness, &str); 7] = [
+const WHY: [(Staleness, &str); 8] = [
     (Staleness::Missing, "missing"),
     (Staleness::Sequence, "sequence"),
     (Staleness::Checksum, "checksum"),
@@ -299,6 +299,7 @@ const WHY: [(Staleness, &str); 7] = [
     (Staleness::NewEdition, "new edition"),
     // Never written: it is said of a cell as it is read.
     (Staleness::PermitExpired, "permit expired"),
+    (Staleness::Listed, "listed"),
 ];
 
 fn why_name(why: Staleness) -> &'static str {
