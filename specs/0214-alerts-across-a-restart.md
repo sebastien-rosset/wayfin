@@ -70,6 +70,11 @@ same way; the engine starts with no alerts and saves nothing until it is moved a
     the computer's clock says the engine was off and never less, so the alert's times are as long ago
     as they were.
 13. **Given** an alert whose values alone change, **then** the history gains no entry.
+14. **Given** a beacon or a distress that a person ended and also acknowledged, **when** the engine restarts
+    and it is still heard, **then** it alarms again: such an ending is off the list and is not kept.
+15. **Given** a restored alert of a device or a source of a connection that no document names any more,
+    **when** the connections have been read, **then** it is ended. A connection that is switched off still
+    counts as named, and nothing is ended when a connection document cannot be read.
 
 ## Budgets
 
@@ -85,13 +90,14 @@ No new entry.
 | 10, 11 | `database` `tests/alerts.rs`, `engine` `tests/alerts_restart.rs` | integration |
 | 12 | `engine` `tests/alerts_restart.rs` | integration |
 | 13 | `engine` `alert_log` tests | unit |
+| 14 | `navcore::beacons::tests` | unit |
+| 15 | `engine` `inputs/tests/restart.rs` | unit |
 
 
 ## Out of scope
 
 Exporting the history and showing it with the track: Review, in #373. Sounds and telling other places
-(#314). Remembering what a person ended and then acknowledged (#1023).
-Ending the alerts of a connection that was removed while the engine was off (#1024).
+(#314).
 
 ## Decisions
 
@@ -108,6 +114,11 @@ Ordered by cost of changing later. Merging accepts them as written.
    the wall clock may be wrong after a start (SPEC-0153), so age would delete the wrong ones. Alternative:
    a year. Cost if wrong: one constant.
 5. **Silences are dropped.** A silence is at most 120 s (SPEC-0100) and a restart takes a good part of it.
+
+6. **An ending that was also acknowledged is not kept.** After a restart a beacon still transmitting alarms
+   again. Alternative: save what the beacon and distress producers remember. A restart in the ten minutes
+   after someone ends a distress is rare, and alarming again is the safe side. Cost if wrong: one more
+   alarm to end.
 
 ## Sources
 

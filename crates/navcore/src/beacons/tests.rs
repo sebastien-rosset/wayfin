@@ -331,3 +331,19 @@ fn room_is_made_by_the_one_heard_longest_ago_that_nobody_ended() {
     watch.says(MobSays::Overboard, 5);
     assert_eq!(watch.list()[0].condition, Condition::Ended);
 }
+
+// SPEC-0214, criterion 14: an ending that was also acknowledged is not kept across a restart.
+#[test]
+fn after_a_restart_a_beacon_ended_and_acknowledged_alarms_again() {
+    let mut watch = Watch::default();
+    watch.hear(SART, None, 1);
+    let id = watch.one().id;
+    watch.end(id, 2).expect("ended");
+    watch.alerts.acknowledge(id, "crew", secs(3)).expect("done");
+    assert_eq!(watch.list(), []);
+    // The engine restarts with what is on the list.
+    let mut after = Watch::default();
+    after.beacons.take_up(&watch.list(), secs(4));
+    after.hear(SART, None, 5);
+    assert_eq!(after.one().condition, Condition::Active);
+}
