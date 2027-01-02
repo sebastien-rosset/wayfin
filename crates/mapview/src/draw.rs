@@ -51,8 +51,15 @@ pub(crate) fn placed(rings: &[Vec<Position>], camera: &Camera) -> Vec<Vec<(f64, 
             high = (high.0.max(x), high.1.max(y));
         }
         for turns in [-1.0, 0.0, 1.0] {
-            let (left, top) = camera.on_screen(low, turns);
-            let (right, bottom) = camera.on_screen(high, turns);
+            // The box around the ring's box as the screen sees it, which may be turned.
+            let corners = [low, (high.0, low.1), high, (low.0, high.1)]
+                .map(|corner| camera.on_screen(corner, turns));
+            let (mut left, mut top) = (f64::INFINITY, f64::INFINITY);
+            let (mut right, mut bottom) = (f64::NEG_INFINITY, f64::NEG_INFINITY);
+            for (x, y) in corners {
+                (left, top) = (left.min(x), top.min(y));
+                (right, bottom) = (right.max(x), bottom.max(y));
+            }
             if right >= 0.0 && left <= f64::from(width) && bottom >= 0.0 && top <= f64::from(height)
             {
                 found.push(ring.iter().map(|&at| camera.on_screen(at, turns)).collect());

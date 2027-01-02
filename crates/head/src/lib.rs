@@ -10,7 +10,7 @@ use std::path::Path;
 use std::rc::Rc;
 
 use chart_render::Renderer;
-use controller::Controller;
+use controller::{Controller, Key, Modifiers, command};
 use engine_api::{Area, MAX_PICTURE_PIXELS, WorldMapRead, ZoneUpdate as _};
 use layers::{Clock, Layers};
 use mapview::controls::{Controls, SHOWN_SECONDS};
@@ -111,8 +111,32 @@ mod ui {
                 }
             }
             callback wheeled(length, length, length);
-            callback pinch-started();
-            callback pinched(float, length, length);
+            // With the twist that the gesture begins at, in degrees.
+            callback pinch-started(float);
+            callback pinched(float, float, length, length);
+            // The true direction that is up on the screen, in degrees.
+            in property <float> bearing;
+            callback north-up();
+            // Whether the key was one of the map's.
+            callback key(string, bool, bool, bool, bool) -> bool;
+            forward-focus: keys;
+            changed about-open => {
+                if (!root.about-open) { keys.focus(); }
+            }
+            changed layers-open => {
+                if (!root.layers-open) { keys.focus(); }
+            }
+            keys := FocusScope {
+                width: 0;
+                height: 0;
+                key-pressed(event) => {
+                    if (!root.about-open && root.key(event.text, event.modifiers.shift,
+                            event.modifiers.alt, event.modifiers.control, event.modifiers.meta)) {
+                        return accept;
+                    }
+                    reject
+                }
+            }
 
             preferred-width: 1000px;
             preferred-height: 700px;
@@ -127,14 +151,16 @@ mod ui {
                 started => {
                     root.holding = false;
                     root.settling = false;
-                    root.pinch-started();
+                    root.pinch-started(self.rotation / 1deg);
                 }
                 ended => { root.settling = true; }
                 cancelled => { root.settling = true; }
-                updated => { root.pinched(self.scale, self.center.x, self.center.y); }
+                updated => { root.pinched(self.scale, self.rotation / 1deg, self.center.x, self.center.y); }
                 TouchArea {
                     pointer-event(event) => {
                         if (event.kind == PointerEventKind.down) {
+                            // The keys come back to the map from whatever had them.
+                            keys.focus();
                             root.pressed(self.mouse-x, self.mouse-y);
                             // A right click asks at once what a finger asks by resting.
                             if (event.button == PointerEventButton.right) {
@@ -185,6 +211,48 @@ mod ui {
             if !slider.live: Rectangle {
                 border-width: 4px;
                 border-color: #b36b00;
+            }
+
+            // Says that north is not up, and puts it back.
+            if root.bearing != 0: compass := Rectangle {
+                // Beside the menu button, where no panel lies over it.
+                x: root.safe-area-insets.left + 64px;
+                y: root.safe-area-insets.top + 8px;
+                width: 48px;
+                height: 48px;
+                border-radius: 24px;
+                background: Palette.background;
+                // The needle's half to north is red. North lies as far anticlockwise of up as
+                // the bearing is clockwise of north.
+                property <float> east: -Math.sin(root.bearing * 1deg);
+                property <float> north: Math.cos(root.bearing * 1deg);
+                for half in [
+                    { way: 1.0, colour: #c0392b },
+                    { way: -1.0, colour: #8a8a8a },
+                ]: Path {
+                    viewbox-width: 48;
+                    viewbox-height: 48;
+                    fill: half.colour;
+                    MoveTo {
+                        x: 24 + half.way * compass.east * 18;
+                        y: 24 - half.way * compass.north * 18;
+                    }
+                    LineTo {
+                        x: 24 + compass.north * 6;
+                        y: 24 + compass.east * 6;
+                    }
+                    LineTo {
+                        x: 24 - compass.north * 6;
+                        y: 24 - compass.east * 6;
+                    }
+                    Close { }
+                }
+                accessible-role: button;
+                accessible-label: "North up";
+                accessible-action-default => { root.north-up(); }
+                TouchArea {
+                    clicked => { root.north-up(); }
+                }
             }
 
             layers := Layers {
@@ -397,6 +465,24 @@ fn draw(app: &mut App, screen: &Screen, map: &impl WorldMapRead) {
     screen.set_note(frame.note.into());
 }
 
+/// A key as the map knows it; none for one it has no use for.
+fn key(text: &str) -> Option<Key> {
+    let mut characters = text.chars();
+    let (Some(character), None) = (characters.next(), characters.next()) else {
+        return None;
+    };
+    let is = |key: slint::platform::Key| character == char::from(key);
+    Some(if is(slint::platform::Key::LeftArrow) {
+        Key::Left
+    } else if is(slint::platform::Key::RightArrow) {
+        Key::Right
+    } else if is(slint::platform::Key::UpArrow) {
+        Key::Up
+    } else {
+        Key::Char(character)
+    })
+}
+
 /// Reads the layers for what the screen shows, and shows their card.
 fn read_layers(app: &mut App, screen: &Screen) {
     let area = app.controller.view.camera.area();
@@ -546,6 +632,8 @@ pub fn run(data: &Path, bundled: Option<&Path>) -> Result<(), Box<dyn std::error
             settle();
             // Here and not while a frame is drawn: what a frame shows is settled by then.
             screen.set_credit_shown(app.controller.credit_shown);
+            #[allow(clippy::cast_possible_truncation)]
+            screen.set_bearing(app.controller.bearing() as f32);
             screen.window().request_redraw();
         }
     };
@@ -642,13 +730,40 @@ pub fn run(data: &Path, bundled: Option<&Path>) -> Result<(), Box<dyn std::error
         on(&|map, scale| map.wheel(f64::from(delta) / NOTCH, pixels(x, y, scale)));
     });
     let on = input();
-    screen.on_pinch_started(move || on(&|map, _| map.pinch_start()));
+    screen.on_pinch_started(move |twist| {
+        on(&|map, _| {
+            map.pinch_start();
+            map.twist_from(f64::from(twist));
+        });
+    });
     let on = input();
     screen.on_pinch_ended(move || on(&|map, _| map.pinch_end()));
     let on = input();
-    screen.on_pinched(move |factor, x, y| {
-        on(&|map, scale| map.pinch(f64::from(factor), pixels(x, y, scale)));
+    screen.on_pinched(move |factor, twist, x, y| {
+        on(&|map, scale| {
+            map.pinch(f64::from(factor), pixels(x, y, scale));
+            map.twist(f64::from(twist), pixels(x, y, scale));
+        });
     });
+    let on = input();
+    screen.on_north_up(move || on(&|map, _| map.north_up()));
+    let on = input();
+    screen.on_key(
+        move |text: slint::SharedString, shift, alt, control, meta| {
+            let held = Modifiers {
+                shift,
+                alt,
+                control,
+                meta,
+            };
+            let apple = cfg!(target_vendor = "apple");
+            let Some(command) = key(&text).and_then(|key| command(key, held, apple)) else {
+                return false;
+            };
+            on(&|map, _| map.run(command));
+            true
+        },
+    );
 
     let on = input();
     slint::Timer::single_shot(CREDIT_TIME, move || on(&|map, _| map.hide_credit()));
