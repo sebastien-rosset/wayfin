@@ -233,3 +233,28 @@ fn a_shortcut_is_judged_with_the_water() {
     assert!(may(&tide(0.0, 2.0)));
     assert!(!may(&tide(-1.0, 2.0)));
 }
+
+fn on_datum(kinds: &[FindingKind]) -> bool {
+    kinds
+        .iter()
+        .any(|kind| matches!(kind, FindingKind::ShallowOnDatum { .. }))
+}
+
+// SPEC-0346, criteria 2 and 3: a chart that may sound from above the station's datum.
+#[test]
+fn a_fall_that_the_datums_may_hide_is_reported_and_does_not_block() {
+    // The chart of these things sounds from mean lower low water (12).
+    let mut tides = tide(0.5, 11.0);
+    tides.stations[0].mean = 10.0;
+    assert_eq!(checked(shoal(8.0), &tides, None).0, []);
+    // Above lowest astronomical tide (23), the chart's datum is higher by an amount not kept.
+    tides.stations[0].datum = Some(23);
+    let kinds = checked(shoal(8.0), &tides, None).0;
+    assert!(on_datum(&kinds) && !shallow(&kinds), "{kinds:?}");
+    assert!(kinds.iter().all(|kind| !kind.blocks()));
+    // Deep enough for any such datum.
+    assert_eq!(checked(shoal(20.0), &tides, None).0, []);
+    // What is shallow anyway is said as that.
+    let kinds = checked(shoal(1.0), &tides, None).0;
+    assert!(shallow(&kinds) && !on_datum(&kinds), "{kinds:?}");
+}

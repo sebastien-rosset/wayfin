@@ -740,3 +740,37 @@ fn a_route_is_checked_and_planned_with_the_tides() {
         Err(ChartQueryError::Unreadable(_))
     ));
 }
+
+// SPEC-0346, criterion 1: water that is deep enough as charted and too shallow at a low tide is
+// gone round.
+#[test]
+fn a_planned_route_keeps_out_of_water_that_a_low_tide_leaves_too_shallow() {
+    let boat = BoatDimensions {
+        draft: 2.0,
+        air_draft: 15.0,
+        beam: 4.0,
+    };
+    let dir = Dir::new();
+    // 10 m everywhere, and a shoal of 5 m across the straight way.
+    dir.add(&with("C1", Class::DepthArea, Some(5.0), false));
+    // A tide that falls 3 m below the chart's datum.
+    tide_station(&dir, at(10.55, 50.55), 0.0, 3.0);
+    let asked = RoutingProblem {
+        start: at(10.47, 50.55),
+        goal: at(10.63, 50.55),
+        boat: Some(boat),
+        profile: None,
+        timing: RouteTiming::Any,
+        course: None,
+    };
+    let planned = open(&dir).plan_route(&asked, &Stop::default()).unwrap();
+    let RouteAnswer::Route(route) = planned else {
+        panic!("{planned:?}");
+    };
+    assert!(
+        route.checked.check.clear,
+        "{:?}",
+        route.checked.check.findings
+    );
+    assert!(route.points.len() > 2, "{:?}", route.points);
+}
