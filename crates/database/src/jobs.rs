@@ -15,7 +15,7 @@ pub const FILE: &str = "jobs.sqlite";
 const STORE: Store = Store {
     file: FILE,
     backup: "jobs.backup.sqlite",
-    version: 4,
+    version: 5,
     shrinks: false,
     checked: true,
     waits: store::BUSY,
@@ -37,6 +37,11 @@ const STORE: Store = Store {
             regardless INTEGER NOT NULL,
             mail TEXT,
             local TEXT);
+        CREATE TABLE received (
+            day INTEGER NOT NULL,
+            class INTEGER NOT NULL,
+            bytes INTEGER NOT NULL,
+            PRIMARY KEY (day, class));
         CREATE TABLE policy (id INTEGER PRIMARY KEY CHECK (id = 0), policy TEXT NOT NULL);
     ",
 };
@@ -236,6 +241,40 @@ impl Jobs {
             }
             Ok(Some(insert(change, new)?))
         })
+    }
+
+    /// Counts bytes received on a day on a class of connection, and forgets the days long past.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be written.
+    pub fn add_received(&mut self, day: i64, class: i64, bytes: i64) -> Result<(), Unusable> {
+        store::change(&mut self.connection, |change| {
+            change.execute(
+                "INSERT INTO received (day, class, bytes) VALUES (?1, ?2, ?3)
+                     ON CONFLICT (day, class) DO UPDATE SET bytes = bytes + excluded.bytes",
+                [day, class, bytes],
+            )?;
+            change.execute(
+                "DELETE FROM received WHERE day < ?1",
+                [day.saturating_sub(62)],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// The bytes counted on a class of connection from one day to another, both included.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be read.
+    pub fn received(&self, from: i64, to: i64, class: i64) -> Result<i64, Unusable> {
+        Ok(self.connection.query_row(
+            "SELECT COALESCE(SUM(bytes), 0) FROM received
+                 WHERE day BETWEEN ?1 AND ?2 AND class = ?3",
+            [from, to, class],
+            |row| row.get(0),
+        )?)
     }
 
     /// Removes a job; whether there was one.

@@ -1,6 +1,8 @@
 //! What the download policy holds, and how it is kept (SPEC-0264).
 
-use engine_api::{Category, ConnectionClass, DownloadPolicy, Held, Situation};
+use engine_api::{
+    Allowance, Category, ConnectionClass, DownloadPolicy, Held, Period, Received, Situation,
+};
 use serde_json::{Value, json};
 
 const CLASSES: [(ConnectionClass, &str); 4] = [
@@ -45,6 +47,36 @@ pub(super) fn budget(policy: &DownloadPolicy) -> Option<u64> {
     }
 }
 
+/// The number the store knows a class by, for those whose bytes are counted (SPEC-0343).
+pub(super) fn counted(class: ConnectionClass) -> Option<i64> {
+    match class {
+        ConnectionClass::Metered => Some(2),
+        ConnectionClass::Expensive => Some(3),
+        ConnectionClass::Unmarked | ConnectionClass::Free => None,
+    }
+}
+
+/// What is left of the allowance of the connection in use, and which period leaves least.
+pub(super) fn left(policy: &DownloadPolicy, used: Received) -> Option<(u64, Period)> {
+    let allowance = match policy.connection {
+        ConnectionClass::Metered => policy.metered_allowance,
+        ConnectionClass::Expensive => policy.expensive_allowance,
+        ConnectionClass::Unmarked | ConnectionClass::Free => return None,
+    };
+    let day = allowance
+        .day
+        .map(|most| (most.saturating_sub(used.day), Period::Day));
+    let month = allowance
+        .month
+        .map(|most| (most.saturating_sub(used.month), Period::Month));
+    // The month's says more when both leave the same.
+    month.into_iter().chain(day).min_by_key(|(left, _)| *left)
+}
+
+fn allowance(allowance: Allowance) -> Value {
+    json!({ "day": allowance.day, "month": allowance.month })
+}
+
 fn names(categories: &[Category]) -> Value {
     categories
         .iter()
@@ -78,6 +110,8 @@ pub(super) fn written(policy: &DownloadPolicy) -> String {
         "expensive": names(&policy.expensive),
         "metered_budget": policy.metered_budget,
         "expensive_budget": policy.expensive_budget,
+        "metered_allowance": allowance(policy.metered_allowance),
+        "expensive_allowance": allowance(policy.expensive_allowance),
         "situations": situations,
     })
     .to_string()
@@ -119,6 +153,17 @@ pub(super) fn read(text: &str) -> Option<DownloadPolicy> {
             value.as_u64().map(Some)
         }
     };
+    let allowed = |key: &str| {
+        let value = value.get(key)?;
+        let of = |period: &str| match value.get(period)? {
+            Value::Null => Some(None),
+            bytes => bytes.as_u64().map(Some),
+        };
+        Some(Allowance {
+            day: of("day")?,
+            month: of("month")?,
+        })
+    };
     Some(DownloadPolicy {
         connection: *connection,
         free: categories(value.get("free")?)?,
@@ -127,5 +172,7 @@ pub(super) fn read(text: &str) -> Option<DownloadPolicy> {
         metered_budget: budget("metered_budget")?,
         expensive_budget: budget("expensive_budget")?,
         situations,
+        metered_allowance: allowed("metered_allowance")?,
+        expensive_allowance: allowed("expensive_allowance")?,
     })
 }

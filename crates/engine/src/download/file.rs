@@ -156,6 +156,7 @@ fn fetched(
         if read == 0 {
             break;
         }
+        super::note(read);
         there += read as u64;
         if there > most {
             return Err(Failed::TooLarge);

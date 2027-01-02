@@ -6,9 +6,10 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use engine_api::{
-    Area, Category, ConnectionClass, DownloadPolicy, EmailForecast, Held, Job, JobChange, JobError,
-    JobId, JobRead, JobRequest, JobState, LocalRepeat, MailProgress, ModelKind, NewJob, Passage,
-    PassageEnd, Position, Situation, TideSource, When, Zone,
+    Allowance, Area, Category, ConnectionClass, DownloadPolicy, EmailForecast, Held, Job,
+    JobChange, JobError, JobId, JobRead, JobRequest, JobState, LocalRepeat, MailProgress,
+    ModelKind, NewJob, Passage, PassageEnd, Period, Position, Received, Situation, TideSource,
+    When, Zone,
 };
 
 const HOUR_MS: i64 = 60 * 60 * 1_000;
@@ -47,6 +48,7 @@ pub enum Change {
     Allow(ConnectionClass, Vec<Category>),
     /// The most a job may take on a metered or an expensive connection.
     Budget(ConnectionClass, Option<u64>),
+    Allowance(ConnectionClass, Period, Option<u64>),
     /// Switch a situation on or off.
     Switch(String, bool),
     /// The categories a situation pauses; a new one is off.
@@ -165,6 +167,17 @@ pub fn change(command: &str, arguments: &[OsString]) -> Option<Request> {
             })?;
             Change::Budget(class, megabytes(size)?)
         }
+        ("allowance", [word, period, size]) => {
+            let class = class(word).filter(|class| {
+                matches!(class, ConnectionClass::Metered | ConnectionClass::Expensive)
+            })?;
+            let period = match *period {
+                "day" => Period::Day,
+                "month" => Period::Month,
+                _ => return None,
+            };
+            Change::Allowance(class, period, megabytes(size)?)
+        }
         ("situation", [name, "on"]) => Change::Switch((*name).to_owned(), true),
         ("situation", [name, "off"]) => Change::Switch((*name).to_owned(), false),
         ("situation", [name, "pause", what]) => {
@@ -191,6 +204,19 @@ fn changed(mut policy: DownloadPolicy, change: &Change) -> Result<DownloadPolicy
                 return Err("only a metered or expensive connection has a budget".into());
             }
         },
+        Change::Allowance(class, period, most) => {
+            let allowance = match class {
+                ConnectionClass::Metered => &mut policy.metered_allowance,
+                ConnectionClass::Expensive => &mut policy.expensive_allowance,
+                ConnectionClass::Unmarked | ConnectionClass::Free => {
+                    return Err("only a metered or expensive connection has an allowance".into());
+                }
+            };
+            match period {
+                Period::Day => allowance.day = *most,
+                Period::Month => allowance.month = *most,
+            }
+        }
         Change::Switch(name, active) => {
             policy
                 .situations
@@ -211,6 +237,28 @@ fn changed(mut policy: DownloadPolicy, change: &Change) -> Result<DownloadPolicy
         }
     }
     Ok(policy)
+}
+
+fn write_allowances(
+    out: &mut impl Write,
+    classes: &[(&str, Allowance, Received)],
+) -> io::Result<()> {
+    for (class, allowance, used) in classes {
+        let part = |most: Option<u64>, used: u64, period: &str| {
+            most.map(|most| {
+                let (most, used) = (written_size(most), written_size(used));
+                format!("{most} a {period} ({used} used)")
+            })
+        };
+        let parts: Vec<_> = part(allowance.day, used.day, "day")
+            .into_iter()
+            .chain(part(allowance.month, used.month, "month"))
+            .collect();
+        if !parts.is_empty() {
+            writeln!(out, "allowance: {class} {}", parts.join(", "))?;
+        }
+    }
+    Ok(())
 }
 
 fn write_policy(out: &mut impl Write, policy: &DownloadPolicy) -> io::Result<()> {
@@ -408,7 +456,17 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
                 done.added, done.replaced, done.unchanged, done.skipped
             )
         }
-        Request::Policy => write_policy(&mut out, &jobs.policy().map_err(failed)?),
+        Request::Policy => {
+            let policy = jobs.policy().map_err(failed)?;
+            let used = |class| jobs.received(class).map_err(failed);
+            let metered = used(ConnectionClass::Metered)?;
+            let expensive = used(ConnectionClass::Expensive)?;
+            write_policy(&mut out, &policy).and_then(|()| {
+                let metered = ("metered", policy.metered_allowance, metered);
+                let expensive = ("expensive", policy.expensive_allowance, expensive);
+                write_allowances(&mut out, &[metered, expensive])
+            })
+        }
         Request::Set(change) => {
             let policy = changed(jobs.policy().map_err(failed)?, change)?;
             jobs.set_policy(&policy).map_err(failed)?;
@@ -540,6 +598,10 @@ fn write_job(out: &mut impl Write, job: &Job) -> io::Result<()> {
         }
         Some(Held::Situation(name)) => write!(out, ", held by the situation {name}")?,
         Some(Held::Budget(_)) => write!(out, ", held by the budget")?,
+        Some(Held::Allowance(Period::Day)) => write!(out, ", held by the day's allowance")?,
+        Some(Held::Allowance(Period::Month)) => {
+            write!(out, ", held by the month's allowance")?;
+        }
         Some(Held::NoMailAccount) => write!(out, ", no mail account")?,
         None => {}
     }

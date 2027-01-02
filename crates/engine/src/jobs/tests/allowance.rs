@@ -37,7 +37,7 @@ fn run(queue: &mut super::Queue, at: i64, bytes: u64) -> usize {
         .run_with(
             &move || at,
             &|_, _, progress| {
-                note(bytes);
+                note(usize::try_from(bytes).expect("fits"));
                 progress(1, 1);
                 Outcome::Complete
             },
