@@ -20,6 +20,10 @@ fn config() -> Config {
 }
 
 #[test]
+#[cfg_attr(
+    target_os = "macos",
+    ignore = "a pseudo-terminal of macOS takes no speed"
+)]
 fn lines_arrive_from_a_port_at_a_fixed_speed() {
     let (mut master, slave) = TTYPort::pair().unwrap();
     let path = slave.name().unwrap();
@@ -67,6 +71,10 @@ fn a_port_that_does_not_exist_is_an_open_failure_and_is_retried() {
 }
 
 #[test]
+#[cfg_attr(
+    target_os = "macos",
+    ignore = "a pseudo-terminal of macOS takes no speed"
+)]
 fn the_speed_of_an_open_port_is_changed() {
     let (_master, slave) = TTYPort::pair().unwrap();
     let path = slave.name().unwrap();
@@ -78,6 +86,10 @@ fn the_speed_of_an_open_port_is_changed() {
 }
 
 #[test]
+#[cfg_attr(
+    target_os = "macos",
+    ignore = "a pseudo-terminal of macOS takes no speed"
+)]
 fn what_arrived_at_the_old_speed_is_dropped_when_the_speed_changes() {
     let (mut master, slave) = TTYPort::pair().unwrap();
     let path = slave.name().unwrap();
@@ -111,6 +123,10 @@ fn the_list_of_ports_is_sorted_and_has_no_duplicates() {
 // --- SPEC-0144 criterion 2: writing ------------------------------------------------------------------
 
 #[test]
+#[cfg_attr(
+    target_os = "macos",
+    ignore = "a pseudo-terminal of macOS takes no speed"
+)]
 fn a_sentence_is_written_to_the_port() {
     let (mut master, slave) = TTYPort::pair().unwrap();
     let path = slave.name().unwrap();

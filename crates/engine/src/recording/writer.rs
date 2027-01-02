@@ -153,8 +153,9 @@ impl Track {
                 n => format!("{time}-{n}.{}", self.extension),
             };
             let path = self.folder.join(&name);
-            // A compressed file has its name too.
-            let created = if self.folder.join(format!("{name}{GZ}")).exists() {
+            // A compressed file has its name too, and so has a folder, which Windows reports as a
+            // refused access and not as a name that is taken.
+            let created = if self.folder.join(format!("{name}{GZ}")).exists() || path.is_dir() {
                 Err(ErrorKind::AlreadyExists.into())
             } else {
                 OpenOptions::new().write(true).create_new(true).open(path)

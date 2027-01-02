@@ -114,7 +114,14 @@ fn a_refused_connection_is_retried_with_growing_delays() {
     assert!(failed.len() >= 4, "{failed:?}");
     let gap = |i: usize| failed[i + 1] - failed[i];
     assert!(gap(0) >= Duration::from_millis(45), "{:?}", gap(0));
-    assert!(gap(2) > gap(0) * 2, "{:?} {:?}", gap(0), gap(2));
+    // By how much longer and not how many times: a refused connection takes Windows 2 s to report,
+    // which is part of every gap.
+    assert!(
+        gap(2) > gap(0) + Duration::from_millis(100),
+        "{:?} {:?}",
+        gap(0),
+        gap(2)
+    );
 }
 
 #[test]
@@ -166,14 +173,15 @@ fn data_keeps_a_connection_from_being_silent() {
     let (listener, address) = server();
     let (tx, rx) = channel(64);
     let mut config = quick_config();
-    config.policy.silence_timeout = Some(Duration::from_millis(200));
+    // Far longer than the pause between lines: macOS may sleep 100 ms longer than asked.
+    config.policy.silence_timeout = Some(Duration::from_millis(1000));
     let handle = spawn(1, Tcp::new(address), config, Instant::now(), tx).unwrap();
     let mut peer = accept(&listener);
-    for n in 0..8 {
+    for n in 0..14 {
         peer.write_all(&good(n)).unwrap();
-        std::thread::sleep(Duration::from_millis(60));
+        std::thread::sleep(Duration::from_millis(100));
     }
-    let events = collect_until(&rx, |e| count_lines(e) >= 8);
+    let events = collect_until(&rx, |e| count_lines(e) >= 14);
     assert!(!states(&events).contains(&State::Disconnected(Reason::Silent)));
     handle.stop();
 }
@@ -349,6 +357,8 @@ fn little_can_wait_in_a_connection() {
     assert_eq!(socket.linger().unwrap(), None);
     let mut writer = endpoint.writer(&reader).unwrap().unwrap();
     writer.write_all(b"x").unwrap();
+    // Windows does not report the option back; the next test shows that it acts there.
+    #[cfg(not(windows))]
     assert_eq!(socket.linger().unwrap(), Some(Duration::ZERO));
 }
 
@@ -363,9 +373,10 @@ fn what_has_not_left_is_discarded_when_the_connection_closes() {
     while let Ok(n) = writer.write(&[b'x'; 1024]) {
         written += n;
     }
+    // Before the close: macOS refuses an option of a connection that was reset.
+    peer.set_read_timeout(Some(PATIENCE)).unwrap();
     drop(writer);
     drop(reader);
-    peer.set_read_timeout(Some(PATIENCE)).unwrap();
     let mut got = 0usize;
     let mut chunk = [0; 4096];
     let end = loop {

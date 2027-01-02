@@ -111,7 +111,12 @@ fn serve(files: Vec<(&str, Vec<u8>)>) -> (String, Arc<Mutex<Vec<String>>>) {
 fn queue(data: &Directory, from: &str) -> Queue {
     let mut queue = Queue::open(&data.0).expect("a queue");
     queue.from = Some(from.to_owned());
-    queue.compiler = Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/stand-in-cells.sh"));
+    let stand_in = if cfg!(windows) {
+        "tests/stand-in-cells.cmd"
+    } else {
+        "tests/stand-in-cells.sh"
+    };
+    queue.compiler = Some(Path::new(env!("CARGO_MANIFEST_DIR")).join(stand_in));
     let mut policy = queue.policy().expect("a policy");
     policy.connection = ConnectionClass::Free;
     queue.set_policy(&policy).expect("set");

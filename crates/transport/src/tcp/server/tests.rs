@@ -230,7 +230,15 @@ fn a_free_place_takes_a_peer_that_arrives_while_it_waits() {
         TcpStream::connect(address).unwrap()
     });
     let started = Instant::now();
-    let mut accepted = place.open(None).expect("a peer");
+    // macOS may sleep so long that the peer comes after one wait: the connection loop asks again.
+    let mut accepted = loop {
+        match place.open(None) {
+            Err(error)
+                if cfg!(target_os = "macos") && error.kind() == std::io::ErrorKind::WouldBlock => {}
+            opened => break opened.expect("a peer"),
+        }
+        assert!(started.elapsed() < Duration::from_secs(2));
+    };
     assert!(started.elapsed() < Duration::from_secs(2));
     let mut peer = peer.join().unwrap();
     peer.write_all(b"ok").unwrap();
@@ -602,6 +610,8 @@ fn a_client_that_says_nothing_is_kept_and_probed() {
     assert_eq!(socket.linger().unwrap(), None);
     let mut writer = place.writer(&accepted).unwrap().expect("a writer");
     writer.write_all(b"x").unwrap();
+    // Windows does not report the option back; `tcp::tests` shows that it acts there.
+    #[cfg(not(windows))]
     assert_eq!(socket.linger().unwrap(), Some(Duration::ZERO));
     drop(client);
     server.stop();
