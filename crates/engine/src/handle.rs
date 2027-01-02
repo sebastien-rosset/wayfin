@@ -9,15 +9,15 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use engine_api::{
-    ActiveCourse, AlertId, AnchorRefused, AnchorWatch, Arrivals, ArrivalsRefused, Connection,
-    CoursePoint, CourseRefused, DisplayZone, DownReason, Engine, Event, History, Id, JobChange,
-    JobError, JobRead, KEPT_NOTICES, KEPT_TRANSITIONS, Known, LimitControl, LimitRefused,
-    LimitSetting, LinkState, LocalTime, LocalTimes, LoggedPoint, Magnetic, MagneticError,
-    MagneticModel, MagneticUpdate, ModelKind, ModelUpdateError, ModelUpdated, Monotonic,
-    NotAcknowledged, NotEnded, NotRaised, NotSilenced, Notice, Output, OutputChoice, OutputControl,
-    OutputRefused, Placed, ReplayControl, ReplayPace, ReplayRefused, Route, Safety, Sample,
-    SignalKServer, TimeRefused, TrackPoint, Tracked, Transition, UpdateError, Updated, View, When,
-    WhenError, Zone, ZoneFileStatus, ZoneUpdate,
+    ActiveCourse, AlertId, AnchorRefused, AnchorWatch, AppFix, Arrivals, ArrivalsRefused,
+    Connection, CoursePoint, CourseRefused, DisplayZone, DownReason, Engine, Event, FixRefused,
+    History, Id, JobChange, JobError, JobRead, KEPT_NOTICES, KEPT_TRANSITIONS, Known, LimitControl,
+    LimitRefused, LimitSetting, LinkState, LocalTime, LocalTimes, LoggedPoint, Magnetic,
+    MagneticError, MagneticModel, MagneticUpdate, ModelKind, ModelUpdateError, ModelUpdated,
+    Monotonic, NotAcknowledged, NotEnded, NotRaised, NotSilenced, Notice, Output, OutputChoice,
+    OutputControl, OutputRefused, Placed, ReplayControl, ReplayPace, ReplayRefused, Route, Safety,
+    Sample, SignalKServer, TimeRefused, TrackPoint, Tracked, Transition, UpdateError, Updated,
+    View, When, WhenError, Zone, ZoneFileStatus, ZoneUpdate,
 };
 use engine_api::{Area, ZoneChange, ZoneCrossing, ZoneMap, ZoneMapError, ZoneMaps};
 use geodesy::magnetic::{Date, LegCourse, Variation};
@@ -35,7 +35,7 @@ use navcore::store::SnapshotCell;
 use crate::local_time::{self, Display};
 use transport::{ConnectionId, Reason, RunClock, State};
 
-use crate::actions::{self, Service};
+use crate::actions::{self, Service, SoundPlayer};
 use crate::active_course::{CourseOp, Keeper};
 use crate::alert_log::{AlertLog, Status};
 use crate::anchor::{self, Saved};
@@ -365,6 +365,30 @@ impl Handle {
         *self.bundled.lock().unwrap_or_else(PoisonError::into_inner) = Some(path.to_owned());
     }
 
+    /// Takes a position from the application's platform (SPEC-0345), as a source after every
+    /// connection.
+    ///
+    /// # Errors
+    ///
+    /// When it is not one a boat can be at now, or the engine replays a log or has stopped.
+    pub fn give_position(&self, fix: &AppFix) -> Result<(), FixRefused> {
+        if self.replayed.is_some() {
+            return Err(FixRefused::Replay);
+        }
+        crate::inputs::app::checked(fix)?;
+        self.safety("the application")
+            .ask(|to| Ask::Position(*fix, to))
+            .ok_or(FixRefused::EngineStopped)
+    }
+
+    /// Plays the `sound` action with the application's own player (SPEC-0345).
+    pub fn set_sound_player(&self, player: SoundPlayer) {
+        // An engine that has stopped sounds nothing, and says so by `has_failed`.
+        let _ = self
+            .safety("the application")
+            .ask(|to| Ask::Player(actions::Player(Some(player)), to));
+    }
+
     /// The operations of the *safety* group for a client that is named `client` (SPEC-0104). Whoever
     /// holds the handle decides who is given them.
     #[must_use]
@@ -523,6 +547,10 @@ enum Ask {
     ),
     SetLimit(LimitSetting, String, SyncSender<Result<(), LimitRefused>>),
     RemoveLimit(String, String, SyncSender<Result<(), LimitRefused>>),
+    /// A position of the application.
+    Position(AppFix, SyncSender<()>),
+    /// The application's sound player.
+    Player(actions::Player, SyncSender<()>),
     /// The magnetic models changed.
     Models(SyncSender<()>),
     Acknowledge(AlertId, String, SyncSender<Result<(), NotAcknowledged>>),
@@ -1346,6 +1374,16 @@ impl Running {
                 Ask::Course(op, to) => answer(to, self.keeper.act(op, &mut self.inputs)),
                 Ask::RaiseMob(client, to) => answer(to, self.inputs.raise_mob(&client)),
                 Ask::EndAlert(id, client, to) => answer(to, self.inputs.end_alert(id, &client)),
+                Ask::Position(fix, to) => {
+                    self.inputs.app_position(&fix);
+                    answer(to, ())
+                }
+                Ask::Player(player, to) => {
+                    if let Some(player) = player.0 {
+                        self.inputs.play_with(player);
+                    }
+                    answer(to, ())
+                }
                 Ask::Models(to) => {
                     let mut said = Said::default();
                     self.take_models(&mut said);

@@ -2,6 +2,7 @@
 //! store they fill. Connections come, change and go while it runs (SPEC-0077).
 
 pub mod alert_output;
+pub(crate) mod app;
 pub mod course_output;
 pub mod documents;
 pub mod join;
@@ -390,10 +391,6 @@ impl Pipeline {
     }
 
     /// Adds a connection as the least preferred one. `None` when there is no id left.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "read by the tests; no client operation yet")
-    )]
     pub fn add(&mut self, source: &Source) -> Option<ConnectionId> {
         self.add_avoiding(source, &BTreeSet::new())
     }
@@ -1661,6 +1658,8 @@ pub struct Inputs {
     satellite: Arc<AtomicI64>,
     finished: bool,
     recorder: Option<Recorder>,
+    /// The connection of the application's positions, once it has given one.
+    app: Option<ConnectionId>,
     actions: Option<Service>,
     /// What happened to the alerts that nobody has taken yet.
     transitions: Vec<Transition>,
@@ -1695,6 +1694,7 @@ impl Inputs {
             satellite: Arc::new(AtomicI64::new(NO_OFFSET)),
             finished: false,
             recorder: None,
+            app: None,
             actions: None,
             transitions: Vec::new(),
             output_lost: 0,
@@ -1953,6 +1953,51 @@ impl Inputs {
     /// Records what is received with this recorder (SPEC-0095).
     pub fn record_with(&mut self, recorder: Recorder) {
         self.recorder = Some(recorder);
+    }
+
+    /// Takes a position of the application (SPEC-0345), as a connection after every other.
+    pub fn app_position(&mut self, fix: &engine_api::AppFix) {
+        let connection = match self.app {
+            Some(connection) => connection,
+            None => {
+                let source = Source {
+                    name: app::NAME.to_owned(),
+                    tier: u32::MAX,
+                    ..Source::default()
+                };
+                let Some(connection) = self.pipeline.add(&source) else {
+                    return;
+                };
+                *self.app.insert(connection)
+            }
+        };
+        let age = Duration::from_millis(fix.age_ms);
+        let read = monotonic(self.since_start().saturating_sub(age));
+        let bytes = app::sentence(fix).into_bytes();
+        let wall = dated(wall_clock().saturating_sub(age), &self.pipeline.date(read));
+        if let Some(recorder) = &mut self.recorder {
+            recorder.line(
+                &Line {
+                    connection: app::NAME,
+                    name: app::NAME,
+                    format: None,
+                    interface: None,
+                    sender: None,
+                    bytes: &bytes,
+                    read,
+                },
+                wall,
+            );
+        }
+        self.pipeline
+            .line(usize::from(connection), read, None, &bytes);
+    }
+
+    /// Plays the sounds of the actions with the application's player (SPEC-0345).
+    pub fn play_with(&mut self, player: crate::actions::SoundPlayer) {
+        if let Some(actions) = &mut self.actions {
+            actions.play_with(player);
+        }
     }
 
     /// Acts on alert changes with this service (SPEC-0101).

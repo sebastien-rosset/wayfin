@@ -60,6 +60,7 @@ use engine_api::{
     SunTimes, TideChange, TideError, TideRead,
 };
 
+pub use actions::SoundPlayer;
 pub use handle::{ClientSafety, Handle, start};
 pub use replay::replay;
 
