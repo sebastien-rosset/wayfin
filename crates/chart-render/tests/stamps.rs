@@ -39,6 +39,7 @@ fn mesh(stamps: &[([f32; 2], f32, u16)]) -> ChartMesh {
         at,
         colour: 1,
         rank: 1,
+        from_pixels: 0.0,
     })
     .to_vec();
     ChartMesh {
@@ -58,6 +59,7 @@ fn mesh(stamps: &[([f32; 2], f32, u16)]) -> ChartMesh {
                 turn,
                 symbol: 0,
                 rank,
+                from_pixels: 0.0,
             })
             .collect(),
         bounds: [0.0, 0.0, 1.0, 1.0],
@@ -203,4 +205,26 @@ fn a_pattern_repeats_inside_its_area_only() {
         .unwrap();
     let dark = renderer.view_pixels(&scene, &view(100.0)).unwrap();
     assert_eq!(at(&dark, 40, 60), [9, 0, 0]);
+}
+
+/// SPEC-0353, criterion 1.
+#[test]
+fn what_has_a_scale_minimum_leaves_a_view_of_a_smaller_scale() {
+    let renderer = Renderer::new().unwrap();
+    let mut with = mesh(&[([0.2, 0.2], 0.0, 2)]);
+    with.stamps[0].from_pixels = 150.0;
+    for corner in &mut with.levels[0].corners {
+        corner.from_pixels = 150.0;
+    }
+    let scene = renderer.scene(&with).unwrap();
+    let far = renderer.view_pixels(&scene, &view(100.0)).unwrap();
+    assert_eq!((far[20 * 100 + 20], far[70 * 100 + 20]), (WHITE, WHITE));
+    let near = renderer.view_pixels(&scene, &view(200.0)).unwrap();
+    assert_eq!(near[40 * 100 + 40], RED);
+    let south = ChartView {
+        origin: [0.0, 0.25],
+        ..view(200.0)
+    };
+    let south = renderer.view_pixels(&scene, &south).unwrap();
+    assert_eq!(south[90 * 100 + 20], GREEN);
 }

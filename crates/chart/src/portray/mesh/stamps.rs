@@ -21,6 +21,18 @@ pub(super) struct Stamp {
     pub turn: f32,
     /// A place in the symbols of the styles.
     pub symbol: u32,
+    /// As [`engine_api::ChartMeshCorner::from_pixels`].
+    pub from_pixels: f32,
+}
+
+impl Stamp {
+    /// The stamp from so many pixels across the world only.
+    pub(super) fn from(self, from_pixels: f32) -> Self {
+        Self {
+            from_pixels,
+            ..self
+        }
+    }
 }
 
 /// What is stamped: the parts of a symbol at its scale, or a text.
@@ -191,6 +203,7 @@ pub(super) fn stamps(
             offset,
             turn: turn.rem_euclid(360.0) as f32,
             symbol: place,
+            from_pixels: 0.0,
         }
     })
 }
@@ -275,6 +288,7 @@ pub(super) fn build(
                 turn: stamp.turn,
                 symbol: stamp.symbol,
                 rank: *ranks.get(key)?,
+                from_pixels: stamp.from_pixels,
             })
         })
         .collect();

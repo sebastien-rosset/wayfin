@@ -16,7 +16,7 @@ use crate::text::{fonts, lay};
 /// The widths tried for an atlas, until its height fits.
 const WIDTHS: [u32; 3] = [1024, 2048, MAX_PICTURE_PIXELS];
 /// The bytes of a stamp.
-const STRIDE: u64 = 48;
+const STRIDE: u64 = 52;
 
 /// Where a symbol is: from its pivot, and in the atlas, in pixels.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -206,6 +206,7 @@ impl Stamps {
                     ];
                     let mut all = numbers.map(f32::to_ne_bytes).to_vec();
                     all.push(pair(stamp.rank, 0));
+                    all.push(stamp.from_pixels.to_ne_bytes());
                     all
                 }),
         );
@@ -330,14 +331,15 @@ impl Stamps {
         };
         let stamped = wgpu::vertex_attr_array![
             0 => Float32x2, 1 => Float32x2, 2 => Float32, 3 => Float32x4, 4 => Float32x2,
-            5 => Uint16x2
+            5 => Uint16x2,
+            6 => Float32
         ];
-        let corner = wgpu::vertex_attr_array![0 => Float32x2, 1 => Uint16x2];
+        let corner = wgpu::vertex_attr_array![0 => Float32x2, 1 => Uint16x2, 2 => Float32];
         let instance = wgpu::VertexStepMode::Instance;
         let filling = pipeline(
             ["patterned", "filled"],
             &corner,
-            12,
+            16,
             wgpu::VertexStepMode::Vertex,
         );
         let pipeline = pipeline(["stamp", "sampled"], &stamped, STRIDE, instance);

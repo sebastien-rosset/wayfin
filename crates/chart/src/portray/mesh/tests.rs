@@ -26,6 +26,7 @@ fn fill(priority: i32, token: &str, cover: f64) -> Fill {
         key: key(place, false),
         token: token.to_owned(),
         cover,
+        from_pixels: 0.0,
     }
 }
 
@@ -73,6 +74,7 @@ fn styles() -> Styles {
             true,
         ),
         style("L", Some((1.0, 2.0))),
+        0.0,
     );
     styles.edges.insert(7, vec![line]);
     styles
@@ -193,4 +195,21 @@ fn tiles_are_placed_from_the_north_western_one() {
             [4396.0, 4496.0, 4396.0, 4596.0],
         ]
     );
+}
+
+/// SPEC-0353, criteria 1 and 2: a scale minimum is the pixels across the world of that scale,
+/// and a mark or a danger has none.
+#[test]
+fn a_scale_minimum_is_a_size_of_the_view() {
+    let area = |minimum, shrunk| from_pixels(Class::DepthArea, minimum, shrunk);
+    // Half the denominator, twice the pixels; nearer a pole, fewer.
+    let whole = area(Some(90_000.0), 1.0);
+    assert!((area(Some(45_000.0), 1.0) / whole - 2.0).abs() < 1e-3);
+    assert!((area(Some(90_000.0), 0.5) / whole - 0.5).abs() < 1e-3);
+    // At 1:90,000 a millimetre is 90 m, and the equator is 40,075 km of 96 dpi pixels.
+    assert!((whole / 1_681_000.0 - 1.0).abs() < 2e-2, "{whole}");
+    assert_eq!(area(None, 1.0), 0.0);
+    for class in [Class::LateralBuoy, Class::Wreck] {
+        assert_eq!(from_pixels(class, Some(90_000.0), 1.0), 0.0);
+    }
 }

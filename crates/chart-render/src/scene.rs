@@ -29,15 +29,25 @@ struct Drawn {
     @location(2) dash: vec2<f32>,
 }
 
+// Nothing of what is not meant for so small a scale: its corners are put outside.
+fn seen(at: vec4<f32>, from_pixels: f32) -> vec4<f32> {
+    return select(at, vec4<f32>(2.0, 2.0, 2.0, 1.0), view.world < from_pixels);
+}
+
 fn placed(pixels: vec2<f32>, rank: u32) -> vec4<f32> {
     let clip = pixels / view.size * 2.0 - vec2<f32>(1.0, 1.0);
     // What is drawn later is nearer.
     return vec4<f32>(clip.x, -clip.y, 1.0 - f32(rank + 1u) / 65536.0, 1.0);
 }
 
-@vertex fn corner(@location(0) at: vec2<f32>, @location(1) look: vec2<u32>) -> Drawn {
+@vertex fn corner(
+    @location(0) at: vec2<f32>,
+    @location(1) look: vec2<u32>,
+    @location(2) from_pixels: f32,
+) -> Drawn {
     let pixels = (at + view.offset) * view.scale;
-    return Drawn(placed(pixels, look.y), view.colours[look.x], 0.0, vec2<f32>(0.0, 0.0));
+    let shown = seen(placed(pixels, look.y), from_pixels);
+    return Drawn(shown, view.colours[look.x], 0.0, vec2<f32>(0.0, 0.0));
 }
 
 // A line is a box of two triangles about its segment, half a width longer at each end.
@@ -48,6 +58,7 @@ fn placed(pixels: vec2<f32>, rank: u32) -> vec4<f32> {
     @location(2) width: f32,
     @location(3) dash: vec2<f32>,
     @location(4) look: vec2<u32>,
+    @location(5) from_pixels: f32,
 ) -> Drawn {
     var corners = array<vec2<f32>, 6>(
         vec2<f32>(0.0, -1.0), vec2<f32>(1.0, -1.0), vec2<f32>(1.0, 1.0),
@@ -64,7 +75,8 @@ fn placed(pixels: vec2<f32>, rank: u32) -> vec4<f32> {
     let past = (corner.x * 2.0 - 1.0) * half;
     let pixels = mix(start, end, corner.x) + forward * past + side * (corner.y * half);
     let distance = along * view.scale + corner.x * length + past;
-    return Drawn(placed(pixels, look.y), view.colours[look.x], distance, dash);
+    let shown = seen(placed(pixels, look.y), from_pixels);
+    return Drawn(shown, view.colours[look.x], distance, dash);
 }
 
 @group(0) @binding(1) var atlas: texture_2d<f32>;
@@ -84,6 +96,7 @@ struct Stamped {
     @location(3) reach: vec4<f32>,
     @location(4) corner_of: vec2<f32>,
     @location(5) look: vec2<u32>,
+    @location(6) from_pixels: f32,
 ) -> Stamped {
     var corners = array<vec2<f32>, 6>(
         vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 0.0), vec2<f32>(1.0, 1.0),
@@ -101,7 +114,8 @@ struct Stamped {
         local.x * cos(angle) - local.y * sin(angle),
         local.x * sin(angle) + local.y * cos(angle),
     );
-    return Stamped(placed(pivot + turned, look.x), corner_of + corner * reach.zw);
+    let shown = seen(placed(pivot + turned, look.x), from_pixels);
+    return Stamped(shown, corner_of + corner * reach.zw);
 }
 
 struct Pattern { vectors: vec4<f32>, reach: vec4<f32>, slot: vec4<f32> }
@@ -114,9 +128,13 @@ struct Filled {
     @location(1) @interpolate(flat) pattern: u32,
 }
 
-@vertex fn patterned(@location(0) at: vec2<f32>, @location(1) look: vec2<u32>) -> Filled {
+@vertex fn patterned(
+    @location(0) at: vec2<f32>,
+    @location(1) look: vec2<u32>,
+    @location(2) from_pixels: f32,
+) -> Filled {
     let pixels = (at + view.offset) * view.scale;
-    return Filled(placed(pixels, look.y), at * view.scale, look.x);
+    return Filled(seen(placed(pixels, look.y), from_pixels), at * view.scale, look.x);
 }
 
 // The repeats about a place: those of the row and the column it is in, and of their neighbours.
@@ -228,7 +246,8 @@ impl Renderer {
             let bytes_of = |corners: &[engine_api::ChartMeshCorner]| {
                 words(corners.iter().flat_map(|corner| {
                     let [x, y] = corner.at.map(f32::to_ne_bytes);
-                    [x, y, pair(corner.colour, corner.rank)]
+                    let from = corner.from_pixels.to_ne_bytes();
+                    [x, y, pair(corner.colour, corner.rank), from]
                 }))
             };
             let corners = bytes_of(&level.corners);
@@ -240,7 +259,8 @@ impl Renderer {
                 let along = line.along.to_ne_bytes();
                 let width = line.width.to_ne_bytes();
                 let look = pair(line.colour, line.rank);
-                [fx, fy, tx, ty, along, width, dash, whole, look]
+                let from = line.from_pixels.to_ne_bytes();
+                [fx, fy, tx, ty, along, width, dash, whole, look, from]
             }));
             let indices = |indices: &[u32]| {
                 let bytes = words(indices.iter().map(|i| i.to_ne_bytes()));
@@ -303,9 +323,10 @@ impl Renderer {
                 bind_group_layouts: &[Some(&layout)],
                 immediate_size: 0,
             });
-        let corner = wgpu::vertex_attr_array![0 => Float32x2, 1 => Uint16x2];
+        let corner = wgpu::vertex_attr_array![0 => Float32x2, 1 => Uint16x2, 2 => Float32];
         let segment = wgpu::vertex_attr_array![
-            0 => Float32x4, 1 => Float32, 2 => Float32, 3 => Float32x2, 4 => Uint16x2
+            0 => Float32x4, 1 => Float32, 2 => Float32, 3 => Float32x2, 4 => Uint16x2,
+            5 => Float32
         ];
         let pipeline = |entry, attributes, stride, step_mode, write| {
             self.device
@@ -351,9 +372,9 @@ impl Renderer {
         let vertex = wgpu::VertexStepMode::Vertex;
         let instance = wgpu::VertexStepMode::Instance;
         let pipelines = [
-            pipeline("corner", &corner, 12, vertex, true),
-            pipeline("segment", &segment, 36, instance, true),
-            pipeline("corner", &corner, 12, vertex, false),
+            pipeline("corner", &corner, 16, vertex, true),
+            pipeline("segment", &segment, 40, instance, true),
+            pipeline("corner", &corner, 16, vertex, false),
         ];
         if let Some(error) = wait(scope.pop()) {
             return Err(device_error(error));

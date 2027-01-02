@@ -25,6 +25,9 @@ pub struct ChartMeshCorner {
     pub colour: u16,
     /// Where it comes in the order of drawing: higher lies over lower.
     pub rank: u16,
+    /// It is drawn only in a view of at least so many pixels across the world; zero is every
+    /// view (SPEC-0353).
+    pub from_pixels: f32,
 }
 
 /// A straight part of a line.
@@ -44,6 +47,8 @@ pub struct ChartMeshLine {
     pub colour: u16,
     /// As [`ChartMeshCorner::rank`].
     pub rank: u16,
+    /// As [`ChartMeshCorner::from_pixels`].
+    pub from_pixels: f32,
 }
 
 /// One shape of a symbol, in pixels from its pivot, y down.
@@ -97,6 +102,8 @@ pub struct ChartMeshStamp {
     pub symbol: u32,
     /// As [`ChartMeshCorner::rank`].
     pub rank: u16,
+    /// As [`ChartMeshCorner::from_pixels`].
+    pub from_pixels: f32,
 }
 
 /// A symbol repeated over areas (SPEC-0352).

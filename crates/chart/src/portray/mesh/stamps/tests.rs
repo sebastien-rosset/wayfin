@@ -88,6 +88,7 @@ fn stamps_and_their_symbols_are_put_in_the_mesh_in_order() {
         offset: [1.0, 2.0],
         turn: 0.0,
         symbol: 0,
+        from_pixels: 0.0,
     };
     let styles = Styles {
         symbols: vec![Drawing::Symbol(vec![part], 2.0)],

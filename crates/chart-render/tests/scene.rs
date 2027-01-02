@@ -17,8 +17,14 @@ fn mesh() -> ChartMesh {
     ] {
         let first = corners.len() as u32;
         corners.extend(
-            [[west, north], [east, north], [east, south], [west, south]]
-                .map(|at| ChartMeshCorner { at, colour, rank }),
+            [[west, north], [east, north], [east, south], [west, south]].map(|at| {
+                ChartMeshCorner {
+                    at,
+                    colour,
+                    rank,
+                    from_pixels: 0.0,
+                }
+            }),
         );
         opaque.extend([0, 1, 2, 0, 2, 3].map(|i| first + i));
     }
@@ -30,6 +36,7 @@ fn mesh() -> ChartMesh {
         dash: [10.0, 20.0],
         colour: 2,
         rank: 1,
+        from_pixels: 0.0,
     };
     ChartMesh {
         background: [255, 255, 255],

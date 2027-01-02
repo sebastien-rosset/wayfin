@@ -14,6 +14,7 @@ use super::instructions::{self, Draw, Label, LineStyle, Place, Symbol};
 use super::patterns;
 use super::picture::{Files, PIXELS_A_MILLIMETRE, place as placed};
 use super::symbols::{self, Part};
+use crate::model::{Class, Group};
 use crate::tiles::{Address, Tile};
 
 /// The token of the colour where nothing is charted.
@@ -45,19 +46,20 @@ struct Fill {
     key: Key,
     token: String,
     cover: f64,
+    from_pixels: f32,
 }
 
 /// The fills of each feature, by its place, and the lines of each edge.
 #[derive(Default)]
 struct Styles {
     fills: HashMap<u32, Vec<Fill>>,
-    edges: HashMap<u32, Vec<(Key, LineStyle)>>,
+    edges: HashMap<u32, Vec<(Key, LineStyle, f32)>>,
     /// The symbols that are stamped, each at its scale, and their stamps.
     symbols: Vec<stamps::Drawing>,
     stamps: Vec<(Key, stamps::Stamp)>,
     /// The patterns, and those of each feature, by its place.
     patterns: Vec<ChartMeshPattern>,
-    patterned: HashMap<u32, Vec<(Key, u16)>>,
+    patterned: HashMap<u32, Vec<(Key, u16, f32)>>,
 }
 
 /// The colours in the order they are first asked for.
@@ -114,6 +116,7 @@ pub fn mesh_cell(
     let lattices = request.catalogue.join("AreaFills");
     let mut lattices = Files::new(&lattices, "xml", patterns::read);
     let mut placed_patterns = stamps::Patterns::default();
+    let shrunk = shrunk(tiles);
     for (feature, said) in sheet.features.iter().zip(&portrayed.instructions) {
         let Some(said) = said else {
             continue;
@@ -130,6 +133,7 @@ pub fn mesh_cell(
         let Ok(place) = u32::try_from(feature.place) else {
             continue;
         };
+        let from_pixels = from_pixels(feature.class, read.scale_minimum, shrunk);
         // The edges of the feature that are drawn: not those masked or on the limit of the data.
         let own = || {
             let runs = sheet.topology.features.get(&feature.place);
@@ -160,19 +164,20 @@ pub fn mesh_cell(
                         key: key(at, false),
                         token,
                         cover: 1.0 - transparency,
+                        from_pixels,
                     });
                 }
                 Draw::Line(at, style) => {
                     for edge in own() {
                         let lines = styles.edges.entry(edge).or_default();
-                        lines.push((key(at, true), style.clone()));
+                        lines.push((key(at, true), style.clone(), from_pixels));
                     }
                 }
                 Draw::Edges(at, style, named) => {
                     let own = own();
                     for edge in named.into_iter().filter(|edge| own.contains(edge)) {
                         let lines = styles.edges.entry(edge).or_default();
-                        lines.push((key(at, true), style.clone()));
+                        lines.push((key(at, true), style.clone(), from_pixels));
                     }
                 }
                 Draw::Symbol(at, symbol) => {
@@ -182,6 +187,7 @@ pub fn mesh_cell(
                     };
                     let key = (at.plane as u8, at.priority, SYMBOL);
                     let stamps = stamps::stamps(feature.pieces, &symbol, shown);
+                    let stamps = stamps.map(|stamp| stamp.from(from_pixels));
                     styles.stamps.extend(stamps.map(|stamp| (key, stamp)));
                 }
                 Draw::Text(at, label) => {
@@ -204,6 +210,7 @@ pub fn mesh_cell(
                     };
                     let key = (at.plane as u8, at.priority, TEXT);
                     let stamps = stamps::stamps(feature.pieces, &middle, shown);
+                    let stamps = stamps.map(|stamp| stamp.from(from_pixels));
                     styles.stamps.extend(stamps.map(|stamp| (key, stamp)));
                 }
                 Draw::Pattern(at, name) => {
@@ -223,7 +230,7 @@ pub fn mesh_cell(
                         .patterned
                         .entry(place)
                         .or_default()
-                        .push((key, shown));
+                        .push((key, shown, from_pixels));
                 }
                 Draw::Styled(..) => count("LineInstruction", 1),
                 Draw::Augmented(..) => count("AugmentedRay", 1),
@@ -240,6 +247,27 @@ pub fn mesh_cell(
     mesh.background = background;
     mesh.left_out = left_out;
     Ok(mesh)
+}
+
+/// The cosine of the latitude at the middle of the tiles: how much shorter a degree of
+/// longitude is there than at the equator.
+fn shrunk(tiles: &BTreeMap<Address, Tile>) -> f64 {
+    let middle = |at: &Address| (f64::from(at.y) + 0.5) / f64::from(1_u32 << at.zoom.min(30));
+    let sum: f64 = tiles.keys().map(middle).sum();
+    let y = sum / tiles.len().max(1) as f64;
+    (std::f64::consts::PI * (1.0 - 2.0 * y)).cosh().recip()
+}
+
+/// The pixels across the world of the view at a scale, whose denominator this is, on a screen of
+/// 96 pixels an inch; zero for none.
+fn from_pixels(class: Class, minimum: Option<f64>, shrunk: f64) -> f32 {
+    const EQUATOR: f64 = 111_319.49 * 360.0;
+    // A view at the minimum itself shows the feature, whatever the rounding.
+    // Marks and dangers are never left out by scale.
+    let kept = matches!(class.group(), Group::Mark | Group::Danger);
+    minimum.filter(|_| !kept).map_or(0.0, |denominator| {
+        (EQUATOR * shrunk * PIXELS_A_MILLIMETRE * 1000.0 / denominator * 0.999) as f32
+    })
 }
 
 /// The geometry of the tiles with the styles.
@@ -319,12 +347,19 @@ fn built(
                     level.corners.extend(area.corners.iter().map(|&corner| {
                         let at = on(corner);
                         reach(at);
-                        ChartMeshCorner { at, colour, rank }
+                        ChartMeshCorner {
+                            at,
+                            colour,
+                            rank,
+                            from_pixels: fill.from_pixels,
+                        }
                     }));
                     let triangles = area.triangles.iter().map(|&i| first + i).collect();
                     areas.push((rank, fill.cover >= 1.0, triangles));
                 }
-                for (key, pattern) in styles.patterned.get(&area.feature).into_iter().flatten() {
+                for (key, pattern, from_pixels) in
+                    styles.patterned.get(&area.feature).into_iter().flatten()
+                {
                     let Some(&rank) = ranks.get(key) else {
                         continue;
                     };
@@ -335,13 +370,15 @@ fn built(
                             at,
                             colour: *pattern,
                             rank,
+                            from_pixels: *from_pixels,
                         })
                     });
                     patterned.push((rank, corners.collect()));
                 }
             }
             for line in &tile.lines {
-                for (key, style) in styles.edges.get(&line.edge).into_iter().flatten() {
+                for (key, style, from_pixels) in styles.edges.get(&line.edge).into_iter().flatten()
+                {
                     let (Some(&rank), Some(colour)) =
                         (ranks.get(key), table.place(&style.colour, 1.0))
                     else {
@@ -364,6 +401,7 @@ fn built(
                             dash,
                             colour,
                             rank,
+                            from_pixels: *from_pixels,
                         });
                         along += (to[0] - from[0]).hypot(to[1] - from[1]);
                     }
