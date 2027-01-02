@@ -27,7 +27,6 @@ export struct Shade {
     to: length,
     // 0 night, 1 dawn, 2 day, 3 dusk, 4 twilight.
     light: int,
-    name: string,
 }
 
 export struct Turn {
@@ -281,7 +280,7 @@ export component TimeSlider inherits Rectangle {
     // The credits wrap; a narrow window takes about one line for each.
     in property <int> credit-lines: 1;
     // What the open panel takes: its rows, the spaces between them and the margins.
-    property <length> panel-height: root.inset-bottom + 12px + 48px + 4px + 60px
+    property <length> panel-height: root.inset-bottom + 12px + 48px + 4px + 44px
         + (root.known ? 48px + root.lanes.length * root.lane-height + (root.credits == "" ? 0px : root.credit-lines * 12px + 4px) : 0px)
         + (root.narrow ? 48px : 0px);
 
@@ -428,7 +427,7 @@ export component TimeSlider inherits Rectangle {
 
             // The lanes over the ruler, which are all dragged and tapped as one.
             Rectangle {
-                height: root.lanes.length * root.lane-height + 60px;
+                height: root.lanes.length * root.lane-height + 44px;
                 for lane[index] in root.lanes: Rectangle {
                     y: index * root.lane-height;
                     height: root.lane-height;
@@ -449,7 +448,7 @@ export component TimeSlider inherits Rectangle {
                     }
                     Rectangle {
                         y: root.lanes.length * root.lane-height;
-                        height: 60px;
+                        height: 44px;
                         background: #ffffff;
                         for shade in root.shades: Rectangle {
                             x: shade.from;
@@ -466,14 +465,6 @@ export component TimeSlider inherits Rectangle {
                                 height: 6px;
                                 background: #4d5880;
                             }
-                            Text {
-                                x: 4px;
-                                y: 8px;
-                                text: shade.name;
-                                color: #33445a;
-                                font-size: 10px;
-                                font-weight: 700;
-                            }
                         }
                         if !root.known: Text {
                             text: "No time can be chosen while the date is unknown.";
@@ -487,14 +478,14 @@ export component TimeSlider inherits Rectangle {
                             width: 0px;
                             Rectangle {
                                 x: 0px;
-                                y: mark.major ? 8px : 20px;
+                                y: mark.major ? 8px : 14px;
                                 width: 1px;
-                                height: mark.major ? 28px : 16px;
+                                height: mark.major ? 18px : 12px;
                                 background: #6b7f8e;
                             }
                             Text {
                                 x: -self.width / 2;
-                                y: 40px;
+                                y: 27px;
                                 text: mark.label;
                                 color: #0f2233;
                                 font-size: 12px;
@@ -507,7 +498,7 @@ export component TimeSlider inherits Rectangle {
                         x: parent.width / 3 - 1px;
                         y: 0px;
                         width: 2px;
-                        height: parent.height - 22px;
+                        height: parent.height - 18px;
                         background: root.live ? #0f6b52 : #b36b00;
                     }
                     touch := TouchArea {

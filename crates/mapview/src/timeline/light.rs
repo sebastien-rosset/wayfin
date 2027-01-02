@@ -31,12 +31,7 @@ pub struct Shade {
     pub from: f64,
     /// Where it ends.
     pub to: f64,
-    /// What is written in it; empty where there is no room.
-    pub name: &'static str,
 }
-
-/// The narrowest band that is named, in logical pixels.
-const NAMED: f64 = 50.0;
 
 /// The light that a change begins; none for one that changes nothing that is shaded.
 fn begins(kind: SunEventKind) -> Option<Light> {
@@ -68,16 +63,6 @@ fn start(events: &SunEvents) -> Light {
         Daylight::NauticalTwilight | Daylight::AstronomicalTwilight | Daylight::Night => {
             Light::Night
         }
-    }
-}
-
-fn name(light: Light) -> &'static str {
-    match light {
-        Light::Night => "Night",
-        Light::Dawn => "Dawn",
-        Light::Day => "Day",
-        Light::Dusk => "Dusk",
-        Light::Twilight => "Twilight",
     }
 }
 
@@ -120,14 +105,10 @@ pub fn shades(events: &SunEvents, first: i64, last: i64, width: f64) -> Vec<Shad
     bands.push((light, since, last));
     bands
         .into_iter()
-        .map(|(light, from, to)| {
-            let (from, to) = (x(from), x(to));
-            Shade {
-                light,
-                from,
-                to,
-                name: if to - from >= NAMED { name(light) } else { "" },
-            }
+        .map(|(light, from, to)| Shade {
+            light,
+            from: x(from),
+            to: x(to),
         })
         .collect()
 }

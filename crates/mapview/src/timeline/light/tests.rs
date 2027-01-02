@@ -119,22 +119,15 @@ fn a_polar_night_twilight_is_neither_dawn_nor_dusk() {
     );
 }
 
-/// SPEC-0314, criteria 3 and 4.
+/// SPEC-0314, criteria 3 and 4. A shade is a light and a place, with nothing to write in it.
 #[test]
-fn bands_with_room_are_named_and_a_long_span_is_not_shaded() {
-    use SunEventKind::{CivilDawn, Sunrise};
-    let morning = events(
-        Daylight::Night,
-        &[(HOUR, CivilDawn), (HOUR + HOUR / 4 * 5, Sunrise)],
-    );
-    let names: Vec<_> = shades(&morning, 0, DAY, WIDTH)
-        .iter()
-        .map(|shade: &Shade| shade.name)
-        .collect();
-    // The night is 40 pixels, the dawn 50 and the day the rest.
-    assert_eq!(names, ["", "Dawn", "Day"]);
+fn a_long_span_is_not_shaded() {
     let night = events(Daylight::Night, &[]);
-    let whole = shades(&night, 0, LONGEST, WIDTH);
-    assert_eq!(whole[0].name, "Night");
+    let whole = Shade {
+        light: Light::Night,
+        from: 0.0,
+        to: WIDTH,
+    };
+    assert_eq!(shades(&night, 0, LONGEST, WIDTH), [whole]);
     assert!(shades(&night, 0, LONGEST + 1, WIDTH).is_empty());
 }

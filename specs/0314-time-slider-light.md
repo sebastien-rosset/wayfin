@@ -22,7 +22,7 @@ do not plan an entrance at night without meaning to.
    (sunset to civil dusk). Nautical and astronomical twilight are night.
 2. **Given** a place where the sun does not reach some of these heights, **then** the ruler has the
    light that is there; a civil twilight that neither begins nor ends on the ruler is twilight.
-3. **Given** a band at least 50 logical pixels wide, **then** its name is written in it. Night also
+3. **Given** a band, **then** no name is written in it: the colours say which it is. Night also
    has a dark strip above it, so that colour is not the only sign.
 4. **Given** a span longer than 10 days, **then** the ruler is not shaded.
 5. **Given** the map is moved, **then** the light is that of its new middle once it stops, and the
@@ -42,7 +42,7 @@ None measured on a device: #1252.
 | --- | --- | --- |
 | 1 to 5 | `mapview::timeline::light::tests` | unit |
 
-The drawing of criterion 3, and that of criterion 5 as the map moves, are checked by hand and
+The dark strip of criterion 3, and the drawing of criterion 5 as the map moves, are checked by hand and
 screenshots on a desktop window.
 
 ## Out of scope
