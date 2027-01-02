@@ -237,6 +237,10 @@ export component TimeSlider inherits Rectangle {
     in property <length> gutter;
     in-out property <bool> sheet;
 
+    // Whether the corner beside the ruler has the place of the lanes and their button. A wide
+    // window without lanes has no column there, and has both in its one header row.
+    property <bool> corner: !root.narrow && root.known && root.gutter > 0px;
+
     // The ruler's width, which the marks and lanes are made for.
     out property <length> ruler-width: root.width - root.inset-left - root.inset-right - 16px - root.gutter;
 
@@ -281,8 +285,9 @@ export component TimeSlider inherits Rectangle {
     in property <int> credit-lines: 1;
     // What the open panel takes: its rows, the spaces between them and the margins.
     property <length> panel-height: root.inset-bottom + 12px + 48px + 4px + 44px
-        + (root.known ? 48px + root.lanes.length * root.lane-height + (root.credits == "" ? 0px : root.credit-lines * 12px + 4px) : 0px)
-        + (root.narrow ? 48px : 0px);
+        + (root.known ? root.lanes.length * root.lane-height + (root.credits == "" ? 0px : root.credit-lines * 12px + 4px) : 0px)
+        // A narrow window has a row for the place and one for the controls.
+        + (root.narrow ? (root.known ? 96px : 48px) : 0px);
 
     // The small clock, which says in amber that another time than now is looked at.
     if !root.open && !root.controls: Rectangle {
@@ -388,7 +393,13 @@ export component TimeSlider inherits Rectangle {
                 VerticalLayout {
                     alignment: center;
                     Text { text: root.now; color: #0f2233; font-size: 15px; font-weight: 700; }
-                    Text { text: root.zone; color: #4a5d6c; font-size: 11px; }
+                    Text {
+                        // Where the lanes are read, where no other place says it.
+                        text: root.narrow || !root.known || root.corner ? root.zone : root.zone + " · " + root.place;
+                        color: #4a5d6c;
+                        font-size: 11px;
+                        overflow: elide;
+                    }
                 }
                 Rectangle { horizontal-stretch: 1; }
                 if !root.live: Chip {
@@ -406,12 +417,13 @@ export component TimeSlider inherits Rectangle {
                 if !root.narrow: Key { text: "+"; name: "Shorter span"; clicked => { root.zoom(true); } }
                 if !root.narrow: Text { text: root.span; color: #0f2233; vertical-alignment: center; }
                 if !root.narrow: Key { text: "−"; name: "Longer span"; clicked => { root.zoom(false); } }
+                if !root.narrow && root.known && !root.corner: Key { text: "Lanes"; on: root.sheet; clicked => { root.sheet = !root.sheet; } }
                 if !root.narrow: Key { text: "Pin"; on: root.pinned; clicked => { root.pin(); } }
                 if !root.narrow: Key { folds: true; name: "Fold the time slider"; clicked => { root.fold(true); } }
             }
 
             // Where the lanes are read.
-            if root.known: HorizontalLayout {
+            if root.narrow && root.known: HorizontalLayout {
                 height: 44px;
                 spacing: 8px;
                 Text {
@@ -536,6 +548,25 @@ export component TimeSlider inherits Rectangle {
                             accept
                         }
                     }
+                }
+                if root.corner: Text {
+                    x: 4px;
+                    y: root.lanes.length * root.lane-height;
+                    width: root.gutter - 72px;
+                    height: 44px;
+                    text: root.place;
+                    color: #4a5d6c;
+                    font-size: 11px;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+                if root.corner: Key {
+                    x: root.gutter - 8px - self.width;
+                    y: root.lanes.length * root.lane-height;
+                    width: 56px;
+                    text: "Lanes";
+                    on: root.sheet;
+                    clicked => { root.sheet = !root.sheet; }
                 }
                 // Each lane's name: beside it, or above it where there is no room beside.
                 for lane[index] in root.lanes: Rectangle {
