@@ -89,6 +89,13 @@ A permit's expiry ends the right to newer data, not the use of the chart (S-63 1
 The date is the system's. Where the store knows of an update that it does not hold, the cell is
 reported as behind for that, which says more.
 
+## The product listing
+
+A set may hold `INFO/PRODUCTS.TXT` (S-63 6.2): the data server's current edition and latest update
+of each cell. After the set's cells are compiled, each stored protected cell that the listing names
+and that is older than it says, or that it says is cancelled (edition 0), is marked behind. The
+listing is not signed. A false one can only add warnings, and it never removes one.
+
 ## Acceptance criteria
 
 1. **Given** IHO's generic test credentials, **then** the user permit is the one IHO publishes for
@@ -116,6 +123,8 @@ reported as behind for that, which says more.
    no panic, and no more is held than a cell file may be.
 10. **Given** IHO's S-63 test data set, **then** its valid permits and cells are taken, and its
     erroneous permits, certificates, signature files and archives are refused.
+11. **Given** a set with a `PRODUCTS.TXT`, **then** a stored protected cell of an edition or update
+    older than its entry, or whose entry says it is cancelled, is marked behind.
 
 ## Design
 
@@ -164,5 +173,5 @@ Ordered by cost of changing later. Merging accepts them as written.
 
 - Encrypted S-101 datasets (S-100 Part 15): #969.
 - Protecting the compiled store, needed before a real manufacturer key: #970.
-- `PRODUCTS.TXT`: #971. Sets on several media (S-63 Appendix 2): each media folder is added by itself.
+- Keeping the listing to judge cells added later. Sets on several media (S-63 Appendix 2): each media folder is added by itself.
 - The ENC update status report of S-63 Annex C: type approval, which the charter does not ask for.

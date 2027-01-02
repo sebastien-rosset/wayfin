@@ -589,3 +589,57 @@ fn once_the_permit_has_ended_a_file_that_does_not_say_its_day_is_not_taken() {
     dir.permitted("99991231");
     assert!(matches!(refusal(&dir.add(&[undated()])), Why::Read(_)));
 }
+
+/// Adds a set of the base and its first update with a product listing of these cells.
+fn added_with_listing(dir: &Dir, cells: &str) -> Report {
+    let root = dir.protected(&[base_file(), update_file()]);
+    std::fs::create_dir_all(root.join("INFO")).unwrap();
+    let listing =
+        format!(":DATE 20261201 09:00\r\n:VERSION 2\r\n:CONTENT FULL\r\n:ENC\r\n{cells}:ECS\r\n");
+    std::fs::write(root.join("INFO/PRODUCTS.TXT"), listing).unwrap();
+    compile(&root, &dir.data()).unwrap()
+}
+
+/// A record of the listing: the cell, its edition and its latest update.
+fn listed(edition: u32, update: &str) -> String {
+    format!(
+        "XX5TEST1.000,20261101,{edition},20261120,{update},25,49.0,-3.0,50.0,-2.0,\
+         ,,,,,,,,,,,,,,,,,,,,,1,1,0,0,B1,\r\n"
+    )
+}
+
+// SPEC-0218, criterion 11: a stored protected cell older than the product listing says.
+#[test]
+fn a_cell_older_than_the_product_listing_is_marked_behind() {
+    // The set leaves the cell at edition 3, update 1.
+    for (edition, update, expected) in [
+        (3, "1", None),
+        (3, "", None),
+        (2, "9", None),
+        (3, "2", Some(Staleness::Listed)),
+        (4, "", Some(Staleness::Listed)),
+        // Cancelled.
+        (0, "", Some(Staleness::Listed)),
+    ] {
+        let dir = Dir::new();
+        dir.permitted("99991231");
+        added_with_listing(&dir, &listed(edition, update));
+        assert_eq!(
+            installed(&dir),
+            expected,
+            "edition {edition} update {update}"
+        );
+    }
+}
+
+// SPEC-0218, criterion 11: the listing says nothing of cells that are not protected.
+#[test]
+fn a_plain_cell_is_not_marked_by_a_product_listing() {
+    let dir = Dir::new();
+    let root = dir.set(&[(BASE, good())]);
+    std::fs::create_dir_all(root.join("INFO")).unwrap();
+    let listing = format!(":ENC\r\n{}", listed(9, ""));
+    std::fs::write(root.join("INFO/PRODUCTS.TXT"), listing).unwrap();
+    compile(&root, &dir.data()).unwrap();
+    assert_eq!(installed(&dir), None);
+}
