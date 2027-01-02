@@ -6,7 +6,7 @@ use engine_api::{ChartSet, Download, ForecastModel};
 const ECMWF_FIELD: u64 = 650_000;
 const AROME_FIELD: u64 = 600_000;
 /// What ICON-EU takes once for its positions, and for each forecast time.
-const ICON: (u64, u64) = (1_500_000, 5_400_000);
+const ICON: (u64, u64) = (1_500_000, 8_600_000);
 /// Around the values of one field cut from a grid.
 const HEADER: u64 = 200;
 
@@ -14,12 +14,15 @@ const HEADER: u64 = 200;
 pub(super) fn forecast(wanted: &Download) -> u64 {
     use ForecastModel::{Aifs, Arome, Gfs, Hrrr, IconEu, Ifs};
     let times = u64::from(wanted.hours / wanted.step.max(1)) + 1;
-    // Wind, gust, pressure, cloud and rain: NOMADS gives GFS's cloud and rain twice, also as
-    // means, which are small from HRRR; AIFS has no gust.
+    // Wind, gust, pressure, cloud and its layers, precipitation and its type, and visibility, as
+    // fields of the usual size, measured on 2027-01-02: NOMADS gives GFS's cloud, rain and flags
+    // twice, also as means; HRRR's extra fields are small, and so are AIFS's. ICON-EU is counted
+    // by the time.
     let atmosphere = match wanted.model {
-        Gfs => 8,
-        Ifs | Arome => 6,
-        Aifs | Hrrr | IconEu => 5,
+        Gfs => 18,
+        Ifs => 9,
+        Hrrr | Arome => 8,
+        Aifs | IconEu => 5,
     };
     let fields = atmosphere * u64::from(wanted.wind) + 3 * u64::from(wanted.waves);
     // A field cut to the area: its points, each of so many tenths of a byte.

@@ -17,7 +17,7 @@ A change operation on the forecasts of SPEC-0220. A request holds:
 | Field | Meaning | When not given |
 | --- | --- | --- |
 | area | south, west, north and east, in degrees; west may be greater than east across the antimeridian | required |
-| what | wind (10 m wind, gust, pressure at sea level, cloud cover and precipitation (SPEC-0305): GFS 0.25°), waves (height, primary direction and period: GFS-Wave 0.25°), or both | both |
+| what | wind (10 m wind, gust, pressure at sea level, cloud cover and precipitation (SPEC-0305), cloud layers, precipitation type and visibility (SPEC-0355): GFS 0.25°), waves (height, primary direction and period: GFS-Wave 0.25°), or both | both |
 | hours | how far ahead of the run, at most 384 | 120 |
 | step | hours between forecast times: 1, 3, 6 or 12; 1 only up to 120 hours | 3 |
 

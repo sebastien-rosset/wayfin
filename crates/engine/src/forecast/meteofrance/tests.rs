@@ -37,6 +37,14 @@ const PACKAGE: [(u8, u8, u8, u32, When); 9] = [
     (0, 0, 103, 2, When::At),
 ];
 
+/// The same of an SP2 package: the low, high and middle cloud, after a field that is not wanted.
+const SECOND: [(u8, u8, u8, u32, When); 4] = [
+    (0, 6, 103, 2, When::At),
+    (6, 3, 1, 0, When::AfterTheStart),
+    (6, 5, 1, 0, When::AfterTheStart),
+    (6, 4, 1, 0, When::AfterTheStart),
+];
+
 fn section(number: u8, content: &[u8]) -> Vec<u8> {
     let length = u32::try_from(content.len() + 5).expect("a small section");
     let mut section = length.to_be_bytes().to_vec();
@@ -128,9 +136,18 @@ fn first_of(when: When, first: u32) -> u32 {
 /// A package of the run at `run` hours, for the forecast hours `first` to `last`, and where each
 /// message is in it.
 fn package(run: u32, first: u32, last: u32) -> (Vec<u8>, Vec<(usize, usize)>) {
+    packed(&PACKAGE, run, first, last)
+}
+
+fn packed(
+    kinds: &[(u8, u8, u8, u32, When)],
+    run: u32,
+    first: u32,
+    last: u32,
+) -> (Vec<u8>, Vec<(usize, usize)>) {
     let mut bytes = Vec::new();
     let mut at = Vec::new();
-    for kind in PACKAGE {
+    for &kind in kinds {
         let from = first_of(kind.4, first);
         for hour in from..=last {
             let message = message(run, kind, hour, 3.0);
@@ -143,11 +160,21 @@ fn package(run: u32, first: u32, last: u32) -> (Vec<u8>, Vec<(usize, usize)>) {
 
 /// Where in a package the message of a kind and a forecast hour is.
 fn index_of(first: u32, last: u32, kind: usize, hour: u32) -> usize {
-    let before: u32 = PACKAGE[..kind]
+    index_in(&PACKAGE, first, last, kind, hour)
+}
+
+fn index_in(
+    kinds: &[(u8, u8, u8, u32, When)],
+    first: u32,
+    last: u32,
+    kind: usize,
+    hour: u32,
+) -> usize {
+    let before: u32 = kinds[..kind]
         .iter()
         .map(|kind| last - first_of(kind.4, first) + 1)
         .sum();
-    (before + hour - first_of(PACKAGE[kind].4, first)) as usize
+    (before + hour - first_of(kinds[kind].4, first)) as usize
 }
 
 /// The last message wanted of an hour: its total of rain, or at hour 0 its pressure.
@@ -155,10 +182,15 @@ fn last_wanted(first: u32, last: u32, hour: u32) -> usize {
     index_of(first, last, if hour == 0 { 5 } else { 7 }, hour)
 }
 
-/// The group of a path of the run of 18 UTC.
+/// The group of a path of an SP1 package of the run of 18 UTC.
 fn group(path: &str) -> Option<(u32, u32)> {
-    let (_, file) =
-        path.split_once("/pnt/2026-12-30T18:00:00Z/arome/0025/SP1/arome__0025__SP1__")?;
+    group_of(path, "SP1")
+}
+
+fn group_of(path: &str, name: &str) -> Option<(u32, u32)> {
+    let (_, file) = path.split_once(&format!(
+        "/pnt/2026-12-30T18:00:00Z/arome/0025/{name}/arome__0025__{name}__"
+    ))?;
     let (hours, rest) = file.split_once("__")?;
     (rest == "2026-12-30T18:00:00Z.grib2").then_some(())?;
     let (first, last) = hours.strip_suffix('H')?.split_once('H')?;
@@ -175,9 +207,12 @@ fn part(bytes: &[u8], range: Option<(usize, usize)>) -> Answer {
 }
 
 fn published(path: &str, range: Option<(usize, usize)>) -> Answer {
-    match group(path) {
-        Some((first, last)) => part(&package(18, first, last).0, range),
-        None => Answer::Body(404, Vec::new()),
+    if let Some((first, last)) = group(path) {
+        part(&package(18, first, last).0, range)
+    } else if let Some((first, last)) = group_of(path, "SP2") {
+        part(&packed(&SECOND, 18, first, last).0, range)
+    } else {
+        Answer::Body(404, Vec::new())
     }
 }
 
@@ -208,7 +243,7 @@ fn count(asked: &Asked) -> usize {
     asked.lock().expect("log").len()
 }
 
-// SPEC-0223, criteria 1, 2, 5 and 6; SPEC-0305, criterion 7
+// SPEC-0223, criteria 1, 2, 5 and 6; SPEC-0305, criterion 7; SPEC-0355, criterion 7
 #[test]
 fn arome_is_downloaded_message_by_message_and_cut_to_the_area() {
     let directory = Directory::new();
@@ -225,11 +260,18 @@ fn arome_is_downloaded_message_by_message_and_cut_to_the_area() {
     // and whole messages are asked for only for the fields wanted of the hours asked.
     let asked = asked.lock().expect("log").clone();
     let mut received = 0;
+    // Whether the package is SP2, and its first hour.
     let mut starts = BTreeMap::new();
     let mut whole = Vec::new();
     for (_, path, range) in &asked {
-        let (first, last) = group(path).expect("a package");
-        let (bytes, messages) = package(18, first, last);
+        let second = group(path).is_none();
+        let (kinds, name): (&[_], _) = if second {
+            (&SECOND, "SP2")
+        } else {
+            (&PACKAGE, "SP1")
+        };
+        let (first, last) = group_of(path, name).expect("a package");
+        let (bytes, messages) = packed(kinds, 18, first, last);
         let (from, to) = range.expect("a range");
         let index = messages
             .iter()
@@ -237,17 +279,25 @@ fn arome_is_downloaded_message_by_message_and_cut_to_the_area() {
             .expect("from the start of a message");
         received += (to.min(bytes.len() - 1) - from + 1) as u64;
         if to == from + 255 {
-            starts.entry(first).or_insert_with(Vec::new).push(index);
+            starts
+                .entry((second, first))
+                .or_insert_with(Vec::new)
+                .push(index);
         } else {
             assert_eq!(to, messages[index].1, "{path}");
-            whole.push((first, index));
+            whole.push((second, first, index));
         }
     }
-    let expected: BTreeMap<u32, Vec<usize>> =
-        [(0, last_wanted(0, 6, 6)), (7, last_wanted(7, 12, 12))]
-            .into_iter()
-            .map(|(first, last)| (first, (0..=last).collect()))
-            .collect();
+    // Of SP2, up to the middle cloud, which is the last in it.
+    let expected: BTreeMap<(bool, u32), Vec<usize>> = [
+        (false, 0, last_wanted(0, 6, 6)),
+        (false, 7, last_wanted(7, 12, 12)),
+        (true, 0, index_in(&SECOND, 0, 6, 3, 6)),
+        (true, 7, index_in(&SECOND, 7, 12, 3, 12)),
+    ]
+    .into_iter()
+    .map(|(second, first, last)| ((second, first), (0..=last).collect()))
+    .collect();
     assert_eq!(starts, expected);
     whole.sort_unstable();
     let mut wanted = Vec::new();
@@ -255,7 +305,12 @@ fn arome_is_downloaded_message_by_message_and_cut_to_the_area() {
         for kind in [2, 3, 4, 5, 6, 7] {
             // Hour 0 has no gust, cloud or rain.
             if !(hour == 0 && matches!(kind, 2 | 6 | 7)) {
-                wanted.push((first, index_of(first, last, kind, hour)));
+                wanted.push((false, first, index_of(first, last, kind, hour)));
+            }
+        }
+        if hour != 0 {
+            for kind in [1, 2, 3] {
+                wanted.push((true, first, index_in(&SECOND, first, last, kind, hour)));
             }
         }
     }
@@ -281,6 +336,9 @@ fn arome_is_downloaded_message_by_message_and_cut_to_the_area() {
             Measure::Gust,
             Measure::Pressure,
             Measure::CloudCover,
+            Measure::LowCloud,
+            Measure::MiddleCloud,
+            Measure::HighCloud,
             Measure::Precipitation
         ]
     );
@@ -341,12 +399,17 @@ fn a_run_not_yet_published_gives_the_one_before() {
         serve_ranges(
             |path, range| match path.split_once("/pnt/2026-12-30T15:00:00Z/") {
                 Some((_, file)) => {
-                    let hours = if file.contains("__07H12H__") {
+                    let (first, last) = if file.contains("__07H12H__") {
                         (7, 12)
                     } else {
                         (0, 6)
                     };
-                    part(&package(15, hours.0, hours.1).0, range)
+                    let kinds: &[_] = if file.contains("/SP2/") {
+                        &SECOND
+                    } else {
+                        &PACKAGE
+                    };
+                    part(&packed(kinds, 15, first, last).0, range)
                 }
                 None => Answer::Body(404, Vec::new()),
             },
@@ -546,4 +609,23 @@ fn another_run_than_asked_and_endless_or_whole_answers_are_refused() {
         assert!(failed.1.contains(why), "{failed:?} {why}");
         assert_eq!(directory.open(&source).datasets().expect("datasets"), []);
     }
+}
+
+// SPEC-0355, criterion 7: a second package that ends without a layer of cloud is a failed answer.
+#[test]
+fn a_package_without_a_layer_of_cloud_is_refused() {
+    let directory = Directory::new();
+    let (source, _) = serve_ranges(|path, range| match group_of(path, "SP2") {
+        Some((first, last)) => {
+            // Without the middle cloud, which is the last in it.
+            let (bytes, messages) = packed(&SECOND, 18, first, last);
+            let end = messages[index_in(&SECOND, first, last, 3, first.max(1))].0;
+            part(&bytes[..end], range)
+        }
+        None => published(path, range),
+    });
+    let done = run(&directory, &source);
+    let why = done.products[0].failed.clone().expect("a failure").1;
+    assert!(why.contains("lacks"), "{why}");
+    assert_eq!(directory.open(&source).datasets().expect("datasets"), []);
 }

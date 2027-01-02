@@ -60,14 +60,11 @@ fn rain_below_zero_is_none() {
     }
 }
 
-/// SPEC-0305, criterion 3: means over an interval and a layer of cloud.
+/// SPEC-0305, criterion 3: means over an interval and a layer of cloud. The low cloud in the file
+/// is a measure of its own since SPEC-0355.
 #[test]
 fn means_and_layers_are_skipped_and_counted() {
-    assert_skipped(
-        &file("sky-not-read.grib2"),
-        // The low cloud is a parameter of its own.
-        &[(Skip::Product, 2), (Skip::Quantity, 1)],
-    );
+    assert_skipped(&file("sky-not-read.grib2"), &[(Skip::Product, 2)]);
     // Total cloud of a layer.
     assert_skipped(
         &patch(&message("sky-gfs", 0), 4, 22, &[214]),

@@ -2,7 +2,7 @@
 
 use std::f64::consts::TAU;
 
-use engine_api::{Amount, ForecastQuality, Measure, Position, Sampled};
+use engine_api::{Amount, ForecastQuality, Measure, Position, PrecipitationType, Sampled};
 
 use crate::grid::Grid;
 
@@ -19,6 +19,14 @@ pub enum Component {
     CurrentNorthward,
     /// Precipitation accumulated over the step's interval, kg/m² (SPEC-0305).
     PrecipitationTotal,
+    /// 1 where rain falls, else 0 (SPEC-0355).
+    RainFlag,
+    /// 1 where rain freezes, else 0.
+    FreezingRainFlag,
+    /// 1 where ice pellets fall, else 0.
+    IcePelletsFlag,
+    /// 1 where snow falls, else 0.
+    SnowFlag,
     /// Any measure but the wind and the current. Directions are in radians.
     Scalar(Measure),
 }
@@ -64,7 +72,28 @@ pub fn sample<V: Values>(
     time: i64,
 ) -> Result<Vec<Sampled>, V::Error> {
     let mut sampled = Vec::new();
+    // Which components there are, so that a measure the dataset lacks costs no pass over its steps.
+    let mut held: Vec<Component> = Vec::new();
+    for step in steps {
+        if !held.contains(&step.component) {
+            held.push(step.component);
+        }
+    }
     for measure in MEASURES {
+        if measure == Measure::PrecipitationType {
+            sampled.extend(precipitation_type(steps, &held, values, position, time)?);
+            continue;
+        }
+        let there = match measure {
+            Measure::Wind => held.contains(&Component::WindEastward),
+            Measure::Current => held.contains(&Component::CurrentEastward),
+            // Rain may be there as a rate or as totals.
+            Measure::Precipitation => true,
+            _ => held.contains(&Component::Scalar(measure)),
+        };
+        if !there {
+            continue;
+        }
         let kind = Kind::of(measure);
         let times = times_of(steps, measure, position);
         if times.is_empty() {
@@ -111,12 +140,17 @@ pub fn sample<V: Values>(
 }
 
 /// Every measure, in their order.
-const MEASURES: [Measure; 13] = [
+const MEASURES: [Measure; 18] = [
     Measure::Wind,
     Measure::Gust,
     Measure::Pressure,
     Measure::CloudCover,
+    Measure::LowCloud,
+    Measure::MiddleCloud,
+    Measure::HighCloud,
     Measure::Precipitation,
+    Measure::PrecipitationType,
+    Measure::Visibility,
     Measure::WaveHeight,
     Measure::PrimaryWaveDirection,
     Measure::MeanWaveDirection,
@@ -211,10 +245,26 @@ fn times_of(steps: &[Step], measure: Measure, position: Position) -> Vec<At<'_>>
             })
             .collect()
     } else {
-        covering(Component::Scalar(measure))
-            .map(|first| At { first, north: None })
-            .collect()
+        return times_of_component(steps, Component::Scalar(measure), position);
     };
+    ordered(&mut times);
+    times
+}
+
+/// The same of one component alone.
+fn times_of_component(steps: &[Step], component: Component, position: Position) -> Vec<At<'_>> {
+    let mut times: Vec<At<'_>> = steps
+        .iter()
+        .filter(|step| step.component == component && step.grid.stencil(position).is_some())
+        .map(|first| At { first, north: None })
+        .collect();
+    ordered(&mut times);
+    times
+}
+
+/// In order of time, and of each time the one that answers.
+fn ordered(times: &mut Vec<At<'_>>) {
+    let key = |step: &Step| (step.valid, step.interval_start);
     let size = |grid: Grid| grid.latitude_step * grid.longitude_step;
     times.sort_by(|a, b| {
         key(a.first)
@@ -223,7 +273,109 @@ fn times_of(steps: &[Step], measure: Measure, position: Position) -> Vec<At<'_>>
             .then_with(|| b.first.field.cmp(&a.first.field))
     });
     times.dedup_by_key(|at| key(at.first));
-    times
+}
+
+/// The type of precipitation at the nearest point and time (SPEC-0355, "Sampling"): the
+/// dataset's own, else its flags put together; `None` when it has neither there.
+fn precipitation_type<V: Values>(
+    steps: &[Step],
+    held: &[Component],
+    values: &mut V,
+    position: Position,
+    time: i64,
+) -> Result<Option<Sampled>, V::Error> {
+    let of = |component: Component| {
+        if held.contains(&component) {
+            times_of_component(steps, component, position)
+        } else {
+            Vec::new()
+        }
+    };
+    let mut fields = vec![of(Component::Scalar(Measure::PrecipitationType))];
+    let flagged = fields.iter().all(Vec::is_empty);
+    if flagged {
+        fields = [
+            Component::RainFlag,
+            Component::FreezingRainFlag,
+            Component::IcePelletsFlag,
+            Component::SnowFlag,
+        ]
+        .map(of)
+        .into();
+    }
+    if fields.iter().all(Vec::is_empty) {
+        return Ok(None);
+    }
+    let mut sampled = Sampled {
+        measure: Measure::PrecipitationType,
+        quality: ForecastQuality::Missing,
+        amount: None,
+    };
+    // The time of the fields nearest to the one asked, the later of two as near.
+    let times = fields.iter().flatten().map(|at| at.first.valid);
+    let first = times.clone().min();
+    let last = times.clone().max();
+    let Some(nearest) = times.min_by_key(|&valid| (valid.abs_diff(time), std::cmp::Reverse(valid)))
+    else {
+        return Ok(Some(sampled));
+    };
+    if first.is_some_and(|first| time < first) || last.is_some_and(|last| time > last) {
+        sampled.quality = ForecastQuality::BeyondHorizon;
+        return Ok(Some(sampled));
+    }
+    let mut found = Vec::with_capacity(fields.len());
+    let mut exact = nearest == time;
+    for field in &fields {
+        let Some(at) = field.iter().find(|at| at.first.valid == nearest) else {
+            return Ok(Some(sampled));
+        };
+        let Some(stencil) = at.first.grid.stencil(position) else {
+            return Ok(Some(sampled));
+        };
+        let Some(&(row, column, _)) = stencil.points.get(stencil.nearest) else {
+            return Ok(Some(sampled));
+        };
+        let Some(value) = values.value(at.first.field, row, column)? else {
+            return Ok(Some(sampled));
+        };
+        exact &= stencil.on_point;
+        found.push(value);
+    }
+    let kind = match *found.as_slice() {
+        // Packing leaves a code a little off its number.
+        [code] => PrecipitationType::ALL
+            .into_iter()
+            .zip(0_u8..)
+            .find(|&(_, place)| (code - f64::from(place)).abs() < 0.5)
+            .map(|(kind, _)| kind),
+        [rain, freezing, pellets, snow] => Some(together(
+            rain >= 0.5,
+            freezing >= 0.5,
+            pellets >= 0.5,
+            snow >= 0.5,
+        )),
+        _ => None,
+    };
+    if let Some(kind) = kind {
+        sampled.amount = Some(Amount::Precipitation(kind));
+        sampled.quality = if exact {
+            ForecastQuality::Exact
+        } else {
+            ForecastQuality::Interpolated
+        };
+    }
+    Ok(Some(sampled))
+}
+
+fn together(rain: bool, freezing: bool, pellets: bool, snow: bool) -> PrecipitationType {
+    match (rain, pellets, snow) {
+        _ if freezing => PrecipitationType::FreezingRain,
+        (false, false, false) => PrecipitationType::None,
+        (true, false, false) => PrecipitationType::Rain,
+        (false, true, false) => PrecipitationType::IcePellets,
+        (false, false, true) => PrecipitationType::Snow,
+        _ => PrecipitationType::Mixed,
+    }
 }
 
 /// The part of a total after the latest earlier one of the same start.

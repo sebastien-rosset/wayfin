@@ -85,6 +85,24 @@ pub enum Quantity {
     Pressure,
     /// The part of the sky that cloud covers, 0 to 1 (SPEC-0305).
     CloudCover,
+    /// The same of low cloud alone (SPEC-0355).
+    LowCloud,
+    /// The same of middle cloud alone.
+    MiddleCloud,
+    /// The same of high cloud alone.
+    HighCloud,
+    /// How far one can see, m.
+    Visibility,
+    /// What falls, as the place of its type in `engine_api::PrecipitationType::ALL`.
+    PrecipitationType,
+    /// 1 where rain falls, else 0.
+    RainFlag,
+    /// 1 where rain freezes, else 0.
+    FreezingRainFlag,
+    /// 1 where ice pellets fall, else 0.
+    IcePelletsFlag,
+    /// 1 where snow falls, else 0.
+    SnowFlag,
     /// Rain, snow and hail together as liquid water, kg/m²/s.
     PrecipitationRate,
     /// The same accumulated over the field's interval, kg/m².

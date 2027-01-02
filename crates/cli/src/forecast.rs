@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 
 use engine_api::{
     Amount, Area, DatasetId, Download, ForecastChange, ForecastError, ForecastModel,
-    ForecastQuality, ForecastRead, ForecastSample, Measure, ModelRun, Position, Product,
-    ProductDownload, Sampled, Source, WaterProduct, When, utc_text,
+    ForecastQuality, ForecastRead, ForecastSample, Measure, ModelRun, Position, PrecipitationType,
+    Product, ProductDownload, Sampled, Source, WaterProduct, When, utc_text,
 };
 
 use crate::say;
@@ -382,6 +382,11 @@ fn name(measure: Measure) -> &'static str {
         Measure::Gust => "gust",
         Measure::Pressure => "pressure",
         Measure::CloudCover => "cloud cover",
+        Measure::LowCloud => "low cloud",
+        Measure::MiddleCloud => "middle cloud",
+        Measure::HighCloud => "high cloud",
+        Measure::PrecipitationType => "precipitation type",
+        Measure::Visibility => "visibility",
         Measure::Precipitation => "precipitation",
         Measure::WaveHeight => "wave height",
         Measure::PrimaryWaveDirection => "primary wave direction",
@@ -420,11 +425,25 @@ fn shown(value: &Sampled) -> String {
     match value.amount {
         None => format!("- ({quality})"),
         Some(Amount::Number(number)) => match value.measure {
-            Measure::CloudCover => format!("{:.0} % ({quality})", number * 100.0),
+            Measure::CloudCover | Measure::LowCloud | Measure::MiddleCloud | Measure::HighCloud => {
+                format!("{:.0} % ({quality})", number * 100.0)
+            }
+            Measure::Visibility => format!("{:.1} km ({quality})", number / 1_000.0),
             // 1 kg/m² of water is 1 mm deep.
             Measure::Precipitation => format!("{:.1} mm/h ({quality})", number * 3_600.0),
             _ => format!("{number:.1} {unit} ({quality})"),
         },
+        Some(Amount::Precipitation(kind)) => {
+            let kind = match kind {
+                PrecipitationType::None => "none",
+                PrecipitationType::Rain => "rain",
+                PrecipitationType::FreezingRain => "freezing rain",
+                PrecipitationType::Snow => "snow",
+                PrecipitationType::Mixed => "mixed",
+                PrecipitationType::IcePellets => "ice pellets",
+            };
+            format!("{kind} ({quality})")
+        }
         Some(Amount::From(from)) => {
             format!("from {:.0} deg ({quality})", from.to_degrees())
         }

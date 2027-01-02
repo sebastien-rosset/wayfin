@@ -38,6 +38,9 @@ account and keeps runs longer than the four days of ECMWF's own server.
 "Contains ECMWF open data (www.ecmwf.int), CC BY 4.0", also when it came from a file; a download says so
 and that the area was cut from the global fields.
 
+Cloud layers, precipitation type and visibility come with the wind where the model publishes them
+(SPEC-0355).
+
 ## Acceptance criteria
 
 1. **Given** a request for IFS or AIFS, **then** the addresses asked are the index of the run and hour

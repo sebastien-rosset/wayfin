@@ -17,7 +17,7 @@ The download of SPEC-0222 gains the model **AROME**, Météo-France's model of 0
 | | |
 | --- | --- |
 | Area | 37.5° to 55.4° N, 12° W to 16° E |
-| What it has | wind, gust, pressure, cloud, precipitation (SPEC-0305); no waves |
+| What it has | wind, gust, pressure, cloud, precipitation (SPEC-0305), cloud layers (SPEC-0355); no waves |
 | Steps | 1, 3, 6 hours; 3 when not given |
 | Furthest | 51 hours; 48 when not given |
 | Runs | every 3 hours |
@@ -27,7 +27,8 @@ The download of SPEC-0222 gains the model **AROME**, Météo-France's model of 0
 Météo-France publishes a run as packages of several hours and of many quantities over the whole area,
 with no index. The engine reads the start of each message of a package (256 bytes) to find the next
 one and what it holds, then asks for the messages wanted as byte ranges. It stops reading a package
-once it has them. It cuts the area out as for ECMWF.
+once it has them. The cloud layers are in a second package (SP2), read the same way. It cuts the area
+out as for ECMWF.
 
 It reads `meteofrance-pnt.s3.rbx.io.cloud.ovh.net`, which needs no account. A run is kept there for
 about two weeks.

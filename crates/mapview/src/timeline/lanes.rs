@@ -834,7 +834,7 @@ fn forecast(
                 };
                 Some((height, travels))
             }
-            Amount::From(_) => None,
+            Amount::From(_) | Amount::Precipitation(_) => None,
         }
     };
 

@@ -23,6 +23,14 @@ const GROUPS: [(u32, u32); 9] = [
     (43, 48),
     (49, 51),
 ];
+/// The package of a run that holds a quantity: the layers of cloud are in the second.
+fn package_of(quantity: Quantity) -> &'static str {
+    match quantity {
+        Quantity::LowCloud | Quantity::MiddleCloud | Quantity::HighCloud => "SP2",
+        _ => "SP1",
+    }
+}
+
 /// What is read of a message to know what it is and how long: its product is said within this.
 const START: u64 = 256;
 /// The largest field taken: one of the whole area is under 1 MB.
@@ -34,20 +42,23 @@ const MOST_MESSAGES: usize = 1_000;
 pub(super) fn wanted(hour: u32) -> &'static [Quantity] {
     // The gust and the total of rain are of the hours before, so hour 0 has none; nor has it
     // cloud.
-    const ALL: [Quantity; 6] = [
+    const ALL: [Quantity; 9] = [
         Quantity::WindEastward,
         Quantity::WindNorthward,
         Quantity::Pressure,
         Quantity::Gust,
         Quantity::CloudCover,
         Quantity::Precipitation,
+        Quantity::LowCloud,
+        Quantity::MiddleCloud,
+        Quantity::HighCloud,
     ];
     if hour == 0 { &ALL[..3] } else { &ALL }
 }
 
 /// What has been read of the packages, so that no message is read twice.
 #[derive(Debug, Default)]
-pub(super) struct Packages(HashMap<(i64, u32), Package>);
+pub(super) struct Packages(HashMap<(i64, u32, &'static str), Package>);
 
 #[derive(Debug, Default)]
 struct Package {
@@ -73,31 +84,30 @@ impl Packages {
             .ok_or_else(|| Failed::Unusable(format!("AROME has no hour {hour}")))?;
         let time = utc_text(run);
         let time = time.replace(".000Z", "Z");
-        let file = format!(
-            "{address}/pnt/{time}/arome/0025/SP1/\
-             arome__0025__SP1__{first:02}H{last:02}H__{time}.grib2"
-        );
         let valid = run / 1_000 + i64::from(hour) * 3_600;
-        let package = self.0.entry((run, first)).or_default();
         let mut received = 0;
-        let found = loop {
-            let found: Option<Vec<_>> = wanted(hour)
-                .iter()
-                .map(|&quantity| {
-                    package
-                        .read
-                        .iter()
-                        .find(|read| read.0 == quantity && read.1 == valid)
-                        .map(|read| (read.2, read.3))
-                })
-                .collect();
-            match found {
-                Some(found) => break found,
-                None => received += package.step(line, &file)?,
+        let mut found = Vec::new();
+        for &quantity in wanted(hour) {
+            let name = package_of(quantity);
+            let file = format!(
+                "{address}/pnt/{time}/arome/0025/{name}/\
+                 arome__0025__{name}__{first:02}H{last:02}H__{time}.grib2"
+            );
+            let package = self.0.entry((run, first, name)).or_default();
+            loop {
+                let read = package
+                    .read
+                    .iter()
+                    .find(|read| read.0 == quantity && read.1 == valid);
+                if let Some(read) = read {
+                    found.push((file, read.2, read.3));
+                    break;
+                }
+                received += package.step(line, &file)?;
             }
-        };
+        }
         let mut grib = Vec::new();
-        for (offset, length) in found {
+        for (file, offset, length) in found {
             // The package is there: a field that is not is a failure, not another run.
             let field = line.get_range(&file, offset, length).map_err(there)?;
             received += length;

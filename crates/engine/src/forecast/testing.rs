@@ -128,3 +128,23 @@ impl Drop for Directory {
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
+
+/// The GRIB2 messages of `bytes` but for those of this parameter category and number.
+pub(super) fn without(bytes: &[u8], category: u8, number: u8) -> Vec<u8> {
+    let mut kept = Vec::new();
+    let mut rest = bytes;
+    while !rest.is_empty() {
+        let length = u64::from_be_bytes(rest[8..16].try_into().expect("8"));
+        let (message, after) = rest.split_at(usize::try_from(length).expect("small"));
+        let mut at = 16;
+        while message[at + 4] != 4 {
+            at += u32::from_be_bytes(message[at..at + 4].try_into().expect("4")) as usize;
+        }
+        if message[at + 9..at + 11] != [category, number] {
+            kept.extend_from_slice(message);
+        }
+        rest = after;
+    }
+    assert!(kept.len() < bytes.len(), "no such field");
+    kept
+}

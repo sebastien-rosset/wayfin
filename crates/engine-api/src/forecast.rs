@@ -139,8 +139,18 @@ pub enum Measure {
     Pressure,
     /// The part of the sky that cloud of all heights covers, 0 to 1 (SPEC-0305).
     CloudCover,
+    /// The same of low cloud alone (SPEC-0355).
+    LowCloud,
+    /// The same of middle cloud alone.
+    MiddleCloud,
+    /// The same of high cloud alone.
+    HighCloud,
     /// Rain, snow and hail together as liquid water, kg/m²/s: 1 is 3600 mm/h.
     Precipitation,
+    /// What falls, if anything does.
+    PrecipitationType,
+    /// How far one can see, m.
+    Visibility,
     /// Significant height of wind waves and swell together, m.
     WaveHeight,
     /// Direction the primary waves come from.
@@ -166,9 +176,10 @@ impl Measure {
         match self {
             Self::Wind | Self::Gust | Self::Current => "m/s",
             Self::Pressure => "Pa",
-            Self::CloudCover => "1",
+            Self::CloudCover | Self::LowCloud | Self::MiddleCloud | Self::HighCloud => "1",
             Self::Precipitation => "kg/m²/s",
-            Self::WaveHeight | Self::WaterLevel => "m",
+            Self::PrecipitationType => "",
+            Self::WaveHeight | Self::WaterLevel | Self::Visibility => "m",
             Self::PrimaryWaveDirection | Self::MeanWaveDirection => "rad",
             Self::PrimaryWavePeriod | Self::MeanWavePeriod | Self::PeakWavePeriod => "s",
         }
@@ -188,6 +199,35 @@ pub enum ForecastQuality {
     Missing,
 }
 
+/// What falls (SPEC-0355).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PrecipitationType {
+    /// Nothing.
+    None,
+    /// Rain or drizzle.
+    Rain,
+    /// Rain or drizzle that freezes on what it meets.
+    FreezingRain,
+    /// Snow, wet snow among it.
+    Snow,
+    /// Rain and snow together, or sleet.
+    Mixed,
+    /// Ice pellets, hail or graupel.
+    IcePellets,
+}
+
+impl PrecipitationType {
+    /// Every type, in the order of the codes that fields of types are kept as.
+    pub const ALL: [Self; 6] = [
+        Self::None,
+        Self::Rain,
+        Self::FreezingRain,
+        Self::Snow,
+        Self::Mixed,
+        Self::IcePellets,
+    ];
+}
+
 /// A sampled value.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Amount {
@@ -195,6 +235,8 @@ pub enum Amount {
     Number(f64),
     /// The direction something comes from, clockwise from true north, from 0 up to a turn.
     From(f64),
+    /// What falls.
+    Precipitation(PrecipitationType),
     /// Wind: its speed in m/s and the direction it comes from.
     Wind {
         /// Speed.

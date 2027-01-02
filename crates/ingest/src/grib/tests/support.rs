@@ -53,6 +53,15 @@ impl Expected {
             (0, 1, 52) if self.text("stepRange").contains('-') => Quantity::Precipitation,
             (0, 1, 52) => Quantity::PrecipitationRate,
             (0, 1, 8) => Quantity::Precipitation,
+            (0, 6, 3 | 193) => Quantity::LowCloud,
+            (0, 6, 4 | 194) => Quantity::MiddleCloud,
+            (0, 6, 5 | 195) => Quantity::HighCloud,
+            (0, 19, 0) => Quantity::Visibility,
+            (0, 1, 19) => Quantity::PrecipitationType,
+            (0, 1, 33 | 192) => Quantity::RainFlag,
+            (0, 1, 34 | 193) => Quantity::FreezingRainFlag,
+            (0, 1, 35 | 194) => Quantity::IcePelletsFlag,
+            (0, 1, 36 | 195) => Quantity::SnowFlag,
             _ => return None,
         })
     }
@@ -191,7 +200,9 @@ pub fn assert_points(field: &Field, points: &[(f64, f64, Option<f64>)]) {
         match (got, want) {
             (None, None) => {}
             (Some(got), Some(want)) => assert!(
-                (got - want).abs() <= TOLERANCE,
+                // Kilometres of visibility are kept as f32, which is coarser than the tolerance.
+                (got - want).abs() <= TOLERANCE
+                    || (field.quantity == Quantity::Visibility && got as f32 == want as f32),
                 "{:?} at ({latitude}, {longitude}): {got}, not {want}",
                 field.quantity
             ),
@@ -227,7 +238,20 @@ pub fn assert_field(field: &Field, expected: &Expected) {
         .map(|(start, _)| expected.run() + start.parse::<i64>().unwrap() * 3_600);
     assert_eq!(field.interval_start, start);
     // Most cloud cover is in percent in the file, and a part of the sky here.
-    let percent = field.quantity == Quantity::CloudCover && expected.number("parameterNumber") == 1;
+    let percent = matches!(
+        field.quantity,
+        Quantity::CloudCover | Quantity::LowCloud | Quantity::MiddleCloud | Quantity::HighCloud
+    ) && matches!(expected.number("parameterNumber"), 1 | 3 | 4 | 5);
+    // Code table 4.201, as SPEC-0355 puts its codes together.
+    let kind = |code: f64| match code as u8 {
+        0 => 0.0,
+        1 | 2 | 11 => 1.0,
+        3 | 12 => 2.0,
+        5 | 6 => 3.0,
+        4 | 7 => 4.0,
+        _ => 5.0,
+    };
+    let coded = field.quantity == Quantity::PrecipitationType;
     let points: Vec<_> = expected
         .points
         .iter()
@@ -235,6 +259,8 @@ pub fn assert_field(field: &Field, expected: &Expected) {
             let value = value.map(|v| {
                 if percent {
                     (v / 100.0).clamp(0.0, 1.0)
+                } else if coded {
+                    kind(v)
                 } else {
                     v
                 }

@@ -138,13 +138,15 @@ fn ifs_is_downloaded_by_byte_range_and_cut_to_the_area() {
         .filter_map(|line| {
             let line: serde_json::Value = serde_json::from_str(line).expect("json");
             let param = line["param"].as_str().expect("param");
-            ["10u", "10v", "10fg", "msl", "tcc", "tprate"]
-                .contains(&param)
-                .then(|| {
-                    let offset = line["_offset"].as_u64().expect("offset") as usize;
-                    let length = line["_length"].as_u64().expect("length") as usize;
-                    (offset, offset + length - 1)
-                })
+            [
+                "10u", "10v", "10fg", "msl", "tcc", "tprate", "lcc", "mcc", "hcc", "ptype",
+            ]
+            .contains(&param)
+            .then(|| {
+                let offset = line["_offset"].as_u64().expect("offset") as usize;
+                let length = line["_length"].as_u64().expect("length") as usize;
+                (offset, offset + length - 1)
+            })
         })
         .collect();
     let mut ranged: Vec<(usize, usize)> = asked
@@ -222,6 +224,9 @@ fn aifs_gives_wind_and_pressure() {
             Measure::Wind,
             Measure::Pressure,
             Measure::CloudCover,
+            Measure::LowCloud,
+            Measure::MiddleCloud,
+            Measure::HighCloud,
             Measure::Precipitation
         ]
     );
@@ -583,10 +588,11 @@ fn a_stop_within_an_hour_keeps_the_hours_before_it() {
     assert!(stopped(true) > stopped(false));
 }
 
-/// SPEC-0305, criterion 7: an answer without cloud or precipitation is a failed one.
+/// SPEC-0305 and SPEC-0355, criterion 7: an answer without cloud, precipitation, a layer or the
+/// type is a failed one.
 #[test]
 fn an_answer_without_cloud_or_precipitation_is_refused() {
-    for missing in ["tcc", "tprate"] {
+    for missing in ["tcc", "tprate", "lcc", "ptype"] {
         let (source, _) = serve_ranges(move |path, range| {
             let answer = published(path, range);
             match answer {

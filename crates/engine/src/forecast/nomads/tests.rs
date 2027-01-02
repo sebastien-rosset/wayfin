@@ -8,7 +8,7 @@ use engine_api::{
 };
 
 use crate::forecast::Forecasts;
-use crate::forecast::testing::{Answer, Directory, paths, serve};
+use crate::forecast::testing::{Answer, Directory, paths, serve, without};
 
 const NOT_YET: &[u8] = include_bytes!("../../../tests/data/nomads/not-yet.html");
 
@@ -98,8 +98,11 @@ fn the_newest_published_run_is_downloaded_and_kept() {
         paths[0],
         "/filter_gfs_0p25.pl?dir=%2Fgfs.20261230%2F18%2Fatmos&file=gfs.t18z.pgrb2.0p25.f006\
          &var_UGRD=on&var_VGRD=on&var_GUST=on&var_PRMSL=on&var_TCDC=on&var_PRATE=on\
+         &var_LCDC=on&var_MCDC=on&var_HCDC=on&var_VIS=on\
+         &var_CRAIN=on&var_CFRZR=on&var_CICEP=on&var_CSNOW=on\
          &lev_10_m_above_ground=on&lev_surface=on&lev_mean_sea_level=on\
-         &lev_entire_atmosphere=on&subregion=&leftlon=235&rightlon=238&toplat=49\
+         &lev_entire_atmosphere=on&lev_low_cloud_layer=on\
+         &lev_middle_cloud_layer=on&lev_high_cloud_layer=on&subregion=&leftlon=235&rightlon=238&toplat=49\
          &bottomlat=47"
     );
     assert_eq!(
@@ -509,4 +512,21 @@ fn another_area_is_asked_for() {
     run(&mut forecasts, &wider);
     let again = asked_since(&asked, before);
     assert_eq!(again.iter().filter(|path| path.contains("t12z")).count(), 3);
+}
+
+/// SPEC-0355, criterion 7: a GFS answer without visibility or a flag is a failed one.
+#[test]
+fn an_answer_without_visibility_or_a_flag_is_refused() {
+    for (category, number) in [(19, 0), (1, 195), (6, 4)] {
+        let (source, _) = serve(move |path| match published(path) {
+            Answer::Body(200, body) if path.contains("filter_gfs_0p25") => {
+                Answer::Body(200, without(&body, category, number))
+            }
+            other => other,
+        });
+        let directory = Directory::new();
+        let done = run(&mut directory.open(&source), &request());
+        let why = done.products[0].failed.clone().expect("a failure").1;
+        assert!(why.contains("lacks"), "{category} {number}: {why}");
+    }
 }

@@ -6,7 +6,7 @@ use engine_api::{
     Measure, Position, Product, When, utc_millis,
 };
 
-use crate::forecast::testing::{Answer, Directory, paths, serve};
+use crate::forecast::testing::{Answer, Directory, paths, serve, without};
 
 const RECORDED: &[u8] = include_bytes!("../../../tests/data/hrrr/f006.grib2");
 
@@ -96,8 +96,11 @@ fn hrrr_is_downloaded_from_the_filter_and_cut_to_the_area() {
         asked[2],
         "/filter_hrrr_2d.pl?dir=%2Fhrrr.20261231%2Fconus&file=hrrr.t00z.wrfsfcf12.grib2\
          &var_UGRD=on&var_VGRD=on&var_GUST=on&var_MSLMA=on&var_TCDC=on&var_PRATE=on\
+         &var_LCDC=on&var_MCDC=on&var_HCDC=on&var_VIS=on\
+         &var_CRAIN=on&var_CFRZR=on&var_CICEP=on&var_CSNOW=on\
          &lev_10_m_above_ground=on&lev_surface=on&lev_mean_sea_level=on\
-         &lev_entire_atmosphere=on&subregion=&leftlon=-124.1&rightlon=-122.9\
+         &lev_entire_atmosphere=on&lev_low_cloud_layer=on\
+         &lev_middle_cloud_layer=on&lev_high_cloud_layer=on&subregion=&leftlon=-124.1&rightlon=-122.9\
          &toplat=48.6&bottomlat=47.4"
     );
 
@@ -117,7 +120,12 @@ fn hrrr_is_downloaded_from_the_filter_and_cut_to_the_area() {
             Measure::Gust,
             Measure::Pressure,
             Measure::CloudCover,
-            Measure::Precipitation
+            Measure::LowCloud,
+            Measure::MiddleCloud,
+            Measure::HighCloud,
+            Measure::Precipitation,
+            Measure::PrecipitationType,
+            Measure::Visibility
         ]
     );
     // The margin asked for leaves values at the corners of the area.
@@ -196,7 +204,15 @@ fn a_long_hrrr_download_asks_only_the_runs_that_go_so_far() {
 #[test]
 fn a_bad_answer_ends_an_hrrr_download_there() {
     type Server = fn(&str) -> Answer;
-    let cases: [(Server, &str); 2] = [
+    let cases: [(Server, &str); 3] = [
+        // SPEC-0355, criterion 7: an answer without visibility.
+        (
+            |path| match path.contains("wrfsfcf00") {
+                true => Answer::Body(200, without(&answer(0), 19, 0)),
+                false => published(path),
+            },
+            "lacks",
+        ),
         // Another hour than asked.
         (
             |path| match path.contains("wrfsfcf00") {
