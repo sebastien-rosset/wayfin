@@ -178,13 +178,8 @@ fn sentences(talker: Talker, call: &Call, codes: &Codes, expanded: bool) -> Vec<
         sets.push(format!("{lat:04}{lon:04}"));
     }
     if let Some(datum) = datum {
-        let datum = match datum {
-            OtherDatum::Wgs72 => 1,
-            OtherDatum::Other => 2,
-        };
-        // The position's source is not kept, so "another source", with no dilution of precision.
         sets.push("01".to_owned());
-        sets.push(format!("0800{datum:02}"));
+        sets.push(datum_data(datum).to_owned());
     }
     if !sets.is_empty() {
         let mut fields = vec![
@@ -197,6 +192,15 @@ fn sentences(talker: Talker, call: &Call, codes: &Codes, expanded: bool) -> Vec<
         out.push(sentence(talker, "DSE", &fields));
     }
     out
+}
+
+/// The expansion data that names a datum. The position's source is not kept, so "another source",
+/// with no dilution of precision.
+fn datum_data(datum: OtherDatum) -> &'static str {
+    match datum {
+        OtherDatum::Wgs72 => "080001",
+        OtherDatum::Other => "080002",
+    }
 }
 
 fn message(call: &Call, codes: &Codes) -> Option<OutputMessage> {
@@ -250,6 +254,14 @@ fn message(call: &Call, codes: &Codes) -> Option<OutputMessage> {
     if let Some((hour, minute)) = call.time {
         let seconds = u32::from(hour) * 3600 + u32::from(minute) * 60;
         set("timeOfPosition", Value::Number(f64::from(seconds)));
+    }
+    if let Some(datum) = call.datum.filter(|_| call.position.is_some()) {
+        set("expansionEnabled", Value::Code(1));
+        set("dscExpansionFieldSymbol", Value::Code(101));
+        set(
+            "dscExpansionFieldData",
+            Value::Text(datum_data(datum).to_owned()),
+        );
     }
     // The message cannot be without this field: 0, which is no MMSI, says there is none.
     set(

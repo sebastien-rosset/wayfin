@@ -53,7 +53,9 @@ NMEA 2000 input also raises DSC calls: PGN 129808 is read as the sentences are.
 9. **Given** a log being played, or a report older than 2 s, **then** nothing is written.
 10. No input makes a writer panic (fuzz target `relay_records`).
 11. **Given** a distress alert whose position is not in WGS 84, **when** it is written as sentences, **then**
-    a `DSE` data set 01 names the datum, whether or not the expansion with a finer position has come.
+    a `DSE` data set 01 names the datum, whether or not the expansion with a finer position has come. PGN 129808
+    names it in an expansion field (symbol 101, the `DSE` code plus 100, with the data of the data set), and
+    reading the message gives it back.
 
 ## What is not carried
 
@@ -65,7 +67,6 @@ NMEA 2000 input also raises DSC calls: PGN 129808 is read as the sentences are.
 | Class B unit flags | not kept; sent as off |
 | Arrival month and day in PGN 129794 | the bus wants a date with a year, AIS has none |
 | Position and time of a DSC call that is not a distress alert, in sentences | those fields mean a frequency and a number there |
-| The datum of a position that is not WGS 84, to NMEA 2000 | the engine reads no datum from PGN 129808 yet (#944); the position is sent, as it is worth more than its few tens or hundreds of metres |
 | A distress alert's cancellation, to NMEA 2000 | it would read as a new alert |
 | DSC channel, telephone number, second telecommand | not kept |
 
