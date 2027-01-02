@@ -64,6 +64,17 @@ class FetchTests(unittest.TestCase):
         self.assertEqual(tpd.selected([entry], [], tpd.is_fetched_unasked), [])
         self.assertEqual(tpd.selected([entry], ["demo"], lambda e: True), [entry])
 
+    def test_only_a_local_folder_left_behind_is_stale(self):
+        entry = {**self.entry, "local": True, "dest": "target/demo", "tree_sha256": "0" * 64}
+        self.assertFalse(tpd.is_stale_download(entry, root=self.root))
+        dest = self.root / "target" / "demo"
+        dest.mkdir(parents=True)
+        self.assertTrue(tpd.is_stale_download(entry, root=self.root))
+        self.assertFalse(tpd.is_stale_download({**entry, "tree_sha256": tpd.tree_hash(dest)},
+                                               root=self.root))
+        # A committed folder that does not match is a fault, never something to redo.
+        self.assertFalse(tpd.is_stale_download({**entry, "local": False}, root=self.root))
+
     def test_an_http_file_may_be_in_a_folder_and_a_wrong_checksum_leaves_nothing(self):
         # SPEC-0321, criterion 5.
         source = self.tmp / "served.bin"
