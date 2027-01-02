@@ -424,3 +424,24 @@ fn a_job_is_added_with_a_start_and_keeps_its_local_time() {
     assert!(!run(&data, &["job", "add", "--at", "06:00", "timezones"]).0);
     let _ = std::fs::remove_dir_all(&data);
 }
+
+// SPEC-0343, criterion 7
+#[test]
+fn an_allowance_is_set_and_listed() {
+    let data = std::env::temp_dir().join(format!("cli-allowance-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(&data).expect("directory");
+    done(&data, &["connection", "metered"]);
+    assert!(!done(&data, &["policy"]).contains("allowance"));
+    done(&data, &["allowance", "metered", "day", "50"]);
+    done(&data, &["allowance", "metered", "month", "500"]);
+    let said = done(&data, &["policy"]);
+    assert!(
+        said.contains("allowance: metered 50 MB a day (0 MB used), 500 MB a month (0 MB used)\n"),
+        "{said}"
+    );
+    done(&data, &["allowance", "metered", "day", "none"]);
+    assert!(done(&data, &["policy"]).contains("allowance: metered 500 MB a month (0 MB used)\n"));
+    assert!(!run(&data, &["allowance", "free", "day", "1"]).0);
+    let _ = std::fs::remove_dir_all(&data);
+}

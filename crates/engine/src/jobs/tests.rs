@@ -13,6 +13,7 @@ use engine_api::{
 
 use super::{Outcome, Queue, written};
 
+mod allowance;
 mod budget;
 mod repeat;
 mod tides;

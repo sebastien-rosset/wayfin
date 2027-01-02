@@ -660,4 +660,16 @@ mod tests {
         let answer = super::get_while(&agent, &address, 100, within, &mut || true);
         assert!(matches!(answer, Err(Failed::Status(404))), "{answer:?}");
     }
+
+    // SPEC-0343, criterion 1
+    #[test]
+    fn what_is_received_is_counted() {
+        let (address, _asked) = super::serve("200 OK", vec![b'x'; 70_000]);
+        let agent = super::agent(false);
+        super::take_received();
+        let got = super::get(&agent, &address, 100_000).expect("got");
+        assert_eq!(got.len(), 70_000);
+        assert_eq!(super::take_received(), 70_000);
+        assert_eq!(super::take_received(), 0);
+    }
 }

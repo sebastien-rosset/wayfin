@@ -31,7 +31,7 @@ fn at(latitude: f64, longitude: f64) -> Position {
     Position::from_degrees(latitude, longitude).expect("a position")
 }
 
-const fn passage(destination: PassageEnd) -> JobRequest {
+pub(super) const fn passage(destination: PassageEnd) -> JobRequest {
     JobRequest::Passage(Passage {
         model: ForecastModel::Gfs,
         destination,
