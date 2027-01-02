@@ -395,3 +395,76 @@ fn the_course_is_sailed_from_the_boat_now() {
     let boat = at(48.1173, 11.516_667);
     assert!((rhumb_line::inverse(boat, position).distance.metres() - distance).abs() < 5.0);
 }
+
+// SPEC-0349, criterion 3: "now" is the boat where it is, not a boat yet to leave.
+#[test]
+fn asked_for_now_the_boat_is_where_it_is() {
+    let data = data("places-now");
+    let (id, _) = route(&data);
+    let (engine, _peer) = under_way(&data);
+    engine
+        .safety("deck")
+        .follow(&id, false, 1)
+        .expect("followed");
+    for _ in 0..20 {
+        let found = engine
+            .course_positions(&[When::Now, When::FromNow(-1)], Some(5.0))
+            .expect("positions");
+        let Whereabouts::At { distance, .. } = found.places[0].whereabouts else {
+            panic!("{found:?}");
+        };
+        assert!(distance < 0.01, "{distance}");
+        assert_eq!(found.places[1].whereabouts, Whereabouts::BeforeDeparture);
+        std::thread::sleep(Duration::from_millis(7));
+    }
+    let left = engine
+        .route_positions(&id, false, None, 5.0, &[When::Now])
+        .expect("positions");
+    assert!(matches!(left.places[0].whereabouts, Whereabouts::At { .. }));
+}
+
+// SPEC-0349, criterion 5: a time that names no instant, and a route that is not there.
+#[test]
+fn a_time_or_a_route_that_is_not_there_is_refused() {
+    let data = data("places-refused");
+    let (id, _) = route(&data);
+    let engine = engine::start(&data).expect("it starts");
+    assert!(matches!(
+        engine.route_positions(&id, false, None, 5.0, &[When::Utc(i64::MAX)]),
+        Err(ArrivalsRefused::Time(_))
+    ));
+    assert_eq!(
+        engine.route_positions(
+            &Id::parse("00000000000000000000000000000000").expect("an id"),
+            false,
+            None,
+            5.0,
+            &[]
+        ),
+        Err(ArrivalsRefused::UnknownRoute)
+    );
+    assert_eq!(
+        engine.course_positions(&[], Some(5.0)),
+        Err(ArrivalsRefused::NoCourse)
+    );
+}
+
+// SPEC-0349, criterion 4: with no fresh position, nothing is said of where the boat will be.
+#[test]
+fn with_no_fresh_position_no_place_is_given() {
+    let data = data("places-no-position");
+    let (id, _) = route(&data);
+    let (engine, peer) = under_way(&data);
+    engine
+        .safety("deck")
+        .follow(&id, false, 1)
+        .expect("followed");
+    // The course is kept over a restart, the position is not.
+    drop(engine);
+    drop(peer);
+    let engine = engine::start(&data).expect("it starts again");
+    let found = engine
+        .course_positions(&[When::FromNow(60_000)], Some(5.0))
+        .expect("positions");
+    assert_eq!(found.places[0].whereabouts, Whereabouts::Unknown);
+}
