@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::f64::consts::{PI, TAU};
 
-use engine_api::{Amount, ForecastQuality, Measure, Position, Sampled};
+use engine_api::{Amount, ForecastQuality, Measure, Position, PrecipitationType, Sampled};
 use proptest::prelude::*;
 
 use super::{Component, Step, Values, sample};
@@ -589,4 +589,97 @@ fn totals_of_two_grids_are_not_taken_from_each_other() {
     assert_eq!(memory.rain(T + HOUR).1, Some(3.6 / 3_600.0));
     let later = memory.rain(T + 2 * HOUR).1.expect("a rate");
     assert!((later - 7.2 / 3_600.0).abs() < 1e-12, "{later}");
+}
+
+const LOW: Component = Component::Scalar(Measure::LowCloud);
+const SIGHT: Component = Component::Scalar(Measure::Visibility);
+const TYPE: Component = Component::Scalar(Measure::PrecipitationType);
+
+fn kind(sampled: Sampled) -> PrecipitationType {
+    match sampled.amount {
+        Some(Amount::Precipitation(kind)) => kind,
+        other => panic!("not a type: {other:?}"),
+    }
+}
+
+// SPEC-0355, criterion 5: layers and visibility are interpolated as cloud is.
+#[test]
+fn layers_and_visibility_are_interpolated() {
+    let mut memory = Memory::default();
+    memory
+        .all(LOW, T, 0.2)
+        .all(LOW, T + HOUR, 0.6)
+        .all(SIGHT, T, 200.0)
+        .all(SIGHT, T + HOUR, 1_000.0);
+    let got = memory.at(10.0, 20.0, T + HOUR / 2);
+    let measures: Vec<_> = got.iter().map(|sampled| sampled.measure).collect();
+    assert_eq!(measures, [Measure::LowCloud, Measure::Visibility]);
+    assert!((number(got[0]) - 0.4).abs() < 1e-12, "{got:?}");
+    assert!((number(got[1]) - 600.0).abs() < 1e-9, "{got:?}");
+}
+
+// SPEC-0355, criterion 6: a type is that of the nearest point at the nearest time, not a mean.
+#[test]
+fn a_type_is_not_interpolated() {
+    let mut memory = Memory::default();
+    // Snow (3) at (10, 20), rain (1) elsewhere, then none.
+    memory
+        .step(TYPE, T, [3.0, 1.0, 1.0, 1.0])
+        .all(TYPE, T + HOUR, 0.0);
+    let got = memory.one(10.0, 20.0, T);
+    assert_eq!(kind(got), PrecipitationType::Snow);
+    assert_eq!(got.quality, ForecastQuality::Exact);
+    let between = memory.one(10.4, 20.4, T + HOUR / 2 - 1);
+    assert_eq!(kind(between), PrecipitationType::Snow);
+    assert_eq!(between.quality, ForecastQuality::Interpolated);
+    assert_eq!(kind(memory.one(10.6, 20.0, T)), PrecipitationType::Rain);
+    // Two steps as near: the later one.
+    assert_eq!(
+        kind(memory.one(10.0, 20.0, T + HOUR / 2)),
+        PrecipitationType::None
+    );
+    let after = memory.one(10.0, 20.0, T + 2 * HOUR);
+    assert_eq!(after.quality, ForecastQuality::BeyondHorizon);
+    assert_eq!(after.amount, None);
+}
+
+// SPEC-0355, criterion 6: the four flags put together.
+#[test]
+fn flags_are_put_together_into_a_type() {
+    use PrecipitationType::{FreezingRain, IcePellets, Mixed, None, Rain, Snow};
+    for (flags, want) in [
+        ([0, 0, 0, 0], None),
+        ([1, 0, 0, 0], Rain),
+        ([1, 1, 0, 1], FreezingRain),
+        ([0, 0, 1, 0], IcePellets),
+        ([0, 0, 0, 1], Snow),
+        ([1, 0, 0, 1], Mixed),
+        ([0, 0, 1, 1], Mixed),
+    ] {
+        let mut memory = Memory::default();
+        let components = [
+            Component::RainFlag,
+            Component::FreezingRainFlag,
+            Component::IcePelletsFlag,
+            Component::SnowFlag,
+        ];
+        for (component, flag) in components.into_iter().zip(flags) {
+            memory.all(component, T, f64::from(flag));
+        }
+        let got = memory.one(10.0, 20.0, T);
+        assert_eq!(got.measure, Measure::PrecipitationType);
+        assert_eq!(kind(got), want, "{flags:?}");
+    }
+}
+
+// SPEC-0355, criterion 6: a type without all its flags is no type; a dataset's own type answers.
+#[test]
+fn a_missing_flag_gives_no_type_and_a_type_answers_before_flags() {
+    let mut memory = Memory::default();
+    memory.all(Component::RainFlag, T, 1.0);
+    let got = memory.one(10.0, 20.0, T);
+    assert_eq!(got.quality, ForecastQuality::Missing);
+    assert_eq!(got.amount, Option::None);
+    memory.all(TYPE, T, 3.0);
+    assert_eq!(kind(memory.one(10.0, 20.0, T)), PrecipitationType::Snow);
 }

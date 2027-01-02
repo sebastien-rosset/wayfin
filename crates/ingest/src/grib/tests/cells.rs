@@ -277,3 +277,25 @@ fn no_more_than_four_grids_of_cells_are_placed() {
     assert_eq!(file.skipped(), [(Skip::Grid, 1)]);
     assert_eq!(file.fields().count(), 4);
 }
+
+// SPEC-0355, criterion 4: a type is that of the nearest cell, never a mean of codes.
+#[test]
+fn a_type_of_cells_is_that_of_the_nearest_cell() {
+    let parts = messages(&file("icon-cells.grib2"));
+    let square = messages(&square_of_cells((50.0, 0.0), 10));
+    // Rain and snow in turn: a mean would be freezing rain, which is nowhere.
+    let codes: Vec<f32> = (0..100)
+        .map(|at| if at % 2 == 0 { 1.0 } else { 5.0 })
+        .collect();
+    let types = with_values(&parts[5], &codes);
+    let types = patch(&patch(&types, 4, 9, &[1, 19]), 4, 22, &[1]);
+    let bytes = [&square[0][..], &square[1], &types].concat();
+    let field = &fields(&bytes)[0];
+    assert_eq!(field.quantity, Quantity::PrecipitationType);
+    let mut seen = [false; 2];
+    for value in field.values.iter().flatten() {
+        assert!(*value == 1.0 || *value == 3.0, "{value}");
+        seen[usize::from(*value == 3.0)] = true;
+    }
+    assert_eq!(seen, [true, true]);
+}
