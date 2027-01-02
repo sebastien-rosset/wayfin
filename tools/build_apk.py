@@ -17,7 +17,7 @@ import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TARGET = "aarch64-linux-android"
-API = 26
+API = 34
 # Slint's Skia comes built against the C++ library of this NDK. An older one lacks a symbol, and
 # the app then closes at start.
 NDK = 30
