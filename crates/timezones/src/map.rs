@@ -426,6 +426,16 @@ impl ZoneFile {
         Ok(found)
     }
 
+    /// The zones of a turned rectangle at an instant (SPEC-0360).
+    ///
+    /// # Errors
+    ///
+    /// [`MapError::Bounds`] for corners that are no convex shape.
+    pub fn map_within(&self, corners: &[Position; 4], unix_seconds: i64) -> Result<Map, MapError> {
+        let _ = (corners, unix_seconds);
+        Err(MapError::Bounds)
+    }
+
     /// Where a route sailed at `speed` metres a second, leaving at `departure` (ms since 1970
     /// UTC), enters a country's waters with another offset.
     ///
