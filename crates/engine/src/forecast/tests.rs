@@ -49,7 +49,9 @@ fn a_download_removes_past_runs_and_an_import_none() {
     });
     let directory = Directory::new();
     let mut forecasts = directory.open(&source);
-    forecasts.import(&ten_days_before(RECORDED[0])).expect("old");
+    forecasts
+        .import(&ten_days_before(RECORDED[0]))
+        .expect("old");
     forecasts.import(RECORDED[0]).expect("new");
     assert_eq!(forecasts.datasets().expect("list").len(), 2);
 

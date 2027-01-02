@@ -40,8 +40,10 @@ pub struct TideStation {
 /// Where stations are downloaded from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TideSource {
-    /// NOAA CO-OPS: US waters, tides and currents (SPEC-0256).
+    /// NOAA where it has stations in the area, else Open Waters' database (SPEC-0257).
     #[default]
+    Automatic,
+    /// NOAA CO-OPS: US waters, tides and currents (SPEC-0256).
     Noaa,
     /// Open Waters' database: tides elsewhere (SPEC-0257).
     OpenWaters,

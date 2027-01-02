@@ -298,6 +298,11 @@ impl Tides {
             }
             listed?
         };
+        // NOAA's stations come first: Open Waters' database leaves them out, so the two do not
+        // overlap.
+        if from == TideSource::Automatic && listed.is_empty() {
+            return self.fetch_database(&source, area, progress);
+        }
         if listed.len() > MOST_STATIONS {
             return Err(TideError::BadRequest(format!(
                 "{} stations are there, more than {MOST_STATIONS}; ask for a smaller area",

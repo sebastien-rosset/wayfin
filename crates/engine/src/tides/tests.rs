@@ -698,7 +698,9 @@ fn with_no_source_named_noaa_is_used_where_it_has_stations_and_the_database_else
     assert_eq!(done.stations, 2, "{done:?}");
     let asked = asked.lock().expect("log");
     assert!(
-        !asked[before..].iter().any(|(_, path, _)| path.contains("database")),
+        !asked[before..]
+            .iter()
+            .any(|(_, path, _)| path.contains("database")),
         "NOAA has stations there"
     );
 }

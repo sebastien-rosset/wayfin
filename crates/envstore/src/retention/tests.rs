@@ -53,7 +53,10 @@ fn the_newest_run_of_a_series_stays() {
 #[test]
 fn a_past_run_with_a_later_one_goes_after_48_hours() {
     let newer = run(2, 6, 100);
-    assert_eq!(removed(&[run(1, 200, -48), newer.clone()]), Vec::<u64>::new());
+    assert_eq!(
+        removed(&[run(1, 200, -48), newer.clone()]),
+        Vec::<u64>::new()
+    );
     let mut older = run(1, 200, -48);
     older.last -= 1;
     assert_eq!(removed(&[older, newer]), [1]);
@@ -105,8 +108,14 @@ fn covering_follows_longitudes_round_the_world() {
     assert_eq!(with(area(175.0, 179.0), area(160.0, -160.0)), [1]);
     assert_eq!(with(area(170.0, -170.0), area(-180.0, 180.0)), [1]);
     assert_eq!(with(area(10.0, 20.0), area(-180.0, 180.0)), [1]);
-    assert_eq!(with(area(170.0, -170.0), area(160.0, 175.0)), Vec::<u64>::new());
-    assert_eq!(with(area(-180.0, 180.0), area(170.0, -170.0)), Vec::<u64>::new());
+    assert_eq!(
+        with(area(170.0, -170.0), area(160.0, 175.0)),
+        Vec::<u64>::new()
+    );
+    assert_eq!(
+        with(area(-180.0, 180.0), area(170.0, -170.0)),
+        Vec::<u64>::new()
+    );
     assert_eq!(with(area(10.0, 20.0), area(15.0, 12.0)), Vec::<u64>::new());
 }
 
@@ -152,7 +161,11 @@ fn water_runs_of_one_area_are_a_series() {
         set
     };
     assert_eq!(
-        removed(&[water(1, 100, "Bay"), water(2, 60, "Bay"), water(3, 100, "Sound")]),
+        removed(&[
+            water(1, 100, "Bay"),
+            water(2, 60, "Bay"),
+            water(3, 100, "Sound")
+        ]),
         [1]
     );
 }

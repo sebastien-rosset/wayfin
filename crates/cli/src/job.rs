@@ -487,6 +487,7 @@ fn write_job(out: &mut impl Write, job: &Job) -> io::Result<()> {
             out,
             ": {} tides {} {} {} {}",
             match source {
+                TideSource::Automatic => "automatic",
                 TideSource::Noaa => "noaa",
                 TideSource::OpenWaters => "openwaters",
             },

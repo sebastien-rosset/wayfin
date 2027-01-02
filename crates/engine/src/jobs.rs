@@ -1099,6 +1099,7 @@ fn written(request: &JobRequest) -> String {
         }
         JobRequest::Tides { area, source } => {
             let from = match source {
+                TideSource::Automatic => "automatic",
                 TideSource::Noaa => "noaa",
                 TideSource::OpenWaters => "openwaters",
             };
@@ -1201,6 +1202,7 @@ fn read_request(text: &str) -> Option<JobRequest> {
                 east: edge(3)?,
             };
             let source = match value.get("from")?.as_str()? {
+                "automatic" => TideSource::Automatic,
                 "noaa" => TideSource::Noaa,
                 "openwaters" => TideSource::OpenWaters,
                 _ => return None,

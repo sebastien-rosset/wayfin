@@ -234,7 +234,7 @@ fn a_tide_job_is_added_and_listed() {
     done(&data, &[&add[..], &["--source", "openwaters"]].concat());
     assert_eq!(
         done(&data, &["jobs"]),
-        "1 waiting, priority 0: noaa tides 47 -123 48 -122\n\
+        "1 waiting, priority 0: automatic tides 47 -123 48 -122\n\
          2 waiting, priority 0: openwaters tides 47 -123 48 -122\n"
     );
     assert!(!run(&data, &["job", "add", "tides", "47", "-123"]).0);
