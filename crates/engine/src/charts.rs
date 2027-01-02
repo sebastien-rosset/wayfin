@@ -25,7 +25,8 @@ use engine_api::{
     ChartRead, ChartValue, CheckPoint, CheckedRoute, CheckedSimplifyError, DepthAnswer, Distance,
     ForecastSample, MAX_CHART_FEATURES, MAX_DEPTH_RADIUS_METRES, MAX_PICTURE_CELLS, PlannedRoute,
     Position, ProfileEntry, ProfileRead, RasterChart, Route, RouteAnswer, RouteTiming,
-    RoutingProblem, Saved, Simplified, Simplify, Source as Forecast, Stop, WaterProduct, When,
+    RoutingProblem, RoutingProfile, Saved, Simplified, Simplify, Source as Forecast, Stop,
+    WaterProduct, When,
 };
 use route::check::{Revision, Source};
 use route::water::Tides;
@@ -78,6 +79,27 @@ fn other_day(at: i64, until: Option<i64>, today: i64) -> bool {
     day(at) != day(today) || until.is_some_and(|until| day(until) > day(at))
 }
 
+/// How many times a search is made again for water that falls further.
+const TRIES: usize = 2;
+
+/// How far below its datum the water falls on a route that it leaves too shallow somewhere, m.
+fn low_water(answer: &RouteAnswer) -> Option<f64> {
+    let RouteAnswer::Route(route) = answer else {
+        return None;
+    };
+    let checked = &route.checked;
+    let shallow = checked.check.findings.iter().any(|finding| {
+        matches!(finding.kind, engine_api::FindingKind::Shallow { .. }) && finding.kind.blocks()
+    });
+    let lowest = checked
+        .water
+        .iter()
+        .flatten()
+        .map(|water| water.lowest)
+        .fold(0.0, f64::min);
+    (shallow && lowest < 0.0).then_some(-lowest)
+}
+
 impl Charts {
     pub(crate) fn open(data: &Path) -> Result<Self, ChartQueryError> {
         Ok(Self {
@@ -105,6 +127,63 @@ impl Charts {
             draft: metres(navcore::settings::DESIGN_DRAFT)?,
             air_draft: metres(navcore::settings::DESIGN_AIR_HEIGHT)?,
             beam: metres(navcore::settings::DESIGN_BEAM)?,
+        })
+    }
+
+    /// One search, and what is said of the route it finds.
+    fn solved(
+        &self,
+        wanted: &route::router::Problem,
+        problem: &RoutingProblem,
+        boat: &BoatDimensions,
+        profile: &RoutingProfile,
+        timing: &RouteTiming<i64>,
+        halted: &dyn Fn() -> Option<Halt>,
+    ) -> Result<RouteAnswer, ChartQueryError> {
+        let solved = match &problem.course {
+            None => route::long::solve_long(wanted, self, &self.kept, halted)?,
+            Some(course) => {
+                // The larger of day and night, which the night is.
+                let clearance = profile.night.course_mark;
+                route::race::solve_course(wanted, course, clearance, self, &self.kept, halted)?
+            }
+        };
+        Ok(match solved {
+            route::router::Solved::NoRoute(why) => RouteAnswer::NoRoute(why),
+            route::router::Solved::Route {
+                points,
+                length,
+                legs,
+                check,
+                warnings,
+                cut_short,
+            } => {
+                let mut checked = CheckedRoute {
+                    water: vec![None; legs.len()],
+                    profile: profile.clone(),
+                    legs,
+                    check,
+                    warnings,
+                };
+                // What is said of a route is what a check of it says, tides and all (SPEC-0283).
+                if sea::Sea::open(&self.data)?.is_some() {
+                    let name = problem.profile.as_deref();
+                    // The instant that the route was made for, so that "now" has not moved on.
+                    let same =
+                        (*timing).try_map(|_, at| Ok::<_, ChartQueryError>(When::Utc(at)))?;
+                    let again = self.check_route(&points, Some(boat), name, &same)?;
+                    let deeper = wanted.day.draft > boat.draft;
+                    if deeper || again.water.iter().any(Option::is_some) {
+                        checked = again;
+                    }
+                }
+                RouteAnswer::Route(Box::new(PlannedRoute {
+                    points,
+                    length,
+                    cut_short,
+                    checked,
+                }))
+            }
         })
     }
 }
@@ -360,49 +439,29 @@ impl ChartRead for Charts {
                 (began.elapsed() >= most).then_some(Halt::OutOfTime)
             }
         };
-        let solved = match &problem.course {
-            None => route::long::solve_long(&wanted, self, &self.kept, &halted)?,
-            Some(course) => {
-                // The larger of day and night, which the night is.
-                let clearance = profile.night.course_mark;
-                route::race::solve_course(&wanted, course, clearance, self, &self.kept, &halted)?
-            }
+        let solve = |wanted: &route::router::Problem| {
+            self.solved(wanted, problem, &boat, &profile, &timing, &halted)
         };
-        Ok(match solved {
-            route::router::Solved::NoRoute(why) => RouteAnswer::NoRoute(why),
-            route::router::Solved::Route {
-                points,
-                length,
-                legs,
-                check,
-                warnings,
-                cut_short,
-            } => {
-                let mut checked = CheckedRoute {
-                    water: vec![None; legs.len()],
-                    profile,
-                    legs,
-                    check,
-                    warnings,
-                };
-                // What is said of a route is what a check of it says, tides and all (SPEC-0283).
-                if sea::Sea::open(&self.data)?.is_some() {
-                    let name = problem.profile.as_deref();
-                    // The instant that the route was made for, so that "now" has not moved on.
-                    let same = timing.try_map(|_, at| Ok::<_, ChartQueryError>(When::Utc(at)))?;
-                    let again = self.check_route(&points, Some(&boat), name, &same)?;
-                    if again.water.iter().any(Option::is_some) {
-                        checked = again;
-                    }
-                }
-                RouteAnswer::Route(Box::new(PlannedRoute {
-                    points,
-                    length,
-                    cut_short,
-                    checked,
-                }))
+        let mut answer = solve(&wanted)?;
+        // The search sees charted depths. Where the water found falls so low that the route is
+        // too shallow, it is searched again for a boat that much deeper (SPEC-0346).
+        let mut deeper = 0.0;
+        for _ in 0..TRIES {
+            let Some(fall) = low_water(&answer).filter(|&fall| fall > deeper) else {
+                break;
+            };
+            deeper = fall;
+            let mut wanted = wanted;
+            wanted.day.draft += deeper;
+            wanted.night.draft += deeper;
+            let again = solve(&wanted)?;
+            match &again {
+                // None that keeps the water: the first stands, and says where it is too shallow.
+                RouteAnswer::NoRoute(_) => break,
+                RouteAnswer::Route(_) => answer = again,
             }
-        })
+        }
+        Ok(answer)
     }
 
     fn check_route(
