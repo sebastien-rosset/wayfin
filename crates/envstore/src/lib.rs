@@ -7,4 +7,5 @@ pub mod chunk;
 pub mod field;
 pub mod grid;
 pub mod harmonic;
+pub mod retention;
 pub mod sample;
