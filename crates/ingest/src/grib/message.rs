@@ -2,7 +2,7 @@
 //! are there before anything is read with it (ADR-0046).
 
 use super::cells::Cells;
-use super::decode::{Packed, Packing, Raster, Scan, supported};
+use super::decode::{Codes, Packed, Packing, Raster, Scan, supported};
 use super::projected::{Kind, Projected, Said};
 use super::{Grid, Identity, Limits, Quantity, Refusal, Skip, Statistic};
 use geodesy::Angle;
@@ -545,6 +545,8 @@ struct Product {
     quantity: Quantity,
     /// What the file's values are multiplied by to be in the quantity's unit.
     scale: f32,
+    /// What the values are codes of, where they are types.
+    codes: Codes,
     process: u8,
     member: Option<u8>,
     /// Seconds from the reference time to the value, or to the start of its interval.
@@ -581,6 +583,30 @@ fn product(
         // A rate at one time, or a total over an interval: told apart by the statistic below.
         (0, 1, 52) => Quantity::PrecipitationRate,
         (0, 1, 8) => Quantity::Precipitation,
+        (0, 6, 3) => Quantity::LowCloud,
+        (0, 6, 4) => Quantity::MiddleCloud,
+        (0, 6, 5) => Quantity::HighCloud,
+        // ECMWF's own numbers, as parts.
+        (0, 6, 193) if centre == 98 => Quantity::LowCloud,
+        (0, 6, 194) if centre == 98 => Quantity::MiddleCloud,
+        (0, 6, 195) if centre == 98 => Quantity::HighCloud,
+        // DWD's own number for all three, told apart by the layer.
+        (0, 6, 22) if centre == 78 => match dwd_layer(section)? {
+            Some(layer) => layer,
+            None => return Ok(Err(Skip::Level)),
+        },
+        (0, 19, 0) => Quantity::Visibility,
+        (0, 19, 25) if centre == 78 => Quantity::PrecipitationType,
+        (0, 1, 19) => Quantity::PrecipitationType,
+        (0, 1, 33) => Quantity::RainFlag,
+        (0, 1, 34) => Quantity::FreezingRainFlag,
+        (0, 1, 35) => Quantity::IcePelletsFlag,
+        (0, 1, 36) => Quantity::SnowFlag,
+        // NCEP's own numbers for the flags.
+        (0, 1, 192) if centre == 7 => Quantity::RainFlag,
+        (0, 1, 193) if centre == 7 => Quantity::FreezingRainFlag,
+        (0, 1, 194) if centre == 7 => Quantity::IcePelletsFlag,
+        (0, 1, 195) if centre == 7 => Quantity::SnowFlag,
         (10, 0, 3) => Quantity::WaveHeight,
         (10, 0, 10) => Quantity::PrimaryWaveDirection,
         (10, 0, 14) => Quantity::MeanWaveDirection,
@@ -603,7 +629,19 @@ fn product(
         Quantity::Pressure => surface == 101,
         // The ground, or the whole atmosphere: a layer of cloud has another level.
         Quantity::CloudCover => surface == 1 || surface == 10,
-        Quantity::PrecipitationRate | Quantity::Precipitation => surface == 1,
+        Quantity::PrecipitationRate
+        | Quantity::Precipitation
+        | Quantity::Visibility
+        | Quantity::PrecipitationType
+        | Quantity::RainFlag
+        | Quantity::FreezingRainFlag
+        | Quantity::IcePelletsFlag
+        | Quantity::SnowFlag => surface == 1,
+        // The parameter says which layer; NCEP gives it a level of its own, others the ground or
+        // a pressure.
+        Quantity::LowCloud | Quantity::MiddleCloud | Quantity::HighCloud => {
+            matches!(surface, 1 | 100 | 214 | 224 | 234)
+        }
         _ => surface == 1 || surface == 101,
     };
     if !level {
@@ -639,25 +677,65 @@ fn product(
         (Quantity::Precipitation, Some(Statistic::Accumulation)) => Quantity::Precipitation,
         // A total is accumulated; cloud and a rate are read at one time only.
         (Quantity::Precipitation, _) => return Ok(Err(Skip::Product)),
-        (Quantity::PrecipitationRate | Quantity::CloudCover, Some(_))
+        (
+            Quantity::PrecipitationRate
+            | Quantity::CloudCover
+            | Quantity::LowCloud
+            | Quantity::MiddleCloud
+            | Quantity::HighCloud
+            | Quantity::Visibility
+            | Quantity::PrecipitationType
+            | Quantity::RainFlag
+            | Quantity::FreezingRainFlag
+            | Quantity::IcePelletsFlag
+            | Quantity::SnowFlag,
+            Some(_),
+        )
         | (_, Some(Statistic::Accumulation)) => return Ok(Err(Skip::Product)),
         _ => quantity,
     };
-    // Cloud cover is in percent, but for ECMWF's own number.
-    let scale = if quantity == Quantity::CloudCover && section.u8(10)? == 1 {
-        0.01
+    // Cloud cover is in percent, but for ECMWF's own numbers.
+    let percent = match quantity {
+        Quantity::CloudCover => section.u8(10)? == 1,
+        Quantity::LowCloud | Quantity::MiddleCloud | Quantity::HighCloud => section.u8(10)? < 192,
+        _ => false,
+    };
+    let scale = if percent { 0.01 } else { 1.0 };
+    let codes = if section.u8(9)? == 19 && quantity == Quantity::PrecipitationType {
+        Codes::Weather
     } else {
-        1.0
+        Codes::Types
     };
     Ok(Ok(Product {
         quantity,
         scale,
+        codes,
         process: section.u8(13)?,
         member: member_at.map(|at| section.u8(at)).transpose()?,
         forecast: section.signed(18)? * unit,
         end: end_at.map(|at| date_time(section, at)).transpose()?,
         statistic,
     }))
+}
+
+/// DWD's three layers of cloud begin at 800, 400 and 0 hPa.
+fn dwd_layer(section: Section<'_>) -> Result<Option<Quantity>, Refusal> {
+    if section.u8(22)? != 100 {
+        // The low layer may begin at the ground.
+        return Ok(None);
+    }
+    let scale = section.u8(23)?;
+    let value = f64::from(section.u32(24)?);
+    let power = i32::from(scale & 0x7F) * if scale & 0x80 == 0 { -1 } else { 1 };
+    let pascals = value * 10_f64.powi(power);
+    Ok([
+        (80_000.0, Quantity::LowCloud),
+        (40_000.0, Quantity::MiddleCloud),
+        (0.0, Quantity::HighCloud),
+    ]
+    .into_iter()
+    .find(|(level, _)| (pascals - level).abs() < 0.5)
+    .map(|(_, quantity)| quantity))
 }
 
 /// Section 7 ends a field: check what belongs together and keep it for decoding.
@@ -702,6 +780,7 @@ fn field<'a>(
     let product = match product {
         Ok(product) => product,
         Err(_) if position.is_some() => Product {
+            codes: Codes::Types,
             // Not used: it says only that the values are taken as they are.
             quantity: Quantity::Pressure,
             scale: 1.0,
@@ -736,6 +815,7 @@ fn field<'a>(
         },
         quantity: product.quantity,
         scale: product.scale,
+        codes: product.codes,
         valid: product.end.unwrap_or(start),
         interval_start: product.end.map(|_| start),
         statistic: product.statistic,

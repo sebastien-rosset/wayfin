@@ -151,7 +151,7 @@ fn other_levels_and_statistics_are_skipped() {
     let visibility = message("layers-gfs", 3);
     assert_skipped(&patch(&visibility, 4, 22, &[101]), &[(Skip::Level, 1)]);
     // The same over an interval: the mean of the total cloud file, renumbered to a flag.
-    let mean = message("sky-not-read", 0);
+    let mean = patch(&message("sky-not-read", 0), 4, 22, &[1]);
     for number in [[6, 3], [19, 0], [1, 192]] {
         assert_skipped(&patch(&mean, 4, 9, &number), &[(Skip::Product, 1)]);
     }

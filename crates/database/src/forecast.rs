@@ -77,7 +77,7 @@ const STORE: Store = Store {
 };
 
 /// The measures that are not wind; component `n + 2` of a row is the `n`th.
-const SCALARS: [Measure; 11] = [
+const SCALARS: [Measure; 16] = [
     Measure::Gust,
     Measure::Pressure,
     Measure::WaveHeight,
@@ -89,11 +89,20 @@ const SCALARS: [Measure; 11] = [
     Measure::WaterLevel,
     Measure::CloudCover,
     Measure::Precipitation,
+    Measure::LowCloud,
+    Measure::MiddleCloud,
+    Measure::HighCloud,
+    Measure::PrecipitationType,
+    Measure::Visibility,
 ];
 /// The codes of the current's components, clear of those [`SCALARS`] grows into.
 const CURRENT_EAST: i64 = 100;
 const CURRENT_NORTH: i64 = 101;
 const PRECIPITATION_TOTAL: i64 = 102;
+const RAIN_FLAG: i64 = 103;
+const FREEZING_RAIN_FLAG: i64 = 104;
+const ICE_PELLETS_FLAG: i64 = 105;
+const SNOW_FLAG: i64 = 106;
 /// What the store writes for a model's forecast, for currents and for water levels.
 const MODEL_PRODUCT: i64 = 0;
 const CURRENTS: i64 = 1;
@@ -139,6 +148,10 @@ fn code(component: Component) -> Result<i64, Failure> {
         Component::CurrentEastward => return Ok(CURRENT_EAST),
         Component::CurrentNorthward => return Ok(CURRENT_NORTH),
         Component::PrecipitationTotal => return Ok(PRECIPITATION_TOTAL),
+        Component::RainFlag => return Ok(RAIN_FLAG),
+        Component::FreezingRainFlag => return Ok(FREEZING_RAIN_FLAG),
+        Component::IcePelletsFlag => return Ok(ICE_PELLETS_FLAG),
+        Component::SnowFlag => return Ok(SNOW_FLAG),
         Component::Scalar(measure) => SCALARS.iter().position(|&m| m == measure).map(|n| n + 2),
     };
     found
@@ -153,6 +166,10 @@ fn component(code: i64) -> Result<Component, Failure> {
         CURRENT_EAST => Component::CurrentEastward,
         CURRENT_NORTH => Component::CurrentNorthward,
         PRECIPITATION_TOTAL => Component::PrecipitationTotal,
+        RAIN_FLAG => Component::RainFlag,
+        FREEZING_RAIN_FLAG => Component::FreezingRainFlag,
+        ICE_PELLETS_FLAG => Component::IcePelletsFlag,
+        SNOW_FLAG => Component::SnowFlag,
         n => Component::Scalar(
             usize::try_from(n - 2)
                 .ok()
@@ -616,6 +633,10 @@ fn summaries(connection: &Connection) -> Result<Vec<DatasetSummary>, Failure> {
                     Component::WindEastward | Component::WindNorthward => Measure::Wind,
                     Component::CurrentEastward | Component::CurrentNorthward => Measure::Current,
                     Component::PrecipitationTotal => Measure::Precipitation,
+                    Component::RainFlag
+                    | Component::FreezingRainFlag
+                    | Component::IcePelletsFlag
+                    | Component::SnowFlag => Measure::PrecipitationType,
                     Component::Scalar(measure) => measure,
                 })
                 .collect();

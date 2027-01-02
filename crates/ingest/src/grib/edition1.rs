@@ -234,6 +234,7 @@ fn field<'a>(
         bits: octet(data, 10)?,
     };
     Ok(Ok(Packed {
+        codes: super::decode::Codes::Types,
         identity: Identity {
             centre: u16::from(octet(product, 4)?),
             process: octet(product, 5)?,

@@ -359,6 +359,17 @@ impl Projected {
             .collect()
     }
 
+    /// A field of codes as one of `grid`: that of the file's nearest point.
+    pub fn nearest(&self, values: &[Option<f32>], grid: Grid) -> Vec<Option<f32>> {
+        self.around(grid)
+            .map(|around| {
+                let (points, _) = around?;
+                let &(at, _) = points.iter().max_by(|a, b| a.1.total_cmp(&b.1))?;
+                values.get(at).copied().flatten()
+            })
+            .collect()
+    }
+
     /// The wind towards the east, or towards the north, from the components along the axes.
     pub fn turned(
         &self,

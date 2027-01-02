@@ -200,7 +200,9 @@ pub fn assert_points(field: &Field, points: &[(f64, f64, Option<f64>)]) {
         match (got, want) {
             (None, None) => {}
             (Some(got), Some(want)) => assert!(
-                (got - want).abs() <= TOLERANCE,
+                // Kilometres of visibility are kept as f32, which is coarser than the tolerance.
+                (got - want).abs() <= TOLERANCE
+                    || (field.quantity == Quantity::Visibility && got as f32 == want as f32),
                 "{:?} at ({latitude}, {longitude}): {got}, not {want}",
                 field.quantity
             ),

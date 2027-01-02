@@ -152,6 +152,8 @@ pub(super) struct Packed<'a> {
     pub quantity: Quantity,
     /// What the file's values are multiplied by.
     pub scale: f32,
+    /// What the values are codes of, where they are types.
+    pub codes: Codes,
     pub valid: i64,
     pub interval_start: Option<i64>,
     pub statistic: Option<Statistic>,
@@ -169,6 +171,46 @@ pub(super) struct Packed<'a> {
     pub partner: Option<Box<Packed<'a>>>,
     /// Where the cells are, for a field on an unstructured grid.
     pub mesh: Option<Arc<Mesh>>,
+}
+
+/// The codes a type is given in.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Codes {
+    /// Code table 4.201.
+    Types,
+    /// Significant weather, WMO code 4677.
+    Weather,
+}
+
+impl Codes {
+    /// The place of the type a code stands for in `engine_api::PrecipitationType::ALL`; not a
+    /// number where the code names none.
+    fn kind(self, code: f32) -> f32 {
+        // Codes are small whole numbers; anything else is none of them.
+        #[allow(clippy::cast_possible_truncation)]
+        let code = code.round() as i32;
+        let kind = match self {
+            Self::Types => match code {
+                0 => 0_u8,
+                1 | 2 | 11 => 1,
+                3 | 12 => 2,
+                5 | 6 => 3,
+                4 | 7 => 4,
+                8..=10 => 5,
+                _ => return f32::NAN,
+            },
+            Self::Weather => match code {
+                0..=49 => 0,
+                50..=55 | 58..=65 | 80..=82 | 95 => 1,
+                56 | 57 | 66 | 67 => 2,
+                70..=78 | 85 | 86 => 3,
+                68 | 69 | 83 | 84 => 4,
+                79 | 87..=90 | 96 | 99 => 5,
+                _ => return f32::NAN,
+            },
+        };
+        f32::from(kind)
+    }
 }
 
 impl Packed<'_> {
@@ -208,11 +250,16 @@ impl Packed<'_> {
     pub fn decode(&self) -> Result<Field, Refusal> {
         let mut values = self.file_values()?;
         if let Some(mesh) = &self.mesh {
-            values = self.resampled(&values, |values| mesh.resample(values));
+            values = if self.is_code() {
+                mesh.nearest(&values)
+            } else {
+                self.resampled(&values, |values| mesh.resample(values))
+            };
         }
         if let Some(projected) = self.raster.projected {
             let grid = self.raster.grid;
             values = match &self.partner {
+                None if self.is_code() => projected.nearest(&values, grid),
                 None => self.resampled(&values, |values| projected.resample(values, grid)),
                 Some(partner) => {
                     let other = partner.file_values()?;
@@ -233,6 +280,18 @@ impl Packed<'_> {
             grid: self.raster.grid,
             values,
         })
+    }
+
+    /// Whether the values are codes, of which there is no mean.
+    fn is_code(&self) -> bool {
+        matches!(
+            self.quantity,
+            Quantity::PrecipitationType
+                | Quantity::RainFlag
+                | Quantity::FreezingRainFlag
+                | Quantity::IcePelletsFlag
+                | Quantity::SnowFlag
+        )
     }
 
     /// The values resampled; a direction through its sine and cosine, so that the mean of two
@@ -363,8 +422,24 @@ impl Packed<'_> {
         }
         match self.quantity {
             Quantity::PrimaryWaveDirection | Quantity::MeanWaveDirection => value.to_radians(),
-            Quantity::CloudCover => (value * self.scale).clamp(0.0, 1.0),
-            Quantity::PrecipitationRate | Quantity::Precipitation => value.max(0.0),
+            Quantity::CloudCover
+            | Quantity::LowCloud
+            | Quantity::MiddleCloud
+            | Quantity::HighCloud => (value * self.scale).clamp(0.0, 1.0),
+            Quantity::PrecipitationRate | Quantity::Precipitation | Quantity::Visibility => {
+                value.max(0.0)
+            }
+            Quantity::PrecipitationType => self.codes.kind(value),
+            Quantity::RainFlag
+            | Quantity::FreezingRainFlag
+            | Quantity::IcePelletsFlag
+            | Quantity::SnowFlag => {
+                if value >= 0.5 {
+                    1.0
+                } else {
+                    0.0
+                }
+            }
             _ => value,
         }
     }

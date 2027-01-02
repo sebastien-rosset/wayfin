@@ -36,8 +36,8 @@ Added to the quantities of SPEC-0219 (discipline 0):
 | Precipitation rate, kg/m²/s | 1/7 or 1/52 | surface | at one time |
 | Total precipitation, kg/m² | 1/8 or 1/52 | surface | accumulated over an interval |
 
-Cloud layers (low, middle, high), a mean over an interval of cloud or rate, and the type of
-precipitation are not read.
+A mean over an interval of cloud or rate is not read. Cloud layers and the type of precipitation are
+in SPEC-0355.
 
 ## Sampling
 
@@ -70,8 +70,8 @@ The `cli` client prints cloud cover in percent and precipitation in mm/h.
    values ecCodes reads. A value a packing puts just outside is brought to 0 or 1.
 2. **Given** a precipitation rate or total of the kinds under "GRIB2", **then** it is read in SI units
    with the values ecCodes reads, never below 0, a total with its interval.
-3. **Given** a cloud layer, cloud or rate as a mean over an interval, or a total that is not
-   accumulated, **then** it is skipped and counted (SPEC-0219, criterion 6).
+3. **Given** total cloud at the level of a layer, cloud or rate as a mean over an interval, or a
+   total that is not accumulated, **then** it is skipped and counted (SPEC-0219, criterion 6).
 4. **Given** a dataset with cloud cover or precipitation, **then** it lists each once and samples it
    with its unit and quality.
 5. **Given** a dataset with totals and no rate, **then** precipitation follows "Sampling": outside the
@@ -114,6 +114,6 @@ Sampling the reference load of SPEC-0220, criterion 12: 11 µs for one place and
 
 ## Out of scope
 
-- Low, middle and high cloud, the type of precipitation and visibility: #1280.
+- Low, middle and high cloud, the type of precipitation and visibility: SPEC-0355.
 - Cloud and precipitation in GRIB edition 1 files and in the email request to Saildocs: #1281.
 - Which icon stands for a sample, and any screen: #987.

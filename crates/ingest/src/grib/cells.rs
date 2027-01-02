@@ -233,6 +233,18 @@ impl Mesh {
         })
     }
 
+    /// A field of codes as one of the grid: that of the nearest cell.
+    pub fn nearest(&self, values: &[Option<f32>]) -> Vec<Option<f32>> {
+        self.points
+            .iter()
+            // The first of a stencil weighs most.
+            .map(|stencil| match stencil[0].0 {
+                NONE => None,
+                cell => values.get(cell as usize).copied().flatten(),
+            })
+            .collect()
+    }
+
     /// A field of the cells as one of the grid; missing far from any cell or beside a missing one.
     pub fn resample(&self, values: &[Option<f32>]) -> Vec<Option<f32>> {
         self.points
