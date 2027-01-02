@@ -17,7 +17,7 @@ pub const LANE_HEIGHT: f64 = 44.0;
 /// A window this wide has a column for the lanes' names.
 const WIDE: f64 = 900.0;
 /// That column's width.
-const GUTTER: f64 = 200.0;
+const GUTTER: f64 = 188.0;
 /// The least distance between two symbols, in logical pixels.
 const SYMBOLS_APART: f64 = 70.0;
 /// About the distance between two points of a curve.

@@ -24,6 +24,7 @@ mod ui {
     import { TimeSlider, Mark, Label, Band, Lane, Shade } from "slider.slint";
     export { Mark, Label, Band, Lane, Shade }
     import { Layers } from "layers.slint";
+        import { Icon, Icons } from "controls.slint";
 
         export component Screen inherits Window {
             in property <image> map;
@@ -276,12 +277,11 @@ mod ui {
                 height: 48px;
                 border-radius: 24px;
                 background: Palette.background;
-                for line in 3: Rectangle {
-                    x: 14px;
-                    y: 17px + line * 6px;
-                    width: 20px;
-                    height: 2px;
-                    background: Palette.foreground;
+                Icon {
+                    x: 12px;
+                    y: 12px;
+                    commands: Icons.menu;
+                    colour: Palette.foreground;
                 }
                 TouchArea {
                     clicked => { root.menu-open = !root.menu-open; }

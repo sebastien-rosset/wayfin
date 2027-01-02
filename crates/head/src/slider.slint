@@ -1,5 +1,6 @@
 // The time slider (SPEC-0310). It shows what it is given and says what was touched.
 import { Palette } from "std-widgets.slint";
+import { Group, Icon, Icons, Key, Style } from "controls.slint";
 
 export struct Mark {
     // Where, in logical pixels from the ruler's left.
@@ -27,7 +28,6 @@ export struct Shade {
     to: length,
     // 0 night, 1 dawn, 2 day, 3 dusk, 4 twilight.
     light: int,
-    name: string,
 }
 
 export struct Turn {
@@ -139,51 +139,6 @@ component Track inherits Rectangle {
     }
 }
 
-// A chevron, drawn because a phone's font may not have the character.
-component Chevron inherits Path {
-    in property <bool> up;
-    width: 16px;
-    height: 10px;
-    viewbox-width: 16;
-    viewbox-height: 10;
-    commands: root.up ? "M 2 8 L 8 2 L 14 8" : "M 2 2 L 8 8 L 14 2";
-    stroke: #0f2233;
-    stroke-width: 2px;
-}
-
-// A control at least 44 pixels each way.
-component Key inherits Rectangle {
-    in property <string> text;
-    in property <string> name: root.text;
-    in property <bool> on;
-    // A chevron pointing down, in place of the text.
-    in property <bool> folds;
-    callback clicked();
-    accessible-role: button;
-    accessible-label: root.name;
-    accessible-action-default => { root.clicked(); }
-    min-width: max(44px, label.preferred-width + 16px);
-    height: 44px;
-    border-radius: 8px;
-    border-width: 1px;
-    border-color: #b9c6cf;
-    background: root.on ? #0f2233 : #ffffff;
-    label := Text {
-        text: root.text;
-        color: root.on ? #ffffff : #0f2233;
-        font-size: 15px;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
-    if root.folds: Chevron {
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
-    }
-    TouchArea {
-        clicked => { root.clicked(); }
-    }
-}
-
 // The time looked at, in amber, which is only there while it is not now.
 component Chip inherits Rectangle {
     in property <string> view;
@@ -238,6 +193,10 @@ export component TimeSlider inherits Rectangle {
     in property <length> gutter;
     in-out property <bool> sheet;
 
+    // Whether the corner beside the ruler has the place of the lanes and their button. A wide
+    // window without lanes has no column there, and has both in its one header row.
+    property <bool> corner: !root.narrow && root.known && root.gutter > 0px;
+
     // The ruler's width, which the marks and lanes are made for.
     out property <length> ruler-width: root.width - root.inset-left - root.inset-right - 16px - root.gutter;
 
@@ -281,9 +240,10 @@ export component TimeSlider inherits Rectangle {
     // The credits wrap; a narrow window takes about one line for each.
     in property <int> credit-lines: 1;
     // What the open panel takes: its rows, the spaces between them and the margins.
-    property <length> panel-height: root.inset-bottom + 12px + 48px + 4px + 60px
-        + (root.known ? 48px + root.lanes.length * root.lane-height + (root.credits == "" ? 0px : root.credit-lines * 12px + 4px) : 0px)
-        + (root.narrow ? 48px : 0px);
+    property <length> panel-height: root.inset-bottom + 12px + 48px + 4px + 44px
+        + (root.known ? root.lanes.length * root.lane-height + (root.credits == "" ? 0px : root.credit-lines * 12px + 4px) : 0px)
+        // A narrow window has a row for the place and one for the controls.
+        + (root.narrow ? (root.known ? 96px : 48px) : 0px);
 
     // The small clock, which says in amber that another time than now is looked at.
     if !root.open && !root.controls: Rectangle {
@@ -341,7 +301,7 @@ export component TimeSlider inherits Rectangle {
                 }
                 VerticalLayout {
                     alignment: center;
-                    Chevron { up: true; }
+                    Icon { commands: Icons.unfold; }
                 }
             }
             TouchArea { clicked => { root.fold(false); } }
@@ -389,7 +349,13 @@ export component TimeSlider inherits Rectangle {
                 VerticalLayout {
                     alignment: center;
                     Text { text: root.now; color: #0f2233; font-size: 15px; font-weight: 700; }
-                    Text { text: root.zone; color: #4a5d6c; font-size: 11px; }
+                    Text {
+                        // Where the lanes are read, where no other place says it.
+                        text: root.narrow || !root.known || root.corner ? root.zone : root.zone + " · " + root.place;
+                        color: #4a5d6c;
+                        font-size: 11px;
+                        overflow: elide;
+                    }
                 }
                 Rectangle { horizontal-stretch: 1; }
                 if !root.live: Chip {
@@ -402,17 +368,22 @@ export component TimeSlider inherits Rectangle {
                     clicked => { root.go-live(); }
                 }
                 Rectangle { horizontal-stretch: 1; }
-                if !root.narrow: Key { text: "‹"; name: "Earlier"; clicked => { root.step(false); } }
-                if !root.narrow: Key { text: "›"; name: "Later"; clicked => { root.step(true); } }
-                if !root.narrow: Key { text: "+"; name: "Shorter span"; clicked => { root.zoom(true); } }
-                if !root.narrow: Text { text: root.span; color: #0f2233; vertical-alignment: center; }
-                if !root.narrow: Key { text: "−"; name: "Longer span"; clicked => { root.zoom(false); } }
-                if !root.narrow: Key { text: "Pin"; on: root.pinned; clicked => { root.pin(); } }
-                if !root.narrow: Key { folds: true; name: "Fold the time slider"; clicked => { root.fold(true); } }
+                if !root.narrow: Group {
+                    Key { grouped: true; icon: Icons.earlier; name: "Earlier"; clicked => { root.step(false); } }
+                    Key { grouped: true; icon: Icons.later; name: "Later"; clicked => { root.step(true); } }
+                }
+                if !root.narrow: Group {
+                    Key { grouped: true; icon: Icons.plus; name: "Shorter span"; clicked => { root.zoom(true); } }
+                    Text { text: root.span; color: #0f2233; font-size: 13px; vertical-alignment: center; }
+                    Key { grouped: true; icon: Icons.minus; name: "Longer span"; clicked => { root.zoom(false); } }
+                }
+                if !root.narrow && root.known && !root.corner: Key { icon: Icons.lanes; name: "Lanes"; on: root.sheet; clicked => { root.sheet = !root.sheet; } }
+                if !root.narrow: Key { icon: Icons.pin; name: "Pin"; on: root.pinned; clicked => { root.pin(); } }
+                if !root.narrow: Key { icon: Icons.fold; name: "Fold the time slider"; clicked => { root.fold(true); } }
             }
 
             // Where the lanes are read.
-            if root.known: HorizontalLayout {
+            if root.narrow && root.known: HorizontalLayout {
                 height: 44px;
                 spacing: 8px;
                 Text {
@@ -423,12 +394,12 @@ export component TimeSlider inherits Rectangle {
                     horizontal-stretch: 1;
                     overflow: elide;
                 }
-                Key { text: "Lanes"; on: root.sheet; clicked => { root.sheet = !root.sheet; } }
+                Key { icon: Icons.lanes; name: "Lanes"; on: root.sheet; clicked => { root.sheet = !root.sheet; } }
             }
 
             // The lanes over the ruler, which are all dragged and tapped as one.
             Rectangle {
-                height: root.lanes.length * root.lane-height + 60px;
+                height: root.lanes.length * root.lane-height + 44px;
                 for lane[index] in root.lanes: Rectangle {
                     y: index * root.lane-height;
                     height: root.lane-height;
@@ -449,7 +420,7 @@ export component TimeSlider inherits Rectangle {
                     }
                     Rectangle {
                         y: root.lanes.length * root.lane-height;
-                        height: 60px;
+                        height: 44px;
                         background: #ffffff;
                         for shade in root.shades: Rectangle {
                             x: shade.from;
@@ -466,14 +437,6 @@ export component TimeSlider inherits Rectangle {
                                 height: 6px;
                                 background: #4d5880;
                             }
-                            Text {
-                                x: 4px;
-                                y: 8px;
-                                text: shade.name;
-                                color: #33445a;
-                                font-size: 10px;
-                                font-weight: 700;
-                            }
                         }
                         if !root.known: Text {
                             text: "No time can be chosen while the date is unknown.";
@@ -487,14 +450,14 @@ export component TimeSlider inherits Rectangle {
                             width: 0px;
                             Rectangle {
                                 x: 0px;
-                                y: mark.major ? 8px : 20px;
+                                y: mark.major ? 8px : 14px;
                                 width: 1px;
-                                height: mark.major ? 28px : 16px;
+                                height: mark.major ? 18px : 12px;
                                 background: #6b7f8e;
                             }
                             Text {
                                 x: -self.width / 2;
-                                y: 40px;
+                                y: 27px;
                                 text: mark.label;
                                 color: #0f2233;
                                 font-size: 12px;
@@ -507,7 +470,7 @@ export component TimeSlider inherits Rectangle {
                         x: parent.width / 3 - 1px;
                         y: 0px;
                         width: 2px;
-                        height: parent.height - 22px;
+                        height: parent.height - 18px;
                         background: root.live ? #0f6b52 : #b36b00;
                     }
                     touch := TouchArea {
@@ -546,6 +509,27 @@ export component TimeSlider inherits Rectangle {
                         }
                     }
                 }
+                if root.corner: Text {
+                    x: 4px;
+                    y: root.lanes.length * root.lane-height;
+                    width: root.gutter - 60px;
+                    height: 44px;
+                    text: root.place;
+                    color: #4a5d6c;
+                    font-size: 11px;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+                if root.corner: Key {
+                    x: root.gutter - 8px - self.width;
+                    y: root.lanes.length * root.lane-height;
+                    width: 44px;
+                    icon: Icons.lanes;
+                    name: "Lanes";
+                    inset: 2px;
+                    on: root.sheet;
+                    clicked => { root.sheet = !root.sheet; }
+                }
                 // Each lane's name: beside it, or above it where there is no room beside.
                 for lane[index] in root.lanes: Rectangle {
                     x: 0px;
@@ -563,7 +547,7 @@ export component TimeSlider inherits Rectangle {
                     }
                     if !root.narrow: VerticalLayout {
                         x: 4px;
-                        width: parent.width - (lane.drawing == "" ? 8px : 60px);
+                        width: parent.width - (lane.drawing == "" ? 8px : 48px);
                         alignment: center;
                         Text {
                             text: lane.source == "" ? lane.name : lane.name + " · " + lane.source;
@@ -581,8 +565,9 @@ export component TimeSlider inherits Rectangle {
                     }
                     if !root.narrow && lane.drawing != "": Key {
                         x: parent.width - self.width;
-                        width: 56px;
-                        text: lane.drawing;
+                        width: 44px;
+                        icon: Icons.of-drawing(lane.drawing);
+                        inset: 2px;
                         name: "Draw " + lane.name + " another way";
                         clicked => { root.lane-redrawn(lane.kind); }
                     }
@@ -599,15 +584,19 @@ export component TimeSlider inherits Rectangle {
             if root.narrow: HorizontalLayout {
                 height: 44px;
                 spacing: 6px;
-                Key { text: "‹"; name: "Earlier"; clicked => { root.step(false); } }
-                Key { text: "›"; name: "Later"; clicked => { root.step(true); } }
+                Group {
+                    Key { grouped: true; icon: Icons.earlier; name: "Earlier"; clicked => { root.step(false); } }
+                    Key { grouped: true; icon: Icons.later; name: "Later"; clicked => { root.step(true); } }
+                }
                 Rectangle { horizontal-stretch: 1; }
-                Key { text: "+"; name: "Shorter span"; clicked => { root.zoom(true); } }
-                Text { text: root.span; color: #0f2233; vertical-alignment: center; }
-                Key { text: "−"; name: "Longer span"; clicked => { root.zoom(false); } }
+                Group {
+                    Key { grouped: true; icon: Icons.plus; name: "Shorter span"; clicked => { root.zoom(true); } }
+                    Text { text: root.span; color: #0f2233; font-size: 13px; vertical-alignment: center; }
+                    Key { grouped: true; icon: Icons.minus; name: "Longer span"; clicked => { root.zoom(false); } }
+                }
                 Rectangle { horizontal-stretch: 1; }
-                Key { text: "Pin"; on: root.pinned; clicked => { root.pin(); } }
-                Key { folds: true; name: "Fold the time slider"; clicked => { root.fold(true); } }
+                Key { icon: Icons.pin; name: "Pin"; on: root.pinned; clicked => { root.pin(); } }
+                Key { icon: Icons.fold; name: "Fold the time slider"; clicked => { root.fold(true); } }
             }
         }
         }
@@ -633,21 +622,43 @@ export component TimeSlider inherits Rectangle {
             spacing: 4px;
             HorizontalLayout {
                 Text { text: "Lanes"; color: #0d2230; font-size: 16px; font-weight: 700; vertical-alignment: center; }
-                Key { text: "Done"; clicked => { root.sheet = false; } }
+                Key { text: "Done"; width: 72px; clicked => { root.sheet = false; } }
             }
-            for name[index] in ["Wind", "Waves", "Current", "Tide"]: HorizontalLayout {
-                Text { text: name; color: #0d2230; vertical-alignment: center; horizontal-stretch: 1; }
-                if root.ways[index] != "": Key {
-                    width: 72px;
-                    text: root.ways[index];
-                    name: "Draw " + name + " another way";
-                    clicked => { root.lane-redrawn(index); }
-                }
-                Key {
-                    width: 88px;
-                    text: root.offered[index] ? "Remove" : "Add";
-                    name: self.text + " " + name;
-                    clicked => { root.lane-toggled(index); }
+            // A lane that is shown has a check and a tinted row; one that is not is greyed.
+            for name[index] in ["Wind", "Waves", "Current", "Tide"]: Rectangle {
+                height: 44px;
+                border-radius: Style.radius;
+                background: root.offered[index] ? Style.chosen : transparent;
+                HorizontalLayout {
+                    padding-left: 6px;
+                    spacing: 6px;
+                    Rectangle {
+                        width: 24px;
+                        if root.offered[index]: Icon {
+                            y: (parent.height - self.height) / 2;
+                            commands: Icons.check;
+                        }
+                    }
+                    Text {
+                        text: name;
+                        color: root.offered[index] ? Style.ink : #5d6f7e;
+                        font-weight: root.offered[index] ? 700 : 400;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    if root.ways[index] != "": Key {
+                        grouped: true;
+                        text: root.ways[index];
+                        icon: Icons.of-drawing(root.ways[index]);
+                        name: "Draw " + name + " another way";
+                        clicked => { root.lane-redrawn(index); }
+                    }
+                    Key {
+                        grouped: root.offered[index];
+                        icon: root.offered[index] ? Icons.remove : Icons.plus;
+                        name: (root.offered[index] ? "Remove " : "Add ") + name;
+                        clicked => { root.lane-toggled(index); }
+                    }
                 }
             }
         }

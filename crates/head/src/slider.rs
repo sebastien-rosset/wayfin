@@ -208,7 +208,6 @@ impl<T: LocalTimes> Slider<T> {
                 Light::Dusk => 3,
                 Light::Twilight => 4,
             },
-            name: shade.name.into(),
         });
         screen.set_slider_shades(model(shades.collect()));
     }
