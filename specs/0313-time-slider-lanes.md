@@ -55,7 +55,7 @@ slider, so that I can pick a time without reading tables.
 
 ## Design
 
-`design/time-slider/screens/`: `Main`, `Lanes`, `ShowAs`, `Phone`. The sky lane, the choice of
+`design/time-slider/screens/`: `Main`, `Lanes`, `ShowAs`, `Phone`. The sky lane (SPEC-0356), the choice of
 place, the route and the light bands of those screens are out of scope.
 
 ## Budgets
@@ -72,6 +72,6 @@ Criteria 10 and 12 are checked by hand and screenshots on a desktop window.
 
 ## Out of scope
 
-- The sky lane: #1277, once cloud and rain are kept (#1284) and #1280.
-- Keeping and reordering the lanes: #1277.
+- The sky lane: SPEC-0356.
+- Keeping and reordering the lanes: #1384.
 - A place other than the middle of the map (the boat, a pin), and a route: #1278.

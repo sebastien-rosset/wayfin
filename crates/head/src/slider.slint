@@ -37,16 +37,21 @@ export struct Turn {
 }
 
 export struct Lane {
-    // Which of wind, waves, current and tide it is.
+    // Which of wind, waves, current, tide and sky it is.
     kind: int,
     name: string,
     value: string,
     source: string,
+    // What the forecast does not say; empty when there is nothing to warn of.
+    note: string,
     // The way it is drawn; empty when there is only one.
     drawing: string,
     curve: string,
     lines: string,
     fills: string,
+    // Suns and moons, and what falls from the sky.
+    sun: string,
+    wet: string,
     numbers: [Label],
     hatched: [Band],
     // Rising or flood, and falling or ebb.
@@ -106,6 +111,16 @@ component Track inherits Rectangle {
     Drawn {
         commands: root.lane.lines;
         stroke: #0d2230;
+        stroke-width: 1.5px;
+    }
+    Drawn {
+        commands: root.lane.sun;
+        stroke: #a36a00;
+        stroke-width: 1.5px;
+    }
+    Drawn {
+        commands: root.lane.wet;
+        stroke: #14648f;
         stroke-width: 1.5px;
     }
     Drawn {
@@ -182,7 +197,7 @@ export component TimeSlider inherits Rectangle {
 
     in property <[Lane]> lanes;
     in property <[Shade]> shades;
-    // Which of wind, waves, current and tide have a lane, and how each is drawn; empty when
+    // Which of wind, waves, current, tide and sky have a lane, and how each is drawn; empty when
     // there is no lane or only one way.
     in property <[bool]> offered;
     in property <[string]> ways;
@@ -539,7 +554,7 @@ export component TimeSlider inherits Rectangle {
                     if root.narrow: Text {
                         x: 4px;
                         width: parent.width - 8px;
-                        text: lane.name + "  " + lane.value + (lane.source == "" ? "" : "  · " + lane.source);
+                        text: lane.name + "  " + lane.value + (lane.note == "" ? "" : "  · " + lane.note) + (lane.source == "" ? "" : "  · " + lane.source);
                         color: #0d2230;
                         font-size: 12px;
                         vertical-alignment: center;
@@ -560,6 +575,12 @@ export component TimeSlider inherits Rectangle {
                             color: #0d2230;
                             font-size: 13px;
                             font-weight: 700;
+                            overflow: elide;
+                        }
+                        if lane.note != "": Text {
+                            text: lane.note;
+                            color: #8a5a00;
+                            font-size: 10px;
                             overflow: elide;
                         }
                     }
@@ -606,7 +627,7 @@ export component TimeSlider inherits Rectangle {
         x: root.width - root.inset-right - self.width - 8px;
         y: max(8px, root.height - root.cover - self.height - 4px);
         width: 300px;
-        height: 252px;
+        height: 300px;
         background: #f7f9fb;
         border-width: 1px;
         border-color: #b9c6cf;
@@ -625,7 +646,7 @@ export component TimeSlider inherits Rectangle {
                 Key { text: "Done"; width: 72px; clicked => { root.sheet = false; } }
             }
             // A lane that is shown has a check and a tinted row; one that is not is greyed.
-            for name[index] in ["Wind", "Waves", "Current", "Tide"]: Rectangle {
+            for name[index] in ["Wind", "Waves", "Current", "Tide", "Sky"]: Rectangle {
                 height: 44px;
                 border-radius: Style.radius;
                 background: root.offered[index] ? Style.chosen : transparent;

@@ -2,11 +2,12 @@
 //! No UI: a screen draws the paths and writes the texts given here.
 
 mod paths;
+mod sky;
 
 use engine_api::{
     Amount, Area, ForecastQuality, ForecastRead, ForecastSample, Measure, Position, Sampled,
-    Source, TideEvent, TideEventKind, TideKind, TideRead, TideStation, WaterProduct, WaterRun,
-    When,
+    Source, SunEvents, TideEvent, TideEventKind, TideKind, TideRead, TideStation, WaterProduct,
+    WaterRun, When,
 };
 
 use super::{DAY, HOUR, clock};
@@ -79,11 +80,19 @@ pub enum LaneKind {
     Current,
     /// Height of the tide.
     Tide,
+    /// Cloud, rain, snow and fog.
+    Sky,
 }
 
 impl LaneKind {
     /// Every kind, in the order they are offered.
-    pub const ALL: [Self; 4] = [Self::Wind, Self::Waves, Self::Current, Self::Tide];
+    pub const ALL: [Self; 5] = [
+        Self::Wind,
+        Self::Waves,
+        Self::Current,
+        Self::Tide,
+        Self::Sky,
+    ];
 
     /// Its name.
     #[must_use]
@@ -93,6 +102,7 @@ impl LaneKind {
             Self::Waves => "Waves",
             Self::Current => "Current",
             Self::Tide => "Tide",
+            Self::Sky => "Sky",
         }
     }
 
@@ -104,6 +114,7 @@ impl LaneKind {
             Self::Waves => &[Drawing::Curve, Drawing::Arrows],
             Self::Current => &[Drawing::Arrows, Drawing::Curve],
             Self::Tide => &[Drawing::Curve],
+            Self::Sky => &[Drawing::Icons, Drawing::Curve],
         }
     }
 }
@@ -117,6 +128,8 @@ pub enum Drawing {
     Curve,
     /// Arrows.
     Arrows,
+    /// Icons of the sky.
+    Icons,
 }
 
 impl Drawing {
@@ -127,6 +140,7 @@ impl Drawing {
             Self::Barbs => "Barbs",
             Self::Curve => "Curve",
             Self::Arrows => "Arrows",
+            Self::Icons => "Icons",
         }
     }
 }
@@ -290,6 +304,8 @@ pub struct Data {
     pub forecasts_unread: Option<String>,
     /// Why the tide stations were not read.
     pub tides_unread: Option<String>,
+    /// The sun's changes at the place over the ruler, for the moon of the sky lane.
+    pub sun: Option<SunEvents>,
 }
 
 /// The area that holds every place within reach of `at`.
@@ -445,12 +461,18 @@ pub struct LaneFace {
     pub source: String,
     /// The credit to give.
     pub credit: String,
+    /// What the forecast does not say and a reader might take it to.
+    pub note: String,
     /// The curve.
     pub curve: String,
     /// Lines of symbols.
     pub lines: String,
     /// Filled parts of symbols.
     pub fills: String,
+    /// The lines of suns and moons.
+    pub sun: String,
+    /// Those of rain and snow.
+    pub wet: String,
     /// What is written under symbols, and where.
     pub numbers: Vec<(f64, String)>,
     /// The parts past the forecast's ends, from and to.
@@ -478,9 +500,12 @@ impl LaneFace {
             value: String::new(),
             source: String::new(),
             credit: String::new(),
+            note: String::new(),
             curve: String::new(),
             lines: String::new(),
             fills: String::new(),
+            sun: String::new(),
+            wet: String::new(),
             numbers: Vec::new(),
             hatched: Vec::new(),
             up: String::new(),
@@ -534,6 +559,7 @@ pub fn faces(
                 LaneKind::Waves => {
                     forecast(&mut face, data, &ruler, now, Measure::WaveHeight);
                 }
+                LaneKind::Sky => sky::fill(&mut face, data, &ruler, now),
             }
             face
         })
@@ -786,6 +812,63 @@ fn whose(source: &Source) -> String {
     }
 }
 
+/// What a lane says when there is no forecast to take.
+fn unread(data: &Data) -> String {
+    if data.forecasts_unread.is_some() {
+        "cannot be read".to_owned()
+    } else {
+        "no forecast here".to_owned()
+    }
+}
+
+/// What a lane says when the dataset it took has no value of `measure` at the view time.
+fn absent(view: Option<&ForecastSample>, measure: Measure) -> String {
+    match view
+        .and_then(|sample| of(sample, measure))
+        .map(|v| v.quality)
+    {
+        Some(ForecastQuality::BeyondHorizon) => "past the forecast".to_owned(),
+        _ => "no data here".to_owned(),
+    }
+}
+
+/// Whose the dataset taken is, how old, and the credit it requires.
+fn head(face: &mut LaneFace, chosen: &ForecastSample, now: i64) {
+    let old = age(now.saturating_sub(chosen.source.run()));
+    // The age comes first before an area's name, which may be long enough to be cut.
+    face.source = match chosen.source {
+        Source::Model(_) => format!("{} · {old}", whose(&chosen.source)),
+        Source::Water(_) => format!("{old} · {}", whose(&chosen.source)),
+    };
+    face.credit = chosen.source.attribution().unwrap_or_default().to_owned();
+}
+
+/// Hatches the parts of the ruler past the forecast's ends, by what `sampled` says of each time.
+fn hatch_past<'a>(
+    face: &mut LaneFace,
+    ruler: &Ruler<'_>,
+    sampled: impl Fn(usize) -> Option<&'a Sampled>,
+) {
+    let times = ruler.times;
+    let beyond =
+        |index: usize| sampled(index).is_some_and(|s| s.quality == ForecastQuality::BeyondHorizon);
+    let mut from = None;
+    for (index, &time) in times.all.iter().enumerate() {
+        let inside = (times.first..=times.last).contains(&time);
+        match (beyond(index) && inside, from) {
+            (true, None) => from = Some(ruler.x(time)),
+            (false, Some(start)) if inside => {
+                face.hatched.push((start, ruler.x(time)));
+                from = None;
+            }
+            _ => {}
+        }
+    }
+    if let Some(start) = from {
+        face.hatched.push((start, ruler.width));
+    }
+}
+
 /// Fills a lane from the forecasts; whether the dataset taken has a value on the ruler.
 fn forecast(
     face: &mut LaneFace,
@@ -796,11 +879,7 @@ fn forecast(
 ) -> bool {
     let times = ruler.times;
     let Some(chosen) = chosen(data, times, measure) else {
-        face.value = if data.forecasts_unread.is_some() {
-            "cannot be read".to_owned()
-        } else {
-            "no forecast here".to_owned()
-        };
+        face.value = unread(data);
         return false;
     };
     let sampled = |index: usize, measure: Measure| {
@@ -810,6 +889,13 @@ fn forecast(
             measure,
         )
         .copied()
+    };
+    let borrowed = |index: usize| {
+        let samples = data.forecasts.get(index)?;
+        of(
+            samples.iter().find(|s| s.dataset == chosen.dataset)?,
+            measure,
+        )
     };
     let amount = |index: usize, measure: Measure| sampled(index, measure)?.amount;
     let first_of =
@@ -838,13 +924,7 @@ fn forecast(
         }
     };
 
-    let old = age(now.saturating_sub(chosen.source.run()));
-    // The age comes first before an area's name, which may be long enough to be cut.
-    face.source = match chosen.source {
-        Source::Model(_) => format!("{} · {old}", whose(&chosen.source)),
-        Source::Water(_) => format!("{old} · {}", whose(&chosen.source)),
-    };
-    face.credit = chosen.source.attribution().unwrap_or_default().to_owned();
+    head(face, &chosen, now);
 
     let view = times.at(times.view);
     face.value = match view.and_then(|v| main(v).map(|main| (v, main))) {
@@ -872,30 +952,14 @@ fn forecast(
                 _ => format!("{height:.1} m"),
             }
         }
-        None => match view.and_then(|v| sampled(v, measure)).map(|s| s.quality) {
-            Some(ForecastQuality::BeyondHorizon) => "past the forecast".to_owned(),
-            _ => "no data here".to_owned(),
-        },
+        None => {
+            let own = view.and_then(|v| data.forecasts.get(v));
+            let own = own.and_then(|all| all.iter().find(|s| s.dataset == chosen.dataset));
+            absent(own, measure)
+        }
     };
 
-    let beyond = |index: usize| {
-        sampled(index, measure).is_some_and(|s| s.quality == ForecastQuality::BeyondHorizon)
-    };
-    let mut from = None;
-    for (index, &time) in times.all.iter().enumerate() {
-        let inside = (times.first..=times.last).contains(&time);
-        match (beyond(index) && inside, from) {
-            (true, None) => from = Some(ruler.x(time)),
-            (false, Some(start)) if inside => {
-                face.hatched.push((start, ruler.x(time)));
-                from = None;
-            }
-            _ => {}
-        }
-    }
-    if let Some(start) = from {
-        face.hatched.push((start, ruler.width));
-    }
+    hatch_past(face, ruler, borrowed);
 
     let valued = (0..times.all.len()).any(|index| {
         (times.first..=times.last).contains(&times.all[index]) && main(index).is_some()

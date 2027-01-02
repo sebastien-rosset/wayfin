@@ -104,7 +104,7 @@ impl<T: LocalTimes> Slider<T> {
                 || old.data.turned(old.times.view, times.view)
         };
         if self.read.as_ref().is_none_or(moved) {
-            let data = match (&self.forecasts, &self.tides) {
+            let mut data = match (&self.forecasts, &self.tides) {
                 (Some(forecasts), Some(tides)) => {
                     lanes::read(forecasts.as_ref(), tides.as_ref(), at, &times)
                 }
@@ -114,6 +114,8 @@ impl<T: LocalTimes> Slider<T> {
                     ..Data::default()
                 },
             };
+            let (first, last) = (When::Utc(times.first), When::Utc(times.last));
+            data.sun = self.sun_times.sun_events(at, &first, &last).ok();
             self.read = Some(Read { at, times, data });
         }
         self.read.as_ref().map_or_else(Vec::new, |read| {
@@ -304,10 +306,13 @@ fn drawn(face: lanes::LaneFace) -> Lane {
         name: face.name.into(),
         value: face.value.into(),
         source: face.source.into(),
+        note: face.note.into(),
         drawing: drawing.into(),
         curve: face.curve.into(),
         lines: face.lines.into(),
         fills: face.fills.into(),
+        sun: face.sun.into(),
+        wet: face.wet.into(),
         numbers: model(numbers.collect()),
         hatched: model(hatched.collect()),
     }
