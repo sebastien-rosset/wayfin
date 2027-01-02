@@ -195,6 +195,11 @@ export component TimeSlider inherits Rectangle {
     in property <bool> known;
     in property <bool> live: true;
     in property <bool> pinned;
+    // Whether the controls lie over the chart. Without them only a small clock does.
+    in property <bool> controls: true;
+    in property <string> clock;
+    in property <string> distance;
+    callback show-controls();
     in property <string> now;
     in property <string> zone;
     in property <string> view;
@@ -250,7 +255,8 @@ export component TimeSlider inherits Rectangle {
     }
 
     // How much of the window's bottom it covers.
-    out property <length> cover: !root.open ? root.inset-bottom + 64px : panel-height;
+    out property <length> cover: root.open ? panel-height
+        : root.inset-bottom + (root.controls ? 64px : 40px);
     // A narrow window has the name of a lane above it.
     property <length> lane-height: root.narrow ? 62px : 44px;
     property <length> track-top: root.narrow ? 18px : 0px;
@@ -261,8 +267,30 @@ export component TimeSlider inherits Rectangle {
         + (root.known ? 48px + root.lanes.length * root.lane-height + (root.credits == "" ? 0px : root.credit-lines * 12px + 4px) : 0px)
         + (root.narrow ? 48px : 0px);
 
+    // The small clock, which says in amber that another time than now is looked at.
+    if !root.open && !root.controls: Rectangle {
+        x: root.inset-left + 8px;
+        y: root.height - root.inset-bottom - self.height - 8px;
+        width: small.preferred-width + 16px;
+        height: 28px;
+        border-radius: 8px;
+        background: root.live ? #ffffffd0 : #ffb52e;
+        accessible-role: button;
+        accessible-label: "Show the controls";
+        accessible-action-default => { root.show-controls(); }
+        small := Text {
+            text: root.live ? root.clock : root.view + " · " + root.distance;
+            color: #0f2233;
+            font-size: 13px;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        TouchArea { clicked => { root.show-controls(); } }
+    }
+
     // The folded pill.
-    if !root.open: HorizontalLayout {
+    if !root.open && root.controls: HorizontalLayout {
         x: (root.width - self.width) / 2;
         y: root.height - root.inset-bottom - 56px;
         width: self.preferred-width;

@@ -242,6 +242,8 @@ impl<T: LocalTimes> Slider<T> {
         screen.set_slider_known(self.now.is_some());
         screen.set_slider_now(face.now.into());
         screen.set_slider_zone(face.zone.into());
+        screen.set_slider_clock(face.clock.into());
+        screen.set_slider_distance(face.distance.into());
         screen.set_slider_view(face.view.into());
         screen.set_slider_away(face.away.into());
         screen.set_slider_span(self.timeline.zoom().label().into());

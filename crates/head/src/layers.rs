@@ -213,6 +213,11 @@ impl Layers {
         self.tapped = place;
     }
 
+    /// Whether a place has been asked about and its card not put away.
+    pub(crate) fn card_open(&self) -> bool {
+        self.tapped.is_some()
+    }
+
     /// The card of the tapped place, for the layers that are on.
     pub(crate) fn card(&self) -> Card {
         let (Some(place), Some(at), Some(clock)) = (self.tapped, self.at, &self.clock) else {

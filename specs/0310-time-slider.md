@@ -40,7 +40,7 @@ how it differs from now, so that I can look ahead without mistaking the future f
    **then** it shows its date and time, how far it is from now and the same instant in UTC, in amber,
    with an amber frame round the window.
 8. **Given** 8 seconds without input while the view time is now and the slider is not pinned,
-   **then** it folds to a pill showing now; it never folds by itself otherwise. The user may fold it
+   **then** it folds to a pill showing now (SPEC-0319 says when the pill gives way to a small clock); it never folds by itself otherwise. The user may fold it
    at any time. A folded slider away from now shows the view time and *Now*. A tap on the pill opens
    it.
 9. **Given** an engine with no date, **then** the slider says the date is unknown and no time can be

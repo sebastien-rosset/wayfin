@@ -13,6 +13,7 @@ use chart_render::Renderer;
 use controller::Controller;
 use engine_api::{Area, MAX_PICTURE_PIXELS, WorldMapRead, ZoneUpdate as _};
 use layers::{Clock, Layers};
+use mapview::controls::{Controls, SHOWN_SECONDS};
 
 /// The screens, in the toolkit's language. The code generated from it carries no documentation.
 #[allow(missing_docs, clippy::all, clippy::pedantic)]
@@ -32,6 +33,12 @@ mod ui {
         in property <string> version;
         in property <string> map-built;
         property <bool> menu-open;
+        in property <bool> controls-shown <=> slider.controls;
+        in property <string> slider-clock <=> slider.clock;
+        in property <string> slider-distance <=> slider.distance;
+        callback show-controls <=> slider.show-controls;
+        // Whether something opened from the controls is still open.
+        out property <bool> controls-in-use: menu-open || about-open || layers.open || slider.open || slider.sheet;
         in property <bool> slider-open <=> slider.open;
         in property <bool> slider-known <=> slider.known;
         in property <bool> slider-live <=> slider.live;
@@ -194,7 +201,7 @@ mod ui {
             if root.menu-open: TouchArea {
                 clicked => { root.menu-open = false; }
             }
-            Rectangle {
+            if slider.controls || root.menu-open: Rectangle {
                 x: root.safe-area-insets.left + 8px;
                 y: root.safe-area-insets.top + 8px;
                 width: 48px;
@@ -346,6 +353,7 @@ const CREDIT_TIME: std::time::Duration = std::time::Duration::from_secs(5);
 
 struct App {
     controller: Controller,
+    controls: Controls,
     layers: Layers,
     /// The instant that the slider shows.
     viewed: Option<i64>,
@@ -402,6 +410,24 @@ fn read_layers(app: &mut App, screen: &Screen) {
     screen.set_layer_card(slint::ModelRc::new(slint::VecModel::from(lines)));
 }
 
+/// Takes the controls away once they have been there a while with nothing of theirs open. Each
+/// call starts the while again.
+fn controls_rest(screen: &Screen, app: &Rc<RefCell<App>>) -> Rc<dyn Fn()> {
+    let timer = Rc::new(slint::Timer::default());
+    let (weak, app) = (screen.as_weak(), app.clone());
+    Rc::new(move || {
+        let (weak, app) = (weak.clone(), app.clone());
+        let period = std::time::Duration::from_secs(SHOWN_SECONDS);
+        // Repeated, so that controls kept by something open leave once it closes.
+        timer.start(slint::TimerMode::Repeated, period, move || {
+            let Some(screen) = weak.upgrade() else { return };
+            let mut app = app.borrow_mut();
+            app.controls.rest(screen.get_controls_in_use());
+            screen.set_controls_shown(app.controls.shown());
+        });
+    })
+}
+
 /// The day the world map was built; empty when there is none to read.
 fn map_built(map: &impl WorldMapRead) -> String {
     let anywhere = Area {
@@ -442,6 +468,7 @@ pub fn run(data: &Path, bundled: Option<&Path>) -> Result<(), Box<dyn std::error
         .map(|times| Clock(Rc::new(times)));
     let app = Rc::new(RefCell::new(App {
         controller: Controller::new(),
+        controls: Controls::new(),
         layers: Layers::new(data, clock.clone()),
         viewed: None,
         renderer: None,
@@ -522,6 +549,15 @@ pub fn run(data: &Path, bundled: Option<&Path>) -> Result<(), Box<dyn std::error
             screen.window().request_redraw();
         }
     };
+    let rest_controls = controls_rest(&screen, &app);
+    rest_controls();
+    let (weak, shared, again) = (screen.as_weak(), app.clone(), rest_controls.clone());
+    screen.on_show_controls(move || {
+        let Some(screen) = weak.upgrade() else { return };
+        shared.borrow_mut().controls.show();
+        screen.set_controls_shown(true);
+        again();
+    });
     let pixels = |x: f32, y: f32, scale: f64| (f64::from(x) * scale, f64::from(y) * scale);
     let on = input();
     screen.on_pressed(move |x, y| on(&|map, scale| map.press(pixels(x, y, scale))));
@@ -531,14 +567,27 @@ pub fn run(data: &Path, bundled: Option<&Path>) -> Result<(), Box<dyn std::error
     let (tap, on_map) = (tapped.clone(), input());
     let resting = tapped.clone();
     let (weak, shared) = (screen.as_weak(), app.clone());
+    let rest_of_release = rest_controls.clone();
     screen.on_released(move || {
         on_map(&|map, _| tap.set(map.release()));
         let Some(screen) = weak.upgrade() else { return };
         let mut app = shared.borrow_mut();
-        // A tap puts the card away.
+        // A tap puts the card away; with none, it brings the controls or takes them away.
         if tapped.take().is_some() {
-            app.layers.tap(None);
-            read_layers(&mut app, &screen);
+            if app.layers.card_open() {
+                app.layers.tap(None);
+                read_layers(&mut app, &screen);
+            } else {
+                app.controls.tap();
+                let shown = app.controls.shown();
+                drop(app);
+                screen.set_controls_shown(shown);
+                if shown {
+                    rest_of_release();
+                } else if screen.get_slider_open() && !screen.get_slider_pinned() {
+                    screen.invoke_slider_fold(true);
+                }
+            }
         }
     });
     let (weak, shared, on_map) = (screen.as_weak(), app.clone(), input());
