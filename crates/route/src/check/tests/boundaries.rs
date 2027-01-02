@@ -46,6 +46,7 @@ fn around_piece<'a, 'b>(
     zone: u8,
 ) -> Around<'a, 'b> {
     Around {
+        sounded_from_mean: Vec::new(),
         limits: &LIMITS,
         plane: Plane::at(origin()),
         a: Xy { x: 0.0, y: 0.0 },

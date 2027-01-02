@@ -1490,8 +1490,9 @@ fn a_shortcut_takes_on_nothing_that_the_legs_it_replaces_were_clear_of() {
         })
     };
     let area = |class| thing("B", class, square(900.0, -100.0, 1100.0, 100.0));
-    let may =
-        |things: Vec<Thing>, north| may_replace(&line(north), &LIMITS, &Chart(things)).unwrap();
+    let may = |things: Vec<Thing>, north| {
+        may_replace(&line(north), &LIMITS, &Chart(things), None).unwrap()
+    };
     assert!(may(with([]), 500.0));
     // What blocks, and what is only noted.
     for class in [Class::Land, Class::CautionArea] {

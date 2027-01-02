@@ -454,7 +454,9 @@ impl ChartRead for Charts {
             .map_err(|why| CheckedSimplifyError::Chart(ChartQueryError::Profile(why)))?;
         let boat = self.boat(boat).map_err(CheckedSimplifyError::Chart)?;
         let limits = route::profile::limits(&boat, &profile.night);
-        route::library::simplified_checked(saved, request, &mut |replaced| {
+        let sea = sea::Sea::open(&self.data).map_err(CheckedSimplifyError::Chart)?;
+        let tides = sea.as_ref().map(|sea| sea as &dyn Tides);
+        let simplified = route::library::simplified_checked(saved, request, &mut |replaced| {
             if stop.stopped() {
                 return Err(ChartQueryError::Stopped);
             }
@@ -466,8 +468,12 @@ impl ChartRead for Charts {
                     set: None,
                 })
                 .collect();
-            route::check::may_replace(&points, &limits, self)
-        })
+            route::check::may_replace(&points, &limits, self, tides)
+        })?;
+        if let Some(sea) = &sea {
+            sea.whole().map_err(CheckedSimplifyError::Chart)?;
+        }
+        Ok(simplified)
     }
 }
 

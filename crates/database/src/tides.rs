@@ -37,6 +37,17 @@ pub struct Kept {
     pub high_water: Option<f64>,
 }
 
+/// A height station and the levels that a route check counts from.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HeightStation {
+    /// What is said of it.
+    pub station: TideStation,
+    /// Its mean level above its datum, m.
+    pub mean: f64,
+    /// Mean high water above its datum, m, where the source states it.
+    pub high_water: Option<f64>,
+}
+
 const STORE: Store = Store {
     file: FILE,
     backup: "tides.backup.sqlite",
@@ -256,13 +267,13 @@ impl Tides {
         Ok(removed)
     }
 
-    /// Every height station with its mean high water, by id.
+    /// Every height station with its mean level and mean high water, by id.
     ///
     /// # Errors
     ///
     /// When the store fails.
-    pub fn heights(&self) -> Result<Vec<(TideStation, Option<f64>)>, TideError> {
-        let read = || -> Result<Vec<(TideStation, Option<f64>)>, Failure> {
+    pub fn heights(&self) -> Result<Vec<HeightStation>, TideError> {
+        let read = || -> Result<Vec<HeightStation>, Failure> {
             let mut query = self.connection.prepare(&format!(
                 "SELECT {COLUMNS}, high_water FROM station WHERE flood IS NULL ORDER BY id"
             ))?;
@@ -270,8 +281,12 @@ impl Tides {
                 .query_map([], |found| Ok((row(found)?, found.get(9)?)))?
                 .map(|found| {
                     let (station, high_water) = found?;
-                    let (station, _) = station.ok_or_else(damaged)?;
-                    Ok((station, high_water))
+                    let (station, mean) = station.ok_or_else(damaged)?;
+                    Ok(HeightStation {
+                        station,
+                        mean,
+                        high_water,
+                    })
                 })
                 .collect()
         };

@@ -20,6 +20,8 @@ pub struct Station {
     pub datum: Option<u8>,
     /// Mean high water above that datum, m.
     pub high_water: Option<f64>,
+    /// Mean sea level above that datum, m.
+    pub mean: f64,
 }
 
 /// The stations and what they predict.
@@ -38,6 +40,8 @@ pub trait Tides {
 pub(crate) struct Water {
     /// The lowest height of the stations near.
     pub(crate) level: f64,
+    /// The lowest that the water of any of them falls from its mean sea level, m.
+    pub(crate) above_mean: f64,
     /// Their datum, where all of them state the same.
     pub(crate) datum: Option<u8>,
     /// The most that the water rises above the datum, never below nothing.
@@ -71,13 +75,16 @@ pub(crate) fn at(
         let above = station
             .high_water
             .map_or(rise, |high| (highest - high).max(0.0));
+        let above_mean = lowest - station.mean;
         let water = found.get_or_insert(Water {
             level: lowest,
+            above_mean,
             datum: station.datum,
             rise,
             rise_above_high_water: above,
         });
         water.level = water.level.min(lowest);
+        water.above_mean = water.above_mean.min(above_mean);
         water.datum = water.datum.filter(|&datum| station.datum == Some(datum));
         water.rise = water.rise.max(rise);
         water.rise_above_high_water = water.rise_above_high_water.max(above);
