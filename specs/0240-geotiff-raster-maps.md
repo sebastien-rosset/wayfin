@@ -37,6 +37,8 @@ Those of SPEC-0237: a file of at most 512 MB, at most 40,000 pixels a side and 4
 4. **Given** a file without a position, in another system, with another kind of sample, damaged or over
    a limit, **then** it is refused with why and the store is as before.
 5. **Given** any bytes, **then** reading them does not panic.
+6. **Given** a palette picture in a BigTIFF file, **then** it is read as in a classic one.
+7. **Given** a picture stored plane by plane, **then** it is read as one stored pixel by pixel.
 
 ## Design
 
@@ -53,13 +55,15 @@ picture pixel; projecting every pixel took 72 s.
 
 ## Out of scope
 
-Each is refused with why: #1124.
+Each is refused with why.
 
-- Other coordinate systems, such as national grids.
-- Pictures of 16 bits or floating point (elevation data).
-- A palette picture in a BigTIFF file, a picture stored plane by plane, samples after the colour
-  that are not alpha, and `YCbCr` that is not in JPEG.
-- A map across the 180° meridian.
+- Other coordinate systems, such as national grids: each needs its own projection and datum shift
+  written and tested, without PROJ. One is added when a chart that a crew has needs it.
+- Pictures of 16 bits or floating point: elevation data is not a map picture, and a 16-bit picture
+  needs a stretch chosen for each file.
+- Samples after the colour that are not alpha, and `YCbCr` that is not in JPEG or is stored plane
+  by plane: no file met so far has them.
+- A map across the 180° meridian, which KAP does not do either: #1082.
 
 More than the first picture of a file (overviews) is not read: the pyramid is made from the first.
 
