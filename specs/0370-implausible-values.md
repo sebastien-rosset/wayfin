@@ -44,4 +44,4 @@ apply budget.
 ## Out of scope
 
 - A regression test from a recorded jump of a real log, limits from the boat's profile, a heading
-  that flips, and preferring another source over a suspect one: see the follow-up issue.
+  that flips, and preferring another source over a suspect one: #1387.
