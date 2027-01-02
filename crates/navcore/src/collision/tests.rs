@@ -3,8 +3,7 @@
 use std::sync::Arc;
 
 use engine_api::{
-    Alert, Condition, Extent, ExtentPart, Group, Kind, Motion, Priority, Quality, SourceId,
-    Subject, TargetDetails,
+    Alert, Condition, Group, Kind, Motion, Priority, Quality, SourceId, Subject, TargetDetails,
 };
 
 use super::*;
@@ -578,81 +577,4 @@ fn places_older_than_twenty_minutes_go() {
     assert_eq!(kept(&later).0.first(), Some(&secs(60)));
 }
 
-/// An aid that has sent these parts, about the place `metres` north.
-fn aid(parts: &[Extent], metres: f64, at: u64) -> Target {
-    let mut target = ship(metres, 0.0, at);
-    target.kind = Kind::AidToNavigation;
-    target.motion = None;
-    let extents = parts
-        .iter()
-        .map(|&extent| Group {
-            value: ExtentPart {
-                extent,
-                position: Some(north(metres)),
-            },
-            source: SourceId::new("ais"),
-            received: secs(at),
-            quality: Quality::Good,
-        })
-        .collect();
-    target.details = Arc::new(TargetDetails {
-        extents,
-        ..TargetDetails::default()
-    });
-    target
-}
-
-fn guarding() -> Watch {
-    let mut watch = Watch::default();
-    watch.assessor.set_limits(Limits {
-        guard_radius: Some(100.0),
-        ..Limits::default()
-    });
-    watch
-}
-
-const CIRCLE: Extent = Extent::Circle {
-    radius: Some(300.0),
-};
-
-// SPEC-0348, criteria 1 and 4.
-#[test]
-fn the_area_of_an_aid_is_warned_of_while_the_boat_is_in_it() {
-    let mut watch = guarding();
-    watch.at(1, own(0.0), &[aid(&[CIRCLE], 200.0, 1)]);
-    assert_eq!(watch.live(), [(AID_AREA.to_owned(), Condition::Active)]);
-    watch.at(3, None, &[aid(&[CIRCLE], 200.0, 3)]);
-    assert!(
-        watch
-            .live()
-            .contains(&(AID_AREA.to_owned(), Condition::Unknown))
-    );
-    // Outside, it ends after half a minute.
-    for t in 4..=40 {
-        watch.at(t, own(0.0), &[aid(&[CIRCLE], 2000.0, t)]);
-    }
-    assert!(watch.live().iter().all(|(kind, _)| kind != AID_AREA));
-}
-
-// SPEC-0348, criteria 2 and 3.
-#[test]
-fn only_marked_areas_are_watched_and_only_with_the_guard_zone_on() {
-    let swing = Extent::SwingCircle {
-        radius: Some(300.0),
-    };
-    let structure = Extent::Structure {
-        radius: Some(300.0),
-        height: None,
-    };
-    let mut watch = guarding();
-    watch.at(1, own(0.0), &[aid(&[swing, structure], 200.0, 1)]);
-    assert_eq!(watch.live(), []);
-    let mut off = Watch::default();
-    off.at(1, own(0.0), &[aid(&[CIRCLE], 200.0, 1)]);
-    assert_eq!(off.live(), []);
-    // Turned off while it is live.
-    watch.at(3, own(0.0), &[aid(&[CIRCLE], 200.0, 3)]);
-    watch.assessor.set_limits(Limits::default());
-    watch.at(5, own(0.0), &[aid(&[CIRCLE], 200.0, 5)]);
-    assert_eq!(watch.live(), []);
-}
+mod aid_area;

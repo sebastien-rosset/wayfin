@@ -18,11 +18,12 @@ the first clockwise to the second, within the radius. Within 10 m of the anchor 
 allowed, since a GNSS wanders that much. Outside the sector the boat is outside, as beyond the
 radius: the same `anchor.drag` alarm, delays and re-raising. How much farther it gets is counted
 from the nearer of the circle and the sector's sides. A change of the sector keeps the anchor and
-starts the delays again. A sector is from 10 to 350 degrees wide. It is saved in `anchor.toml` as
+starts the delays again. Bearings are taken modulo 360. A sector is from 10 to 350 degrees wide. It is saved in `anchor.toml` as
 `sector_from` and `sector_to`, in degrees; one without the other is refused.
 
 **Suggested radius.** From the length of rode out in metres, and a depth: the one given, else the
-water depth below the surface, else below the transducer. With a tide station within 10 NM, the
+water depth below the surface, else below the transducer. The depth must be above zero and the
+rode longer than it. With a tide station within 10 NM, the
 predicted fall of the water over the next 12 hours is taken from the depth. The radius is the
 horizontal reach of a straight rode, `sqrt(rode² - depth²)`, plus the distance from the bow to the
 antenna (`vessel.gnss_from_bow`) where that is set, plus 5 m for the wander of the position, held

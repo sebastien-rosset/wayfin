@@ -1341,7 +1341,11 @@ impl Running {
             .saved()
             .cloned()
             .ok_or(AnchorRefused::NotWatching)?;
-        saved.watch.sector = sector;
+        // Kept from 0 to 360, which is what the document holds.
+        saved.watch.sector = sector.map(|sector| AnchorSector {
+            from: sector.from.rem_euclid(std::f64::consts::TAU),
+            to: sector.to.rem_euclid(std::f64::consts::TAU),
+        });
         self.keep_watch(Some(saved))
     }
 
@@ -1356,8 +1360,12 @@ impl Running {
                 self.inputs
                     .fresh_number("environment.depth.belowTransducer")
             })
-            .filter(|depth| depth.is_finite())
+            .filter(|depth| depth.is_finite() && *depth > 0.0)
             .ok_or(AnchorRefused::NoDepth)?;
+        // The anchor has to reach the bottom in the water there is now.
+        if rode <= depth {
+            return Err(AnchorRefused::Rode);
+        }
         // With no date or no position, no fall can be told.
         let fall = self
             .inputs

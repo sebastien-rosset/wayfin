@@ -35,7 +35,12 @@ fn a_sector_is_kept_over_a_restart() {
         safety.set_anchor_sector(Some(narrow)),
         Err(AnchorRefused::Sector)
     );
-    safety.set_anchor_sector(Some(sector())).expect("set");
+    // Bearings outside 0 to 360 are the same bearings.
+    let turned = AnchorSector {
+        from: 0.5 - std::f64::consts::TAU,
+        to: 2.5 + std::f64::consts::TAU,
+    };
+    safety.set_anchor_sector(Some(turned)).expect("set");
     drop(safety);
     drop(engine);
 
@@ -83,4 +88,60 @@ fn a_radius_is_suggested_from_the_rode_and_the_depth() {
         safety.suggest_anchor_radius(20.0, Some(30.0)),
         Err(AnchorRefused::Rode)
     );
+    assert_eq!(
+        safety.suggest_anchor_radius(50.0, Some(-30.0)),
+        Err(AnchorRefused::NoDepth)
+    );
+}
+
+// SPEC-0347, criterion 5: the fall of the tide ahead widens the swing.
+#[test]
+fn a_fall_of_the_tide_is_taken_from_the_depth() {
+    let directory = data("fall");
+    let position = Position::from_degrees(48.0, -4.0).expect("a position");
+    database::tides::Tides::open(&directory)
+        .expect("a store")
+        .put(&[database::tides::Kept {
+            station: engine_api::TideStation {
+                reference: None,
+                id: "T1".into(),
+                name: "Test".into(),
+                position,
+                kind: engine_api::TideKind::Height,
+                datum: Some("MLLW".into()),
+                attribution: None,
+            },
+            mean: 0.0,
+            constituents: vec![database::tides::Term {
+                name: "M2".into(),
+                amplitude: 3.0,
+                phase: 0.0,
+                line: None,
+            }],
+            high_water: None,
+            offsets: None,
+        }])
+        .expect("kept");
+    let engine = engine::start(&directory).expect("an engine");
+    engine
+        .give_position(&engine_api::AppFix {
+            position,
+            speed: None,
+            course: None,
+            age_ms: 0,
+        })
+        .expect("taken");
+    let safety = engine.safety("deck");
+    let start = std::time::Instant::now();
+    let found = loop {
+        let found = safety
+            .suggest_anchor_radius(50.0, Some(30.0))
+            .expect("suggested");
+        if found.fall > 0.0 {
+            break found;
+        }
+        assert!(start.elapsed().as_secs() < 30);
+        std::thread::yield_now();
+    };
+    assert!(found.radius > 45.0, "{found:?}");
 }

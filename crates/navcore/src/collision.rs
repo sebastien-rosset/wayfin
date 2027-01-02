@@ -7,8 +7,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use engine_api::{
-    AidArea, AidAreaPart, AidShape, Alert, Approach, Condition, Details, Identity, Kind, Monotonic,
-    Motion, Origin, Priority, Subject, Target,
+    AidArea, AidAreaPart, AidShape, Alert, Approach, Condition, Details, EXTENT_KEPT_FOR, Identity,
+    Kind, Monotonic, Motion, Origin, Priority, Subject, Target,
 };
 use geodesy::cpa::{self, Velocity};
 use geodesy::{Angle, Position, geodesic};
@@ -92,6 +92,8 @@ struct Followed {
     guard_clear: Option<Monotonic>,
     /// Since when the boat has been outside the areas that it marks.
     area_clear: Option<Monotonic>,
+    /// The kind of part whose area the boat was last found in.
+    held: Option<AidAreaPart>,
     /// When it was last heard.
     heard: Option<Monotonic>,
     /// The motion that was last judged, and where it was if its silence would then be told.
@@ -470,19 +472,34 @@ impl Assessor {
             position: Some(own.position),
             ..Details::default()
         };
-        if areas.iter().any(|area| inside(area, own.position)) {
+        if let Some(area) = areas.iter().find(|area| inside(area, own.position)) {
+            followed.held = Some(area.part);
             followed.area_clear = None;
             raise(followed, AT_AREA, mmsi, details, alerts, now);
-        } else {
-            // Parts that are no longer heard do not say that the boat has left.
-            if areas.is_empty() && followed.raised.get(AT_AREA).copied().unwrap_or(false) {
-                cannot_tell(followed, AT_AREA, mmsi, alerts, now);
-                return;
-            }
-            let since = *followed.area_clear.get_or_insert(now);
-            if now.since(since) >= CLEAR_AFTER {
-                end(followed, AT_AREA, mmsi, alerts, now);
-            }
+            return;
+        }
+        if !followed.raised.get(AT_AREA).copied().unwrap_or(false) {
+            return;
+        }
+        // Only an area that can still be built says that the boat has left it: parts run out one
+        // by one. After a restart it is not known which, until all have had time to be heard.
+        let built = |held: Option<AidAreaPart>| {
+            areas
+                .iter()
+                .any(|area| watched(area) && held.is_none_or(|part| area.part == part))
+        };
+        let waiting = followed.held.is_none()
+            && alerts.restored(&of_target(AT_AREA, mmsi))
+            && now.since(alerts.restored_at()) < EXTENT_KEPT_FOR;
+        if waiting || !built(followed.held) {
+            followed.area_clear = None;
+            cannot_tell(followed, AT_AREA, mmsi, alerts, now);
+            return;
+        }
+        let since = *followed.area_clear.get_or_insert(now);
+        if now.since(since) >= CLEAR_AFTER {
+            followed.held = None;
+            end(followed, AT_AREA, mmsi, alerts, now);
         }
     }
 
@@ -602,7 +619,7 @@ impl Assessor {
 /// Whether the position is inside a closed area that an aid marks; its structure, the circle it
 /// swings in and open lines are not such areas (SPEC-0348).
 fn inside(area: &AidArea, at: Position) -> bool {
-    if matches!(area.part, AidAreaPart::Structure | AidAreaPart::SwingCircle) {
+    if !watched(area) {
         return false;
     }
     match &area.shape {
@@ -645,6 +662,12 @@ fn inside(area: &AidArea, at: Position) -> bool {
         }
         AidShape::Line { .. } => false,
     }
+}
+
+/// Whether this is a closed area that an aid marks.
+fn watched(area: &AidArea) -> bool {
+    !matches!(area.part, AidAreaPart::Structure | AidAreaPart::SwingCircle)
+        && !matches!(area.shape, AidShape::Line { .. })
 }
 
 /// Raises an alert, or tells a live one's values anew when that is due. Whether it is there.
