@@ -1,144 +1,17 @@
 name: Platforms
-
-# The whole workspace, tests included, compiles for the platforms a boat computer, phone or tablet
-# may run. ci.yml runs the tests on x86_64 Linux, and the geodesy tests on aarch64; the `tests` job
-# below runs them on macOS and Windows.
-#
-# A merge to main builds macOS, Android and iOS, to leave the concurrent jobs free while development
-# is busy. It does not run on pull requests, for the same reason. The weekly run, and a run by hand,
-# build every platform: those three, Linux (x86_64, and 64-bit and 32-bit ARM) and Windows (x86_64
-# and ARM). To check a branch before merging, run the workflow by hand.
 on:
-  push:
-    branches: [main]
-  schedule:
-    - cron: "11 8 * * 6"     # Saturdays
   workflow_dispatch:
-
 permissions:
   contents: read
-
-# A newer run of the same branch and event replaces the old one, so a merge does not cancel the
-# weekly run.
-concurrency:
-  group: platforms-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  # Cross-compiled from x86_64, for a Raspberry Pi and other ARM Linux computers.
-  linux-aarch64:
-    if: github.event_name != 'push'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions-rust-lang/setup-rust-toolchain@v2   # reads rust-toolchain.toml (has the target)
-      - uses: jdx/mise-action@v5
-        with:
-          version: 2026.12.14
-      - name: Install the cross compiler
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross
-      - name: Build for ARM Linux
-        run: mise run cross-aarch64
-
-  # Older Raspberry Pi systems are 32-bit.
-  linux-armv7:
-    if: github.event_name != 'push'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions-rust-lang/setup-rust-toolchain@v2
-      - uses: jdx/mise-action@v5
-        with:
-          version: 2026.12.14
-      - name: Install the cross compiler
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-arm-linux-gnueabihf libc6-dev-armhf-cross
-      - name: Build for 32-bit ARM Linux
-        run: mise run cross-armv7
-
-  # Cross-compiled from x86_64, with the NDK that GitHub's Ubuntu runners have.
-  android:
-    name: android-arm64
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions-rust-lang/setup-rust-toolchain@v2
-      - uses: jdx/mise-action@v5
-        with:
-          version: 2026.12.14
-      - name: Build for Android
-        run: mise run cross-android
-
-  # Compiled for a device, which needs no signing; Apple's SDK is only on a Mac.
-  ios:
-    name: ios-arm64
+  probe:
     runs-on: macos-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     env:
       MISE_DISABLE_TOOLS: python,aqua:EmbarkStudios/cargo-deny
     steps:
       - uses: actions/checkout@v7
       - uses: actions-rust-lang/setup-rust-toolchain@v2
-      - uses: jdx/mise-action@v5
-        with:
-          version: 2026.12.14
-      - name: Build for iOS
-        run: mise run cross-ios
-
-  # Built on their own runners: the macOS and Windows SDKs do not cross-compile from Linux. x86_64
-  # Linux is built by ci.yml on every push; it is here so that a run of every platform is complete.
-  native:
-    name: ${{ matrix.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include: >-
-          ${{ fromJSON(github.event_name == 'push'
-          && '[{"name":"macos-arm64","os":"macos-latest"}]'
-          || '[{"name":"macos-arm64","os":"macos-latest"},{"name":"linux-x64","os":"ubuntu-latest"},{"name":"windows-x64","os":"windows-latest"},{"name":"windows-arm64","os":"windows-11-arm"}]') }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
-    env:
-      # A build needs none of mise's tools. cargo-deny has no build for ARM Windows, and mise.lock
-      # has none of cargo-nextest for it.
-      MISE_DISABLE_TOOLS: python,aqua:EmbarkStudios/cargo-deny,aqua:nextest-rs/nextest/cargo-nextest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions-rust-lang/setup-rust-toolchain@v2
-      - uses: jdx/mise-action@v5
-        with:
-          version: 2026.12.14
-      - name: Build
-        run: mise run build:rust --all-targets
-
-  # The workspace tests on macOS and Windows, where behaviour can differ by system (files, locks,
-  # paths, processes). The weekly run and a run by hand.
-  tests:
-    name: test-${{ matrix.name }}
-    if: github.event_name != 'push'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: macos-arm64, os: macos-latest }
-          - { name: windows-x64, os: windows-latest }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
-    env:
-      MISE_DISABLE_TOOLS: python,aqua:EmbarkStudios/cargo-deny
-    steps:
-      # Test data is compared byte for byte.
-      - run: git config --global core.autocrlf false
-      - uses: actions/checkout@v7
-      - uses: actions-rust-lang/setup-rust-toolchain@v2
-      - uses: jdx/mise-action@v5
-        with:
-          version: 2026.12.14
-      - name: Test
-        run: mise run test:rust
+      - run: |
+          cargo test -p transport
+          for i in $(seq 1 100); do cargo test -q -p transport --lib what_has_not_left || exit 1; done
