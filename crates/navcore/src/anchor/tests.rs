@@ -208,6 +208,7 @@ fn a_changed_radius_starts_the_ten_seconds_again() {
     let wider = Watch {
         anchor: anchor(),
         radius: 45.0,
+        sector: None,
     };
     watcher.set(Some(wider), &mut alerts, secs(9));
     stay(&mut watcher, &mut alerts, 10, 19, Some(50.0));

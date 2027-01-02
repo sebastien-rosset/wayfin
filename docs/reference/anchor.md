@@ -35,6 +35,26 @@ The anchor alarm sounds when the boat is further from the anchor than this. Larg
 - Safer: smaller
 - Related: latitude, longitude
 
+### `sector_from`
+
+Where the allowed sector begins.
+
+The true bearing from the anchor at which the allowed sector begins, clockwise to sector_to. With neither, the boat may be all round.
+
+- Type: number, 0 to 360 deg
+- Not stated: the whole circle
+- Related: sector_to, radius
+
+### `sector_to`
+
+Where the allowed sector ends.
+
+The true bearing from the anchor at which the allowed sector ends.
+
+- Type: number, 0 to 360 deg
+- Not stated: the whole circle
+- Related: sector_from, radius
+
 ### `by`
 
 Who set it.

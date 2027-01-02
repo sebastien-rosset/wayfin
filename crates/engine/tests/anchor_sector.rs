@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use engine_api::{AnchorRefused, AnchorSector, Engine, Safety, View};
+use engine_api::{AnchorRefused, AnchorSector, Engine, Safety};
 use geodesy::Position;
 
 fn data(name: &str) -> PathBuf {
@@ -24,17 +24,19 @@ fn a_sector_is_kept_over_a_restart() {
     let directory = data("kept");
     let anchor = Position::from_degrees(48.0, -4.0).expect("a position");
     let engine = engine::start(&directory).expect("an engine");
+    let safety = engine.safety("deck");
     assert_eq!(
-        engine.set_anchor_sector(Some(sector())),
+        safety.set_anchor_sector(Some(sector())),
         Err(AnchorRefused::NotWatching)
     );
-    engine.set_anchor(Some(anchor), 40.0).expect("set");
+    safety.set_anchor(Some(anchor), 40.0).expect("set");
     let narrow = AnchorSector { from: 0.0, to: 0.1 };
     assert_eq!(
-        engine.set_anchor_sector(Some(narrow)),
+        safety.set_anchor_sector(Some(narrow)),
         Err(AnchorRefused::Sector)
     );
-    engine.set_anchor_sector(Some(sector())).expect("set");
+    safety.set_anchor_sector(Some(sector())).expect("set");
+    drop(safety);
     drop(engine);
 
     let engine = engine::start(&directory).expect("an engine");
@@ -49,7 +51,10 @@ fn a_sector_is_kept_over_a_restart() {
         std::thread::yield_now();
     };
     assert!((kept.from - 0.5).abs() < 1e-9 && (kept.to - 2.5).abs() < 1e-9);
-    engine.set_anchor_sector(None).expect("cleared");
+    engine
+        .safety("deck")
+        .set_anchor_sector(None)
+        .expect("cleared");
     assert!(
         engine
             .read()
@@ -63,18 +68,19 @@ fn a_sector_is_kept_over_a_restart() {
 #[test]
 fn a_radius_is_suggested_from_the_rode_and_the_depth() {
     let engine = engine::start(&data("suggest")).expect("an engine");
-    let found = engine
+    let safety = engine.safety("deck");
+    let found = safety
         .suggest_anchor_radius(50.0, Some(30.0))
         .expect("suggested");
     assert!((found.radius - 45.0).abs() < 1e-9);
     assert!((found.depth - 30.0).abs() < 1e-9);
     assert_eq!((found.fall, found.from_bow), (0.0, None));
     assert_eq!(
-        engine.suggest_anchor_radius(50.0, None),
+        safety.suggest_anchor_radius(50.0, None),
         Err(AnchorRefused::NoDepth)
     );
     assert_eq!(
-        engine.suggest_anchor_radius(20.0, Some(30.0)),
+        safety.suggest_anchor_radius(20.0, Some(30.0)),
         Err(AnchorRefused::Rode)
     );
 }

@@ -119,6 +119,31 @@ fn keeps_the_water(again: &RouteAnswer, first: &RouteAnswer) -> bool {
             .all(|point| point.set.is_none() || had(point.set))
 }
 
+/// How far the water is predicted to fall in the next 12 hours from where it is now, by the tide
+/// stations within 10 NM (SPEC-0347); 0 with none, or where they cannot be read. `now` is the
+/// engine's date.
+pub(crate) fn fall_ahead(data: &Path, position: Position, now: i64) -> f64 {
+    const AHEAD: i64 = 12 * 3_600_000;
+    let Ok(Some(sea)) = sea::Sea::open(data) else {
+        return 0.0;
+    };
+    let fall = sea
+        .stations()
+        .iter()
+        .enumerate()
+        .filter(|(_, station)| {
+            let away = geodesy::geodesic::inverse(station.position, position);
+            away.distance.metres() <= 18_520.0
+        })
+        .map(|(index, _)| {
+            let (here, _) = sea.range(index, Some((now, now)));
+            let (low, _) = sea.range(index, Some((now, now + AHEAD)));
+            here - low
+        })
+        .fold(0.0, f64::max);
+    if sea.whole().is_ok() { fall } else { 0.0 }
+}
+
 impl Charts {
     pub(crate) fn open(data: &Path) -> Result<Self, ChartQueryError> {
         Ok(Self {

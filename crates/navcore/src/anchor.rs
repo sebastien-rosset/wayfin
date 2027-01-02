@@ -4,7 +4,9 @@
 use std::borrow::Cow;
 use std::time::Duration;
 
-use engine_api::{AlertId, Condition, Details, Identity, Monotonic, Origin, Priority, Subject};
+use engine_api::{
+    AlertId, AnchorSector, Condition, Details, Identity, Monotonic, Origin, Priority, Subject,
+};
 use geodesy::{Angle, Distance, Position};
 
 use crate::alerts::{Alerts, Raise};
@@ -35,6 +37,30 @@ pub const BLIND: &str = "anchor.blind";
 /// The producer of both.
 pub const ORIGIN: Origin = Origin::Engine(Cow::Borrowed("anchor"));
 
+/// The narrowest and widest sector, in degrees.
+const SECTOR_WIDTH: std::ops::RangeInclusive<f64> = 10.0..=350.0;
+
+/// How far the position wanders, in metres, which a suggested radius allows for.
+const WANDER: f64 = 5.0;
+
+/// Whether a watch can be held to this sector.
+pub fn sector_in_range(sector: AnchorSector) -> bool {
+    let width = (sector.to - sector.from).rem_euclid(std::f64::consts::TAU);
+    SECTOR_WIDTH.contains(&width.to_degrees())
+}
+
+/// The radius for `rode` metres out in `depth` metres of water, of a boat whose antenna is
+/// `from_bow` metres behind the bow: the reach of a straight rode, which a hanging chain stays
+/// within. `None` where the rode does not reach along the ground.
+pub fn suggested_radius(rode: f64, depth: f64, from_bow: Option<f64>) -> Option<f64> {
+    let depth = depth.max(0.0);
+    let reach = (rode > depth).then(|| (rode * rode - depth * depth).sqrt())?;
+    let radius = reach + from_bow.unwrap_or(0.0) + WANDER;
+    radius
+        .is_finite()
+        .then(|| radius.clamp(MIN_RADIUS, MAX_RADIUS))
+}
+
 /// Where the anchor is and how far from it the boat may be.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Watch {
@@ -42,6 +68,38 @@ pub struct Watch {
     pub anchor: Position,
     /// In metres.
     pub radius: f64,
+    /// The part of the circle it may be in; `None` for all of it.
+    pub sector: Option<AnchorSector>,
+}
+
+impl Watch {
+    /// How far from the anchor the boat counts as being, for the alarm: its distance within the
+    /// area, and beyond the radius by as much as it is outside the circle or the sector.
+    fn counted(&self, position: Position) -> (f64, f64) {
+        let line = geodesy::geodesic::inverse(self.anchor, position);
+        let distance = line.distance.metres();
+        let mut beyond = (distance - self.radius).max(0.0);
+        if let Some(sector) = self.sector
+            && distance > MIN_RADIUS
+        {
+            let tau = std::f64::consts::TAU;
+            let bearing = line.initial_azimuth.radians();
+            let along = (bearing - sector.from).rem_euclid(tau);
+            let width = (sector.to - sector.from).rem_euclid(tau);
+            if along > width {
+                // The angle to the nearer side, and how far across from that side that is.
+                let off = (along - width).min(tau - along);
+                let across = distance * off.min(std::f64::consts::FRAC_PI_2).sin();
+                beyond = beyond.max(across);
+            }
+        }
+        let counted = if beyond > 0.0 {
+            self.radius + beyond
+        } else {
+            distance
+        };
+        (distance, counted)
+    }
 }
 
 /// Whether a watch can have this radius.
@@ -162,13 +220,11 @@ impl Watcher {
             }
             return;
         };
-        let distance = geodesy::geodesic::inverse(watch.anchor, position)
-            .distance
-            .metres();
+        let (distance, counted) = watch.counted(position);
         // Where the boat was when anyone who has acknowledged since the last position did so.
-        let before = self.last.replace(distance).unwrap_or(distance);
+        let before = self.last.replace(counted).unwrap_or(counted);
         self.distance = Some(distance);
-        self.drag(watch, position, (before, distance), alerts, now);
+        self.drag(watch, position, (before, distance, counted), alerts, now);
     }
 
     /// Raises or ends the alarm for a watch that cannot tell.
@@ -210,7 +266,7 @@ impl Watcher {
         &mut self,
         watch: Watch,
         position: Position,
-        (before, distance): (f64, f64),
+        (before, distance, counted): (f64, f64, f64),
         alerts: &mut Alerts,
         now: Monotonic,
     ) {
@@ -222,7 +278,7 @@ impl Watcher {
             position: Some(position),
             ..Details::default()
         };
-        let outside = distance > watch.radius;
+        let outside = counted > watch.radius;
         let since = if outside {
             self.inside_since = None;
             *self.outside_since.get_or_insert(now)
@@ -260,7 +316,7 @@ impl Watcher {
                 before
             }
         };
-        if outside && distance >= then + FARTHER {
+        if outside && counted >= then + FARTHER {
             // Acknowledged and over, it goes; raised again, it is a new one.
             alerts.end(&identity(DRAG), now);
             self.raise(DRAG, details(), alerts, now);

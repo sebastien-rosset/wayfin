@@ -631,6 +631,14 @@ pub fn write_anchor(out: &mut impl Write, view: &View) -> io::Result<()> {
         watch.anchor.longitude_degrees(),
         watch.radius
     )?;
+    if let Some(sector) = watch.sector {
+        write!(
+            out,
+            "sector {:03.0} to {:03.0}, ",
+            sector.from.to_degrees(),
+            sector.to.to_degrees()
+        )?;
+    }
     match watch.distance {
         Some(distance) => writeln!(out, "distance {distance:.0} m"),
         None => writeln!(out, "no position"),

@@ -9,21 +9,21 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use engine_api::{
-    ActiveCourse, AlertId, AnchorRefused, AnchorWatch, AppFix, Arrivals, ArrivalsRefused,
-    Connection, CoursePoint, CourseRefused, DisplayZone, DownReason, Engine, Event, FixRefused,
-    History, Id, JobChange, JobError, JobRead, KEPT_NOTICES, KEPT_TRANSITIONS, Known, LimitControl,
-    LimitRefused, LimitSetting, LinkState, LocalTime, LocalTimes, LoggedPoint, Magnetic,
-    MagneticError, MagneticModel, MagneticUpdate, ModelKind, ModelUpdateError, ModelUpdated,
-    Monotonic, NotAcknowledged, NotEnded, NotRaised, NotSilenced, Notice, Output, OutputChoice,
-    OutputControl, OutputRefused, Placed, ReplayControl, ReplayPace, ReplayRefused, Route, Safety,
-    Sample, SignalKServer, TimeRefused, TrackPoint, Tracked, Transition, UpdateError, Updated,
-    View, When, WhenError, Zone, ZoneFileStatus, ZoneUpdate,
+    ActiveCourse, AlertId, AnchorRefused, AnchorSector, AnchorSuggestion, AnchorWatch, AppFix,
+    Arrivals, ArrivalsRefused, Connection, CoursePoint, CourseRefused, DisplayZone, DownReason,
+    Engine, Event, FixRefused, History, Id, JobChange, JobError, JobRead, KEPT_NOTICES,
+    KEPT_TRANSITIONS, Known, LimitControl, LimitRefused, LimitSetting, LinkState, LocalTime,
+    LocalTimes, LoggedPoint, Magnetic, MagneticError, MagneticModel, MagneticUpdate, ModelKind,
+    ModelUpdateError, ModelUpdated, Monotonic, NotAcknowledged, NotEnded, NotRaised, NotSilenced,
+    Notice, Output, OutputChoice, OutputControl, OutputRefused, Placed, ReplayControl, ReplayPace,
+    ReplayRefused, Route, Safety, Sample, SignalKServer, TimeRefused, TrackPoint, Tracked,
+    Transition, UpdateError, Updated, View, When, WhenError, Zone, ZoneFileStatus, ZoneUpdate,
 };
 use engine_api::{Area, ZoneChange, ZoneCrossing, ZoneMap, ZoneMapError, ZoneMaps};
 use geodesy::magnetic::{Date, LegCourse, Variation};
 use geodesy::{Distance, Leg, Position};
 use navcore::alerts::{AlertsCell, RefusedCell, Times};
-use navcore::anchor::{Watch, ahead, radius_in_range};
+use navcore::anchor::{Watch, ahead, radius_in_range, sector_in_range, suggested_radius};
 use navcore::collision::{ApproachCell, Limits};
 use navcore::date::DateKeeper;
 use navcore::devices::DevicesCell;
@@ -497,6 +497,20 @@ impl Safety for ClientSafety {
             .unwrap_or(Err(AnchorRefused::EngineStopped))
     }
 
+    fn set_anchor_sector(&self, sector: Option<AnchorSector>) -> Result<(), AnchorRefused> {
+        self.ask(|to| Ask::SetAnchorSector(sector, to))
+            .unwrap_or(Err(AnchorRefused::EngineStopped))
+    }
+
+    fn suggest_anchor_radius(
+        &self,
+        rode: f64,
+        depth: Option<f64>,
+    ) -> Result<AnchorSuggestion, AnchorRefused> {
+        self.ask(|to| Ask::SuggestAnchorRadius(rode, depth, to))
+            .unwrap_or(Err(AnchorRefused::EngineStopped))
+    }
+
     fn stop_anchor(&self) -> Result<(), AnchorRefused> {
         self.ask(Ask::StopAnchor)
             .unwrap_or(Err(AnchorRefused::EngineStopped))
@@ -571,6 +585,12 @@ enum Ask {
     ),
     SetAnchorRadius(f64, SyncSender<Result<(), AnchorRefused>>),
     DisplayZone(String, SyncSender<Result<(), String>>),
+    SetAnchorSector(Option<AnchorSector>, SyncSender<Result<(), AnchorRefused>>),
+    SuggestAnchorRadius(
+        f64,
+        Option<f64>,
+        SyncSender<Result<AnchorSuggestion, AnchorRefused>>,
+    ),
     StopAnchor(SyncSender<Result<(), AnchorRefused>>),
     Course(CourseOp, SyncSender<Result<(), CourseRefused>>),
     RaiseMob(String, SyncSender<Result<(), NotRaised>>),
@@ -1288,7 +1308,11 @@ impl Running {
                 bow.map_or((antenna, Placed::AtAntenna), |bow| (bow, Placed::Ahead))
             }
         };
-        let watch = Watch { anchor, radius };
+        let watch = Watch {
+            anchor,
+            radius,
+            sector: None,
+        };
         self.keep_watch(Some(Saved { watch, by }))?;
         Ok(placed)
     }
@@ -1305,6 +1329,51 @@ impl Running {
             .ok_or(AnchorRefused::NotWatching)?;
         saved.watch.radius = radius;
         self.keep_watch(Some(saved))
+    }
+
+    fn set_anchor_sector(&mut self, sector: Option<AnchorSector>) -> Result<(), AnchorRefused> {
+        if sector.is_some_and(|sector| !sector_in_range(sector)) {
+            return Err(AnchorRefused::Sector);
+        }
+        let mut saved = self
+            .documents
+            .anchor
+            .saved()
+            .cloned()
+            .ok_or(AnchorRefused::NotWatching)?;
+        saved.watch.sector = sector;
+        self.keep_watch(Some(saved))
+    }
+
+    fn suggest_anchor_radius(
+        &mut self,
+        rode: f64,
+        depth: Option<f64>,
+    ) -> Result<AnchorSuggestion, AnchorRefused> {
+        let depth = depth
+            .or_else(|| self.inputs.fresh_number("environment.depth.belowSurface"))
+            .or_else(|| {
+                self.inputs
+                    .fresh_number("environment.depth.belowTransducer")
+            })
+            .filter(|depth| depth.is_finite())
+            .ok_or(AnchorRefused::NoDepth)?;
+        // With no date or no position, no fall can be told.
+        let fall = self
+            .inputs
+            .fresh_position()
+            .zip(self.inputs.date_now())
+            .map_or(0.0, |(at, now)| {
+                crate::charts::fall_ahead(&self.documents.data, at, now)
+            });
+        let from_bow = self.from_bow;
+        let radius = suggested_radius(rode, depth - fall, from_bow).ok_or(AnchorRefused::Rode)?;
+        Ok(AnchorSuggestion {
+            radius,
+            depth,
+            fall,
+            from_bow,
+        })
     }
 
     fn stop_anchor(&mut self) -> Result<(), AnchorRefused> {
@@ -1377,6 +1446,10 @@ impl Running {
                     answer(to, self.set_anchor(anchor, radius, client))
                 }
                 Ask::SetAnchorRadius(radius, to) => answer(to, self.set_anchor_radius(radius)),
+                Ask::SetAnchorSector(sector, to) => answer(to, self.set_anchor_sector(sector)),
+                Ask::SuggestAnchorRadius(rode, depth, to) => {
+                    answer(to, self.suggest_anchor_radius(rode, depth))
+                }
                 Ask::StopAnchor(to) => answer(to, self.stop_anchor()),
                 Ask::DisplayZone(zone, to) => answer(to, self.set_display_zone(&zone)),
                 Ask::Course(op, to) => answer(to, self.keeper.act(op, &mut self.inputs)),
@@ -1422,6 +1495,7 @@ impl Running {
         shared.keep(transitions);
         shared.anchor = self.documents.anchor.saved().map(|saved| AnchorWatch {
             anchor: saved.watch.anchor,
+            sector: saved.watch.sector,
             radius: saved.watch.radius,
             by: saved.by.clone(),
             distance: self.inputs.anchor_distance(),

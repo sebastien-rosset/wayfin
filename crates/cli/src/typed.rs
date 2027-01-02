@@ -5,8 +5,8 @@ use std::io::{self, BufRead, Read};
 use std::sync::mpsc::{self, Receiver};
 
 use engine_api::{
-    AlertId, AnchorRefused, ArrivalTimes, ArrivalsRefused, CoursePoint, CourseRefused, Id,
-    NotAcknowledged, NotEnded, NotRaised, NotSilenced, Placed, Position, Safety,
+    AlertId, AnchorRefused, AnchorSector, ArrivalTimes, ArrivalsRefused, CoursePoint,
+    CourseRefused, Id, NotAcknowledged, NotEnded, NotRaised, NotSilenced, Placed, Position, Safety,
 };
 
 /// Speeds are typed in knots; the engine takes metres a second.
@@ -53,7 +53,7 @@ fn next_line(input: &mut impl BufRead) -> io::Result<Option<String>> {
     Ok(Some(line))
 }
 
-const COMMANDS: &str = "ack N, silence N, mob, end N, anchor RADIUS [LATITUDE LONGITUDE], anchor radius METRES, anchor off, goto LATITUDE LONGITUDE, goto off, follow ROUTE, next, previous, apply and eta [KNOTS]";
+const COMMANDS: &str = "ack N, silence N, mob, end N, anchor RADIUS [LATITUDE LONGITUDE], anchor radius METRES, anchor sector FROM TO, anchor sector off, anchor suggest RODE [DEPTH], anchor off, goto LATITUDE LONGITUDE, goto off, follow ROUTE, next, previous, apply and eta [KNOTS]";
 
 /// What `eta` or `eta KNOTS` prints (SPEC-0173); `None` for any other line.
 ///
@@ -168,6 +168,33 @@ pub fn take(safety: &impl Safety, line: &str) -> Result<Option<String>, String> 
         ["anchor", "radius", radius] => safety
             .set_anchor_radius(number(radius)?)
             .map_err(|why| refused(&anchor_words(&why))),
+        ["anchor", "sector", "off"] => safety
+            .set_anchor_sector(None)
+            .map_err(|why| refused(&anchor_words(&why))),
+        ["anchor", "sector", from, to] => safety
+            .set_anchor_sector(Some(AnchorSector {
+                from: number(from)?.to_radians(),
+                to: number(to)?.to_radians(),
+            }))
+            .map_err(|why| refused(&anchor_words(&why))),
+        ["anchor", "suggest", rode, rest @ ..] => {
+            let depth = match rest {
+                [] => None,
+                [depth] => Some(number(depth)?),
+                _ => return Err(unknown()),
+            };
+            let found = safety
+                .suggest_anchor_radius(number(rode)?, depth)
+                .map_err(|why| refused(&anchor_words(&why)))?;
+            let bow = found.from_bow.map_or_else(
+                || "the distance to the bow is not set".to_owned(),
+                |metres| format!("{metres:.0} m from the bow"),
+            );
+            return Ok(Some(format!(
+                "suggested radius {:.0} m, for {:.1} m of depth less a fall of {:.1} m, {bow}",
+                found.radius, found.depth, found.fall
+            )));
+        }
         ["anchor", radius, rest @ ..] => {
             let radius = number(radius)?;
             let position = match rest {
@@ -208,6 +235,9 @@ fn anchor_words(why: &AnchorRefused) -> String {
         AnchorRefused::NoPosition => "there is no position to drop the anchor at".to_owned(),
         AnchorRefused::NotWatching => "there is no anchor watch".to_owned(),
         AnchorRefused::NotSaved(why) => format!("the watch could not be saved: {why}"),
+        AnchorRefused::Sector => "a sector is from 10 to 350 degrees wide".to_owned(),
+        AnchorRefused::NoDepth => "there is no depth: give one".to_owned(),
+        AnchorRefused::Rode => "the rode is not longer than the depth".to_owned(),
         AnchorRefused::EngineStopped => "the engine stopped".to_owned(),
     }
 }

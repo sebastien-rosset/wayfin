@@ -7,8 +7,8 @@ use std::sync::Arc;
 use geodesy::Position;
 
 use crate::{
-    AnchorRefused, CoursePoint, CourseRefused, Id, Key, Monotonic, NotEnded, NotRaised, Placed,
-    SourceId,
+    AnchorRefused, AnchorSector, AnchorSuggestion, CoursePoint, CourseRefused, Id, Key, Monotonic,
+    NotEnded, NotRaised, Placed, SourceId,
 };
 
 /// The stable code of a condition.
@@ -278,6 +278,25 @@ pub trait Safety {
     ///
     /// Why nothing was done.
     fn set_anchor_radius(&self, radius: f64) -> Result<(), AnchorRefused>;
+
+    /// Holds the watch to a sector, or to the whole circle again (SPEC-0347).
+    ///
+    /// # Errors
+    ///
+    /// Why nothing was done.
+    fn set_anchor_sector(&self, sector: Option<AnchorSector>) -> Result<(), AnchorRefused>;
+
+    /// The radius that the rode out and the water suggest (SPEC-0347). Nothing is changed.
+    /// `depth` is taken from the instruments where none is given.
+    ///
+    /// # Errors
+    ///
+    /// Why nothing is suggested.
+    fn suggest_anchor_radius(
+        &self,
+        rode: f64,
+        depth: Option<f64>,
+    ) -> Result<AnchorSuggestion, AnchorRefused>;
 
     /// Stops the watch.
     ///

@@ -1191,6 +1191,14 @@ impl Pipeline {
         }
     }
 
+    /// The number at this path at `now`.
+    pub fn fresh_number(&self, path: &str, now: Monotonic) -> Option<f64> {
+        match self.fresh(path, now)? {
+            Value::Number(number) => Some(number),
+            _ => None,
+        }
+    }
+
     /// The true heading at `now`, also from a magnetic one and its variation.
     pub fn fresh_heading(&self, now: Monotonic) -> Option<Angle> {
         let number = |path| match self.fresh(path, now)? {
@@ -2217,6 +2225,16 @@ impl Inputs {
     /// The position that can be relied on now.
     pub fn fresh_position(&self) -> Option<Position> {
         self.pipeline.fresh_position(self.now())
+    }
+
+    /// The engine's date now, in milliseconds since 1970.
+    pub fn date_now(&self) -> Option<i64> {
+        self.pipeline.date(self.now()).millis
+    }
+
+    /// The number at this path of the own vessel now.
+    pub fn fresh_number(&self, path: &str) -> Option<f64> {
+        self.pipeline.fresh_number(path, self.now())
     }
 
     /// The true heading now.

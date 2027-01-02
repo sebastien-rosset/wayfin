@@ -114,6 +114,7 @@ fn a_watch_moved_after_a_restart_ends_the_alarm_of_the_old_one() {
         Some(Watch {
             anchor: north(500.0),
             radius: 40.0,
+            sector: None,
         }),
         &mut alerts,
         secs(AGAIN + 1),
