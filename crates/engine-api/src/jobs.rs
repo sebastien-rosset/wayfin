@@ -1,6 +1,6 @@
 //! Download jobs: what is to be downloaded, kept until it is cancelled (SPEC-0263).
 
-use crate::{TimeRefused, When};
+use crate::{TimeRefused, When, Zone};
 use std::fmt;
 
 use crate::{
@@ -270,6 +270,15 @@ pub enum JobState {
     Failed,
 }
 
+/// The local time a daily job keeps (SPEC-0344).
+#[derive(Debug, Clone, PartialEq)]
+pub struct LocalRepeat {
+    /// The time of day, in milliseconds after midnight.
+    pub time_of_day: i64,
+    /// Whose clock.
+    pub zone: Zone,
+}
+
 /// A job as it is kept.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Job {
@@ -285,6 +294,8 @@ pub struct Job {
     pub not_before: Option<i64>,
     /// How often it repeats, in milliseconds.
     pub every: Option<i64>,
+    /// For a job that repeats at a local time, that time.
+    pub repeats_at: Option<LocalRepeat>,
     /// Answers received in the last or present run.
     pub done: usize,
     /// Answers that run asks for; 0 before it is known.

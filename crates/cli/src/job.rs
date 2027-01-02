@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 
 use engine_api::{
     Area, Category, ConnectionClass, DownloadPolicy, EmailForecast, Held, Job, JobChange, JobError,
-    JobId, JobRead, JobRequest, JobState, MailProgress, ModelKind, NewJob, Passage, PassageEnd,
-    Position, Situation, TideSource, When,
+    JobId, JobRead, JobRequest, JobState, LocalRepeat, MailProgress, ModelKind, NewJob, Passage,
+    PassageEnd, Position, Situation, TideSource, When, Zone,
 };
 
 const HOUR_MS: i64 = 60 * 60 * 1_000;
@@ -19,7 +19,7 @@ pub enum Request {
     /// Every job.
     List,
     /// A job to add, in the place of another when one is named.
-    Add(NewJob, Option<JobId>),
+    Add(NewJob<When>, Option<JobId>),
     /// Keep a job from running.
     Pause(JobId),
     /// Make a job due at once.
@@ -53,7 +53,7 @@ pub enum Change {
     Pauses(String, Vec<Category>),
 }
 
-/// `job add [--every HOURS] [--priority N] [--replace ID] [--regardless] forecast|timezones|magnetic|passage|chart-set|currents SOUTH WEST NORTH EAST ...` (as `forecast
+/// `job add [--at TIME] [--every HOURS] [--priority N] [--replace ID] [--regardless] forecast|timezones|magnetic|passage|chart-set|currents SOUTH WEST NORTH EAST ...` (as `forecast
 /// download`), `job pause ID`, `job resume ID`, `job cancel ID` or `job run`.
 pub fn request(arguments: &[OsString]) -> Option<Request> {
     let word = |at: usize| arguments.get(at).and_then(|a| a.to_str());
@@ -236,8 +236,9 @@ fn write_policy(out: &mut impl Write, policy: &DownloadPolicy) -> io::Result<()>
     })
 }
 
-fn added(mut arguments: &[OsString]) -> Option<(NewJob, Option<JobId>)> {
+fn added(mut arguments: &[OsString]) -> Option<(NewJob<When>, Option<JobId>)> {
     let (mut every, mut priority, mut old, mut regardless) = (None, 0, None, false);
+    let mut at = None;
     loop {
         let (option, rest) = arguments.split_first()?;
         match option.to_str()? {
@@ -250,6 +251,7 @@ fn added(mut arguments: &[OsString]) -> Option<(NewJob, Option<JobId>)> {
                 let hours: i64 = rest.first()?.to_str()?.parse().ok()?;
                 every = Some(hours.checked_mul(HOUR_MS)?);
             }
+            "--at" => at = Some(rest.first()?.to_str()?.parse::<When>().ok()?),
             "--priority" => priority = rest.first()?.to_str()?.parse().ok()?,
             "--replace" => old = Some(JobId(rest.first()?.to_str()?.parse().ok()?)),
             "forecast" | "timezones" | "magnetic" | "passage" | "chart-set" | "tides"
@@ -342,7 +344,7 @@ fn added(mut arguments: &[OsString]) -> Option<(NewJob, Option<JobId>)> {
     let job = NewJob {
         request,
         priority,
-        not_before: None,
+        not_before: at,
         every,
         regardless,
     };
@@ -374,14 +376,6 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
             .iter()
             .try_for_each(|job| write_job(&mut out, job)),
         Request::Add(new, old) => {
-            // Nothing here gives a start.
-            let new = &NewJob {
-                request: new.request.clone(),
-                priority: new.priority,
-                not_before: new.not_before.map(When::Utc),
-                every: new.every,
-                regardless: new.regardless,
-            };
             let id = match old {
                 Some(old) => jobs.replace(*old, new),
                 None => jobs.add(new),
@@ -428,6 +422,23 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
     written.map_err(|error| format!("cannot write: {error}"))
 }
 
+/// ` at 06:00 Europe/Paris`.
+fn write_clock(out: &mut impl Write, kept: &LocalRepeat) -> io::Result<()> {
+    let minutes = kept.time_of_day / 60_000;
+    write!(out, " at {:02}:{:02}", minutes / 60, minutes % 60)?;
+    match &kept.zone {
+        Zone::Named(name) | Zone::NamedOffset { name, .. } => write!(out, " {name}"),
+        Zone::Offset(offset) => write!(out, " {}", engine_api::offset_label(*offset)),
+        Zone::At(position) => write!(
+            out,
+            " at {} {}",
+            position.latitude_degrees(),
+            position.longitude_degrees()
+        ),
+        Zone::Display => write!(out, " display"),
+    }
+}
+
 fn write_job(out: &mut impl Write, job: &Job) -> io::Result<()> {
     let state = match job.state {
         JobState::Waiting => "waiting",
@@ -439,6 +450,9 @@ fn write_job(out: &mut impl Write, job: &Job) -> io::Result<()> {
     write!(out, "{} {state}, priority {}", job.id, job.priority)?;
     if let Some(every) = job.every {
         write!(out, ", every {} h", every / HOUR_MS)?;
+    }
+    if let Some(kept) = &job.repeats_at {
+        write_clock(out, kept)?;
     }
     if job.state == JobState::Running {
         write!(out, ", {} of {}", job.done, job.total)?;

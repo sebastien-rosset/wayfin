@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use database::jobs::{Jobs, RUNNING, WAITING};
+use database::jobs::{Jobs, New, RUNNING, WAITING};
 
 struct Directory(PathBuf);
 
@@ -27,6 +27,18 @@ impl Drop for Directory {
     }
 }
 
+/// A job of priority 0 that runs once, when the policy says.
+fn plain(request: &str) -> New<'_> {
+    New {
+        request,
+        priority: 0,
+        not_before: None,
+        every: None,
+        regardless: false,
+        local: None,
+    }
+}
+
 fn states(jobs: &Jobs) -> Vec<(i64, i64)> {
     let all = jobs.all().expect("jobs");
     all.iter().map(|job| (job.id, job.state)).collect()
@@ -37,19 +49,15 @@ fn states(jobs: &Jobs) -> Vec<(i64, i64)> {
 fn jobs_are_listed_replaced_and_removed() {
     let data = Directory::new("listed");
     let mut jobs = data.open();
-    let first = jobs.add("a", 0, None, None, false).expect("added");
-    let second = jobs.add("b", 0, None, None, false).expect("added");
+    let first = jobs.add(&plain("a")).expect("added");
+    let second = jobs.add(&plain("b")).expect("added");
     assert_eq!(states(&data.open()), [(first, WAITING), (second, WAITING)]);
     let third = jobs
-        .replace(first, "c", 0, None, None, false)
+        .replace(first, &plain("c"))
         .expect("replaced")
         .expect("there");
     assert_eq!(states(&jobs), [(second, WAITING), (third, WAITING)]);
-    assert_eq!(
-        jobs.replace(first, "d", 0, None, None, false)
-            .expect("asked"),
-        None
-    );
+    assert_eq!(jobs.replace(first, &plain("d")).expect("asked"), None);
     assert!(jobs.remove(second).expect("removed"));
     assert!(!jobs.remove(second).expect("asked"));
     assert_eq!(states(&jobs), [(third, WAITING)]);
@@ -71,7 +79,7 @@ fn the_policy_is_what_was_last_set() {
 fn each_claim_is_a_turn_and_only_what_nobody_holds_is_recovered() {
     let data = Directory::new("claimed");
     let mut jobs = data.open();
-    let id = jobs.add("a", 0, None, None, false).expect("added");
+    let id = jobs.add(&plain("a")).expect("added");
     let claim = |jobs: &mut Jobs| jobs.claim(0, |_, _| true).expect("asked").expect("due");
     let first = claim(&mut jobs);
     assert_eq!((first.id, first.state), (id, RUNNING));
@@ -87,7 +95,7 @@ fn each_claim_is_a_turn_and_only_what_nobody_holds_is_recovered() {
 fn a_claim_is_given_the_policy_of_its_own_moment() {
     let data = Directory::new("claimed-policy");
     let mut jobs = data.open();
-    jobs.add("a", 0, None, None, false).expect("added");
+    jobs.add(&plain("a")).expect("added");
     data.open().set_policy("now").expect("set");
     let claimed = jobs.claim(0, |_, policy| policy == Some("now"));
     assert!(claimed.expect("asked").is_some());

@@ -28,6 +28,7 @@ pub(crate) mod selection;
 mod world;
 use crate::download::{Failed, file};
 mod policy;
+mod repeat;
 mod size;
 #[cfg(test)]
 mod tests;
@@ -279,6 +280,7 @@ fn run_one(
         }),
         None => Outcome::Refused("what it asks cannot be read".to_owned()),
     };
+    let next_local = matches!(outcome, Outcome::Complete);
     queue
         .store
         .update(id, |job| {
@@ -288,7 +290,16 @@ fn run_one(
                 job.mail = mail;
             }
             if mine(job) {
-                end(job, outcome, now());
+                let at = now();
+                end(job, outcome, at);
+                // A daily job set for a local time starts when that clock next shows it.
+                if next_local
+                    && let Some(every) = job.every
+                    && let Some(kept) = job.local.as_deref().and_then(repeat::read)
+                    && let Some(next) = repeat::next(data, &kept, every, at)
+                {
+                    job.not_before = Some(next);
+                }
             }
         })
         .map_err(failed)?;
@@ -583,33 +594,37 @@ impl Queue {
     }
 }
 
+/// A job as the store takes it.
+fn kept_as<'a>(new: &NewJob, request: &'a str, local: Option<&'a str>) -> store::New<'a> {
+    store::New {
+        request,
+        priority: i64::from(new.priority),
+        not_before: new.not_before,
+        every: new.every,
+        regardless: new.regardless,
+        local,
+    }
+}
+
 impl JobChange for Queue {
     fn add(&mut self, new: &NewJob<When>) -> Result<JobId, JobError> {
+        let local = repeat::kept(new).map(|kept| repeat::written(&kept));
         let new = &self.resolved(new)?;
         checked(new)?;
         self.store
-            .add(
-                &written(&new.request),
-                i64::from(new.priority),
-                new.not_before,
-                new.every,
-                new.regardless,
-            )
+            .add(&kept_as(new, &written(&new.request), local.as_deref()))
             .map(JobId)
             .map_err(failed)
     }
 
     fn replace(&mut self, id: JobId, new: &NewJob<When>) -> Result<JobId, JobError> {
+        let local = repeat::kept(new).map(|kept| repeat::written(&kept));
         let new = &self.resolved(new)?;
         checked(new)?;
         self.store
             .replace(
                 id.0,
-                &written(&new.request),
-                i64::from(new.priority),
-                new.not_before,
-                new.every,
-                new.regardless,
+                &kept_as(new, &written(&new.request), local.as_deref()),
             )
             .map_err(failed)?
             .map(JobId)
@@ -1059,6 +1074,7 @@ fn job(stored: Stored) -> Result<Job, JobError> {
         },
         not_before: stored.not_before,
         every: stored.every,
+        repeats_at: stored.local.as_deref().and_then(repeat::read),
         done: usize::try_from(stored.done).map_err(|_| damaged())?,
         total: usize::try_from(stored.total).map_err(|_| damaged())?,
         problem: stored.problem,
