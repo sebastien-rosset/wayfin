@@ -12,8 +12,8 @@ use database::chart::{Charts, Sources};
 #[cfg(unix)]
 use engine_api::RasterError;
 use engine_api::{
-    Area, ChartChange, ChartImportError, ChartImported, ChartOutcome, ChartQueryError, ChartRead,
-    ChartSigning, RasterChart, Stop,
+    Area, ChartChange, ChartImportError, ChartQueryError, ChartRead, ChartSigning, RasterChart,
+    Stop,
 };
 #[cfg(unix)]
 use engine_api::{
@@ -145,6 +145,7 @@ fn a_compiler_that_is_not_there_is_said() {
 #[cfg(unix)]
 mod with_a_stand_in {
     use super::*;
+    use engine_api::{ChartImported, ChartOutcome};
 
     fn add(set: &str) -> Result<Vec<ChartImported>, ChartImportError> {
         let dir = Dir::new();
