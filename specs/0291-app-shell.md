@@ -52,5 +52,5 @@ None measured on a device: #1252.
 ## Out of scope
 
 - Charts, other controls, dusk and night: #1226, #1225.
-- The phone's position, alert sounds: #1128, #1126.
+- The phone's position, alert sounds: SPEC-0345.
 - iOS: its shell and packaging, #1270.
