@@ -45,5 +45,11 @@ pub fn run(data: &Path, area: Option<&Area>) -> Result<(), String> {
                 cell.title.replace(char::is_control, " "),
             )
         })
+        .and_then(|()| {
+            catalogue
+                .withdrawn
+                .iter()
+                .try_for_each(|name| writeln!(out, "{name} is installed and no longer published"))
+        })
         .map_err(|error| format!("cannot write: {error}"))
 }

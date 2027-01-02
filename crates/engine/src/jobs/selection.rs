@@ -64,7 +64,11 @@ impl Selection<'_> {
     }
 }
 
-/// Says of each cell whether it is among the installed ones.
+/// NOAA's number as a producing agency (IHO S-62).
+const NOAA: u16 = 550;
+
+/// Says of each cell whether it is among the installed ones, and which installed cells of NOAA's
+/// the catalogue does not have in force.
 pub(crate) fn mark(catalogue: &mut ChartCatalogue, installed: &[ChartCell]) {
     let installed: BTreeMap<&str, &ChartCell> = installed
         .iter()
@@ -82,6 +86,12 @@ pub(crate) fn mark(catalogue: &mut ChartCatalogue, installed: &[ChartCell]) {
             Some(_) => Installation::Current,
         };
     }
+    let published: BTreeSet<&str> = catalogue.cells.iter().map(|c| c.name.as_str()).collect();
+    catalogue.withdrawn = installed
+        .values()
+        .filter(|held| held.agency == NOAA && !published.contains(held.name.as_str()))
+        .map(|held| held.name.clone())
+        .collect();
 }
 
 /// The catalogue a data directory holds; none before the first download.

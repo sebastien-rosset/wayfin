@@ -178,7 +178,7 @@ fn installed(name: &str, edition: u32, update: u32) -> ChartCell {
     }
 }
 
-// Criterion 3
+// Criteria 3 and 10
 #[test]
 fn each_cell_says_whether_it_is_installed() {
     let mut read = chart::catalogue::read(&catalogue(&three())).expect("a catalogue");
@@ -195,6 +195,22 @@ fn each_cell_says_whether_it_is_installed() {
             Installation::Current
         ]
     );
+    // Criterion 10: one of NOAA's that the catalogue no longer has is named, another agency's not.
+    assert!(read.withdrawn.is_empty());
+    let other = ChartCell {
+        agency: 1,
+        ..installed("XXOTHER", 1, 0)
+    };
+    mark(
+        &mut read,
+        &[
+            installed("US5GONE", 3, 0),
+            installed("US4NEAR", 2, 0),
+            other,
+            installed("US5NEAR", 2, 1),
+        ],
+    );
+    assert_eq!(read.withdrawn, ["US5GONE"]);
     // Criterion 4: a current cell is not fetched.
     let fetched: Vec<_> = due(read.cells.iter().collect())
         .iter()
