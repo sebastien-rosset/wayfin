@@ -30,6 +30,7 @@ fn station(id: &str, x: f64, datum: Option<u8>) -> Station {
         position: at(x, 500.0),
         datum,
         high_water: None,
+        mean: 0.0,
     }
 }
 
@@ -197,4 +198,38 @@ fn an_area_of_another_datum_away_from_the_leg_changes_nothing() {
     let mut things = shoal(1.0);
     things.push(away);
     assert!(!shallow(&checked(things, &tide(3.0, 3.5), None).0));
+}
+
+// SPEC-0283, criterion 10
+#[test]
+fn where_the_chart_sounds_from_mean_sea_level_the_fall_is_counted_from_there() {
+    // The water stays above the station's datum, and falls 1 m below its mean.
+    let mut tides = tide(1.0, 3.0);
+    tides.stations[0].mean = 2.0;
+    let mut things = shoal(3.5);
+    things.push(
+        thing(
+            "B",
+            Class::SoundingDatumArea,
+            square(800.0, -200.0, 1200.0, 200.0),
+        )
+        .values(|v| v.vertical_datum = Value::Given(3)),
+    );
+    assert!(shallow(&checked(things, &tides, None).0));
+    assert!(!shallow(&checked(shoal(3.5), &tides, None).0));
+}
+
+// SPEC-0283, criterion 11
+#[test]
+fn a_shortcut_is_judged_with_the_water() {
+    let line = [(0.0, 0.0), (1000.0, 500.0), (2000.0, 0.0)].map(|(x, y)| CheckPoint {
+        position: at(x, y),
+        method: LegMethod::Rhumb,
+        set: None,
+    });
+    let may = |tides: &Fake| {
+        crate::check::may_replace(&line, &LIMITS, &Chart(shoal(3.5)), Some(tides)).unwrap()
+    };
+    assert!(may(&tide(0.0, 2.0)));
+    assert!(!may(&tide(-1.0, 2.0)));
 }

@@ -65,6 +65,8 @@ const NOTED_BEYOND: f64 = 0.1;
 
 /// The `VERDAT` code of mean high water.
 const MEAN_HIGH_WATER: u8 = 16;
+/// The `VERDAT` code of mean sea level.
+const MEAN_SEA_LEVEL: u8 = 3;
 
 /// The longest piece of a leg that is looked at in one box: 2 NM.
 const PIECE: f64 = 3_704.0;
@@ -332,6 +334,8 @@ struct Around<'a, 'b> {
     water: Option<Water>,
     /// The cells with an area here that sounds from another datum than the heights'.
     sounded_otherwise: Vec<&'b str>,
+    /// The cells with an area here that sounds from mean sea level.
+    sounded_from_mean: Vec<&'b str>,
     /// The cells with an area here that measures height from something but mean high water.
     measured_otherwise: Vec<&'b str>,
     /// The zone of confidence of each cell near the piece.
@@ -421,11 +425,19 @@ impl<'b> Around<'_, 'b> {
     }
 
     /// The level of the water to count for the depth of the cell: a fall always, a rise only
-    /// where the cell sounds from the datum of the heights (SPEC-0283).
+    /// where the cell sounds from the datum of the heights (SPEC-0283). Where it sounds from mean
+    /// sea level, the fall is the one below that.
     fn water_level(&self, cell: &str) -> f64 {
         let Some(water) = self.water else {
             return 0.0;
         };
+        let from_mean = self.sounded_from_mean.contains(&cell)
+            || self.cells.iter().any(|header| {
+                header.name == cell && header.sounding_datum == ChartValue::Given(MEAN_SEA_LEVEL)
+            });
+        if from_mean {
+            return water.level.min(water.above_mean).min(0.0);
+        }
         let sounded_from = water.datum.is_some_and(|datum| {
             self.cells.iter().any(|header| {
                 header.name == cell && header.sounding_datum == ChartValue::Given(datum)
@@ -819,11 +831,23 @@ fn look(
         Class::SoundingDatumArea,
         water.and_then(|water| water.datum),
     );
+    let sounded_from_mean = features
+        .iter()
+        .filter(|f| {
+            f.class == Class::SoundingDatumArea
+                && f.record.values.vertical_datum == Value::Given(MEAN_SEA_LEVEL)
+                && f.pieces
+                    .iter()
+                    .any(|p| nearest(&plane, &p.shape, a, b).0 <= reach + WIDEST)
+        })
+        .map(|f| f.cell)
+        .collect();
     let measured_otherwise = otherwise(Class::VerticalDatumArea, water.map(|_| MEAN_HIGH_WATER));
     let around = Around {
         limits,
         sounded_otherwise,
         measured_otherwise,
+        sounded_from_mean,
         plane,
         a,
         b,
@@ -1085,7 +1109,19 @@ pub fn may_replace(
     replaced: &[CheckPoint],
     limits: &CheckLimits,
     source: &dyn Source,
+    tides: Option<&dyn Tides>,
 ) -> Result<bool, ChartQueryError> {
+    // A saved route has no timing, so the water is the worst the stations can ever give, as for a
+    // check with none (SPEC-0283).
+    let check = |points: &[CheckPoint], limits: &CheckLimits, source: &dyn Source| {
+        allowed(points, &|_| *limits)?;
+        let mut sea = tides.map(|tides| Sea {
+            tides,
+            windows: vec![None; points.len() - 1],
+            told: vec![None; points.len() - 1],
+        });
+        check_sea(points, &|_| *limits, source, sea.as_mut())
+    };
     let (Some(&from), Some(&to)) = (replaced.first(), replaced.last()) else {
         return Err(ChartQueryError::BadRequest);
     };

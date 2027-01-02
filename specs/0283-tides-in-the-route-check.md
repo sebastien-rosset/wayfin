@@ -24,6 +24,9 @@ With none, nothing changes: depths are as charted and water is not above a clear
 time the leg is begun to the time it is ended, looked at every 10 minutes. With no timing, or a leg
 of more than 48 hours, the lowest and highest that the station's constants can ever give.
 
+**Mean sea level.** Where the chart sounds from mean sea level, above the station's datum, the fall
+counted is `lowest height - the station's mean sea level`, which the store keeps.
+
 **Depth.** The level of a piece is the lowest of its stations'. The depth asked of the chart is
 draft, plus the clearance under the keel, less the level. A level below zero counts for every cell.
 A level above zero (tide credit) counts only for a cell whose sounding datum is the datum of all the
@@ -62,6 +65,10 @@ from, or nothing where no station was near.
    high water is kept where the source states it.
 9. **Given** a tide store that cannot be read, **then** the check is refused, not answered without
    the tide.
+10. **Given** a cell, or an area of one, that sounds from mean sea level, **then** the fall counted
+    there is the water's fall below the station's mean sea level, and no rise is credit.
+11. **Given** a saved route that is simplified, **then** each new leg is judged with the water as a
+    check with no timing is.
 
 ## Design
 
@@ -98,6 +105,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
 | 1 to 6 | `route::check::tests::water` | unit, on features built in the test |
+| 10, 11 | `route::check::tests::water` | unit |
 | 7, 9 | `engine/tests/charts.rs::a_route_is_checked_and_planned_with_the_tides` | integration |
 | 8 | `engine::tides` tests, `database` tides tests | unit, integration |
 
@@ -106,5 +114,6 @@ Ordered by cost of changing later. Merging accepts them as written.
 - The router's search using water levels: #1239.
 - Bridge opening times: #1240.
 - Levels of imported S-104 datasets: #1241.
-- Simplifying a saved route with the water levels: #1243.
+- Other datums above a station's, such as mean low water, or mean lower low water beside a station
+  above LAT: #1242.
 - A screen: #987.

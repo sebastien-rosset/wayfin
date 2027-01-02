@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::Path;
 
-use database::tides::Tides as Store;
+use database::tides::{HeightStation, Tides as Store};
 use engine_api::{ChartQueryError, TideError};
 use envstore::harmonic::Harmonics;
 use route::water::{Station, Tides};
@@ -55,12 +55,19 @@ impl Sea {
             .heights()
             .map_err(unreadable)?
             .into_iter()
-            .map(|(station, high_water)| Station {
-                position: station.position,
-                datum: code(station.datum.as_deref()),
-                id: station.id,
-                high_water,
-            })
+            .map(
+                |HeightStation {
+                     station,
+                     mean,
+                     high_water,
+                 }| Station {
+                    position: station.position,
+                    datum: code(station.datum.as_deref()),
+                    id: station.id,
+                    high_water,
+                    mean,
+                },
+            )
             .collect();
         Ok((!stations.is_empty()).then(|| Self {
             store,

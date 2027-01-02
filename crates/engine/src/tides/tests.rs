@@ -103,7 +103,11 @@ fn stations_of_an_area_are_fetched_and_predicted() {
         .heights()
         .expect("read");
     assert_eq!(heights.len(), 1);
-    assert!(heights[0].1.is_some_and(|high| (2.8..3.5).contains(&high)));
+    assert!(
+        heights[0]
+            .high_water
+            .is_some_and(|high| (2.8..3.5).contains(&high))
+    );
     let TideKind::Stream { flood, depth } = stations[1].kind else {
         panic!("a current station");
     };
@@ -364,10 +368,12 @@ fn stations_of_an_open_waters_file_are_kept_and_predicted() {
     assert!(
         heights
             .iter()
-            .all(|(_, high)| high.is_some_and(|high| high > 2.0))
+            .all(|kept| kept.high_water.is_some_and(|high| high > 2.0))
     );
-    let seattle = heights.iter().find(|(s, _)| s.id == "ticon/seattle");
-    let high = seattle.and_then(|(_, high)| *high).expect("Seattle's");
+    let seattle = heights
+        .iter()
+        .find(|kept| kept.station.id == "ticon/seattle");
+    let high = seattle.and_then(|kept| kept.high_water).expect("Seattle's");
     assert!((2.8..3.5).contains(&high), "{high}");
     // Newlyn's range is large: heights above LAT stay between it and HAT.
     let day: Vec<_> = (0..48)

@@ -52,7 +52,11 @@ fn what_is_kept_is_read_back() {
     );
     assert_eq!(
         store.heights().expect("read"),
-        [(kept.station.clone(), Some(1.5))]
+        [super::HeightStation {
+            station: kept.station.clone(),
+            mean: kept.mean,
+            high_water: Some(1.5),
+        }]
     );
     assert_eq!(store.station("A").expect("read"), Some(kept));
     assert_eq!(store.station("B").expect("read"), None);
