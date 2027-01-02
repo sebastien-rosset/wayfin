@@ -244,3 +244,105 @@ fn positions_are_interpolated_where_straight_and_exact_where_not() {
         assert_eq!(exact[n], curved(column, row));
     }
 }
+
+/// A picture laid straight over a rectangle of the world.
+struct Over {
+    west: f64,
+    north: f64,
+    east: f64,
+    south: f64,
+}
+
+impl Placement for Over {
+    fn world(&self, (x, y): (f64, f64)) -> (f64, f64) {
+        (
+            self.west + x / 10.0 * (self.east - self.west),
+            self.north + y / 10.0 * (self.south - self.north),
+        )
+    }
+
+    fn pixel(&self, (u, v): (f64, f64)) -> (f64, f64) {
+        (
+            (u - self.west) / (self.east - self.west) * 10.0,
+            (v - self.north) / (self.south - self.north) * 10.0,
+        )
+    }
+}
+
+fn laid(west: f64, north: f64, east: f64, south: f64) -> Result<RasterChart, RasterFailure> {
+    let colour = |_: usize, _: usize| Some([1, 2, 3]);
+    let picture = Picture {
+        number: "1".into(),
+        name: "a".into(),
+        scale: Some(25_000),
+        width: 10,
+        height: 10,
+        colour: &colour,
+    };
+    let over = Over {
+        west,
+        north,
+        east,
+        south,
+    };
+    tiled(&picture, &over).map(|(chart, _)| chart)
+}
+
+// SPEC-0237, criterion 14: only a chart across the meridian goes past the east edge, and by less
+// than half the world.
+#[test]
+fn a_picture_off_the_world_is_refused() {
+    let off = RasterFailure::Refused("its position is off the world".into());
+    for (west, north, east, south) in [
+        (-0.1, 0.4, 0.1, 0.5),
+        (1.1, 0.4, 1.2, 0.5),
+        (0.4, 0.4, 0.4, 0.5),
+        (0.1, 0.4, 1.2, 0.5),
+        (0.9, 0.4, 1.6, 0.5),
+        (0.4, -0.1, 0.5, 0.1),
+        (0.4, 0.4, 0.5, 0.4),
+        (0.4, 0.9, 0.5, 1.1),
+    ] {
+        assert_eq!(
+            laid(west, north, east, south),
+            Err(off.clone()),
+            "{west} {north} {east} {south}"
+        );
+    }
+}
+
+// SPEC-0237, criterion 14: an edge on the meridian is not past it.
+#[test]
+fn an_east_edge_on_the_meridian_stays_east() {
+    let chart = laid(0.999, 0.4, 1.0, 0.401).unwrap();
+    assert_eq!(chart.bounds.east, 180.0);
+}
+
+// SPEC-0237, criterion 14.
+#[test]
+fn only_the_western_half_of_the_world_is_counted_on() {
+    assert_eq!(unwrapped((0.25, 0.1), true), (1.25, 0.1));
+    assert_eq!(unwrapped((0.5, 0.1), true), (0.5, 0.1));
+    assert_eq!(unwrapped((0.25, 0.1), false), (0.25, 0.1));
+}
+
+/// A chart of `halves` with its first reference points at these longitudes.
+fn referenced(longitudes: &[f64]) -> Kap {
+    let mut kap = halves(10, 10, "");
+    kap.references.truncate(longitudes.len());
+    for (one, &longitude) in kap.references.iter_mut().zip(longitudes) {
+        one.longitude = longitude;
+    }
+    kap
+}
+
+// SPEC-0237, criterion 14: half the way round the world is the most that is read.
+#[test]
+fn points_half_the_world_apart_are_still_one_chart() {
+    let apart = place(&referenced(&[-90.0, 90.0, 90.0])).unwrap();
+    assert!(!apart.crosses);
+    let across = place(&referenced(&[-180.0, -90.0, 90.0])).unwrap();
+    assert!(across.crosses);
+    let round = place(&referenced(&[-170.0, -10.0, 100.0]));
+    assert!(matches!(round, Err(RasterFailure::Refused(why)) if why.contains("half the way")));
+}
