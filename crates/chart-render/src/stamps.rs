@@ -4,8 +4,8 @@
 
 use engine_api::MOST_PATTERNS;
 use engine_api::{
-    ChartMesh, ChartMeshShape, ChartMeshSymbol, ChartMeshText, ChartPicture, MAX_PICTURE_PIXELS,
-    PictureShape,
+    ChartMesh, ChartMeshShape, ChartMeshStamp, ChartMeshSymbol, ChartMeshText, ChartPicture,
+    MAX_PICTURE_PIXELS, PictureShape,
 };
 
 use crate::RenderError;
@@ -148,6 +148,37 @@ fn shape(shape: &ChartMeshShape, slot: Slot, colours: &[[u8; 4]]) -> Option<Pict
     })
 }
 
+/// The stamps as the shader takes them; those of a symbol without a slot are left out.
+fn instance_bytes(slots: &[Slot], stamps: &[ChartMeshStamp]) -> Vec<u8> {
+    words(
+        stamps
+            .iter()
+            .filter_map(|stamp| {
+                let slot = slots.get(stamp.symbol as usize)?;
+                (slot.size[0] > 0.0).then_some((stamp, *slot))
+            })
+            .flat_map(|(stamp, slot)| {
+                let numbers = [
+                    stamp.at[0],
+                    stamp.at[1],
+                    stamp.offset[0],
+                    stamp.offset[1],
+                    stamp.turn,
+                    slot.low[0],
+                    slot.low[1],
+                    slot.size[0],
+                    slot.size[1],
+                    slot.from[0],
+                    slot.from[1],
+                ];
+                let mut all = numbers.map(f32::to_ne_bytes).to_vec();
+                all.push(pair(stamp.rank, 0));
+                all.push(stamp.from_pixels.to_ne_bytes());
+                all
+            }),
+    )
+}
+
 pub(crate) struct Stamps {
     slots: Vec<Slot>,
     size: (u32, u32),
@@ -172,7 +203,8 @@ impl Stamps {
         view: &wgpu::Buffer,
         mesh: &ChartMesh,
     ) -> Result<Option<Self>, RenderError> {
-        if mesh.stamps.is_empty() && mesh.patterns.is_empty() {
+        let along = mesh.levels.iter().any(|level| !level.stamps.is_empty());
+        if mesh.stamps.is_empty() && mesh.patterns.is_empty() && !along {
             return Ok(None);
         }
         let (slots, width, height) = pack(&mesh.symbols);
@@ -181,35 +213,8 @@ impl Stamps {
                 "the symbols do not fit in one atlas".to_owned(),
             ));
         }
-        let mut count = 0;
-        let bytes = words(
-            mesh.stamps
-                .iter()
-                .filter_map(|stamp| {
-                    let slot = slots.get(stamp.symbol as usize)?;
-                    (slot.size[0] > 0.0).then_some((stamp, *slot))
-                })
-                .flat_map(|(stamp, slot)| {
-                    count += 1;
-                    let numbers = [
-                        stamp.at[0],
-                        stamp.at[1],
-                        stamp.offset[0],
-                        stamp.offset[1],
-                        stamp.turn,
-                        slot.low[0],
-                        slot.low[1],
-                        slot.size[0],
-                        slot.size[1],
-                        slot.from[0],
-                        slot.from[1],
-                    ];
-                    let mut all = numbers.map(f32::to_ne_bytes).to_vec();
-                    all.push(pair(stamp.rank, 0));
-                    all.push(stamp.from_pixels.to_ne_bytes());
-                    all
-                }),
-        );
+        let bytes = instance_bytes(&slots, &mesh.stamps);
+        let count = u32::try_from(bytes.len() / STRIDE as usize).unwrap_or(0);
         let instances = renderer.stored(&bytes, wgpu::BufferUsages::VERTEX)?;
         // The size of the shader's array, whatever the mesh holds.
         let mut patterns = vec![0.0_f32; MOST_PATTERNS * 12];
@@ -442,12 +447,35 @@ impl Stamps {
         }
     }
 
+    /// Other stamps of the same symbols on the device, and how many.
+    pub(crate) fn instances_of(
+        &self,
+        renderer: &Renderer,
+        stamps: &[ChartMeshStamp],
+    ) -> Result<(wgpu::Buffer, u32), RenderError> {
+        let bytes = instance_bytes(&self.slots, stamps);
+        let count = u32::try_from(bytes.len() / STRIDE as usize).unwrap_or(0);
+        let instances = renderer.stored(&bytes, wgpu::BufferUsages::VERTEX)?;
+        Ok((instances, count))
+    }
+
     pub(crate) fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
-        if let Some(bind) = &self.bind {
+        self.draw_these(pass, &self.instances, self.count);
+    }
+
+    pub(crate) fn draw_these(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        instances: &wgpu::Buffer,
+        count: u32,
+    ) {
+        if let Some(bind) = &self.bind
+            && count > 0
+        {
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, bind, &[]);
-            pass.set_vertex_buffer(0, self.instances.slice(..));
-            pass.draw(0..6, 0..self.count);
+            pass.set_vertex_buffer(0, instances.slice(..));
+            pass.draw(0..6, 0..count);
         }
     }
 }

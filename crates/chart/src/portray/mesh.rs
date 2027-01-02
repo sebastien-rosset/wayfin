@@ -11,6 +11,7 @@ use engine_api::{
 use super::Sheet;
 use super::catalogue::Catalogue;
 use super::instructions::{self, Draw, Label, LineStyle, Place, Symbol};
+use super::linestyles;
 use super::patterns;
 use super::picture::{Files, PIXELS_A_MILLIMETRE, place as placed};
 use super::symbols::{self, Part};
@@ -22,6 +23,7 @@ const NO_DATA: &str = "NODTA";
 /// The most colours of a mesh, which a renderer holds as shader inputs.
 const MOST_COLOURS: usize = 256;
 
+mod lines;
 mod stamps;
 
 /// The order of a drawing: by plane, then by priority, then by kind.
@@ -59,6 +61,9 @@ struct Styles {
     stamps: Vec<(Key, stamps::Stamp)>,
     /// The patterns, and those of each feature, by its place.
     patterns: Vec<ChartMeshPattern>,
+    /// The legs whose length is on the ground, and the edges that a line style runs along.
+    rays: Vec<lines::Ray>,
+    styled: Vec<lines::Styled>,
     patterned: HashMap<u32, Vec<(Key, u16, f32)>>,
 }
 
@@ -116,6 +121,8 @@ pub fn mesh_cell(
     let lattices = request.catalogue.join("AreaFills");
     let mut lattices = Files::new(&lattices, "xml", patterns::read);
     let mut placed_patterns = stamps::Patterns::default();
+    let line_styles = request.catalogue.join("LineStyles");
+    let mut line_styles = Files::new(&line_styles, "xml", linestyles::read);
     let shrunk = shrunk(tiles);
     for (feature, said) in sheet.features.iter().zip(&portrayed.instructions) {
         let Some(said) = said else {
@@ -191,8 +198,10 @@ pub fn mesh_cell(
                     styles.stamps.extend(stamps.map(|stamp| (key, stamp)));
                 }
                 Draw::Text(at, label) => {
-                    // A text at the end of a light's leg is not placed yet.
-                    let shown = (label.ray.is_none())
+                    // A text at the end of a leg goes where the leg ends, when that is on
+                    // the screen.
+                    let end = label.ray.map(|ray| lines::end(&ray));
+                    let shown = (end != Some(None))
                         .then(|| known.text(&label, &mut styles.symbols))
                         .flatten();
                     let Some(shown) = shown else {
@@ -202,7 +211,11 @@ pub fn mesh_cell(
                     let middle = Symbol {
                         name: String::new(),
                         at: label.at,
-                        offset: label.offset,
+                        // From the light to the end of the leg, and on from there.
+                        offset: {
+                            let (right, up) = end.flatten().unwrap_or_default();
+                            (label.offset.0 + right, label.offset.1 + up)
+                        },
                         rotation: label.turn,
                         along: false,
                         scale: 1.0,
@@ -232,8 +245,32 @@ pub fn mesh_cell(
                         .or_default()
                         .push((key, shown, from_pixels));
                 }
-                Draw::Styled(..) => count("LineInstruction", 1),
-                Draw::Augmented(..) => count("AugmentedRay", 1),
+                Draw::Styled(at, name, named) => {
+                    let Some(style) = line_styles.get(&name) else {
+                        count("LineInstruction", 1);
+                        continue;
+                    };
+                    let along = super::picture::lines(feature, sheet.topology, &named);
+                    let key = key(at, true);
+                    let styled = lines::styled(
+                        key,
+                        style,
+                        &along,
+                        from_pixels,
+                        &mut known,
+                        &mut files,
+                        &mut styles.symbols,
+                    );
+                    let (styled, lacking) = styled;
+                    if lacking {
+                        count("LineInstruction", 1);
+                    }
+                    styles.styled.push(styled);
+                }
+                Draw::Augmented(at, style, figure) => {
+                    let key = key(at, true);
+                    lines::augmented(feature, key, &style, &figure, from_pixels, &mut styles);
+                }
             }
         }
         if beyond {
@@ -285,6 +322,8 @@ fn built(
         .chain(styles.edges.values().flatten().map(|line| line.0))
         .chain(styles.stamps.iter().map(|stamp| stamp.0))
         .chain(styles.patterned.values().flatten().map(|one| one.0))
+        .chain(styles.rays.iter().map(|one| one.key))
+        .chain(styles.styled.iter().map(|one| one.key))
         .collect();
     let ranks: HashMap<Key, u16> = keys.into_iter().zip(0..=u16::MAX).collect();
     let mut table = Table {
@@ -423,6 +462,7 @@ fn built(
     }
     mesh.bounds = bounds.unwrap_or_default();
     stamps::build(&mut mesh, styles, &ranks, &mut table);
+    lines::build(&mut mesh, styles, &ranks, &mut table);
     mesh.colours = table.colours;
     mesh
 }

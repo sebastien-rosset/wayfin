@@ -181,6 +181,8 @@ struct Level {
     translucent: (wgpu::Buffer, u32),
     lines: (wgpu::Buffer, u32),
     patterned: (wgpu::Buffer, u32),
+    /// The stamps of the line styles of this level.
+    stamped: Option<(wgpu::Buffer, u32)>,
 }
 
 /// A mesh on the device.
@@ -275,6 +277,7 @@ impl Renderer {
                     self.stored(&lines, wgpu::BufferUsages::VERTEX)?,
                     u32::try_from(level.lines.len()).unwrap_or(0),
                 ),
+                stamped: None,
                 patterned: (
                     self.stored(&patterned, wgpu::BufferUsages::VERTEX)?,
                     u32::try_from(level.patterned.len()).unwrap_or(0),
@@ -380,6 +383,11 @@ impl Renderer {
             return Err(device_error(error));
         }
         let stamps = Stamps::new(self, &shader, &view, mesh)?;
+        if let Some(stamps) = &stamps {
+            for (level, buffers) in mesh.levels.iter().zip(&mut levels) {
+                buffers.stamped = Some(stamps.instances_of(self, &level.stamps)?);
+            }
+        }
         let mut scene = Scene {
             stamps,
             mesh: ChartMesh {
@@ -539,6 +547,9 @@ impl Renderer {
                 areas(&mut pass, translucent, &buffers.translucent);
                 if let Some(stamps) = &scene.stamps {
                     stamps.fill(&mut pass, &buffers.patterned.0, buffers.patterned.1);
+                    if let Some((instances, count)) = &buffers.stamped {
+                        stamps.draw_these(&mut pass, instances, *count);
+                    }
                     stamps.draw(&mut pass);
                 }
             }

@@ -38,6 +38,8 @@ impl Stamp {
 /// What is stamped: the parts of a symbol at its scale, or a text.
 pub(super) enum Drawing {
     Symbol(Vec<Part>, f64),
+    /// The runs of strokes about the pivot, in millimetres, their width and colour.
+    Strokes(Vec<Vec<At>>, f64, String),
     Text(Label),
 }
 
@@ -141,7 +143,7 @@ fn on_world(at: Point) -> At {
 }
 
 /// A line or a ring, unbroken where it crosses the 180° meridian.
-fn run(points: &[Point]) -> Vec<At> {
+pub(super) fn run(points: &[Point]) -> Vec<At> {
     let mut last: Option<f64> = None;
     points
         .iter()
@@ -208,19 +210,19 @@ pub(super) fn stamps(
     })
 }
 
+/// The pixels of a run in millimetres, so many times its size.
+fn pixels_of(run: &[At], scale: f64) -> Vec<[f32; 2]> {
+    let size = PIXELS_A_MILLIMETRE * scale;
+    let pixels = |&(x, y): &At| [(x * size) as f32, (y * size) as f32];
+    run.iter().map(pixels).collect()
+}
+
 /// The shapes of a symbol about its pivot, in pixels.
 fn shapes(parts: &[Part], scale: f64, table: &mut Table<'_>) -> Vec<ChartMeshShape> {
     let size = PIXELS_A_MILLIMETRE * scale;
     let mut shapes = Vec::new();
     for part in parts {
-        let runs: Vec<Vec<[f32; 2]>> = part
-            .runs
-            .iter()
-            .map(|run| {
-                let pixels = |&(x, y): &At| [(x * size) as f32, (y * size) as f32];
-                run.iter().map(pixels).collect()
-            })
-            .collect();
+        let runs: Vec<_> = part.runs.iter().map(|run| pixels_of(run, scale)).collect();
         if let Some((token, cover)) = &part.fill
             && let Some(colour) = table.place(token, *cover)
         {
@@ -243,6 +245,22 @@ fn shapes(parts: &[Part], scale: f64, table: &mut Table<'_>) -> Vec<ChartMeshSha
     shapes
 }
 
+/// A stamp on the mesh, whose origin is the north-west corner of its bounds.
+pub(super) fn on_mesh(mesh: &ChartMesh, stamp: &Stamp, rank: u16) -> ChartMeshStamp {
+    let [west, north, ..] = mesh.bounds;
+    // The nearer way round from the origin.
+    let east = stamp.at.0 - west;
+    let east = east - east.round();
+    ChartMeshStamp {
+        at: [east as f32, (stamp.at.1 - north) as f32],
+        offset: stamp.offset,
+        turn: stamp.turn,
+        symbol: stamp.symbol,
+        rank,
+        from_pixels: stamp.from_pixels,
+    }
+}
+
 /// Puts the symbols and their stamps in the mesh, whose bounds are set.
 pub(super) fn build(
     mesh: &mut ChartMesh,
@@ -256,6 +274,18 @@ pub(super) fn build(
         .map(|drawing| match drawing {
             Drawing::Symbol(parts, scale) => ChartMeshSymbol {
                 shapes: shapes(parts, *scale, table),
+                text: None,
+            },
+            Drawing::Strokes(runs, width, colour) => ChartMeshSymbol {
+                shapes: table
+                    .place(colour, 1.0)
+                    .map(|colour| ChartMeshShape {
+                        runs: runs.iter().map(|run| pixels_of(run, 1.0)).collect(),
+                        width: (width * PIXELS_A_MILLIMETRE) as f32,
+                        colour,
+                    })
+                    .into_iter()
+                    .collect(),
                 text: None,
             },
             Drawing::Text(label) => ChartMeshSymbol {
@@ -278,19 +308,7 @@ pub(super) fn build(
     mesh.stamps = styles
         .stamps
         .iter()
-        .filter_map(|(key, stamp)| {
-            // The nearer way round from the origin.
-            let east = stamp.at.0 - west;
-            let east = east - east.round();
-            Some(ChartMeshStamp {
-                at: [east as f32, (stamp.at.1 - north) as f32],
-                offset: stamp.offset,
-                turn: stamp.turn,
-                symbol: stamp.symbol,
-                rank: *ranks.get(key)?,
-                from_pixels: stamp.from_pixels,
-            })
-        })
+        .filter_map(|(key, stamp)| Some(on_mesh(mesh, stamp, *ranks.get(key)?)))
         .collect();
     mesh.stamps.sort_by_key(|stamp| stamp.rank);
 }

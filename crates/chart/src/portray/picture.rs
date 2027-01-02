@@ -250,7 +250,7 @@ impl<T> Files<T> {
 
 /// The lines of a feature that a style runs along: its edges that are to be drawn, joined where
 /// one goes on from the last, or the lines of its pieces when the store has no edges for it.
-fn lines(feature: &Stored<'_>, topology: &Topology, named: &[u32]) -> Vec<Vec<Point>> {
+pub(super) fn lines(feature: &Stored<'_>, topology: &Topology, named: &[u32]) -> Vec<Vec<Point>> {
     let Some(runs) = topology.features.get(&feature.place) else {
         let pieces = feature.pieces.iter().filter(|_| named.is_empty());
         return pieces

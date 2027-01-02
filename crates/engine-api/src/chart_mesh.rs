@@ -135,6 +135,9 @@ pub struct ChartMeshLevel {
     /// Three corners for each triangle of the areas that have a pattern, in the order they are
     /// drawn; [`ChartMeshCorner::colour`] is a place in [`ChartMesh::patterns`].
     pub patterned: Vec<ChartMeshCorner>,
+    /// The symbols along the line styles, which are spaced for this level; as
+    /// [`ChartMesh::stamps`].
+    pub stamps: Vec<ChartMeshStamp>,
 }
 
 /// One cell, ready for a renderer.
