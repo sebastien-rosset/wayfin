@@ -74,8 +74,11 @@ Recorded files are not configuration and are kept apart from it: `<data director
 14. **Given** `nmea0183` and a connection with several senders (SPEC-0115), **then** the tag block of each line
     also holds the sender's address (`a:`), and **when** the recording is replayed as a log, **then** the
     senders are read apart as they were live. A live connection does not take a sender from a tag block.
-    A line that came with a tag block of its own keeps it and says no sender; the frames of a `candump`
-    recording say none (#933).
+    A line that came with a tag block of its own keeps it, with `a:` added and the checksum made again;
+    a block that is not sound, names an address already or would pass 160 characters stays as it is.
+    In a `candump` recording the frames of the first sender of a connection have its id as interface
+    name, and those of each further IPv4 sender have its address, which a replayed log reads as the
+    sender. An IPv6 address does not fit an interface name; NMEA 2000 gateways send by IPv4 broadcast.
 
 ## Decisions
 

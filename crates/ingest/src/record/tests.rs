@@ -331,3 +331,21 @@ fn a_joined_message_is_recorded_as_a_transfer_and_read_back() {
         );
     }
 }
+
+// SPEC-0095, criterion 14: a line with a tag block of its own says its sender too.
+#[test]
+fn a_tag_block_of_its_own_gets_the_senders_address() {
+    let from = Some("10.0.0.7".parse().expect("an address"));
+    let block = |content: &str| format!("\\{content}*{:02X}\\$GPGLL,A*00", checksum(content));
+    let written = tagged(AT, "wifi", from, block("s:other").as_bytes());
+    assert_eq!(written, block("s:other,a:10.0.0.7").as_bytes());
+    // Kept as it is: a wrong checksum, an address already, and a block that would get too long.
+    let long = format!("s:{}", "x".repeat(150));
+    for kept in [
+        "\\s:other*00\\$GPGLL,A*00".to_owned(),
+        block("a:10.0.0.9"),
+        block(&long),
+    ] {
+        assert_eq!(tagged(AT, "wifi", from, kept.as_bytes()), kept.as_bytes());
+    }
+}

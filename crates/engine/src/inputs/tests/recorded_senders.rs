@@ -54,3 +54,15 @@ fn what_a_live_line_says_of_its_sender_is_not_taken() {
     let lines = [(from("10.0.0.5"), gll()), (from("10.0.0.7"), gll())];
     assert_eq!(played(false, &lines), ["nmea0183:trip:GPGLL"]);
 }
+
+#[test]
+fn a_replayed_frame_says_its_sender_by_its_interface() {
+    assert_eq!(
+        recorded_sender(b"(1700000000.000000) 10.0.0.7 09F80102#01"),
+        from("10.0.0.7")
+    );
+    assert_eq!(
+        recorded_sender(b"(1700000000.000000) can0 09F80102#01"),
+        None
+    );
+}

@@ -28,6 +28,7 @@ use geodesy::magnetic::{Date, Models};
 use geodesy::{Angle, Position};
 use ingest::mapping::assigned::Assignment;
 use ingest::mapping::{Origin, source_prefixes, store_config_ranked};
+use ingest::n2k::candump::{CandumpLine, parse_candump};
 use ingest::n2k::claim::Identity as BusIdentity;
 use ingest::n2k::stream::GatewayFormat;
 use ingest::nmea0183::tag;
@@ -201,9 +202,15 @@ impl Slot {
     }
 }
 
-/// The sender that the tag block of a recorded line names.
+/// The sender that a recorded line names: in its tag block, or as the interface of a frame.
 fn recorded_sender(line: &[u8]) -> Option<IpAddr> {
     let text = std::str::from_utf8(line).ok()?;
+    if text.starts_with('(') {
+        return match parse_candump(text).ok()? {
+            CandumpLine::Frame(frame) => frame.interface?.parse().ok(),
+            CandumpLine::Other => None,
+        };
+    }
     tag::split(text).ok()?.tag?.ok()?.address
 }
 

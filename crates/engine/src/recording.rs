@@ -251,6 +251,8 @@ fn run(mut writer: Writer, receiver: &Receiver<Message>, told: &Told) {
     // One for each connection, for its fast-packet sequences.
     let mut converters: BTreeMap<String, (GatewayFormat, Option<String>, Candump)> =
         BTreeMap::new();
+    // The first sender of each connection: its frames are written under the connection's name.
+    let mut firsts: BTreeMap<String, IpAddr> = BTreeMap::new();
     let mut unrecorded = 0u64;
     let mut flushed = Instant::now();
     loop {
@@ -299,7 +301,18 @@ fn run(mut writer: Writer, receiver: &Receiver<Message>, told: &Told) {
                         if (entry.0, &entry.1) != (format, &interface) {
                             *entry = (format, interface.clone(), Candump::new(format, interface));
                         }
-                        match entry.2.lines(wall, &interface_name(&name), &bytes) {
+                        // A further sender's frames are written under its address, so that a
+                        // replay keeps them apart. An IPv6 address does not fit.
+                        let written_as = match sender.map(|from| from.to_canonical()) {
+                            Some(IpAddr::V4(from))
+                                if *firsts.entry(name.clone()).or_insert(IpAddr::V4(from))
+                                    != from =>
+                            {
+                                from.to_string()
+                            }
+                            _ => interface_name(&name),
+                        };
+                        match entry.2.lines(wall, &written_as, &bytes) {
                             Ok(lines) => {
                                 for r in takers.filter(|r| r.format == Format::Candump) {
                                     for line in &lines {
@@ -590,5 +603,32 @@ mod tests {
         assert_eq!(interface_name("fifteen-letters"), "fifteen-letters");
         assert_eq!(interface_name("masthead-instruments-1"), "masthead~ents-1");
         assert_eq!(interface_name("masthead-instruments-2"), "masthead~ents-2");
+    }
+
+    // SPEC-0095, criterion 14.
+    #[test]
+    fn the_frames_of_a_further_sender_are_written_under_its_address() {
+        let data = directory("senders");
+        let mut recorder = Recorder::start(&data).expect("a recorder");
+        recorder.configure(&[full(Format::Candump)]);
+        for from in ["10.0.0.5", "10.0.0.7", "10.0.0.5"] {
+            recorder.line(
+                &Line {
+                    sender: Some(from.parse().expect("an address")),
+                    ..line(
+                        Some(GatewayFormat::YachtDevicesRaw),
+                        b"00:00:01.000 R 09F80102 01",
+                    )
+                },
+                Duration::ZERO,
+            );
+        }
+        drop(recorder);
+        let written = recorded(&data);
+        let named: Vec<&str> = written
+            .lines()
+            .filter_map(|line| line.split(' ').nth(1))
+            .collect();
+        assert_eq!(named, ["gps", "10.0.0.7", "gps"]);
     }
 }
