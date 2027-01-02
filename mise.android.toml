@@ -9,7 +9,7 @@ java = "temurin-21"                      # sdkmanager, keytool and apksigner run
 [tools.android-sdk]
 version = "24.0"                         # the command-line tools, which install the packages
 packages = [
-  "platforms;android-37.0",
+  "platforms;android-37.2",
   "build-tools;37.0.0",
   "ndk;30.0.16248370",                   # Slint's Skia needs r30 or later
 ]
