@@ -79,4 +79,4 @@ to a small grid so that the repository does not hold global ones.
 - Ensembles (ENS, AIFS ENS): #2.
 - Choosing what to download for a passage: #1064.
 - Regional models: #982. A screen: #987.
-- Old runs are not deleted: #1061.
+- Removing old runs after a download: SPEC-0340.

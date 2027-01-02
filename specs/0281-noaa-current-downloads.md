@@ -94,6 +94,6 @@ NGOFS2 and LMHOFS 34 and 123 MB.
 - NOAA's water level files: only a sample is published.
 - A model of Puget Sound and other inland waters: NOAA publishes no S-111 one, and the West Coast
   ocean model has only a few coarse points there (#1235).
-- Deleting old runs: #1061.
+- Removing old runs after a download: SPEC-0340.
 - Fetching when a new run is published: #1203.
 - The irregular-grid files: #1142.
