@@ -141,7 +141,8 @@ pub fn mesh_cell(
                     }
                 }
                 Draw::Edges(at, style, named) => {
-                    for edge in named {
+                    let own = own();
+                    for edge in named.into_iter().filter(|edge| own.contains(edge)) {
                         let lines = styles.edges.entry(edge).or_default();
                         lines.push((key(at, true), style.clone()));
                     }

@@ -154,3 +154,6 @@ pub trait ChartMeshes {
     /// See [`ChartPictureError`]; a request of more or fewer cells than one has the wrong size.
     fn chart_mesh(&self, request: &ChartPictureRequest) -> Result<ChartMesh, ChartPictureError>;
 }
+
+#[cfg(test)]
+mod tests;

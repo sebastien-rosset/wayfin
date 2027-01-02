@@ -2,6 +2,8 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+#[cfg(any(feature = "graphics", test))]
+use std::time::Duration;
 
 use engine_api::{
     Area, ChartCurrents, ChartLayer, ChartMesh, ChartMeshes, ChartPicture, ChartPictureRequest,
@@ -234,17 +236,28 @@ fn from_tiles(
         let mut times = renderer
             .frame_times(&scene, &view, request.frames)
             .map_err(told)?;
-        times.sort();
-        let at = |share: usize| times[(times.len() - 1) * share / 100].as_secs_f64() * 1e3;
-        say(&format!(
-            "{} frames: median {:.1} ms, 99th percentile {:.1} ms",
-            request.frames,
-            at(50),
-            at(99),
-        ));
+        say(&timing(&mut times));
     }
     say("NOT FOR NAVIGATION");
     Ok(())
+}
+
+/// The median and the 99th percentile of the times of frames.
+#[cfg(any(feature = "graphics", test))]
+fn timing(times: &mut [Duration]) -> String {
+    times.sort();
+    let at = |share: usize| {
+        let place = times.len().saturating_sub(1) * share / 100;
+        times
+            .get(place)
+            .map_or(0.0, |time| time.as_secs_f64() * 1e3)
+    };
+    format!(
+        "{} frames: median {:.1} ms, 99th percentile {:.1} ms",
+        times.len(),
+        at(50),
+        at(99),
+    )
 }
 
 #[cfg(not(feature = "graphics"))]

@@ -6,6 +6,8 @@ use super::super::instructions::Plane;
 use super::*;
 use crate::tiles::{Area, Line};
 
+mod cell;
+
 fn style(colour: &str, dash: Option<(f64, f64)>) -> LineStyle {
     LineStyle {
         dash,
@@ -131,4 +133,64 @@ fn a_view_is_drawn_from_the_coarsest_level_that_is_sharp_enough() {
     assert_eq!(at(most(12) + 1.0), 14);
     assert_eq!(at(most(18)), 14);
     assert_eq!(at(1.0), 10);
+}
+
+/// SPEC-0323, criterion 1: the tiles of a level are put side by side, also across 180°.
+#[test]
+fn tiles_are_placed_from_the_north_western_one() {
+    let tile = tiles().into_values().next().unwrap();
+    let placed = |at: &[(u32, u32)]| {
+        let tiles = at
+            .iter()
+            .map(|&(x, y)| (Address { zoom: 4, x, y }, tile.clone()))
+            .collect();
+        built(&tiles, &styles(), &palette())
+    };
+    let places = |mesh: &ChartMesh| {
+        let corners = &mesh.levels[0].corners;
+        let mut places: Vec<[f32; 2]> = corners.iter().map(|corner| corner.at).collect();
+        places.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
+        places.dedup();
+        places
+    };
+    // The last column of the world and the first, a row further south.
+    let mesh = placed(&[(15, 5), (0, 6)]);
+    assert_eq!(mesh.levels[0].zoom, 4);
+    assert_eq!(mesh.levels[0].origin, [15.0 / 16.0, 5.0 / 16.0]);
+    assert_eq!(
+        places(&mesh),
+        [
+            [0.0, 0.0],
+            [0.0, 4096.0],
+            [4096.0, 0.0],
+            [4096.0, 4096.0],
+            [4096.0, 8192.0],
+            [8192.0, 4096.0],
+        ]
+    );
+    assert_eq!(mesh.bounds, [0.9375, 0.3125, 1.0625, 0.4375]);
+    // Half the world apart is not across it.
+    let mesh = placed(&[(0, 5), (8, 5)]);
+    assert_eq!(mesh.levels[0].origin, [0.0, 5.0 / 16.0]);
+    assert_eq!(mesh.bounds, [0.0, 0.3125, 0.5625, 0.375]);
+    // Across it, the column at the middle stays on the near side.
+    let mesh = placed(&[(0, 5), (8, 5), (15, 5)]);
+    assert_eq!(mesh.levels[0].origin, [0.5, 5.0 / 16.0]);
+    // Lines move with their tiles, and the distance along them is theirs.
+    let mesh = placed(&[(3, 5), (4, 6)]);
+    let mut ends: Vec<[f32; 4]> = mesh.levels[0]
+        .lines
+        .iter()
+        .map(|line| [line.from[0], line.from[1], line.to[0], line.to[1]])
+        .collect();
+    ends.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
+    assert_eq!(
+        ends,
+        [
+            [0.0, 0.0, 300.0, 400.0],
+            [300.0, 400.0, 300.0, 500.0],
+            [4096.0, 4096.0, 4396.0, 4496.0],
+            [4396.0, 4496.0, 4396.0, 4596.0],
+        ]
+    );
 }
