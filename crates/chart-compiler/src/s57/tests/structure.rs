@@ -458,3 +458,58 @@ fn a_radar_wavelength_needs_its_length_and_band() {
     let found = read(vec![object(103, &[(RADWAL, "x-X,0.03-")])]);
     assert!(!has(&found[0], "radarWaveLength"));
 }
+
+/// SPEC-0312, criterion 2.
+#[test]
+fn a_physical_ais_aid_is_there_when_what_carries_it_is() {
+    let note = "Automatic Identification System (AIS) aid to navigation";
+    let found = read(vec![at(
+        1,
+        17,
+        &[(INFORM, note), (86, "20270101"), (133, "22000")],
+    )]);
+    let [buoy, aid] = &found[..] else {
+        panic!("{found:?}");
+    };
+    assert_ne!(aid.values.scale_minimum, Value::Absent);
+    assert_eq!(aid.values.scale_minimum, buoy.values.scale_minimum);
+    assert_eq!(given(aid, "fixedDateRange.dateStart"), Some("20270101"));
+}
+
+/// SPEC-0312, criterion 5: one light says one thing, so lights that differ stay apart.
+#[test]
+fn lights_that_differ_besides_their_sectors_stay_apart() {
+    for (number, one, other) in [(133, "20000", "90000"), (86, "20270101", "20270601")] {
+        let light = |colour, value| {
+            at(
+                1,
+                75,
+                &[
+                    (COLOUR, colour),
+                    (SECTR1, "0"),
+                    (SECTR2, "90"),
+                    (number, value),
+                ],
+            )
+        };
+        let found = read(vec![light("3", one), light("4", other)]);
+        let names: Vec<_> = found.iter().map(|f| &*f.name).collect();
+        assert_eq!(names, ["LightSectored", "LightSectored"], "{number}");
+    }
+}
+
+/// SPEC-0312, criterion 5: a collection of one sector leads to the light that charts it.
+#[test]
+fn a_collection_of_a_merged_sector_leads_to_the_light() {
+    let light = |colour| at(1, 75, &[(COLOUR, colour), (SECTR1, "0"), (SECTR2, "90")]);
+    let found = read(vec![
+        light("3"),
+        light("4"),
+        object(85, &[]),
+        over(&[], &[(2, 3), (3, 3)]),
+    ]);
+    assert_eq!(&*found[1].name, "MergedLightSector");
+    let to = links(&found, &found[3]);
+    assert_eq!(to.len(), 2);
+    assert_eq!(to[0].2, "LightSectored");
+}

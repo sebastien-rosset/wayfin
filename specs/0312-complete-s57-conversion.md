@@ -36,7 +36,9 @@ and a record may be left **uncharted** where another now charts it.
 - **Bridges** (4.8.10): a span that no collection puts in a bridge gets a bridge over it, with the
   span's names and general attributes, and `BridgeAggregation` between them.
 - **Sector lights** (12.8.6.1): the sectored `LIGHTS` records of one position and structure are one
-  `LightSectored` with all their sectors. The other records stay, uncharted.
+  `LightSectored` with all their sectors. The other records stay, uncharted, and what led to them leads
+  to it. Records that differ in anything but their sectors (scale, dates, height, category, notes)
+  stay apart.
 - **Radar wavelength:** `RADWAL` becomes `radarWaveLength`.
 - **Older S-101 names** are read as the current ones when the cell is read, not when it is drawn.
 
@@ -44,16 +46,19 @@ and a record may be left **uncharted** where another now charts it.
 
 1. **Given** each phrase above on a class the guidance names for it, **then** the feature has that
    type or attribute.
-2. **Given** a navigation aid noted as transmitting AIS, **then** a physical AIS aid stands on it.
+2. **Given** a navigation aid noted as transmitting AIS, **then** a physical AIS aid stands on it, shown at
+   the same scales and on the same days.
 3. **Given** a collection of each kind above, **then** it is that system, linked to its members by the
    named association; any other collection is left as it was.
 4. **Given** a span with clearances, **then** there is a bridge over it that has its name and no
    clearance, and the span keeps its clearances.
-5. **Given** two or more sectored lights at one position on one structure, **then** one feature has
-   every sector, the others are not charted, and each keeps what it wrote.
+5. **Given** two or more sectored lights at one position on one structure that differ only in
+   their sectors, **then** one feature has every sector, the others are not charted, each keeps
+   what it wrote, and what led to them leads to it.
 6. **Given** a radar transponder with `RADWAL`, **then** it has the band and length of each.
 7. **Given** an S-101 feature under an older name, **then** it is read under the current one.
-8. **Given** any bytes, **then** the reader does not panic, and what it adds is bounded by the input.
+8. **Given** any bytes, **then** the reader does not panic, what it adds is bounded by the input, and its time
+   and memory grow in step with it.
 
 ## Budgets
 

@@ -2,7 +2,7 @@
 //! over their spans, one light for the sectors of a place, and physical AIS aids. No feature is
 //! dropped and what was written is not changed, so what reads it sees the cell as before.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use chart::model::{
     Attribute, Class, Code, Feature, FeatureId, Geometry, Link, MERGED_LIGHT, STRUCTURE_EQUIPMENT,
@@ -64,7 +64,7 @@ pub(crate) fn build(features: &mut Vec<Feature>) {
     };
     bridges(features, &mut made);
     ais_aids(features, &mut made);
-    lights(features);
+    lights(features, &at);
 }
 
 /// Identifiers for the features that are added, under an agency that no producer has.
@@ -181,15 +181,16 @@ fn systems(features: &mut [Feature], at: &HashMap<FeatureId, usize>) {
     let kinds: Vec<_> = (0..features.len())
         .map(|place| kind(features, at, &mut found, place, 0))
         .collect();
+    // Read once: a member may be named any number of times.
+    let approved: Vec<bool> = features
+        .iter()
+        .map(|f| texts(&f.written, CATTSS).any(|t| t == "1"))
+        .collect();
     for (place, made) in kinds.into_iter().enumerate() {
         let (Some(made), Some(collection)) = (made, features.get(place)) else {
             continue;
         };
-        let parts: Vec<usize> = members(collection, at).collect();
-        let adopted = parts
-            .iter()
-            .filter_map(|&part| features.get(part))
-            .any(|f| texts(&f.written, CATTSS).any(|t| t == "1"));
+        let adopted = members(collection, at).any(|part| approved.get(part) == Some(&true));
         if let Some(feature) = features.get_mut(place) {
             feature.name = made.name.into();
             for link in &mut feature.links {
@@ -233,7 +234,7 @@ fn of_the_span(attribute: &Attribute) -> bool {
 fn shared(attribute: &Attribute) -> bool {
     matches!(
         root(attribute),
-        "fixedDateRange" | "information" | "pictorialRepresentation"
+        "fixedDateRange" | "periodicDateRange" | "information" | "pictorialRepresentation"
     )
 }
 
@@ -309,8 +310,10 @@ fn bridges(features: &mut Vec<Feature>, made: &mut Made) {
             .collect();
         let of_spans = divide(features, &spans);
         if let Some(feature) = features.get_mut(collection) {
+            let mut had: HashSet<Code> =
+                feature.attributes.iter().map(|a| a.code.clone()).collect();
             for attribute in of_spans {
-                if !feature.attributes.iter().any(|a| a.code == attribute.code) {
+                if had.insert(attribute.code.clone()) {
                     feature.attributes.push(attribute);
                 }
             }
@@ -362,8 +365,17 @@ fn ais_aids(features: &mut Vec<Feature>, made: &mut Made) {
             source: feature.source.clone(),
             name: "PhysicalAISAidToNavigation".into(),
             geometry: feature.geometry.clone(),
-            values: Values::default(),
-            attributes: Vec::new(),
+            // It is there at the scales and on the days that what carries it is.
+            values: Values {
+                scale_minimum: feature.values.scale_minimum.clone(),
+                ..Values::default()
+            },
+            attributes: feature
+                .attributes
+                .iter()
+                .filter(|a| matches!(root(a), "fixedDateRange" | "periodicDateRange"))
+                .cloned()
+                .collect(),
             written: Vec::new(),
             links: Vec::new(),
         };
@@ -378,17 +390,36 @@ fn ais_aids(features: &mut Vec<Feature>, made: &mut Made) {
     }
 }
 
-/// Where a sector light is: its node, what it stands on and what collections hold it.
-type Place = (usize, Vec<(u16, u32, u16)>);
+/// What a light has besides its sectors. Lights that differ in any of it stay apart, as the one
+/// light that is charted can say only one thing.
+type Alike = (String, Vec<(Box<str>, String)>);
+
+fn alike(light: &Feature) -> Alike {
+    let mut rest: Vec<_> = light
+        .attributes
+        .iter()
+        .filter_map(|a| match &a.code {
+            Code::Name(name) if !name.starts_with(CHARACTERISTICS) => {
+                Some((name.clone(), a.text.clone()))
+            }
+            _ => None,
+        })
+        .collect();
+    rest.sort_unstable();
+    (format!("{:?}", light.values), rest)
+}
+
+/// Where a sector light is: its node, what it stands on and what else it says.
+type Place = (usize, Vec<(u16, u32, u16)>, Alike);
 
 /// Makes the sectored lights of one place and structure one light with all their sectors.
-fn lights(features: &mut [Feature]) {
-    let mut holders = HashMap::<FeatureId, Vec<(u16, u32, u16)>>::new();
+fn lights(features: &mut [Feature], at: &HashMap<FeatureId, usize>) {
+    let mut structures = HashMap::<FeatureId, Vec<(u16, u32, u16)>>::new();
     for feature in features.iter() {
         for link in &feature.links {
-            if link.association.is_some() {
+            if link.association.as_deref() == Some(STRUCTURE_EQUIPMENT) {
                 let id = feature.id;
-                holders.entry(link.target).or_default().push((
+                structures.entry(link.target).or_default().push((
                     id.agency,
                     id.number,
                     id.subdivision,
@@ -398,25 +429,60 @@ fn lights(features: &mut [Feature]) {
     }
     let mut places = BTreeMap::<Place, Vec<usize>>::new();
     for (i, feature) in features.iter().enumerate() {
-        if let (true, &Geometry::Point(node)) =
-            (&*feature.name == "LightSectored", &feature.geometry)
+        // A light that shares its identifier cannot be told from the others that have it.
+        if let (true, Some(&place), &Geometry::Point(node)) = (
+            &*feature.name == "LightSectored",
+            at.get(&feature.id),
+            &feature.geometry,
+        ) && place == i
         {
-            let mut held = holders.get(&feature.id).cloned().unwrap_or_default();
+            let mut held = structures.remove(&feature.id).unwrap_or_default();
             held.sort_unstable();
-            places.entry((node, held)).or_default().push(i);
+            places
+                .entry((node, held, alike(feature)))
+                .or_default()
+                .push(i);
         }
     }
+    let mut carried = HashMap::<FeatureId, FeatureId>::new();
     for lights in places.values().filter(|lights| lights.len() > 1) {
         let all = merged(lights.iter().filter_map(|&i| features.get(i)));
+        let Some(carrier) = lights.first().and_then(|&i| features.get(i)).map(|f| f.id) else {
+            continue;
+        };
         for (which, &i) in lights.iter().enumerate() {
             if let Some(feature) = features.get_mut(i) {
                 if which == 0 {
                     feature.attributes.clone_from(&all);
                 } else {
                     feature.name = MERGED_LIGHT.into();
+                    carried.insert(feature.id, carrier);
                 }
             }
         }
+    }
+    carry(features, &carried);
+}
+
+/// Leads what led to an uncharted light to the light that charts it, once.
+fn carry(features: &mut [Feature], carried: &HashMap<FeatureId, FeatureId>) {
+    for feature in features {
+        if !feature
+            .links
+            .iter()
+            .any(|l| carried.contains_key(&l.target))
+        {
+            continue;
+        }
+        for link in &mut feature.links {
+            if let Some(&carrier) = carried.get(&link.target) {
+                link.target = carrier;
+            }
+        }
+        let mut had = HashSet::new();
+        feature
+            .links
+            .retain(|l| had.insert((l.target, l.association.clone())));
     }
 }
 
@@ -436,6 +502,9 @@ fn merged<'a>(lights: impl Iterator<Item = &'a Feature>) -> Vec<Attribute> {
         let mut sector = Vec::new();
         for attribute in &light.attributes {
             let Code::Name(name) = &attribute.code else {
+                if which == 0 {
+                    others.push(attribute.clone());
+                }
                 continue;
             };
             match name.strip_prefix(CHARACTERISTICS) {
