@@ -185,14 +185,26 @@ pub(crate) struct Picture<'a> {
 
 /// Where a chart is: from Web Mercator to its pixels and back.
 pub(crate) struct Placed {
+    /// Whether the chart is across the 180° meridian.
+    crosses: bool,
     pub(crate) to_pixel: Fit,
     pub(crate) to_world: Fit,
+}
+
+/// A place of a chart across the 180° meridian, counted so that it runs on past 1 and does not
+/// start again at 0.
+fn unwrapped((u, v): (f64, f64), crosses: bool) -> (f64, f64) {
+    if crosses && u < 0.5 {
+        (u + 1.0, v)
+    } else {
+        (u, v)
+    }
 }
 
 /// Fits the chart's reference points.
 pub(crate) fn place(kap: &Kap) -> Result<Placed, RasterFailure> {
     let bad = || refused("its reference points do not place it");
-    let pairs: Vec<Pair> = kap
+    let mut pairs: Vec<Pair> = kap
         .references
         .iter()
         .map(|one| {
@@ -200,16 +212,24 @@ pub(crate) fn place(kap: &Kap) -> Result<Placed, RasterFailure> {
             (at, (one.x, one.y))
         })
         .collect();
+    let width = |pairs: &[Pair]| {
+        let east = pairs.iter().map(|p| p.0.0).fold(f64::MIN, f64::max);
+        east - pairs.iter().map(|p| p.0.0).fold(f64::MAX, f64::min)
+    };
+    // Points on both sides of the 180° meridian: the western ones are counted past the east edge.
+    let crosses = width(&pairs) > 0.5;
+    if crosses {
+        for pair in &mut pairs {
+            pair.0 = unwrapped(pair.0, true);
+        }
+        if width(&pairs) > 0.5 {
+            return Err(refused("it is more than half the way round the world"));
+        }
+    }
     let back: Vec<_> = pairs.iter().map(|&(from, to)| (to, from)).collect();
     let terms = if kap.mercator { 3 } else { 6 };
-    let east = pairs.iter().map(|p| p.0.0).fold(f64::MIN, f64::max);
-    let west = pairs.iter().map(|p| p.0.0).fold(f64::MAX, f64::min);
-    if east - west > 0.5 {
-        return Err(refused(
-            "it crosses the 180° meridian, which is not read yet",
-        ));
-    }
     Ok(Placed {
+        crosses,
         to_pixel: Fit::of(&pairs, terms).ok_or_else(bad)?,
         to_world: Fit::of(&back, terms).ok_or_else(bad)?,
     })
@@ -285,7 +305,7 @@ pub(crate) fn pyramid(mut kap: Kap) -> Result<(RasterChart, Tiles), RasterFailur
         .iter()
         .map(|&(latitude, longitude)| {
             let at = world(latitude + kap.shift.0, longitude + kap.shift.1);
-            placed.to_pixel.at(at)
+            placed.to_pixel.at(unwrapped(at, placed.crosses))
         })
         .collect();
     cut(&mut kap.pixels, kap.width as usize, &outline);
@@ -329,7 +349,14 @@ pub(crate) fn tiled(
         (west, east) = (west.min(u), east.max(u));
         (north, south) = (north.min(v), south.max(v));
     }
-    if !(0.0 <= west && west < east && east <= 1.0 && 0.0 <= north && north < south && south <= 1.0)
+    // A chart across the 180° meridian goes past 1 in the east, by less than half the world.
+    if !((0.0..1.0).contains(&west)
+        && west < east
+        && east - west <= 1.0
+        && east <= 1.5
+        && 0.0 <= north
+        && north < south
+        && south <= 1.0)
     {
         return Err(refused("its position is off the world"));
     }
@@ -344,7 +371,10 @@ pub(crate) fn tiled(
     let max_zoom = ((1.0 / (SIDE as f64 * pixel)).log2() - 1e-6)
         .ceil()
         .clamp(0.0, f64::from(MAX_ZOOM)) as u8;
-    let (first_x, last_x) = range(west, east, max_zoom);
+    let around = 1_u32 << max_zoom;
+    let column = |at: f64| (at * f64::from(around)).floor() as u32;
+    let first_x = column(west);
+    let last_x = column(east - 1e-12).max(first_x).min(first_x + around - 1);
     let (first_y, last_y) = range(north, south, max_zoom);
     if u64::from(last_x - first_x + 1) * u64::from(last_y - first_y + 1) > MAX_TILES {
         return Err(RasterFailure::Refused(
@@ -378,7 +408,7 @@ pub(crate) fn tiled(
                 }
             }
             if covered {
-                tiles.insert((max_zoom, x, y), encoded(&rgba)?);
+                tiles.insert((max_zoom, x % around, y), encoded(&rgba)?);
             }
         }
     }
@@ -396,6 +426,8 @@ pub(crate) fn tiled(
 
     let (top, left) = position((west, north));
     let (bottom, right) = position((east, south));
+    // West above east says that the area crosses the meridian.
+    let right = if right > 180.0 { right - 360.0 } else { right };
     let chart = RasterChart {
         number: picture.number.clone(),
         name: picture.name.clone(),
