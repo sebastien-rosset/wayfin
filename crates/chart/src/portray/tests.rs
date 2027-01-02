@@ -24,6 +24,7 @@ mod currents;
 mod dates;
 mod edges;
 mod failures;
+mod display;
 mod layers;
 mod line_styles;
 mod overscale;
