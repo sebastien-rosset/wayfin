@@ -16,8 +16,8 @@ The areas of an aid (SPEC-0184) are watched while the guard zone of SPEC-0108 is
 while a guard radius is set. Closed areas count: a circle the aid marks, a closed polygon or
 quadrilateral and a sector. The aid's structure, the circle it swings in and open lines do not.
 While the own position is inside one, the warning `ais.aid-area` about the aid's station is raised.
-It ends after the boat has been outside them for 30 s. With no own position it cannot be told, and
-a live one becomes unknown. The radius itself does not widen the area.
+It ends after the boat has been outside them for 30 s. With no own position, or once the aid's
+parts are no longer heard, it cannot be told, and a live one becomes unknown. The radius itself does not widen the area.
 
 ## Acceptance criteria
 

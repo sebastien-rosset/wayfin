@@ -7,8 +7,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use engine_api::{
-    Alert, Approach, Condition, Details, Identity, Kind, Monotonic, Motion, Origin, Priority,
-    Subject, Target,
+    AidArea, AidAreaPart, AidShape, Alert, Approach, Condition, Details, Identity, Kind, Monotonic,
+    Motion, Origin, Priority, Subject, Target,
 };
 use geodesy::cpa::{self, Velocity};
 use geodesy::{Angle, Position, geodesic};
@@ -22,6 +22,8 @@ pub const CPA: &str = "ais.cpa";
 pub const LOST: &str = "ais.target-lost";
 /// The kind of the warning for a target within the ring.
 pub const GUARD: &str = "ais.guard-zone";
+/// The kind of the warning for the boat being inside an area that an aid marks (SPEC-0348).
+pub const AID_AREA: &str = "ais.aid-area";
 /// The kind of the caution that collision is not being assessed.
 pub const NOT_WATCHING: &str = "ais.not-watching";
 
@@ -88,21 +90,24 @@ struct Followed {
     cpa_clear: Option<Monotonic>,
     /// Since when it has been outside the ring.
     guard_clear: Option<Monotonic>,
+    /// Since when the boat has been outside the areas that it marks.
+    area_clear: Option<Monotonic>,
     /// When it was last heard.
     heard: Option<Monotonic>,
     /// The motion that was last judged, and where it was if its silence would then be told.
     judged: Option<Monotonic>,
     missed: Option<Position>,
     /// When the values of each alert were last told; nothing when they are to be told at once.
-    told: [Option<Monotonic>; 3],
+    told: [Option<Monotonic>; 4],
     /// The alerts that may be live, by their place in [`KINDS`].
-    raised: [bool; 3],
+    raised: [bool; 4],
 }
 
-const KINDS: [&str; 3] = [CPA, LOST, GUARD];
+const KINDS: [&str; 4] = [CPA, LOST, GUARD, AID_AREA];
 const AT_CPA: usize = 0;
 const AT_LOST: usize = 1;
 const AT_GUARD: usize = 2;
+const AT_AREA: usize = 3;
 
 /// What is remembered between assessments.
 #[derive(Debug)]
@@ -296,6 +301,7 @@ impl Assessor {
             let mut followed = self.followed.remove(&target.mmsi).unwrap_or_default();
             self.guard(target, &mut followed, own, alerts, now);
             self.lost(target, &mut followed, own, alerts, now);
+            self.aid_area(target, &mut followed, own, alerts, now);
             self.followed.insert(target.mmsi, followed);
         }
         self.approaches.store(Arc::new(approaches));
@@ -440,6 +446,46 @@ impl Assessor {
         }
     }
 
+    fn aid_area(
+        &self,
+        target: &Target,
+        followed: &mut Followed,
+        own: Option<Own>,
+        alerts: &mut Alerts,
+        now: Monotonic,
+    ) {
+        let mmsi = target.mmsi;
+        if self.limits.guard_radius.is_none() {
+            followed.area_clear = None;
+            end(followed, AT_AREA, mmsi, alerts, now);
+            return;
+        }
+        let areas = target.areas(now);
+        let Some(own) = own else {
+            followed.area_clear = None;
+            cannot_tell(followed, AT_AREA, mmsi, alerts, now);
+            return;
+        };
+        let details = Details {
+            position: Some(own.position),
+            ..Details::default()
+        };
+        if areas.iter().any(|area| inside(area, own.position)) {
+            followed.area_clear = None;
+            raise(followed, AT_AREA, mmsi, details, alerts, now);
+        } else {
+            // Parts that are no longer heard do not say that the boat has left.
+            if areas.is_empty() && followed.raised.get(AT_AREA).copied().unwrap_or(false) {
+                cannot_tell(followed, AT_AREA, mmsi, alerts, now);
+                return;
+            }
+            let since = *followed.area_clear.get_or_insert(now);
+            if now.since(since) >= CLEAR_AFTER {
+                end(followed, AT_AREA, mmsi, alerts, now);
+            }
+        }
+    }
+
     fn lost(
         &self,
         target: &Target,
@@ -500,7 +546,7 @@ impl Assessor {
                 if !followed.raised.get(at).copied().unwrap_or(false) {
                     continue;
                 }
-                if at == AT_GUARD && self.limits.guard_radius.is_none() {
+                if (at == AT_GUARD || at == AT_AREA) && self.limits.guard_radius.is_none() {
                     end(followed, at, mmsi, alerts, now);
                     continue;
                 }
@@ -522,7 +568,7 @@ impl Assessor {
                     _ => end(followed, at, mmsi, alerts, now),
                 }
             }
-            if followed.raised == [false; 3] {
+            if followed.raised == [false; 4] {
                 self.followed.remove(&mmsi);
             }
         }
@@ -550,6 +596,54 @@ impl Assessor {
             };
             self.blind = alerts.raise(raise, now).is_some() || self.blind;
         }
+    }
+}
+
+/// Whether the position is inside a closed area that an aid marks; its structure, the circle it
+/// swings in and open lines are not such areas (SPEC-0348).
+fn inside(area: &AidArea, at: Position) -> bool {
+    if matches!(area.part, AidAreaPart::Structure | AidAreaPart::SwingCircle) {
+        return false;
+    }
+    match &area.shape {
+        AidShape::Circle { centre, radius } => {
+            geodesic::inverse(*centre, at).distance.metres() <= *radius
+        }
+        AidShape::Sector {
+            centre,
+            radius,
+            from,
+            to,
+        } => {
+            let line = geodesic::inverse(*centre, at);
+            let tau = std::f64::consts::TAU;
+            let along = (line.initial_azimuth.radians() - from.radians()).rem_euclid(tau);
+            line.distance.metres() <= *radius
+                && along <= (to.radians() - from.radians()).rem_euclid(tau)
+        }
+        AidShape::Ring { points } => {
+            // The corners on a flat plane with the position at its middle: how many sides a line
+            // from there to the east crosses.
+            let corners: Vec<(f64, f64)> = points
+                .iter()
+                .map(|&point| {
+                    let line = geodesic::inverse(at, point);
+                    let (east, north) = line.initial_azimuth.radians().sin_cos();
+                    let metres = line.distance.metres();
+                    (metres * east, metres * north)
+                })
+                .collect();
+            let next = corners.iter().cycle().skip(1);
+            let crossed = corners
+                .iter()
+                .zip(next)
+                .filter(|&(&(x1, y1), &(x2, y2))| {
+                    (y1 > 0.0) != (y2 > 0.0) && x1 - y1 * (x2 - x1) / (y2 - y1) > 0.0
+                })
+                .count();
+            crossed % 2 == 1
+        }
+        AidShape::Line { .. } => false,
     }
 }
 
