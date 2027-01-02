@@ -42,6 +42,10 @@ const RAY: f64 = 0.9;
 /// The places along a line that are tried, besides the one first picked.
 const CROSSINGS: u32 = 9;
 
+/// The most chains of places that are tried for one course: every place of one line and of the
+/// line before it, about.
+const ATTEMPTS: u32 = 40;
+
 /// How far off a corner of a keep-out area a place to go round it is, in metres.
 const OFF_CORNER: f64 = 20.0;
 
@@ -436,6 +440,7 @@ pub fn solve_course(
     // With an arrival the last stretch is the one whose time is known.
     let back = matches!(problem.timing, RouteTiming::Arriving { .. });
     let mut picks = vec![0; course.elements.len()];
+    let mut attempts = 0;
     // What the search of the places first picked found, which is what is said if no others do.
     let mut first_found = None;
     // The stretches searched so far, which the next choice of places keeps up to where it differs.
@@ -505,28 +510,48 @@ pub fn solve_course(
             cut_short |= part.cut_short;
             parts.push(part.points);
         }
-        let Some((element, why)) = failed else {
+        if failed.is_none() {
             if back {
                 parts.reverse();
             }
-            return joined(problem, &parts, &rounded, &walls, cut_short, source);
+            // The whole route may refuse what each search allowed.
+            match joined(problem, &parts, &rounded, &walls, cut_short, source)? {
+                Solved::NoRoute(why) => failed = Some((None, why)),
+                route => return Ok(route),
+            }
+        }
+        let Some((element, why)) = failed else {
+            return Ok(no_way());
         };
+        // Time that has run out is what is said, whatever an earlier place met.
+        if why == NoRoute::OutOfTime {
+            return Ok(Solved::NoRoute(why));
+        }
         let why = first_found.get_or_insert(why).clone();
-        // Another place for the line that the stretch ends at, or for the one it comes from.
-        let last = course.elements.len().checked_sub(1);
-        let here = element.or(last);
-        let before = element.and_then(|element| element.checked_sub(1));
-        let next = [here, before].into_iter().flatten().find(|&element| {
-            picks
-                .get(element)
-                .zip(choices.get(element))
-                .is_some_and(|(&pick, &choices)| pick + 1 < choices)
-        });
-        match next.and_then(|element| picks.get_mut(element)) {
-            Some(pick) => *pick += 1,
-            None => return Ok(Solved::NoRoute(why)),
+        attempts += 1;
+        if attempts >= ATTEMPTS || !next_places(&mut picks, &choices, element) {
+            return Ok(Solved::NoRoute(why));
         }
     }
+}
+
+/// Moves to the next places to try after a failure on the way to `element`, or beyond the last
+/// where none: the nearest line up to there that has a place left takes it, and the lines after
+/// it start again. False when there are none.
+fn next_places(picks: &mut [usize], choices: &[usize], element: Option<usize>) -> bool {
+    let reached = element.map_or(picks.len(), |element| element + 1);
+    let left = picks
+        .iter()
+        .zip(choices)
+        .take(reached)
+        .rposition(|(&pick, &choices)| pick + 1 < choices);
+    let Some(moved) = left else {
+        return false;
+    };
+    for (index, pick) in picks.iter_mut().enumerate().skip(moved) {
+        *pick = if index == moved { *pick + 1 } else { 0 };
+    }
+    true
 }
 
 /// What one search of the chain found.

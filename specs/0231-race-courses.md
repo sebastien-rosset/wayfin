@@ -60,8 +60,10 @@ told, gates, lines, areas I must stay out of), so that the route is one I am all
 - A mark about which the course turns more than 225° towards its side is passed, not rounded:
   turning the other way is the shorter way to say the same.
 - The crossing place first tried is where the straight way from the element before to the one
-  after meets the line. Where no route crosses there, up to nine places along the line are tried,
-  nearest first.
+  after meets the line. Where no route is found that crosses there, or the whole route is refused,
+  up to nine other places along the line are tried, nearest first. With several lines, the last
+  line that still has a place moves on and those after it start again; 40 tries are made for a
+  course at most.
 - While the route comes to a line and leaves it, the line itself is closed, so it is crossed only
   from the place before it to the place after it, between its ends.
 - Keep-out areas are closed to every search of the course.
