@@ -322,11 +322,7 @@ fn a_gate_is_crossed_where_it_is_clear() {
         ..by_day()
     };
     for (west, east) in [(2800.0, 3200.0), (2990.0, 3010.0)] {
-        let chart = with([thing(
-            "B",
-            Class::Land,
-            square(west, -400.0, east, 500.0),
-        )]);
+        let chart = with([thing("B", Class::Land, square(west, -400.0, east, 500.0))]);
         let solved = solve_course(
             &problem,
             &course(std::slice::from_ref(&gate)),

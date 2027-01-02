@@ -39,6 +39,9 @@ const ROUNDED: f64 = 225.0;
 /// The part of the way to the places before and after that a mark's barrier ray reaches.
 const RAY: f64 = 0.9;
 
+/// The places along a line that are tried, besides the one first picked.
+const CROSSINGS: u32 = 9;
+
 /// How far off a corner of a keep-out area a place to go round it is, in metres.
 const OFF_CORNER: f64 = 20.0;
 
@@ -94,6 +97,8 @@ struct Element {
     rays: Vec<[Position; 2]>,
     /// The line itself, closed on the way to the first place and from the last.
     line: Option<[Position; 2]>,
+    /// How many places there are to choose from for crossing it; one for a mark.
+    choices: usize,
 }
 
 /// The places and barriers of a mark, coming from `before` and going on to `after`.
@@ -139,16 +144,48 @@ fn mark(
             .into_iter()
             .collect(),
         line: None,
+        choices: 1,
     }
 }
 
-/// The places and barriers of a line.
+/// The places along a line, in metres from its first end, where it may be crossed: the one
+/// picked, then others from nearest to it to farthest, `margin` off both ends.
+fn crossing_places(picked: f64, wide: f64, margin: f64) -> Vec<f64> {
+    let mut places = vec![picked];
+    let span = wide - 2.0 * margin;
+    if span > margin {
+        let apart = (span / f64::from(CROSSINGS - 1)).max(margin);
+        let mut others: Vec<f64> = (0..CROSSINGS)
+            .map(|step| margin + f64::from(step) * apart)
+            .take_while(|&at| at <= wide - margin)
+            .filter(|&at| (at - picked).abs() >= margin / 2.0)
+            .collect();
+        others.sort_by(|a, b| (a - picked).abs().total_cmp(&(b - picked).abs()));
+        places.append(&mut others);
+    }
+    places
+}
+
+/// The places and barriers of a line, crossed at the place first picked.
+#[cfg(test)]
 fn line(
     ends: [Position; 2],
     toward: Option<f64>,
     before: Position,
     after: Position,
     clearance: f64,
+) -> Result<Element, ChartQueryError> {
+    line_at(ends, toward, before, after, clearance, 0)
+}
+
+/// The places and barriers of a line, crossed at one of the places to choose from.
+fn line_at(
+    ends: [Position; 2],
+    toward: Option<f64>,
+    before: Position,
+    after: Position,
+    clearance: f64,
+    choice: usize,
 ) -> Result<Element, ChartQueryError> {
     let [a, b] = ends;
     let plane = Plane::at(a);
@@ -192,6 +229,8 @@ fn line(
     } else {
         wide / 2.0
     };
+    let choices = crossing_places(crossing, wide, margin);
+    let crossing = choices.get(choice).copied().unwrap_or(crossing);
     let on_side = |side: f64| {
         let step = side * sense * margin;
         placed(
@@ -205,6 +244,7 @@ fn line(
         places: vec![on_side(-1.0)?, on_side(1.0)?],
         rays: Vec::new(),
         line: Some(ends),
+        choices: choices.len(),
     })
 }
 
@@ -249,6 +289,10 @@ struct Stretch {
     to: Position,
     /// What is closed to it beyond what is closed to all.
     closed: Vec<[Position; 2]>,
+    /// The element whose places it ends at; none for the last, to the goal.
+    element: Option<usize>,
+    /// The line that it is to cross between its ends.
+    crosses: Option<[Position; 2]>,
 }
 
 /// The searches that sail the course, and for each mark the places of the chain that its
@@ -256,18 +300,33 @@ struct Stretch {
 struct Chain {
     stretches: Vec<Stretch>,
     rounded: Vec<Rounded>,
+    /// How many places each element has to choose from.
+    choices: Vec<usize>,
 }
 
 /// A mark, its side, and the first and last stretches that its rounding is measured over.
 type Rounded = (Position, RoundingSide, [usize; 2]);
 
+/// The chain through the places first picked.
+#[cfg(test)]
 fn chain(problem: &Problem, course: &RaceCourse, clearance: f64) -> Result<Chain, ChartQueryError> {
+    chain_through(problem, course, clearance, &[])
+}
+
+/// `picks` says which of its places each element is sailed through.
+fn chain_through(
+    problem: &Problem,
+    course: &RaceCourse,
+    clearance: f64,
+    picks: &[usize],
+) -> Result<Chain, ChartQueryError> {
     let elements = &course.elements;
     let mut at = problem.start;
     // What is closed on the way on from the last element.
     let mut leaving: Vec<[Position; 2]> = Vec::new();
     let mut stretches: Vec<Stretch> = Vec::new();
     let mut rounded = Vec::new();
+    let mut choices = Vec::new();
     for (index, element) in elements.iter().enumerate() {
         let here = middle(element);
         let after = elements
@@ -280,8 +339,12 @@ fn chain(problem: &Problem, course: &RaceCourse, clearance: f64) -> Result<Chain
             CourseElement::Mark { at: mark_at, leave } => {
                 mark(mark_at, leave, at, after, clearance)
             }
-            CourseElement::Line { ends, toward } => line(ends, toward, at, after, clearance)?,
+            CourseElement::Line { ends, toward } => {
+                let choice = picks.get(index).copied().unwrap_or_default();
+                line_at(ends, toward, at, after, clearance, choice)?
+            }
         };
+        choices.push(sailed.choices);
         let first = stretches.len();
         let line_last = sailed.places.len() - 1;
         for (number, &to) in sailed.places.iter().enumerate() {
@@ -294,6 +357,8 @@ fn chain(problem: &Problem, course: &RaceCourse, clearance: f64) -> Result<Chain
                 from: at,
                 to,
                 closed,
+                element: Some(index),
+                crosses: sailed.line.filter(|_| number == line_last),
             });
             at = to;
             if number == line_last {
@@ -310,8 +375,14 @@ fn chain(problem: &Problem, course: &RaceCourse, clearance: f64) -> Result<Chain
         from: at,
         to: problem.goal,
         closed: leaving,
+        element: None,
+        crosses: None,
     });
-    Ok(Chain { stretches, rounded })
+    Ok(Chain {
+        stretches,
+        rounded,
+        choices,
+    })
 }
 
 /// Whether the line goes round the mark on the required side: the angle that it sweeps about the
@@ -361,47 +432,121 @@ pub fn solve_course(
     if course.elements.is_empty() && course.keep_out.is_empty() {
         return solve_long(problem, source, kept, halted);
     }
-    let Chain {
-        mut stretches,
-        rounded,
-    } = chain(problem, course, clearance)?;
     let walls = standing(course, clearance);
     // With an arrival the last stretch is the one whose time is known.
     let back = matches!(problem.timing, RouteTiming::Arriving { .. });
-    if back {
-        stretches.reverse();
-    }
-    let mut parts = Vec::with_capacity(stretches.len());
-    let mut sailed = 0.0;
-    let mut cut_short = false;
-    for stretch in &stretches {
-        let timing = timed(problem.timing, sailed);
-        let wanted = Problem {
-            start: stretch.from,
-            goal: stretch.to,
-            timing,
-            ..*problem
-        };
-        let mut closed = walls.clone();
-        closed.lines.extend_from_slice(&stretch.closed);
-        match solve_walled(&wanted, &closed, source, kept, halted)? {
-            Solved::NoRoute(why) => return Ok(Solved::NoRoute(why)),
-            Solved::Route {
-                points,
-                length,
-                cut_short: short,
-                ..
-            } => {
-                sailed += length.metres();
-                cut_short |= short;
-                parts.push(points);
+    let mut picks = vec![0; course.elements.len()];
+    // What the search of the places first picked found, which is what is said if no others do.
+    let mut first_found = None;
+    // The stretches searched so far, which the next choice of places keeps up to where it differs.
+    let mut searched: Vec<(Problem, Walls, Part)> = Vec::new();
+    loop {
+        let Chain {
+            mut stretches,
+            rounded,
+            choices,
+        } = chain_through(problem, course, clearance, &picks)?;
+        if back {
+            stretches.reverse();
+        }
+        let mut parts = Vec::with_capacity(stretches.len());
+        let mut sailed = 0.0;
+        let mut cut_short = false;
+        let mut failed = None;
+        for (number, stretch) in stretches.iter().enumerate() {
+            let timing = timed(problem.timing, sailed);
+            let wanted = Problem {
+                start: stretch.from,
+                goal: stretch.to,
+                timing,
+                ..*problem
+            };
+            let mut closed = walls.clone();
+            closed.lines.extend_from_slice(&stretch.closed);
+            let held = searched.get(number).filter(|(problem, walls, _)| {
+                (problem.start, problem.goal, problem.timing)
+                    == (wanted.start, wanted.goal, wanted.timing)
+                    && walls.lines == closed.lines
+            });
+            let part = if let Some((_, _, part)) = held {
+                part.clone()
+            } else {
+                match solve_walled(&wanted, &closed, source, kept, halted)? {
+                    Solved::NoRoute(why) => {
+                        failed = Some((stretch.element, why));
+                        break;
+                    }
+                    Solved::Route {
+                        points,
+                        length,
+                        cut_short,
+                        ..
+                    } => {
+                        let part = Part {
+                            points,
+                            length: length.metres(),
+                            cut_short,
+                        };
+                        searched.truncate(number);
+                        searched.push((wanted, closed, part.clone()));
+                        part
+                    }
+                }
+            };
+            // A search may find its way round an end of the line, which is not crossing it.
+            if stretch
+                .crosses
+                .is_some_and(|ends| !crosses(&part.points, ends))
+            {
+                failed = Some((stretch.element, NoRoute::NoWay(Vec::new())));
+                break;
             }
+            sailed += part.length;
+            cut_short |= part.cut_short;
+            parts.push(part.points);
+        }
+        let Some((element, why)) = failed else {
+            if back {
+                parts.reverse();
+            }
+            return joined(problem, &parts, &rounded, &walls, cut_short, source);
+        };
+        let why = first_found.get_or_insert(why).clone();
+        // Another place for the line that the stretch ends at, or for the one it comes from.
+        let last = course.elements.len().checked_sub(1);
+        let here = element.or(last);
+        let before = element.and_then(|element| element.checked_sub(1));
+        let next = [here, before].into_iter().flatten().find(|&element| {
+            picks
+                .get(element)
+                .zip(choices.get(element))
+                .is_some_and(|(&pick, &choices)| pick + 1 < choices)
+        });
+        match next.and_then(|element| picks.get_mut(element)) {
+            Some(pick) => *pick += 1,
+            None => return Ok(Solved::NoRoute(why)),
         }
     }
-    if back {
-        parts.reverse();
-    }
-    joined(problem, &parts, &rounded, &walls, cut_short, source)
+}
+
+/// What one search of the chain found.
+#[derive(Clone)]
+struct Part {
+    points: Vec<CheckPoint>,
+    length: f64,
+    cut_short: bool,
+}
+
+/// Whether a part of the route crosses the line between its ends.
+fn crosses(points: &[CheckPoint], ends: [Position; 2]) -> bool {
+    let line = Walls {
+        lines: vec![ends],
+        ..Walls::default()
+    };
+    points.windows(2).any(|pair| match pair {
+        [from, to] => line.bars(from.position, to.position),
+        _ => false,
+    })
 }
 
 /// The timing of a stretch that is `sailed` metres from the end whose time is stated.
