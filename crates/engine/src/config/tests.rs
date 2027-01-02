@@ -287,7 +287,7 @@ fn a_document_that_states_nothing_has_what_the_entry_says() {
     }
 }
 
-// SPEC-0316, criterion 11.
+// SPEC-0317, criteria 10 and 11.
 #[test]
 fn the_saved_zone_follows_the_file_and_a_value_that_cannot_be_taken_keeps_the_one_in_force() {
     use crate::local_time::Display;
