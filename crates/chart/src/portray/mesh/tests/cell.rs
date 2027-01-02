@@ -170,7 +170,8 @@ fn a_cell_is_filled_and_lined_as_the_rules_say() {
     assert_eq!(level.lines.len(), 1, "{:?}", all.left_out);
     assert_eq!(left_out(&all, "Date"), 2);
     assert_eq!(left_out(&all, "DisplayCategory"), 0);
-    assert!(left_out(&all, "PointInstruction") > 0);
+    // The sounding is stamped.
+    assert!(!all.stamps.is_empty());
 }
 
 /// SPEC-0323, criterion 1: the settings of the request hold.
@@ -180,7 +181,7 @@ fn hidden_layers_and_the_display_category_hold() {
     let less = mesh(|request| {
         request.hidden = vec![ChartLayer::Names, ChartLayer::Soundings];
     });
-    assert!(left_out(&less, "PointInstruction") < left_out(&all, "PointInstruction"));
+    assert!(less.stamps.len() < all.stamps.len());
     assert_eq!(less.levels[0].corners.len(), 6);
     let base = mesh(|request| request.category = DisplayCategory::Base);
     assert!(
