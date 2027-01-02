@@ -3,7 +3,7 @@
 - **Date:** 2026-12-20; who may use the renderer changed 2026-12-23 (ADR-0003)
 - **Decider:** product owner
 - **Amends:** ADR-0003, ADR-0006, ADR-0009
-- **Amended by:** ADR-0053 (`cli` may draw with `chart-render`)
+- **Amended by:** ADR-0053 (`cli` may draw with `chart-render`), ADR-0006 (settings and the renderer)
 
 ## Context
 
@@ -50,18 +50,11 @@ Option 3.
 
 ### Portrayal and rendering (amends ADR-0006)
 
-- **`chart`** decides what is drawn and how it is styled. It outputs drawing instructions as
-  data. Styling that depends on mariner settings (safety depth and contours, two- or four-shade
-  depths, display category, palette) is expressed in those instructions as **parameterised style
-  rules**: for example, a depth area carries DRVAL1 and DRVAL2 and a rule that picks its colour
-  from the safety settings. `chart` owns each rule and a CPU evaluator for it, which is the
-  reference and is what portrayal tests exercise.
-- **`chart-render`** evaluates the same rules on the GPU, with mariner settings as shader
-  uniforms, as ADR-0006 intends. Changing a setting still restyles within one frame and never
-  recompiles a chart, so the render budget in `goals/budgets.toml` is unchanged. The renderer adds
-  no rules of its own.
-- An equivalence test renders a grid of rule inputs on a software adapter and compares each result
-  with the CPU evaluator.
+- **`chart`** decides what is drawn and how it is styled. It runs the portrayal rules with the
+  mariner's settings and outputs drawing instructions as data.
+- **`chart-render`** draws those instructions over the tiles of ADR-0006. Palette, display
+  category, layers, scale minimum and dates are shader inputs; a setting that the rules read runs
+  the rules again (ADR-0006). The renderer adds no rules of its own.
 
 ### Who may use the renderer (amends ADR-0003)
 
@@ -99,5 +92,5 @@ Option 3.
 
 ## Revisit when
 
-A core crate needs a capability that only a forbidden crate provides, or the parameterised style
-rules cannot express a portrayal rule without logic in the renderer.
+A core crate needs a capability that only a forbidden crate provides, or a portrayal rule
+cannot be expressed without logic in the renderer.
