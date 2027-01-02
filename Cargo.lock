@@ -759,7 +759,6 @@ dependencies = [
  "flate2",
  "geodesy",
  "mlua",
- "navcore",
  "proptest",
  "quick-xml 0.43.0",
  "spade",
@@ -4736,9 +4735,6 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 [[package]]
 name = "plugin-host"
 version = "0.0.0"
-dependencies = [
- "engine-api",
-]
 
 [[package]]
 name = "png"
@@ -5136,7 +5132,6 @@ dependencies = [
  "config",
  "criterion",
  "engine-api",
- "envstore",
  "geodesy",
  "navcore",
  "proptest",

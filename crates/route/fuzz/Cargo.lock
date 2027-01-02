@@ -74,7 +74,6 @@ dependencies = [
  "flate2",
  "geodesy",
  "mlua",
- "navcore",
  "quick-xml",
  "spade",
 ]
@@ -106,14 +105,6 @@ name = "engine-api"
 version = "0.0.0"
 dependencies = [
  "config",
- "geodesy",
-]
-
-[[package]]
-name = "envstore"
-version = "0.0.0"
-dependencies = [
- "engine-api",
  "geodesy",
 ]
 
@@ -415,7 +406,6 @@ dependencies = [
  "chart",
  "config",
  "engine-api",
- "envstore",
  "geodesy",
  "navcore",
  "quick-xml",

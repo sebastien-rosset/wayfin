@@ -74,7 +74,6 @@ dependencies = [
  "flate2",
  "geodesy",
  "mlua",
- "navcore",
  "quick-xml",
  "spade",
 ]
@@ -467,7 +466,6 @@ dependencies = [
  "chart",
  "config",
  "engine-api",
- "envstore",
  "geodesy",
  "navcore",
  "quick-xml",

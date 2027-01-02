@@ -14,7 +14,6 @@ workspace = true
 [dependencies]
 engine-api.workspace = true
 geodesy.workspace = true
-navcore.workspace = true
 spade.workspace = true
 # The blocks of the world map (SPEC-0286).
 flate2.workspace = true

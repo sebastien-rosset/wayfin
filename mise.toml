@@ -192,6 +192,16 @@ description = "Build everything, tests included, for ARM Linux (aarch64)"
 env = { CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER = "aarch64-linux-gnu-gcc" }
 run = "cargo build --workspace --all-targets --target aarch64-unknown-linux-gnu"
 
+# Older Raspberry Pi systems are 32-bit. A compile check only, nothing is run. Needs
+# gcc-arm-linux-gnueabihf and libc6-dev-armhf-cross.
+[tasks.cross-armv7]
+description = "Build everything, tests included, for 32-bit ARM Linux (armv7)"
+env = { CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER = "arm-linux-gnueabihf-gcc" }
+run = [
+  "rustup target add armv7-unknown-linux-gnueabihf",
+  "cargo build --workspace --all-targets --target armv7-unknown-linux-gnueabihf",
+]
+
 # Phones and tablets: compile checks only, nothing is run. Not named `build:*`, so that `mise run
 # build` needs no phone SDK.
 

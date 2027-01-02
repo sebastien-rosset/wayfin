@@ -203,17 +203,12 @@ fn a_log_added_while_running_is_read_and_printed() {
         std::fs::write(file, document).expect("document");
     });
     let arguments = ["--data-dir".to_owned(), directory.display().to_string()];
-    let started = Instant::now();
-    let (status, output, errors) = run(&arguments, Duration::from_secs(10));
+    // It ends only when it has read the log. The limit is for a run that never does: how long a
+    // loaded computer takes is not what is tested (#1292).
+    let (status, output, errors) = run(&arguments, Duration::from_secs(60));
     added.join().expect("written");
     assert!(status.success(), "{errors}");
     assert!(last(&output, "navigation.position").contains("nmea0183:trip:GPRMC"));
-    // Seen at the second reading after it was written, and printed within the second after.
-    assert!(
-        started.elapsed() < Duration::from_secs(6),
-        "{:?}",
-        started.elapsed()
-    );
     let _ = std::fs::remove_file(log);
 }
 

@@ -51,3 +51,22 @@ fn a_change_of_values_alone_is_no_history() {
     called.alert.details.call = Some(Box::default());
     assert!(kept.takes(&called));
 }
+
+// SPEC-0214, criterion 7: the file is there before the first change, so that a change takes one
+// write (#1119).
+#[test]
+fn the_file_is_made_as_the_writer_starts() {
+    let data = std::env::temp_dir().join(format!("alert-log-made-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(&data).unwrap();
+    let (log, saved) = AlertLog::start(&data).unwrap();
+    assert!(saved.is_none());
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !data.join(FILE).exists() {
+        assert!(Instant::now() < deadline, "no file");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(log.status(), Status::Saving);
+    drop(log);
+    let _ = std::fs::remove_dir_all(data);
+}
