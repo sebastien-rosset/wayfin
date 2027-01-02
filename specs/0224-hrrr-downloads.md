@@ -75,4 +75,4 @@ A field recorded from the filter, resampled independently with PROJ and ecCodes
 ## Out of scope
 
 - HRRR Alaska: #1122. ICON-EU: #1109. A screen: #987.
-- Other projections (polar stereographic, Mercator): #1118.
+- Polar stereographic and Mercator grids: SPEC-0341.
