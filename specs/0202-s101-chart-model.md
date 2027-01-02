@@ -61,8 +61,8 @@ It runs after update files are applied (SPEC-0186), so updates still work on S-5
   (the category of a bridge drawn as a landmark) is added.
 - **Nesting:** `OBJNAM` and `NOBJNM` become `featureName`, one for each language. A `TOPMAR` that
   stands on a mark becomes the mark's `topmark`, and on a light vessel, pile, dolphin, bollard or
-  mooring buoy it is a `Daymark`. The `TOPMAR` record stays a feature, so that features stay one for
-  one with the cell's records.
+  mooring buoy it is a `Daymark`. The `TOPMAR` record stays a feature. Each record stays a feature;
+  SPEC-0312 adds some.
 - **Values:** a code is renumbered where S-101 renumbers it, and becomes true or false where S-101
   has a Boolean. A value that S-101 does not allow is left out of the converted attributes and gives
   a warning; it remains as written.
@@ -158,7 +158,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 3. **The written attributes are kept.** Alternative: drop them and save space. The conversion loses
    information by design, and pick reports and later fixes to the table need the original. Cost: a
    larger store; the size is not measured yet.
-4. **One feature for each S-57 record.** S-101 conversion would also merge sector lights of one place
+4. **One feature for each S-57 record** (replaced by SPEC-0312). S-101 conversion would also merge sector lights of one place
    into one feature and add bridge geometry. That changes identifiers and counts, and nothing needs it
    yet (#819, #818). Cost if wrong: portrayal of sector lights needs a merging step.
 5. **Our own rules, and generated tables.** Alternative: read the catalogue's aliases at build time.

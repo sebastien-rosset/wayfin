@@ -162,6 +162,8 @@
     [158, "WEDKLP", "WeedKelp"],
     [159, "WRECKS", "Wreck"],
     [160, "TS_FEB", "TidalStreamFloodEbb"],
+    [161, "ARCSLN", "ArchipelagicSeaLaneArea"],
+    [162, "ASLXIS", "ArchipelagicSeaLaneAxis"],
     [163, "NEWOBJ", null, "NOAA's class for what Appendix A has none for"],
     [300, "M_ACCY", "QualityOfNonBathymetricData"],
     [301, "M_CSCL", "DataCoverage"],
@@ -388,6 +390,13 @@
     [402, "QUAPOS", "qualityOfHorizontalMeasurement"]
   ],
   "types": [
+    {"clause": "4.7.1", "class": ["LNDRGN"], "when": {"text": {"INFORM": ["Island group"]}}, "feature": "IslandGroup"},
+    {"clause": "6.5", "class": ["CTNARE"], "when": {"text": {"INFORM": ["Discoloured water"]}}, "feature": "DiscolouredWater"},
+    {"clause": "11.2.1", "class": ["CTNARE"], "when": {"text": {"INFORM": ["In dispute"]}}, "feature": "AdministrationArea", "set": [["inDispute", "1"]]},
+    {"clause": "11.13.5", "class": ["CTNARE"], "when": {"text": {"INFORM": ["Collision regulations limit"]}}, "feature": "CollisionRegulationsLimit"},
+    {"clause": "11.16", "class": ["ADMARE"], "when": {"text": {"INFORM": ["Marine pollution regulations area"]}}, "feature": "MarinePollutionRegulationsArea"},
+    {"clause": "12.13", "class": ["ADMARE"], "when": {"text": {"INFORM": ["Vessel traffic service area"]}}, "feature": "VesselTrafficServiceArea"},
+    {"clause": "13.1.2", "class": ["ADMARE"], "when": {"text": {"INFORM": ["Pilotage district"]}}, "feature": "PilotageDistrict"},
     {"clause": "4.6.1", "class": ["HRBFAC"], "when": {"text": {"INFORM": ["Structure over navigable water"]}, "geometry": ["area"]}, "feature": "StructureOverNavigableWater"},
     {"clause": "4.8.10", "class": ["BRIDGE"], "when": {"geometry": ["point"]}, "feature": "Landmark", "set": [["categoryOfLandmark", "26"]]},
     {"clause": "4.8.10", "class": ["BRIDGE"], "when": {"has": ["VERCCL", "VERCOP"]}, "feature": "SpanOpening"},
@@ -434,6 +443,14 @@
     "CATBRG": {"1": [["openingBridge", "0"]], "2": [["openingBridge", "1"]], "3": [["categoryOfOpeningBridge", "3"], ["openingBridge", "1"]], "4": [["categoryOfOpeningBridge", "4"], ["openingBridge", "1"]], "5": [["categoryOfOpeningBridge", "5"], ["openingBridge", "1"]], "6": [["bridgeConstruction", "3"], ["openingBridge", "0"]], "7": [["categoryOfOpeningBridge", "7"], ["openingBridge", "1"]], "8": [["bridgeConstruction", "5"], ["openingBridge", "0"]], "9": [["bridgeFunction", "3"]], "10": [["bridgeConstruction", "2"], ["openingBridge", "0"]], "11": [["bridgeFunction", "4"], ["openingBridge", "0"]], "12": [["bridgeConstruction", "4"], ["openingBridge", "0"]]}
   },
   "features": [
+    {"clause": "4.4", "features": ["DistanceMark"], "phrases": {"INFORM": {"Waterway distance = {n} metres": [["measuredDistanceValue.waterwayDistance", "{}"], ["measuredDistanceValue.distanceUnitOfMeasurement", "1"]], "Waterway distance = {n} yards": [["measuredDistanceValue.waterwayDistance", "{}"], ["measuredDistanceValue.distanceUnitOfMeasurement", "2"]], "Waterway distance = {n} kilometres": [["measuredDistanceValue.waterwayDistance", "{}"], ["measuredDistanceValue.distanceUnitOfMeasurement", "3"]], "Waterway distance = {n} statute miles": [["measuredDistanceValue.waterwayDistance", "{}"], ["measuredDistanceValue.distanceUnitOfMeasurement", "4"]], "Waterway distance = {n} nautical miles": [["measuredDistanceValue.waterwayDistance", "{}"], ["measuredDistanceValue.distanceUnitOfMeasurement", "5"]]}}},
+    {"clause": "4.8.15", "features": ["Building"], "phrases": {"INFORM": {"Boathouse": [["function", "47"]], "Boatshed": [["function", "47"]]}}},
+    {"clause": "6.2.2", "features": ["Obstruction"], "phrases": {"INFORM": {"Wave energy device": [["categoryOfObstruction", "12"]], "Underwater turbine": [["categoryOfObstruction", "20"]], "Active submarine volcano": [["categoryOfObstruction", "21"]]}}},
+    {"clause": "9.1.2", "features": ["RestrictedArea", "AnchorageArea", "CargoTranshipmentArea", "DredgedArea", "DumpingGround", "FishingGround", "InshoreTrafficZone", "MilitaryPracticeArea", "SeaplaneLandingArea", "SubmarineTransitLane", "TerritorialSeaArea", "TrafficSeparationSchemeCrossing", "TrafficSeparationSchemeLanePart", "TrafficSeparationSchemeRoundabout"], "phrases": {"INFORM": {"Speed limit is {n} knots": [["vesselSpeedLimit.speedLimit", "{}"], ["vesselSpeedLimit.speedUnits", "4"]], "Speed limit is {n} knot": [["vesselSpeedLimit.speedLimit", "{}"], ["vesselSpeedLimit.speedUnits", "4"]], "Speed limit is {n} kilometres per hour": [["vesselSpeedLimit.speedLimit", "{}"], ["vesselSpeedLimit.speedUnits", "2"]], "Speed limit is {n} km/h": [["vesselSpeedLimit.speedLimit", "{}"], ["vesselSpeedLimit.speedUnits", "2"]], "Speed limit is {n} miles per hour": [["vesselSpeedLimit.speedLimit", "{}"], ["vesselSpeedLimit.speedUnits", "3"]], "Speed limit is {n} mph": [["vesselSpeedLimit.speedLimit", "{}"], ["vesselSpeedLimit.speedUnits", "3"]]}}},
+    {"clause": "12.5", "features": ["FogSignal"], "phrases": {"INFORM": {"Radio activated": [["signalGeneration", "5"]], "Call activated": [["signalGeneration", "6"]]}}},
+    {"clause": "12.8.5.6", "features": ["LightAllAround", "LightSectored", "LightFogDetector"], "phrases": {"INFORM": {"Radio activated light": [["signalGeneration", "5"]], "Call activated light": [["signalGeneration", "6"]]}}},
+    {"clause": "12.8.1", "features": ["LightAllAround"], "phrases": {"INFORM": {"Height of light {n} metres": [["verticalLength", "{}"]]}}},
+    {"clause": "13.2", "features": ["CoastGuardStation"], "phrases": {"INFORM": {"Maritime Rescue and Coordination Centre": [["isMRCC", "1"]]}}},
     {"clause": "9.2.1", "features": ["AnchorageArea"], "phrases": {"INFORM": {"Reported anchorage": [["categoryOfAnchorage", "15"]]}}},
     {"clause": "10.1.1", "features": ["NavigationLine"], "phrases": {"INFORM": {"Measured distance = {i} metres": [["measuredDistance", "{}"]]}}},
     {"clause": "10.1.1", "features": ["RecommendedTrack", "Berth", "DryDock", "FloatingDock", "DockArea"], "phrases": {"INFORM": {"Maximum draught permitted = {n} metres": [["maximumPermittedDraught", "{}"]]}}},
