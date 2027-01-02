@@ -655,7 +655,7 @@ fn draw_one(
     drawn
 }
 
-fn place(draw: &Draw) -> Place {
+pub(super) fn place(draw: &Draw) -> Place {
     match draw {
         Draw::Fill(place, ..)
         | Draw::Line(place, _)

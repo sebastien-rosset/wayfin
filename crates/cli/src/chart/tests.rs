@@ -211,3 +211,14 @@ fn the_picture_is_drawn_by_the_renderer() {
         .unwrap();
     assert_eq!(super::png(&picture).unwrap(), drawn);
 }
+
+/// SPEC-0323, criterion 7.
+#[test]
+fn a_picture_from_tiles_and_its_frames_are_asked_for() {
+    let read = of("draw US5 rules out.png --tiles --frames 30").unwrap();
+    assert!(read.tiles && read.frames == 30);
+    assert!(!of("draw US5 rules out.png").unwrap().tiles);
+    // Frames are of the tiles.
+    assert!(of("draw US5 rules out.png --frames 30").is_none());
+    assert!(of("draw US5 rules out.png --tiles --frames 20000").is_none());
+}

@@ -13,8 +13,8 @@ use chart::model::{
 use database::chart::{Charts, Sources};
 use database::tides::{Kept, Term};
 use engine_api::{
-    Area, BoatDimensions, ChartQueryError, ChartRead, ChartShape, ChartedDepth, CheckPoint,
-    CheckedSimplifyError, Distance, FindingKind, Fit, Id, Leg, LegMethod, LegSet,
+    Area, BoatDimensions, ChartPictureError, ChartQueryError, ChartRead, ChartShape, ChartedDepth,
+    CheckPoint, CheckedSimplifyError, Distance, FindingKind, Fit, Id, Leg, LegMethod, LegSet,
     MAX_CHART_FEATURES, Position, Route, RouteAnswer, RoutePoint, RouteTiming, RoutingProblem,
     Saved, Simplify, Stop, TideKind, TideStation, When,
 };
@@ -840,4 +840,62 @@ fn a_planned_route_keeps_the_water_below_mean_sea_level() {
         route.checked.check.findings
     );
     assert!(route.points.len() > 2);
+}
+
+/// SPEC-0323, criterion 1: the tiles of an installed cell, filled and lined as the rules say.
+#[test]
+fn a_compiled_cell_is_given_as_a_mesh() {
+    let dir = Dir::new();
+    let mut charts = database::chart::Charts::open(&dir.0).unwrap();
+    // The depth area under its S-101 name, which is what the rules portray by.
+    let plain = cell("C1", 10.0, 50.0, 20.0, 1, None);
+    let mut features = plain.features().to_vec();
+    features[1].name = "DepthArea".into();
+    features[1].attributes = ["depthRangeMinimumValue", "depthRangeMaximumValue"]
+        .map(|name| chart::model::Attribute {
+            code: chart::model::Code::Name(name.into()),
+            text: "20".to_owned(),
+            national: false,
+        })
+        .to_vec();
+    let cell = Cell::new(
+        plain.header().clone(),
+        plain.nodes().to_vec(),
+        plain.edges().to_vec(),
+        plain.sounding_groups().to_vec(),
+        features,
+    )
+    .unwrap();
+    // One triangle for each area: what is looked at here is the colours, not the shapes.
+    let tiles = chart::tiles::cut(&cell, |_, _| vec![0, 1, 2]);
+    charts
+        .add_with(&cell, &Default::default(), None, &tiles)
+        .unwrap();
+    let catalogue = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../third-party-data/iho/s101-portrayal-catalogue-2.0.0");
+    let request = engine_api::ChartPictureRequest::new("C1", catalogue);
+    let charts = engine::charts(&dir.0).unwrap();
+    let mesh = engine_api::ChartMeshes::chart_mesh(&charts, &request).unwrap();
+    assert!(!mesh.levels.is_empty());
+    let finest = &mesh.levels[0];
+    assert!(!finest.opaque.is_empty());
+    assert!(!mesh.colours.is_empty());
+    // The rock is a symbol, which is not drawn from tiles.
+    assert!(mesh.left_out.contains_key("PointInstruction"));
+    // The request's display category holds (SPEC-0321).
+    let mut base = request.clone();
+    base.category = engine_api::DisplayCategory::Base;
+    let less = engine_api::ChartMeshes::chart_mesh(&charts, &base).unwrap();
+    assert!(
+        less.left_out.contains_key("DisplayCategory"),
+        "{:?}",
+        less.left_out
+    );
+    // One cell only.
+    let mut two = request.clone();
+    two.cells.push("C2".to_owned());
+    assert_eq!(
+        engine_api::ChartMeshes::chart_mesh(&charts, &two),
+        Err(ChartPictureError::Size)
+    );
 }

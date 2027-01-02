@@ -1,0 +1,296 @@
+//! The tiles of a cell with the fills and lines of the rules, for a renderer to keep (SPEC-0323).
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+use engine_api::{
+    ChartMesh, ChartMeshCorner, ChartMeshLevel, ChartMeshLine, ChartPictureError,
+    ChartPictureRequest, TILE_UNITS,
+};
+
+use super::Sheet;
+use super::catalogue::Catalogue;
+use super::instructions::{self, Draw, LineStyle, Place};
+use super::picture::{PIXELS_A_MILLIMETRE, place as placed};
+use crate::tiles::{Address, Tile};
+
+/// The token of the colour where nothing is charted.
+const NO_DATA: &str = "NODTA";
+/// The most colours of a mesh, which a renderer holds as shader inputs.
+const MOST_COLOURS: usize = 256;
+
+/// The order of a drawing: by plane, then by priority, and a line over a fill.
+type Key = (u8, i32, u8);
+
+fn key(place: Place, line: bool) -> Key {
+    (place.plane as u8, place.priority, u8::from(line))
+}
+
+struct Fill {
+    key: Key,
+    token: String,
+    cover: f64,
+}
+
+/// The fills of each feature, by its place, and the lines of each edge.
+#[derive(Default)]
+struct Styles {
+    fills: HashMap<u32, Vec<Fill>>,
+    edges: HashMap<u32, Vec<(Key, LineStyle)>>,
+}
+
+/// The colours in the order they are first asked for.
+struct Table<'a> {
+    palette: &'a BTreeMap<String, [u8; 3]>,
+    colours: Vec<[u8; 4]>,
+    places: HashMap<(String, u8), u16>,
+}
+
+impl Table<'_> {
+    fn place(&mut self, token: &str, cover: f64) -> Option<u16> {
+        let cover = (cover.clamp(0.0, 1.0) * 255.0).round() as u8;
+        if let Some(&place) = self.places.get(&(token.to_owned(), cover)) {
+            return Some(place);
+        }
+        let &[r, g, b] = self.palette.get(token)?;
+        if self.colours.len() >= MOST_COLOURS {
+            return None;
+        }
+        let place = u16::try_from(self.colours.len()).ok()?;
+        self.colours.push([r, g, b, cover]);
+        self.places.insert((token.to_owned(), cover), place);
+        Some(place)
+    }
+}
+
+/// The cell of `sheet`, whose tiles are `tiles`, filled and lined as the rules say with the
+/// settings of `request`; `at` is the time that dated features are judged by.
+///
+/// # Errors
+///
+/// The catalogue cannot be read, or the rules cannot run.
+pub fn mesh_cell(
+    sheet: &Sheet<'_>,
+    tiles: &BTreeMap<Address, Tile>,
+    request: &ChartPictureRequest,
+    at: Option<i64>,
+) -> Result<ChartMesh, ChartPictureError> {
+    let catalogue = Catalogue::open(&request.catalogue, request.palette)
+        .map_err(ChartPictureError::Catalogue)?;
+    let portrayed = super::host::portray(sheet.features, sheet.topology, &catalogue, request)?;
+    let days = at.and_then(|from| super::days(request, from));
+    let hidden = request
+        .hidden
+        .iter()
+        .fold(0, |all, &layer| all | instructions::bit(layer));
+
+    let mut left_out = BTreeMap::<String, usize>::new();
+    let mut count = |name: &str, by: usize| *left_out.entry(name.to_owned()).or_default() += by;
+    let mut styles = Styles::default();
+    for (feature, said) in sheet.features.iter().zip(&portrayed.instructions) {
+        let Some(said) = said else {
+            continue;
+        };
+        let read = instructions::read(said);
+        let there = |days: &[(u16, u8, u8)]| days.iter().any(|&(y, m, d)| read.in_date(y, m, d));
+        if !read.dates.is_empty() && days.as_deref().is_some_and(|days| !there(days)) {
+            count("Date", 1);
+            continue;
+        }
+        for (name, &by) in &read.left_out {
+            count(name, by);
+        }
+        let Ok(place) = u32::try_from(feature.place) else {
+            continue;
+        };
+        // The edges of the feature that are drawn: not those masked or on the limit of the data.
+        let own = || {
+            let runs = sheet.topology.features.get(&feature.place);
+            runs.into_iter()
+                .flatten()
+                .flatten()
+                .filter(|used| !used.masked && !used.data_limit)
+                .map(|used| used.edge)
+                .collect::<BTreeSet<u32>>()
+        };
+        let mut beyond = false;
+        for draw in read.draws {
+            let shown = placed(&draw);
+            if shown.layers & hidden != 0 {
+                continue;
+            }
+            let least = shown
+                .groups
+                .iter()
+                .filter_map(|g| catalogue.categories.get(g));
+            if least.into_iter().any(|&least| least > request.category) {
+                beyond = true;
+                continue;
+            }
+            match draw {
+                Draw::Fill(at, token, transparency) => {
+                    styles.fills.entry(place).or_default().push(Fill {
+                        key: key(at, false),
+                        token,
+                        cover: 1.0 - transparency,
+                    });
+                }
+                Draw::Line(at, style) => {
+                    for edge in own() {
+                        let lines = styles.edges.entry(edge).or_default();
+                        lines.push((key(at, true), style.clone()));
+                    }
+                }
+                Draw::Edges(at, style, named) => {
+                    for edge in named {
+                        let lines = styles.edges.entry(edge).or_default();
+                        lines.push((key(at, true), style.clone()));
+                    }
+                }
+                Draw::Symbol(..) => count("PointInstruction", 1),
+                Draw::Text(..) => count("TextInstruction", 1),
+                Draw::Pattern(..) => count("AreaFillReference", 1),
+                Draw::Styled(..) => count("LineInstruction", 1),
+                Draw::Augmented(..) => count("AugmentedRay", 1),
+            }
+        }
+        if beyond {
+            count("DisplayCategory", 1);
+        }
+    }
+    let background = *catalogue.colours.0.get(NO_DATA).ok_or_else(|| {
+        ChartPictureError::Catalogue("the palette has no colour for no data".to_owned())
+    })?;
+    let mut mesh = built(tiles, &styles, &catalogue.colours.0);
+    mesh.background = background;
+    mesh.left_out = left_out;
+    Ok(mesh)
+}
+
+/// The geometry of the tiles with the styles.
+fn built(
+    tiles: &BTreeMap<Address, Tile>,
+    styles: &Styles,
+    palette: &BTreeMap<String, [u8; 3]>,
+) -> ChartMesh {
+    // Every order that is used, to number them.
+    let keys: BTreeSet<Key> = styles
+        .fills
+        .values()
+        .flatten()
+        .map(|fill| fill.key)
+        .chain(styles.edges.values().flatten().map(|line| line.0))
+        .collect();
+    let ranks: HashMap<Key, u16> = keys.into_iter().zip(0..=u16::MAX).collect();
+    let mut table = Table {
+        palette,
+        colours: Vec::new(),
+        places: HashMap::new(),
+    };
+    let mut mesh = ChartMesh::default();
+    let mut zooms: Vec<u8> = tiles.keys().map(|at| at.zoom).collect();
+    zooms.dedup();
+    let mut bounds: Option<[f64; 4]> = None;
+    for &zoom in zooms.iter().rev() {
+        let side = 1_i64 << zoom;
+        let here = || tiles.iter().filter(move |(at, _)| at.zoom == zoom);
+        // A cell across 180° has columns at both ends: those at the low end go past the high one.
+        let columns = here().map(|(at, _)| i64::from(at.x));
+        let across = columns.clone().max().unwrap_or(0) - columns.min().unwrap_or(0) > side / 2;
+        let column = |x: u32| {
+            let x = i64::from(x);
+            if across && x < side / 2 { x + side } else { x }
+        };
+        let west = here().map(|(at, _)| column(at.x)).min().unwrap_or(0);
+        let north = here().map(|(at, _)| i64::from(at.y)).min().unwrap_or(0);
+        let mut level = ChartMeshLevel {
+            zoom,
+            origin: [west as f64 / side as f64, north as f64 / side as f64],
+            ..ChartMeshLevel::default()
+        };
+        let unit = 1.0 / (side as f64 * TILE_UNITS);
+        // The areas, each with its order, to draw them by it.
+        let mut areas: Vec<(u16, bool, Vec<u32>)> = Vec::new();
+        for (address, tile) in here() {
+            let shift = [
+                (column(address.x) - west) as f64 * TILE_UNITS,
+                (i64::from(address.y) - north) as f64 * TILE_UNITS,
+            ];
+            let on = |[x, y]: [i16; 2]| {
+                [
+                    (shift[0] + f64::from(x)) as f32,
+                    (shift[1] + f64::from(y)) as f32,
+                ]
+            };
+            let mut reach = |at: [f32; 2]| {
+                let x = level.origin[0] + f64::from(at[0]) * unit;
+                let y = level.origin[1] + f64::from(at[1]) * unit;
+                let [w, n, e, s] = bounds.unwrap_or([x, y, x, y]);
+                bounds = Some([w.min(x), n.min(y), e.max(x), s.max(y)]);
+            };
+            for area in &tile.areas {
+                for fill in styles.fills.get(&area.feature).into_iter().flatten() {
+                    let (Some(&rank), Some(colour)) =
+                        (ranks.get(&fill.key), table.place(&fill.token, fill.cover))
+                    else {
+                        continue;
+                    };
+                    let Ok(first) = u32::try_from(level.corners.len()) else {
+                        continue;
+                    };
+                    level.corners.extend(area.corners.iter().map(|&corner| {
+                        let at = on(corner);
+                        reach(at);
+                        ChartMeshCorner { at, colour, rank }
+                    }));
+                    let triangles = area.triangles.iter().map(|&i| first + i).collect();
+                    areas.push((rank, fill.cover >= 1.0, triangles));
+                }
+            }
+            for line in &tile.lines {
+                for (key, style) in styles.edges.get(&line.edge).into_iter().flatten() {
+                    let (Some(&rank), Some(colour)) =
+                        (ranks.get(key), table.place(&style.colour, 1.0))
+                    else {
+                        continue;
+                    };
+                    let pixels = |millimetres: f64| (millimetres * PIXELS_A_MILLIMETRE) as f32;
+                    let dash = style
+                        .dash
+                        .map_or([0.0; 2], |(dash, whole)| [pixels(dash), pixels(whole)]);
+                    let mut along = line.along;
+                    for pair in line.places.windows(2) {
+                        let (from, to) = (on(pair[0]), on(pair[1]));
+                        reach(from);
+                        reach(to);
+                        level.lines.push(ChartMeshLine {
+                            from,
+                            to,
+                            along,
+                            width: pixels(style.width),
+                            dash,
+                            colour,
+                            rank,
+                        });
+                        along += (to[0] - from[0]).hypot(to[1] - from[1]);
+                    }
+                }
+            }
+        }
+        areas.sort_by_key(|area| area.0);
+        for (_, opaque, triangles) in areas {
+            if opaque {
+                level.opaque.extend(triangles);
+            } else {
+                level.translucent.extend(triangles);
+            }
+        }
+        level.lines.sort_by_key(|line| line.rank);
+        mesh.levels.push(level);
+    }
+    mesh.colours = table.colours;
+    mesh.bounds = bounds.unwrap_or_default();
+    mesh
+}
+
+#[cfg(test)]
+mod tests;

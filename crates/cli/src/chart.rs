@@ -4,8 +4,8 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use engine_api::{
-    Area, ChartCurrents, ChartLayer, ChartPicture, ChartPictureRequest, ChartPictures,
-    DisplayCategory, Distance, Palette, When, utc_text,
+    Area, ChartCurrents, ChartLayer, ChartMesh, ChartMeshes, ChartPicture, ChartPictureRequest,
+    ChartPictures, ChartView, DisplayCategory, Distance, Palette, When, utc_text,
 };
 
 use crate::say;
@@ -13,6 +13,10 @@ use crate::say;
 /// A picture to draw, and the file to write it to.
 pub struct Request {
     picture: ChartPictureRequest,
+    /// Drawn from the cell's tiles (SPEC-0323).
+    tiles: bool,
+    /// So many frames of a moving view are timed.
+    frames: u32,
     to: PathBuf,
 }
 
@@ -28,6 +32,7 @@ pub fn request(rest: &[OsString]) -> Option<Request> {
     let mut picture = ChartPictureRequest::new(cells.next()?, catalogue);
     picture.cells.extend(cells.map(str::to_owned));
     let mut options = options.iter().map(|option| option.to_str());
+    let (mut tiles, mut frames) = (false, 0);
     let number = |text: Option<Option<&str>>| {
         text??
             .parse::<f64>()
@@ -37,6 +42,8 @@ pub fn request(rest: &[OsString]) -> Option<Request> {
     let metres = |text| number(text).map(Distance::from_metres);
     while let Some(option) = options.next() {
         match option? {
+            "--tiles" => tiles = true,
+            "--frames" => frames = options.next()??.parse().ok().filter(|&n| n <= 10_000)?,
             "--area" => {
                 picture.area = Some(Area {
                     south: number(options.next())?,
@@ -121,7 +128,13 @@ pub fn request(rest: &[OsString]) -> Option<Request> {
             _ => return None,
         }
     }
+    // Frames are of the tiles.
+    if frames > 0 && !tiles {
+        return None;
+    }
     Some(Request {
+        tiles,
+        frames,
         picture,
         to: to.into(),
     })
@@ -137,6 +150,12 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
         let instant = crate::time::instant(data, &currents.at)?;
         currents.at = When::Utc(instant);
         at = Some(instant);
+    }
+    if request.tiles {
+        let mesh = charts
+            .chart_mesh(&asked)
+            .map_err(|error| error.to_string())?;
+        return from_tiles(&mesh, &asked, request);
     }
     let picture = charts
         .draw_chart(&asked)
@@ -175,6 +194,62 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
     }
     say("NOT FOR NAVIGATION");
     Ok(())
+}
+
+/// The widest and highest a picture of a whole cell is made.
+const MOST_HIGH: u32 = 4096;
+
+/// Draws a view of the mesh, writes it, and times frames when asked.
+#[cfg(feature = "graphics")]
+fn from_tiles(
+    mesh: &ChartMesh,
+    asked: &ChartPictureRequest,
+    request: &Request,
+) -> Result<(), String> {
+    let told = |error: chart_render::RenderError| error.to_string();
+    let view = asked.area.as_ref().map_or_else(
+        || mesh.whole(asked.width, MOST_HIGH),
+        |area| ChartView::of(area, asked.width),
+    );
+    let renderer = chart_render::Renderer::new().map_err(told)?;
+    let scene = renderer.scene(mesh).map_err(told)?;
+    let png = renderer.view_png(&scene, &view).map_err(told)?;
+    std::fs::write(&request.to, png)
+        .map_err(|error| format!("{}: {error}", request.to.display()))?;
+    let level = mesh.level_for(view.pixels);
+    say(&format!(
+        "{}: {} by {}, from level {}: {} triangles, {} line parts",
+        request.to.display(),
+        view.width,
+        view.height,
+        level.map_or(0, |level| level.zoom),
+        level.map_or(0, |level| (level.opaque.len() + level.translucent.len())
+            / 3),
+        level.map_or(0, |level| level.lines.len()),
+    ));
+    for (name, count) in &mesh.left_out {
+        say(&format!("not drawn: {count} {name}"));
+    }
+    if request.frames > 0 {
+        let mut times = renderer
+            .frame_times(&scene, &view, request.frames)
+            .map_err(told)?;
+        times.sort();
+        let at = |share: usize| times[(times.len() - 1) * share / 100].as_secs_f64() * 1e3;
+        say(&format!(
+            "{} frames: median {:.1} ms, 99th percentile {:.1} ms",
+            request.frames,
+            at(50),
+            at(99),
+        ));
+    }
+    say("NOT FOR NAVIGATION");
+    Ok(())
+}
+
+#[cfg(not(feature = "graphics"))]
+fn from_tiles(_: &ChartMesh, _: &ChartPictureRequest, _: &Request) -> Result<(), String> {
+    Err("this build draws no pictures: it was made without the `graphics` feature".to_owned())
 }
 
 /// The picture as PNG.

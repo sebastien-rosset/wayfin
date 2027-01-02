@@ -12,6 +12,7 @@ mod catalogue;
 mod host;
 pub mod instructions;
 mod linestyles;
+mod mesh;
 mod patterns;
 mod picture;
 mod placement;
@@ -25,6 +26,7 @@ mod tests;
 
 pub use arrows::{Arrow, Flow};
 pub use catalogue::Colours;
+pub use mesh::mesh_cell;
 
 use engine_api::{ChartPicture, ChartPictureError, ChartPictureRequest, When, utc_text};
 

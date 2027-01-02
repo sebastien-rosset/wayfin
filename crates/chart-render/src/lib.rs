@@ -6,7 +6,9 @@
 mod gpu;
 mod mesh;
 mod png;
+mod scene;
 mod text;
 mod turned;
 
 pub use gpu::{RenderError, Renderer};
+pub use scene::Scene;

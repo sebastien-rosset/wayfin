@@ -20,13 +20,13 @@ use chart::portray::{Arrow, Sheet};
 use chart::query::{AREA_CLASSES, DEPTH_CLASSES, Stored, area_answer, depth, search_box};
 use database::chart::{ChartError, Found};
 use engine_api::{
-    Amount, Area, BoatDimensions, ChartCatalogue, ChartCell, ChartClass, ChartFeatures,
-    ChartPicture, ChartPictureError, ChartPictureRequest, ChartPictures, ChartQueryError,
-    ChartRead, ChartValue, CheckPoint, CheckedRoute, CheckedSimplifyError, DepthAnswer, Distance,
-    ForecastSample, MAX_CHART_FEATURES, MAX_DEPTH_RADIUS_METRES, MAX_PICTURE_CELLS, PlannedRoute,
-    Position, ProfileEntry, ProfileRead, RasterChart, Route, RouteAnswer, RouteTiming,
-    RoutingProblem, RoutingProfile, Saved, Simplified, Simplify, Source as Forecast, Stop,
-    WaterProduct, When,
+    Amount, Area, BoatDimensions, ChartCatalogue, ChartCell, ChartClass, ChartFeatures, ChartMesh,
+    ChartMeshes, ChartPicture, ChartPictureError, ChartPictureRequest, ChartPictures,
+    ChartQueryError, ChartRead, ChartValue, CheckPoint, CheckedRoute, CheckedSimplifyError,
+    DepthAnswer, Distance, ForecastSample, MAX_CHART_FEATURES, MAX_DEPTH_RADIUS_METRES,
+    MAX_PICTURE_CELLS, PlannedRoute, Position, ProfileEntry, ProfileRead, RasterChart, Route,
+    RouteAnswer, RouteTiming, RoutingProblem, RoutingProfile, Saved, Simplified, Simplify,
+    Source as Forecast, Stop, WaterProduct, When,
 };
 use route::check::{Revision, Source};
 use route::water::Tides;
@@ -383,6 +383,34 @@ impl ChartPictures for Charts {
         picture.issued = issued.into_inner().into_iter().collect();
         picture.other_day = other_day;
         Ok(picture)
+    }
+}
+
+impl ChartMeshes for Charts {
+    fn chart_mesh(&self, request: &ChartPictureRequest) -> Result<ChartMesh, ChartPictureError> {
+        let [name] = request.cells.as_slice() else {
+            return Err(ChartPictureError::Size);
+        };
+        let failed = |error| ChartPictureError::Store(told(error));
+        let whole = self
+            .store
+            .whole_cell(name)
+            .map_err(failed)?
+            .ok_or_else(|| ChartPictureError::UnknownCell(name.clone()))?;
+        let tiles = self.store.vector_tiles(name).map_err(failed)?;
+        let at = match request.at.as_ref() {
+            Some(when) => crate::local_time::resolver(&self.data)("at", when.clone())
+                .map_err(ChartPictureError::Time)?,
+            None => crate::inputs::computer_clock(),
+        };
+        let features = stored(&whole.features);
+        let sheet = Sheet {
+            cell: name,
+            scale: None,
+            features: &features,
+            topology: &whole.topology,
+        };
+        chart::portray::mesh_cell(&sheet, &tiles, request, Some(at))
     }
 }
 

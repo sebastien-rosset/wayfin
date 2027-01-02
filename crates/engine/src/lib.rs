@@ -185,6 +185,7 @@ pub fn charts(
 ) -> Result<
     impl engine_api::ChartRead
     + engine_api::ChartPictures
+    + engine_api::ChartMeshes
     + engine_api::ProfileRead
     + std::fmt::Debug
     + use<>,
