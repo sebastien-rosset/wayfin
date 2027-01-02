@@ -18,7 +18,9 @@ import sys
 from dataclasses import dataclass
 
 # Crates nothing may depend on.
-LEAVES = {"cli", "head", "plugin-host", "chart-compiler"}
+LEAVES = {"cli", "head", "head-android", "plugin-host", "chart-compiler"}
+# A platform's entry point is the one crate that may depend on the app's screens (ADR-0056).
+SHELLS = {"head-android": "head"}
 # Crates whose internal dependencies are restricted to an explicit set.
 ALLOWED_INTERNAL = {
     "config": set(),
@@ -27,9 +29,12 @@ ALLOWED_INTERNAL = {
     "timezones": {"geodesy"},
     "mapview": {"engine-api", "geodesy"},
     "cli": {"engine-api", "engine", "signalk", "chart-render"},
+    "mail": set(),
+    "secrets": set(),
     "signalk": {"engine-api"},
     "navcore": {"config", "engine-api", "geodesy"},
     "head": {"engine-api", "engine", "chart-render", "mapview"},
+    "head-android": {"head"},
     "plugin-host": {"engine-api"},
 }
 # What a crate of the list above may also use in its tests: the tool's tests make the data it prints.
@@ -37,16 +42,26 @@ ALLOWED_INTERNAL_DEV = {"cli": {"geodesy", "ingest", "navcore"}}
 # External crates restricted to one workspace crate.
 RESTRICTED_EXTERNAL = {"gdal": "chart-compiler", "gdal-sys": "chart-compiler"}
 # Workspace crates only the listed crates may depend on (ADR-0014).
-RESTRICTED_INTERNAL = {"chart-render": {"cli", "head"}, "database": {"chart-compiler", "engine"}}
+RESTRICTED_INTERNAL = {
+    "chart-render": {"cli", "head"},
+    "database": {"chart-compiler", "engine"},
+    "mail": {"engine"},
+    "secrets": {"chart-compiler", "engine"},
+}
 # The same, for dev-dependencies only: the engine draws in its conformance tests.
-RESTRICTED_INTERNAL_DEV = {"chart-render": {"cli", "engine", "head"}, "database": {"chart-compiler", "engine"}}
+RESTRICTED_INTERNAL_DEV = {
+    "chart-render": {"cli", "engine", "head"},
+    "database": {"chart-compiler", "engine"},
+    "mail": {"engine"},
+    "secrets": {"chart-compiler", "engine"},
+}
 # Crates that must build with no GPU, windowing or UI crate, whatever their tests use (ADR-0003).
 HEADLESS = {"engine"}
 
 # ADR-0014: core crates are pure logic, testable without a UI, a window or a GPU.
 CORE = {
     "config", "engine-api", "geodesy", "navcore", "ingest", "chart", "envstore", "route", "timezones",
-    "s100-grid", "mapview",
+    "s100-grid", "mapview", "mail",
 }
 CORE_FORBIDDEN_INTERNAL = {"chart-render", "engine", "head", "plugin-host", "chart-compiler"}
 # Checked over each core crate's full tree on native targets, with all its features on.
@@ -223,7 +238,7 @@ def check_members(ws: Workspace, allowlist: set[str], errors: list[str]) -> None
             tested = dep in internal and name not in RESTRICTED_INTERNAL_DEV[dep]
             if used or tested:
                 errors.append(f"{name} depends on {dep}; only {sorted(allowed)} may")
-        for leaf in sorted(internal & LEAVES):
+        for leaf in sorted(internal & LEAVES - {SHELLS.get(name)}):
             errors.append(f"{name} depends on {leaf}, which nothing may depend on")
         if name in ALLOWED_INTERNAL:
             extra = (internal - ALLOWED_INTERNAL[name]

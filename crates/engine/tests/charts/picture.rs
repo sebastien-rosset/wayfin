@@ -2,9 +2,9 @@
 
 use std::path::{Path, PathBuf};
 
-use chart::model::Cell;
+use chart::model::{Attribute, Cell, Class, Code, Geometry, Values};
 use engine_api::{
-    Area, ChartCurrents, ChartPictureError, ChartPictureRequest, ChartPictures, Palette,
+    Area, ChartCurrents, ChartPictureError, ChartPictureRequest, ChartPictures, Palette, When,
 };
 
 use super::{Dir, cell, header};
@@ -122,7 +122,7 @@ fn the_stream_of_the_forecasts_is_drawn_at_the_time_asked_for() {
     let at = first * 1000;
     request.currents = Some(ChartCurrents {
         catalogue: folder.clone(),
-        at,
+        at: When::Utc(at),
     });
     let with = charts.draw_chart(&request).unwrap();
     assert!(with.arrows > 0);
@@ -132,9 +132,61 @@ fn the_stream_of_the_forecasts_is_drawn_at_the_time_asked_for() {
     // Before the first time of the forecast there is nothing to draw.
     request.currents = Some(ChartCurrents {
         catalogue: folder,
-        at: at - 86_400_000,
+        at: When::Utc(at - 86_400_000),
     });
     let before = charts.draw_chart(&request).unwrap();
     assert_eq!(before.arrows, 0);
     assert_eq!(before.shapes, without.shapes);
+}
+
+/// SPEC-0297, criterion 7: a range that names only its end starts now.
+#[test]
+fn a_range_with_no_start_runs_from_now() {
+    // The test reads the clock that the engine takes "now" from.
+    #[allow(clippy::disallowed_methods)]
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap();
+    let now = i64::try_from(now.as_millis()).unwrap();
+    let after = |days: i64| now + days * 86_400_000;
+    let starts = engine_api::utc_text(after(30))[..10].replace('-', "");
+
+    // The same water, charted from a month on.
+    let base = deep_water();
+    let mut area = base.features()[0].clone();
+    area.name = "SpecialPurposeGeneralBuoy".into();
+    area.class = Class::Other;
+    area.values = Values::default();
+    area.geometry = Geometry::Point(0);
+    area.attributes.push(Attribute {
+        code: Code::Name("fixedDateRange.dateStart".into()),
+        text: starts,
+        national: false,
+    });
+    let dated = Cell::new(
+        header("TEST", None),
+        base.nodes().to_vec(),
+        base.edges().to_vec(),
+        Vec::new(),
+        vec![area],
+    )
+    .unwrap();
+    let dir = Dir::new();
+    dir.add(&dated);
+    let charts = engine::charts(&dir.0).unwrap();
+
+    let mut request = ChartPictureRequest::new("TEST", catalogue());
+    request.width = 200;
+    // About the buoy, on the first node of the cell.
+    request.area = Some(Area {
+        south: 49.9,
+        west: 9.9,
+        north: 50.1,
+        east: 10.1,
+    });
+    assert_eq!(charts.draw_chart(&request).unwrap().features_drawn, 0);
+    request.until = Some(When::Utc(after(60)));
+    let range = charts.draw_chart(&request).unwrap();
+    assert_eq!(range.features_drawn, 1);
+    assert!(range.other_day);
 }

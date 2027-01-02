@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use engine_api::{
     Amount, Area, DatasetId, Download, ForecastChange, ForecastError, ForecastModel,
     ForecastQuality, ForecastRead, ForecastSample, Measure, ModelRun, Position, Product,
-    ProductDownload, Sampled, Source, WaterProduct, utc_millis, utc_text,
+    ProductDownload, Sampled, Source, WaterProduct, When, utc_text,
 };
 
 use crate::say;
@@ -27,7 +27,7 @@ pub enum Request {
     /// The email that asks for a forecast, on a grid of this many degrees.
     Email(Download, f64),
     /// At a place, at a time or now.
-    At(Position, Option<i64>),
+    At(Position, Option<When>),
 }
 
 /// `forecast download SOUTH WEST NORTH EAST [--wind] [--waves] [--hours N] [--step H]
@@ -57,7 +57,7 @@ pub fn request(arguments: &[OsString]) -> Option<Request> {
             let place =
                 Position::from_degrees(word(1)?.parse().ok()?, word(2)?.parse().ok()?).ok()?;
             let time = match arguments.len() {
-                4 => Some(utc_millis(word(3)?)?),
+                4 => Some(word(3)?.parse().ok()?),
                 _ => None,
             };
             Some(Request::At(place, time))
@@ -289,8 +289,8 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
         }
         Request::At(place, time) => {
             let time = match time {
-                Some(time) => *time,
-                None => now()?,
+                Some(time) => time.clone(),
+                None => When::Utc(now()?),
             };
             forecasts
                 .sample(&[(*place, time)])
@@ -333,7 +333,7 @@ pub fn now() -> Result<i64, String> {
         .ok_or_else(|| "the computer's clock is not set".to_owned())
 }
 
-fn read(path: &Path) -> Result<Vec<u8>, String> {
+pub fn read(path: &Path) -> Result<Vec<u8>, String> {
     let failed = |error: io::Error| format!("{}: {error}", path.display());
     let mut bytes = Vec::new();
     // One byte over, so that the engine refuses a file that is too large.
@@ -381,6 +381,8 @@ fn name(measure: Measure) -> &'static str {
         Measure::Wind => "wind",
         Measure::Gust => "gust",
         Measure::Pressure => "pressure",
+        Measure::CloudCover => "cloud cover",
+        Measure::Precipitation => "precipitation",
         Measure::WaveHeight => "wave height",
         Measure::PrimaryWaveDirection => "primary wave direction",
         Measure::MeanWaveDirection => "mean wave direction",
@@ -417,7 +419,12 @@ fn shown(value: &Sampled) -> String {
     let unit = value.measure.unit();
     match value.amount {
         None => format!("- ({quality})"),
-        Some(Amount::Number(number)) => format!("{number:.1} {unit} ({quality})"),
+        Some(Amount::Number(number)) => match value.measure {
+            Measure::CloudCover => format!("{:.0} % ({quality})", number * 100.0),
+            // 1 kg/m² of water is 1 mm deep.
+            Measure::Precipitation => format!("{:.1} mm/h ({quality})", number * 3_600.0),
+            _ => format!("{number:.1} {unit} ({quality})"),
+        },
         Some(Amount::From(from)) => {
             format!("from {:.0} deg ({quality})", from.to_degrees())
         }

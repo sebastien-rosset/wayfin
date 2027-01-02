@@ -47,6 +47,12 @@ impl Expected {
             (10, 0, 11) => Quantity::PrimaryWavePeriod,
             (10, 0, 15) => Quantity::MeanWavePeriod,
             (10, 0, 34) => Quantity::PeakWavePeriod,
+            (0, 6, 1 | 192) => Quantity::CloudCover,
+            (0, 1, 7) => Quantity::PrecipitationRate,
+            // A rate at one time, or a total over an interval.
+            (0, 1, 52) if self.text("stepRange").contains('-') => Quantity::Precipitation,
+            (0, 1, 52) => Quantity::PrecipitationRate,
+            (0, 1, 8) => Quantity::Precipitation,
             _ => return None,
         })
     }
@@ -220,7 +226,23 @@ pub fn assert_field(field: &Field, expected: &Expected) {
         .split_once('-')
         .map(|(start, _)| expected.run() + start.parse::<i64>().unwrap() * 3_600);
     assert_eq!(field.interval_start, start);
-    assert_points(field, &expected.points);
+    // Most cloud cover is in percent in the file, and a part of the sky here.
+    let percent = field.quantity == Quantity::CloudCover && expected.number("parameterNumber") == 1;
+    let points: Vec<_> = expected
+        .points
+        .iter()
+        .map(|&(latitude, longitude, value)| {
+            let value = value.map(|v| {
+                if percent {
+                    (v / 100.0).clamp(0.0, 1.0)
+                } else {
+                    v
+                }
+            });
+            (latitude, longitude, value)
+        })
+        .collect();
+    assert_points(field, &points);
 }
 
 /// `NAME.grib2` gives the fields of the messages of `NAME.expected` that have a quantity.

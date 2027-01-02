@@ -3,7 +3,7 @@
 - **Charter job:** Plan, Navigate
 - **Owner:** product owner
 - **Decision records:** ADR-0052
-- **Issues:** part of #712
+- **Issues:** #1269 (part of #712)
 
 ## User story
 
@@ -29,6 +29,11 @@ for a picture now says when it is of; `engine-api` takes the current time when i
    `chart draw --at` names one.
 6. **Given** a time, **then** the day that dates are judged by is the local one in the middle of
    the picture, by the time zone file, and not the day in UTC.
+7. **Given** a range of days, **then** a feature there on any of them is drawn; an end before the
+   start asks for the one day, and a range with no start begins now. `chart draw --until` names the
+   end.
+8. **Given** a picture of another day than today, or of more than one, **then** it says that it is
+   not of now (S-98 C-15.6).
 
 ## Budgets
 
@@ -38,4 +43,4 @@ None of `goals/budgets.toml` applies.
 
 - The symbol that the rules draw on a dated feature stays: nothing here changes it.
 - Times of day: a chart gives dates only.
-- A range of viewing dates, and the "Display Not Real Time" mark that S-98 asks of a screen: #712.
+- Showing the "Display Not Real Time" mark on a screen: #712.

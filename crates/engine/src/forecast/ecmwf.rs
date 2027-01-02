@@ -27,6 +27,9 @@ pub(super) fn wanted(
             ("10u", Quantity::WindEastward),
             ("10v", Quantity::WindNorthward),
             ("msl", Quantity::Pressure),
+            ("tcc", Quantity::CloudCover),
+            // AIFS has no rate, only the total since the run.
+            ("tp", Quantity::Precipitation),
         ],
         (Product::Wind, _) => &[
             ("10u", Quantity::WindEastward),
@@ -34,6 +37,8 @@ pub(super) fn wanted(
             // From 93 to 144 h the gust of the last three hours is named `10fg3`.
             ("10fg|10fg3", Quantity::Gust),
             ("msl", Quantity::Pressure),
+            ("tcc", Quantity::CloudCover),
+            ("tprate", Quantity::PrecipitationRate),
         ],
     }
 }

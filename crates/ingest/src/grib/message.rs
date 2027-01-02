@@ -92,7 +92,14 @@ pub(super) fn walk(bytes: &[u8], limits: Limits) -> Result<Contents<'_>, Refusal
         }
         match rest.get(7) {
             Some(2) => {}
-            Some(1) => return Err(Refusal::Edition1),
+            Some(1) => {
+                let length = super::edition1::read_message(rest, limits, &mut contents)?;
+                rest = &rest[length..];
+                if rest.is_empty() {
+                    return Ok(contents);
+                }
+                continue;
+            }
             Some(_) => return Err(Refusal::NotGrib),
             None => return Err(Refusal::Truncated),
         }
@@ -279,6 +286,18 @@ fn identification(section: Section<'_>) -> Result<(u16, i64), Refusal> {
 fn date_time(section: Section<'_>, at: usize) -> Result<i64, Refusal> {
     let year = i64::from(section.u16(at)?);
     let [month, day, hour, minute, second] = section.bytes::<5>(at + 2)?.map(i64::from);
+    unix_seconds(year, month, day, hour, minute, second)
+}
+
+/// Unix seconds of a Gregorian date and time of day.
+pub(super) fn unix_seconds(
+    year: i64,
+    month: i64,
+    day: i64,
+    hour: i64,
+    minute: i64,
+    second: i64,
+) -> Result<i64, Refusal> {
     if !(1..=12).contains(&month)
         || !(1..=31).contains(&day)
         || hour > 23
@@ -402,9 +421,38 @@ fn grid(section: Section<'_>, limits: Limits) -> Result<(usize, Option<Raster>),
     }
     let columns = usize::try_from(columns).map_err(|_| Refusal::BadPointCount)?;
     let rows = usize::try_from(rows).map_err(|_| Refusal::BadPointCount)?;
-    let scan = Scan(scan);
-    let (first_latitude, first_longitude) = (section.signed(46)?, section.signed(50)?);
-    let (last_latitude, last_longitude) = (section.signed(55)?, section.signed(59)?);
+    let raster = regular(Corners {
+        columns,
+        rows,
+        scan: Scan(scan),
+        first: (section.signed(46)?, section.signed(50)?),
+        last: (section.signed(55)?, section.signed(59)?),
+        increments: (section.u32(63)?, section.u32(67)?),
+    })?;
+    Ok((points, Some(raster)))
+}
+
+/// A regular grid as a file says it: angles in millionths of a degree, latitude first.
+pub(super) struct Corners {
+    pub columns: usize,
+    pub rows: usize,
+    pub scan: Scan,
+    pub first: (i64, i64),
+    pub last: (i64, i64),
+    /// Of longitude and of latitude; `u32::MAX` where the file gives none.
+    pub increments: (u32, u32),
+}
+
+/// The grid between two corners.
+pub(super) fn regular(corners: Corners) -> Result<Raster, Refusal> {
+    let Corners {
+        columns,
+        rows,
+        scan,
+        first: (first_latitude, first_longitude),
+        last: (last_latitude, last_longitude),
+        increments,
+    } = corners;
     let (west, east) = if scan.westward() {
         (last_longitude, first_longitude)
     } else {
@@ -427,8 +475,8 @@ fn grid(section: Section<'_>, limits: Limits) -> Result<(usize, Option<Raster>),
         span => span,
     };
     let latitude_span = (last_latitude - first_latitude).abs();
-    let longitude_step = step(longitude_span, columns, section.u32(63)?);
-    let latitude_step = step(latitude_span, rows, section.u32(67)?);
+    let longitude_step = step(longitude_span, columns, increments.0);
+    let latitude_step = step(latitude_span, rows, increments.1);
     let south = first_latitude.min(last_latitude);
     let north = first_latitude.max(last_latitude);
     let order_fits = rows == 1 || (first_latitude < last_latitude) == scan.northward();
@@ -447,21 +495,20 @@ fn grid(section: Section<'_>, limits: Limits) -> Result<(usize, Option<Raster>),
         rows,
         columns,
     };
-    Ok((
-        points,
-        Some(Raster {
-            grid,
-            scan,
-            lambert: None,
-            cells: None,
-        }),
-    ))
+    Ok(Raster {
+        grid,
+        scan,
+        lambert: None,
+        cells: None,
+    })
 }
 
 /// What section 4 says of a field that is read.
 #[derive(Clone, Copy)]
 struct Product {
     quantity: Quantity,
+    /// What the file's values are multiplied by to be in the quantity's unit.
+    scale: f32,
     process: u8,
     member: Option<u8>,
     /// Seconds from the reference time to the value, or to the start of its interval.
@@ -491,6 +538,13 @@ fn product(
         (0, 3, 0 | 1) => Quantity::Pressure,
         // NCEP's own number for pressure at mean sea level, as its regional models give it.
         (0, 3, 198) if centre == 7 => Quantity::Pressure,
+        (0, 6, 1) => Quantity::CloudCover,
+        // ECMWF's own number for the total cloud cover, as a part and not percent.
+        (0, 6, 192) if centre == 98 => Quantity::CloudCover,
+        (0, 1, 7) => Quantity::PrecipitationRate,
+        // A rate at one time, or a total over an interval: told apart by the statistic below.
+        (0, 1, 52) => Quantity::PrecipitationRate,
+        (0, 1, 8) => Quantity::Precipitation,
         (10, 0, 3) => Quantity::WaveHeight,
         (10, 0, 10) => Quantity::PrimaryWaveDirection,
         (10, 0, 14) => Quantity::MeanWaveDirection,
@@ -511,6 +565,9 @@ fn product(
         Quantity::WindEastward | Quantity::WindNorthward => ten_metres,
         Quantity::Gust => surface == 1 || ten_metres,
         Quantity::Pressure => surface == 101,
+        // The ground, or the whole atmosphere: a layer of cloud has another level.
+        Quantity::CloudCover => surface == 1 || surface == 10,
+        Quantity::PrecipitationRate | Quantity::Precipitation => surface == 1,
         _ => surface == 1 || surface == 101,
     };
     if !level {
@@ -532,13 +589,33 @@ fn product(
     let statistic = match end_at.map(|at| section.u8(at + 12)).transpose()? {
         None => None,
         Some(0) => Some(Statistic::Average),
+        Some(1) => Some(Statistic::Accumulation),
         Some(2) => Some(Statistic::Maximum),
         Some(3) => Some(Statistic::Minimum),
-        // Accumulations, differences and the rest are not what these quantities are.
+        // Differences and the rest are not what these quantities are.
         Some(_) => return Ok(Err(Skip::Product)),
+    };
+    let total_parameter = section.u8(10)? == 52;
+    let quantity = match (quantity, statistic) {
+        (Quantity::PrecipitationRate, Some(Statistic::Accumulation)) if total_parameter => {
+            Quantity::Precipitation
+        }
+        (Quantity::Precipitation, Some(Statistic::Accumulation)) => Quantity::Precipitation,
+        // A total is accumulated; cloud and a rate are read at one time only.
+        (Quantity::Precipitation, _) => return Ok(Err(Skip::Product)),
+        (Quantity::PrecipitationRate | Quantity::CloudCover, Some(_))
+        | (_, Some(Statistic::Accumulation)) => return Ok(Err(Skip::Product)),
+        _ => quantity,
+    };
+    // Cloud cover is in percent, but for ECMWF's own number.
+    let scale = if quantity == Quantity::CloudCover && section.u8(10)? == 1 {
+        0.01
+    } else {
+        1.0
     };
     Ok(Ok(Product {
         quantity,
+        scale,
         process: section.u8(13)?,
         member: member_at.map(|at| section.u8(at)).transpose()?,
         forecast: section.signed(18)? * unit,
@@ -591,6 +668,7 @@ fn field<'a>(
         Err(_) if position.is_some() => Product {
             // Not used: it says only that the values are taken as they are.
             quantity: Quantity::Pressure,
+            scale: 1.0,
             process: 0,
             member: None,
             forecast: 0,
@@ -621,6 +699,7 @@ fn field<'a>(
             member: product.member,
         },
         quantity: product.quantity,
+        scale: product.scale,
         valid: product.end.unwrap_or(start),
         interval_start: product.end.map(|_| start),
         statistic: product.statistic,

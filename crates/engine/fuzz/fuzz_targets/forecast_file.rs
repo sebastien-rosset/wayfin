@@ -1,6 +1,7 @@
 //! SPEC-0220: any bytes imported as a forecast, and what was kept of them sampled.
 #![no_main]
 
+use engine_api::When;
 use engine_api::{ForecastChange, ForecastRead, Position};
 use libfuzzer_sys::fuzz_target;
 
@@ -28,9 +29,12 @@ fuzz_target!(|bytes: &[u8]| {
             .filter_map(|&(latitude, longitude, time)| {
                 Position::from_degrees(latitude, longitude)
                     .ok()
-                    .map(|position| (position, time))
+                    .map(|position| (position, When::Utc(time)))
             })
             .collect();
-        let _ = forecasts.sample(&asked);
+        // One time that is refused refuses the whole request, so each is asked alone.
+        for one in asked.chunks(1) {
+            let _ = forecasts.sample(one);
+        }
     }
 });

@@ -19,6 +19,7 @@ fn used(bytes: &[u8]) {
         let zone = file.zone_at(position);
         for instant in [i64::MIN, -5_000_000_000, 0, 1_800_000_000, 40_000_000_000, i64::MAX] {
             let _ = file.offset(zone, instant);
+            let _ = file.shown(zone, instant);
         }
     }
 }

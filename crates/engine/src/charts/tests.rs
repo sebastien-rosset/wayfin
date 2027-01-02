@@ -107,3 +107,17 @@ fn the_day_of_a_picture_is_the_local_one_where_the_chart_is() {
     assert_eq!(day(None, "2027-01-01T23:00:00Z"), "2027-01-01");
     assert_eq!(middle(None, none()), None);
 }
+
+/// SPEC-0297, criterion 8.
+#[test]
+fn a_picture_of_another_day_or_of_several_says_so() {
+    let time = |text| engine_api::utc_millis(text).unwrap();
+    let today = time("2027-06-01T09:00:00Z");
+    let later = time("2027-06-01T23:00:00Z");
+    assert!(!other_day(later, None, today));
+    assert!(!other_day(today, Some(later), today));
+    assert!(other_day(time("2027-06-02T09:00:00Z"), None, today));
+    assert!(other_day(today, Some(time("2027-06-03T09:00:00Z")), today));
+    // An end before the start asks for the one day.
+    assert!(!other_day(today, Some(time("2027-05-01T09:00:00Z")), today));
+}

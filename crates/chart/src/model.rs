@@ -51,24 +51,25 @@ pub struct FeatureId {
     pub subdivision: u16,
 }
 
-/// How one feature is related to another.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Relation {
-    /// The other is the master.
-    Master,
-    /// The other is a slave.
-    Slave,
-    /// The two are peers.
-    Peer,
-}
+/// The association of a structure with what stands on it, and the roles in it.
+pub const STRUCTURE_EQUIPMENT: &str = "StructureEquipment";
+/// The role of what stands on a structure.
+pub const THE_EQUIPMENT: &str = "theEquipment";
+/// The role of what carries equipment.
+pub const THE_STRUCTURE: &str = "theStructure";
 
-/// A link to another feature.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The name of an S-57 sector light whose sectors another feature charts (SPEC-0312).
+pub const MERGED_LIGHT: &str = "MergedLightSector";
+
+/// A link to another feature, in the terms of S-101 (SPEC-0301).
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Link {
     /// The identifier of the other, which may be of no feature here, or of more than one.
     pub target: FeatureId,
-    /// The relationship.
-    pub relation: Relation,
+    /// The name of the association; none for a peer link of S-57, which does not say.
+    pub association: Option<Box<str>>,
+    /// The role of the other in it, where it is said.
+    pub role: Option<Box<str>>,
 }
 
 /// How good the position of a node or edge is.

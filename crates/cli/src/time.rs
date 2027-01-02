@@ -5,7 +5,7 @@ use std::io::{self, Write};
 use std::path::Path;
 
 use engine_api::{
-    LocalTimes, Position, Updated, ZoneFileOrigin, ZoneUpdate, offset_label, utc_text,
+    LocalTimes, Position, Updated, When, Zone, ZoneFileOrigin, ZoneUpdate, offset_label, utc_text,
 };
 
 /// What is asked.
@@ -51,6 +51,16 @@ fn day(seconds: u64) -> String {
         .map_or(text.clone(), |(date, _)| date.to_owned())
 }
 
+/// The instant a time that was typed means.
+pub(crate) fn instant(data: &Path, when: &When) -> Result<i64, String> {
+    match when {
+        When::Utc(millis) => Ok(*millis),
+        _ => engine::local_times(data)?
+            .instant(when)
+            .map_err(|error| error.to_string()),
+    }
+}
+
 pub fn run(data: &Path, request: &Request) -> Result<(), String> {
     let times = engine::local_times(data)?;
     let status = times.zone_file();
@@ -76,7 +86,7 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
                 return Err("there is no date".to_owned());
             };
             let there = times
-                .local_time(*position, millis)
+                .time_in(&Zone::At(*position), &When::Utc(millis))
                 .map_err(|error| error.to_string())?;
             format!(
                 "{} {} {}",

@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tide and current, phone</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#14648f}a:hover{color:#0d4664}
+</style>
+</helmet>
+<div style="width:390px;height:760px;box-sizing:border-box;overflow:hidden;padding:8px;display:flex;flex-direction:column;gap:10px;font-family:system-ui,sans-serif;color:#0d2230;background:#ffffff;user-select:none">
+<div style="display:flex;gap:8px;align-items:stretch;flex-wrap:wrap">
+<div style="flex:1 1 0;min-width:150px;border:1px solid #c3ced6;border-top:5px solid #1668b0;border-radius:10px;padding:6px 10px;line-height:1.35"><div style="font-size:12px;color:#4a6170">Tide · Sample station, 1.2 nm</div><div style="font-size:22px;font-weight:700">{{ height }}</div><div style="font-size:14px;font-weight:700">{{ trend }}</div><div style="font-size:12px">{{ nextTide }}</div></div>
+<div style="flex:1 1 0;min-width:150px;border:1px solid #c3ced6;border-top:5px solid #9a4700;border-radius:10px;padding:6px 10px;line-height:1.35"><div style="font-size:12px;color:#4a6170">Current · Sample station</div><div style="font-size:22px;font-weight:700">{{ speed }}</div><div style="font-size:14px;font-weight:700">{{ dir }}</div><div style="font-size:12px">{{ nextSlack }}</div></div>
+<div style="display:flex;flex-direction:column;justify-content:center;gap:4px;line-height:1.3"><div style="font-size:16px;font-weight:700">{{ when }}</div><div style="font-size:13px">{{ light }}</div>
+<sc-if value="{{ away }}" hint-placeholder-val="{{ true }}"><button onClick="{{ goNow }}" style="height:44px;padding:0 14px;border-radius:10px;border:2px solid #0b6a57;background:#eef2f5;color:#0d2230;font:700 14px system-ui,sans-serif;cursor:pointer">⟲ Now</button></sc-if></div>
+<div style="display:flex;align-items:center;gap:6px;margin-left:auto"><button onClick="{{ less }}" aria-label="Less depth needed" style="min-width:44px;height:44px;border-radius:10px;border:1px solid #c3ced6;background:#eef2f5;color:#0d2230;font:700 16px system-ui,sans-serif;cursor:pointer">−</button><div style="text-align:center;line-height:1.3"><div style="font-size:11px;color:#4a6170">Tide I need</div><div style="font-size:16px;font-weight:700">{{ need }}</div></div><button onClick="{{ more }}" aria-label="More depth needed" style="min-width:44px;height:44px;border-radius:10px;border:1px solid #c3ced6;background:#eef2f5;color:#0d2230;font:700 16px system-ui,sans-serif;cursor:pointer">+</button></div></div>
+<div role="slider" tabindex="0" aria-label="View time" aria-valuetext="{{ when }}" onKeyDown="{{ key }}" onPointerDown="{{ down }}" onPointerMove="{{ move }}" onPointerUp="{{ up }}" style="cursor:grab;touch-action:none">
+<div style="position:relative;width:374px;height:34px;overflow:hidden"><sc-for list="{{ sky }}" as="k" hint-placeholder-count="6"><div style="position:absolute;top:0;height:18px;left:{{ k.x }}px;width:{{ k.w }}px;background:{{ k.bg }};text-align:center;font-size:11px;font-weight:700;line-height:18px;overflow:hidden;white-space:nowrap">{{ k.name }}</div></sc-for><sc-for list="{{ suns }}" as="u" hint-placeholder-count="4"><div style="position:absolute;top:19px;left:{{ u.x }}px;transform:translateX({{ u.shift }});font-size:11px;white-space:nowrap">{{ u.text }}</div></sc-for></div><div style="font-size:12px;font-weight:700">Tide height, m above chart datum</div><div style="position:relative;width:374px;height:170px;overflow:hidden">
+<svg aria-hidden="true" width="374" height="170" style="display:block">
+<sc-for list="{{ dark }}" as="n" hint-placeholder-count="3"><rect x="{{ n.x }}" y="0" width="{{ n.w }}" height="170" fill="rgba(34,48,100,0.14)" fill-opacity="{{ n.o }}"></rect></sc-for>
+<sc-for list="{{ shallow }}" as="s" hint-placeholder-count="2"><rect x="{{ s.x }}" y="{{ needY }}" width="{{ s.w }}" height="170" fill="rgba(176,0,80,0.28)"></rect></sc-for>
+<sc-for list="{{ rise }}" as="p" hint-placeholder-count="3"><path d="{{ p.area }}" fill="rgba(22,104,176,0.22)"></path><path d="{{ p.line }}" fill="none" stroke="#1668b0" stroke-width="3"></path></sc-for>
+<sc-for list="{{ fall }}" as="p" hint-placeholder-count="3"><path d="{{ p.area }}" fill="rgba(194,90,0,0.20)"></path><path d="{{ p.line }}" fill="none" stroke="#9a4700" stroke-width="3" stroke-dasharray="none"></path></sc-for>
+<line x1="0" x2="374" y1="{{ needY }}" y2="{{ needY }}" stroke="#8c0045" stroke-width="1.5" stroke-dasharray="4 4"></line>
+</svg>
+<sc-for list="{{ shallow }}" as="s" hint-placeholder-count="2"><div style="position:absolute;bottom:2px;left:{{ s.x }}px;width:{{ s.w }}px;text-align:center;font-size:11px;font-weight:700;color:#8c0045;white-space:nowrap">{{ s.label }}</div></sc-for>
+<sc-for list="{{ hl }}" as="e" hint-placeholder-count="4"><div style="position:absolute;left:{{ e.x }}px;top:{{ e.y }}px;transform:translateX(-50%);text-align:center;line-height:1.25;white-space:nowrap;background:#ffffff;border-radius:6px;padding:1px 5px"><div style="font-size:12px;font-weight:700">{{ e.name }}</div><div style="font-size:11px">{{ e.value }}</div></div><div style="position:absolute;left:{{ e.x }}px;top:{{ e.dot }}px;width:10px;height:10px;margin-left:-5px;border-radius:5px;background:#0d2230"></div></sc-for>
+<div aria-hidden="true" style="position:absolute;top:0;bottom:0;left:{{ playX }}px;width:2px;margin-left:-1px;background:#a85f00;pointer-events:none"></div><div aria-hidden="true" style="position:absolute;top:0;bottom:0;left:{{ nowX }}px;width:0;border-left:2px dashed #0b6a57;pointer-events:none"></div></div>
+<div style="font-size:12px;font-weight:700">Current, knots · flood above the line, ebb below</div><div style="position:relative;width:374px;height:160px;overflow:hidden">
+<svg aria-hidden="true" width="374" height="160" style="display:block">
+<sc-for list="{{ dark }}" as="n" hint-placeholder-count="3"><rect x="{{ n.x }}" y="0" width="{{ n.w }}" height="160" fill="rgba(34,48,100,0.14)" fill-opacity="{{ n.o }}"></rect></sc-for>
+<sc-for list="{{ slack }}" as="s" hint-placeholder-count="4"><rect x="{{ s.x }}" y="0" width="{{ s.w }}" height="160" fill="rgba(90,100,110,0.14)" stroke="#0d2230" stroke-width="0"></rect></sc-for>
+<sc-for list="{{ flood }}" as="r" hint-placeholder-count="40"><rect x="{{ r.x }}" y="{{ r.y }}" width="{{ r.w }}" height="{{ r.h }}" fill="#1668b0" fill-opacity="{{ r.o }}"></rect></sc-for>
+<sc-for list="{{ ebb }}" as="r" hint-placeholder-count="40"><rect x="{{ r.x }}" y="{{ r.y }}" width="{{ r.w }}" height="{{ r.h }}" fill="#c25a00" fill-opacity="{{ r.o }}"></rect></sc-for>
+<line x1="0" x2="374" y1="80.0" y2="80.0" stroke="#0d2230" stroke-width="1.5"></line>
+</svg>
+<sc-for list="{{ peaks }}" as="p" hint-placeholder-count="4"><div style="position:absolute;left:{{ p.x }}px;top:{{ p.y }}px;transform:translateX(-50%);font-size:11px;font-weight:700;white-space:nowrap">{{ p.text }}</div></sc-for>
+<sc-for list="{{ slack }}" as="s" hint-placeholder-count="4"><div style="position:absolute;left:{{ s.cx }}px;top:63.0px;transform:translateX(-50%);text-align:center;white-space:nowrap;line-height:1.2;background:#ffffff;border:1px solid #0d2230;border-radius:6px;padding:1px 5px"><div style="font-size:12px;font-weight:700">◆ {{ s.name }}</div><div style="font-size:11px">{{ s.window }}</div></div></sc-for>
+<div aria-hidden="true" style="position:absolute;top:0;bottom:0;left:{{ playX }}px;width:2px;margin-left:-1px;background:#a85f00;pointer-events:none"></div><div aria-hidden="true" style="position:absolute;top:0;bottom:0;left:{{ nowX }}px;width:0;border-left:2px dashed #0b6a57;pointer-events:none"></div></div><div style="position:relative;width:374px;height:26px;overflow:hidden;border-top:1px solid #c3ced6"><sc-for list="{{ ticks }}" as="k" hint-placeholder-count="10"><div style="position:absolute;top:0;left:{{ k.x }}px;width:1px;height:6px;background:#4a6170"></div><div style="position:absolute;top:8px;left:{{ k.x }}px;transform:translateX(-50%);font-size:12px;font-weight:{{ k.w }};white-space:nowrap">{{ k.label }}</div></sc-for></div></div>
+<div style="display:flex;flex-wrap:wrap;gap:8px;font-size:12px"><span style="display:inline-flex;align-items:center;gap:5px"><span aria-hidden="true" style="width:16px;height:12px;border-radius:3px;background:#1668b0"></span>Rising · flood</span><span style="display:inline-flex;align-items:center;gap:5px"><span aria-hidden="true" style="width:16px;height:12px;border-radius:3px;background:#c25a00"></span>Falling · ebb</span><span style="display:inline-flex;align-items:center;gap:5px"><span aria-hidden="true" style="width:16px;height:12px;border-radius:3px;background:rgba(90,100,110,0.14);border:1px solid #0d2230"></span>Slack, under 0.5 kn</span><span style="display:inline-flex;align-items:center;gap:5px"><span aria-hidden="true" style="width:16px;height:12px;border-radius:3px;background:rgba(176,0,80,0.28);border:1px solid #8c0045"></span>Not enough tide</span><span>Darker bar: faster water</span></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":760}}'>
+
+const CFG={"sky": {"night": "rgba(34,48,100,0.38)", "dawn": "linear-gradient(90deg,rgba(34,48,100,0.38),rgba(255,150,150,0.5),rgba(255,214,90,0.35))", "day": "rgba(255,214,90,0.30)", "dusk": "linear-gradient(90deg,rgba(255,214,90,0.35),rgba(150,90,190,0.5),rgba(34,48,100,0.38))"}, "W": 390, "pad": 8, "h1": 170, "h2": 160, "phone": true, "span": 20, "a": 33.5, "need": 0.6};
+const BASE=Date.UTC(2027,0,1), NOW=14+32/60;
+const DOW=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+const ht=(a)=>0.9+0.75*Math.sin(2*Math.PI*(a-6)/12.42)+0.25*Math.sin(2*Math.PI*a/25.8);
+const cur=(a)=>2.4*Math.sin(2*Math.PI*(a-8.5)/12.42)+0.35*Math.sin(2*Math.PI*a/25.8);
+const SUN={dawn:6+56/60,rise:7+25/60,set:17+2/60,dusk:17+31/60};
+const p2=(n)=>(n<10?'0':'')+n;
+const hm=(a)=>{const d=new Date(BASE+Math.round(a*60)*60000);return p2(d.getUTCHours())+':'+p2(d.getUTCMinutes());};
+const day=(a)=>{const d=new Date(BASE+a*3600000);return DOW[d.getUTCDay()]+' '+d.getUTCDate()+' Jan';};
+const dur=(h)=>{const m=Math.round(h*60);return (m>=60?Math.floor(m/60)+' h ':'')+p2(m%60)+' min';};
+
+class Component extends DCLogic{
+  constructor(p){super(p);this.state={a:CFG.a,span:CFG.span,need:CFG.need};this.drag=null;}
+  renderVals(){
+    const {a,span,need}=this.state, W=CFG.W-CFG.pad*2, H1=CFG.h1, H2=CFG.h2;
+    const playX=W*0.33, pph=W/span, first=a-playX/pph, last=first+span;
+    const x=(t)=>playX+(t-a)*pph;
+    const y1=(v)=>H1-20-(H1-44)*(v+0.2)/2.3, y2=(v)=>H2/2-(H2/2-18)*v/3;
+    const S=[];for(let t=first-1;t<=last+1;t+=0.1)S.push(t);
+    // events, found on the sample curve (the engine gives these: PR 1272)
+    const ev=(f)=>{const out=[];for(let t=first-14;t<last+14;t+=0.02){const p=f(t-0.02),c=f(t),n=f(t+0.02);
+      if(c>p&&c>=n)out.push({t,v:c,k:'max'});if(c<p&&c<=n)out.push({t,v:c,k:'min'});if((p<0&&c>=0)||(p>0&&c<=0))out.push({t,v:0,k:'zero'});}return out;};
+    const te=ev(ht).filter(e=>e.k!=='zero'), ce=ev(cur);
+    const seen=(e)=>x(e.t)>-40&&x(e.t)<W+40;
+    // tide: one filled piece per rise or fall
+    const marks=[first-14].concat(te.map(e=>e.t),[last+14]);
+    const rise=[],fall=[];
+    for(let i=0;i<marks.length-1;i++){const s=Math.max(marks[i],first-1),e=Math.min(marks[i+1],last+1);if(e<=s)continue;
+      let d='';for(let t=s;t<e;t+=0.1)d+=(d?'L':'M')+x(t).toFixed(1)+' '+y1(ht(t)).toFixed(1);d+='L'+x(e).toFixed(1)+' '+y1(ht(e)).toFixed(1);
+      const o={line:d,area:d+'L'+x(e).toFixed(1)+' '+H1+'L'+x(s).toFixed(1)+' '+H1+'Z'};(ht(e)>ht(s)?rise:fall).push(o);}
+    const hl=te.filter(seen).map(e=>({x:x(e.t),y:e.k==='max'?y1(e.v)-34:y1(e.v)-34,dot:y1(e.v)-5,
+      name:(e.k==='max'?'▲ High ':'▼ Low ')+hm(e.t),value:e.v.toFixed(1)+' m'}));
+    // water too shallow for the depth asked
+    const shallow=[],clear=[];let s0=null;
+    for(let t=first;t<=last;t+=0.05){const bad=ht(t)<need;if(bad&&s0===null)s0=t;if((!bad||t+0.05>last)&&s0!==null){shallow.push({x:x(s0),w:(t-s0)*pph,label:(t-s0)*pph>110?'too shallow':''});s0=null;}}
+    // current: bars, darker when faster
+    const flood=[],ebb=[];const step=span<=24?0.25:0.5;
+    for(let t=Math.floor(first/step)*step;t<last;t+=step){const v=cur(t+step/2),sp=Math.abs(v);
+      const o={x:x(t)+0.5,w:Math.max(1,step*pph-1),y:v>0?y2(v):H2/2,h:Math.max(1,Math.abs(y2(v)-H2/2)),o:sp<0.7?0.35:(sp<1.6?0.65:1)};(v>0?flood:ebb).push(o);}
+    const slack=ce.filter(e=>e.k==='zero'&&seen(e)).map(e=>{let s=e.t,f=e.t;while(Math.abs(cur(s))<0.5)s-=0.02;while(Math.abs(cur(f))<0.5)f+=0.02;
+      return {x:x(s),w:(f-s)*pph,cx:x(e.t),name:'Slack '+hm(e.t),window:hm(s)+' – '+hm(f)};});
+    const peaks=ce.filter(e=>e.k!=='zero'&&seen(e)&&Math.abs(e.v)>0.5).map(e=>({x:x(e.t),y:e.v>0?y2(e.v)-16:y2(e.v)+2,
+      text:(e.v>0?'Max flood ':'Max ebb ')+Math.abs(e.v).toFixed(1)+' kn'}));
+    const ticks=[];for(let t=Math.ceil(first/3)*3;t<=last;t+=3){const mid=t%24===0;ticks.push({x:x(t),label:mid?day(t):(CFG.phone&&t%6!==0?'':hm(t)),w:mid?700:500});}
+    const sky=[],suns=[],dark=[];
+    for(let d=Math.floor(first/24)-1;d<=last/24;d++){const b=(f,t,k,name)=>{const X=x(d*24+f),w=x(d*24+t)-X;sky.push({x:X,w,bg:CFG.sky[k],name:w>36?name:''});if(k!=='day')dark.push({x:X,w,o:k==='night'?1:0.5});};
+      b(SUN.dawn,SUN.rise,'dawn','Dawn');b(SUN.rise,SUN.set,'day','Day');b(SUN.set,SUN.dusk,'dusk','Dusk');b(SUN.dusk,24+SUN.dawn,'night','Night');
+      suns.push({x:x(d*24+SUN.rise),text:'Dawn '+hm(SUN.dawn)+' · ☀↑ '+hm(SUN.rise),shift:'-75%'});suns.push({x:x(d*24+SUN.set),text:'☀↓ '+hm(SUN.set)+' · Dusk '+hm(SUN.dusk),shift:'-25%'});}
+    const ph=(h)=>h>=SUN.rise&&h<SUN.set?'Day':(h>=SUN.dawn&&h<SUN.rise?'Dawn':(h>=SUN.set&&h<SUN.dusk?'Dusk':'Night'));
+    // readout
+    const v=ht(a),c=cur(a),up=ht(a+0.05)>v;
+    const nextT=te.find(e=>e.t>a), nextS=ce.find(e=>e.k==='zero'&&e.t>a);
+    return {sky,suns,dark,light:ph(a%24),rise,fall,hl,shallow,flood,ebb,slack,peaks,ticks,playX,nowX:x(NOW),
+      when:day(a)+' '+hm(a), now:Math.abs(a-NOW)<0.02, away:Math.abs(a-NOW)>=0.02,
+      height:v.toFixed(1)+' m', trend:up?'▲ Rising':'▼ Falling',
+      nextTide:nextT?(nextT.k==='max'?'High':'Low')+' '+nextT.v.toFixed(1)+' m in '+dur(nextT.t-a):'',
+      speed:Math.abs(c).toFixed(1)+' kn', dir:Math.abs(c)<0.5?'◆ Slack':(c>0?'▲ Flood, setting 045°':'▼ Ebb, setting 225°'),
+      nextSlack:nextS?'Slack in '+dur(nextS.t-a):'',
+      need:need.toFixed(1)+' m', needY:y1(need),
+      less:()=>this.setState({need:Math.max(0,Math.round((need-0.1)*10)/10)}), more:()=>this.setState({need:Math.min(2,Math.round((need+0.1)*10)/10)}),
+      goNow:()=>this.setState({a:NOW}),
+      down:(e)=>{e.currentTarget.setPointerCapture(e.pointerId);const r=e.currentTarget.getBoundingClientRect();this.drag={x:e.clientX,a:this.state.a,k:r.width/W};},
+      move:(e)=>{if(this.drag)this.setState({a:this.drag.a-(e.clientX-this.drag.x)/this.drag.k/pph});},
+      up:()=>{this.drag=null;},
+      key:(e)=>{if(e.key==='ArrowLeft')this.setState({a:a-0.25});else if(e.key==='ArrowRight')this.setState({a:a+0.25});else if(e.key==='Home')this.setState({a:NOW});else return;e.preventDefault();}
+    };
+  }
+}
+
+</script>
+</body>
+</html>

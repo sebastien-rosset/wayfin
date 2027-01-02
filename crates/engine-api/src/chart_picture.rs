@@ -1,5 +1,6 @@
 //! A picture of a chart cell, drawn by the IHO portrayal rules (SPEC-0270).
 
+use crate::{TimeRefused, When};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::PathBuf;
@@ -75,9 +76,12 @@ pub struct ChartPictureRequest {
     pub deep_contour: Option<Distance>,
     /// Four depth shades instead of two; the catalogue's when not given.
     pub four_shades: Option<bool>,
-    /// The day the picture is of, as milliseconds since 1970 UTC: features outside their dates
-    /// are left out (SPEC-0297). `engine-api` takes the current time when not given.
-    pub at: Option<i64>,
+    /// The time the picture is of: features outside their dates are left out (SPEC-0297). The
+    /// engine takes the current time when not given.
+    pub at: Option<When>,
+    /// The last day of a range that starts with `at`: a feature there on any day of it is drawn
+    /// (SPEC-0297). None, or a day before `at`, is that one day.
+    pub until: Option<When>,
     /// The stream to draw over the chart; none when not given.
     pub currents: Option<ChartCurrents>,
     /// What is left out of the chart. A new request leaves out the two overlays that the
@@ -86,13 +90,13 @@ pub struct ChartPictureRequest {
 }
 
 /// The stream of one time, drawn as arrows (SPEC-0277).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ChartCurrents {
     /// The S-111 portrayal catalogue: the directory that holds `portrayal_catalogue.xml`,
     /// `ColorProfiles` and `Symbols`.
     pub catalogue: PathBuf,
-    /// The time, in milliseconds since 1970 UTC.
-    pub at: i64,
+    /// The time.
+    pub at: When,
 }
 
 impl ChartPictureRequest {
@@ -111,6 +115,7 @@ impl ChartPictureRequest {
             deep_contour: None,
             four_shades: None,
             at: None,
+            until: None,
             currents: None,
             hidden: vec![ChartLayer::ShallowPattern, ChartLayer::DataQuality],
         }
@@ -149,7 +154,7 @@ pub enum PictureShape {
         /// Where the repeats are.
         places: Vec<(f64, f64)>,
     },
-    /// A line of text, not rotated (SPEC-0289).
+    /// A line of text (SPEC-0289).
     Text {
         /// The place it is aligned to.
         at: (f64, f64),
@@ -165,6 +170,8 @@ pub enum PictureShape {
         down: TextDown,
         /// Its face (SPEC-0298).
         face: TextFace,
+        /// How far it is turned about `at`, in degrees clockwise (SPEC-0298).
+        turn: f64,
     },
 }
 
@@ -222,6 +229,12 @@ pub struct ChartPicture {
     /// How many drawing instructions of each kind were not drawn; under `ScaleMinimum`, how many
     /// features were left out as not meant for so small a scale.
     pub left_out: BTreeMap<String, usize>,
+    /// How many times the chart seen at the middle of the picture is enlarged beyond the scale
+    /// it was made for (SPEC-0299); none when it is not, or that cannot be told.
+    pub overscale: Option<f64>,
+    /// Whether the days whose features are shown are other than today alone (SPEC-0297): S-98
+    /// asks a display to say that it is not of now.
+    pub other_day: bool,
     /// How many current arrows were drawn.
     pub arrows: usize,
     /// When the forecasts of those arrows were issued, earliest first, in milliseconds since
@@ -232,6 +245,8 @@ pub struct ChartPicture {
 /// Why there is no picture.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChartPictureError {
+    /// A time of the request names no instant (SPEC-0293).
+    Time(TimeRefused),
     /// No cell of that name is installed.
     UnknownCell(String),
     /// The area has no extent, or the size or the number of cells is out of range.
@@ -249,6 +264,7 @@ pub enum ChartPictureError {
 impl fmt::Display for ChartPictureError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Time(why) => why.fmt(f),
             Self::UnknownCell(name) => write!(f, "no chart {name} is installed"),
             Self::Size => f.write_str("the area, the size or the number of cells is out of range"),
             Self::Catalogue(why) => write!(f, "portrayal catalogue: {why}"),

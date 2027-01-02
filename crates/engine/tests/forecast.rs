@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use engine_api::{
     Amount, ForecastChange, ForecastError, ForecastQuality, ForecastRead, ForecastSample, Measure,
-    ModelRun, Position, Sampled, Source,
+    ModelRun, Position, Sampled, Source, When,
 };
 
 const HOUR: i64 = 3_600_000;
@@ -119,7 +119,7 @@ fn an_imported_forecast_gives_the_files_values_when_opened_again() {
         i64::try_from(since.as_millis()).expect("time")
     };
     let before = now();
-    let answers = forecasts.sample(&places).expect("sample");
+    let answers = forecasts.sample(&whens(&places)).expect("sample");
     let after = now();
     assert_eq!(answers.len(), places.len());
     for (index, answer) in answers.iter().enumerate() {
@@ -163,8 +163,8 @@ fn land_is_missing_and_a_gust_holds_for_its_hour() {
     }
     let answers = forecasts
         .sample(&[
-            (at(37.0, -122.0), VALID),
-            (at(38.5, -123.5), VALID - HOUR / 2),
+            (at(37.0, -122.0), When::Utc(VALID)),
+            (at(38.5, -123.5), When::Utc(VALID - HOUR / 2)),
         ])
         .expect("sample");
     // Land in the wave model.
@@ -273,9 +273,12 @@ fn a_deleted_forecast_is_not_sampled() {
         .expect("import")
         .datasets[0];
     let place = [(at(10.0, -179.875), VALID)];
-    assert_eq!(forecasts.sample(&place).expect("sample")[0].len(), 1);
+    assert_eq!(
+        forecasts.sample(&whens(&place)).expect("sample")[0].len(),
+        1
+    );
     forecasts.delete(id).expect("delete");
-    assert!(forecasts.sample(&place).expect("sample")[0].is_empty());
+    assert!(forecasts.sample(&whens(&place)).expect("sample")[0].is_empty());
     assert!(forecasts.datasets().expect("list").is_empty());
     assert_eq!(forecasts.delete(id), Err(ForecastError::NotFound(id)));
 }
@@ -289,4 +292,38 @@ fn a_store_that_cannot_be_read_is_said_to_be() {
         engine::forecasts(&data),
         Err(ForecastError::Unreadable(_))
     ));
+}
+
+fn whens(places: &[(Position, i64)]) -> Vec<(Position, When)> {
+    places
+        .iter()
+        .map(|&(place, at)| (place, When::Utc(at)))
+        .collect()
+}
+
+/// SPEC-0305, criterion 5: a total over no time is not kept.
+#[test]
+fn a_total_over_no_time_is_not_kept() {
+    let path = directory("no-time");
+    let mut forecasts = engine::forecasts(&path).expect("open");
+    let all = file("sky-gfs.grib2");
+    // The total is the last message; its start moved to its end, 24 hours after the run.
+    let mut at = 0;
+    for _ in 0..2 {
+        let length = u64::from_be_bytes(all[at + 8..at + 16].try_into().expect("a length"));
+        at += usize::try_from(length).expect("small");
+    }
+    let mut total = all[at..].to_vec();
+    let mut section = 16;
+    while total[section + 4] != 4 {
+        let length = u32::from_be_bytes(total[section..section + 4].try_into().expect("four"));
+        section += length as usize;
+    }
+    total[section + 18..section + 22].copy_from_slice(&24_u32.to_be_bytes());
+    let done = forecasts.import(&total);
+    assert!(
+        matches!(&done, Ok(done) if done.added == 0 && done.skipped == 1),
+        "{done:?}"
+    );
+    let _ = std::fs::remove_dir_all(&path);
 }

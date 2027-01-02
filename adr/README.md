@@ -12,7 +12,7 @@ pull request. Full context for each is in `docs/plan.md`.
 | [0001](0001-licence-mpl-2.0.md) | Licence: MPL-2.0 |
 | [0002](0002-core-language-rust.md) | Core language: Rust |
 | [0003](0003-engine-head-split.md) | The engine is a library; screens and tools are its clients |
-| [0004](0004-ui-toolkit.md) | UI toolkit: Slint, pending bake-off |
+| [0004](0004-ui-toolkit.md) | UI toolkit: Slint |
 | [0005](0005-plugin-interface.md) | Plugins: WASI 0.3 components in a separate host process |
 | [0006](0006-chart-store.md) | Compiled chart store in SQLite |
 | [0007](0007-environment-store.md) | Environment store and time model |
@@ -68,3 +68,4 @@ Ideas that shaped these records are GitHub issues labelled `idea`; `arch-now` ma
 affect a data model or interface the basics define now.
 | [0055](0055-email-through-our-own-clients.md) | The engine sends and collects email by our own SMTP, IMAP and POP3 clients, through an account the crew sets |
 | [0056](0056-shared-app-layers.md) | The screens share a map view crate and the renderer; platform shells are thin |
+| [0057](0057-secrets-in-key-stores.md) | Secrets are kept in the system's key store, with a private file where there is none |

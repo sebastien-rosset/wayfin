@@ -3,12 +3,12 @@
 use crate::typed::METRES_A_SECOND_A_KNOT;
 use std::ffi::OsString;
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use engine_api::{
-    Area, Category, ConnectionClass, DownloadPolicy, Held, Job, JobChange, JobError, JobId,
-    JobRead, JobRequest, JobState, ModelKind, NewJob, Passage, PassageEnd, Position, Situation,
-    TideSource,
+    Area, Category, ConnectionClass, DownloadPolicy, EmailForecast, Held, Job, JobChange, JobError,
+    JobId, JobRead, JobRequest, JobState, MailProgress, ModelKind, NewJob, Passage, PassageEnd,
+    Position, Situation, TideSource, When,
 };
 
 const HOUR_MS: i64 = 60 * 60 * 1_000;
@@ -28,6 +28,10 @@ pub enum Request {
     Cancel(JobId),
     /// Run the jobs that are due, then end.
     Run,
+    /// The request of an email job was sent by hand.
+    Sent(JobId),
+    /// The file that came in reply to an email job.
+    Reply(JobId, PathBuf),
     /// The download policy.
     Policy,
     /// Change the download policy.
@@ -60,6 +64,11 @@ pub fn request(arguments: &[OsString]) -> Option<Request> {
         "resume" => id().map(Request::Resume),
         "cancel" => id().map(Request::Cancel),
         "run" => (arguments.len() == 1).then_some(Request::Run),
+        "sent" => id().map(Request::Sent),
+        "reply" => (arguments.len() == 3).then(|| {
+            let id = word(1)?.parse().ok().map(JobId)?;
+            Some(Request::Reply(id, arguments.get(2)?.into()))
+        })?,
         _ => None,
     }
 }
@@ -244,7 +253,9 @@ fn added(mut arguments: &[OsString]) -> Option<(NewJob, Option<JobId>)> {
             "--priority" => priority = rest.first()?.to_str()?.parse().ok()?,
             "--replace" => old = Some(JobId(rest.first()?.to_str()?.parse().ok()?)),
             "forecast" | "timezones" | "magnetic" | "passage" | "chart-set" | "tides"
-            | "currents" | "chart-catalogue" | "chart-area" | "charts" | "world-map" => break,
+            | "currents" | "chart-catalogue" | "chart-area" | "charts" | "world-map" | "email" => {
+                break;
+            }
             _ => return None,
         }
         arguments = rest.get(1..)?;
@@ -307,6 +318,16 @@ fn added(mut arguments: &[OsString]) -> Option<(NewJob, Option<JobId>)> {
             };
             JobRequest::Tides { area, source }
         }
+        ("email", _) => {
+            let mut words = vec![OsString::from("request")];
+            words.extend_from_slice(arguments.get(1..)?);
+            let crate::forecast::Request::Email(download, spacing) =
+                crate::forecast::request(&words)?
+            else {
+                return None;
+            };
+            JobRequest::Email(EmailForecast { download, spacing })
+        }
         ("forecast", _) => {
             let mut download = vec![OsString::from("download")];
             download.extend_from_slice(arguments.get(1..)?);
@@ -353,6 +374,14 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
             .iter()
             .try_for_each(|job| write_job(&mut out, job)),
         Request::Add(new, old) => {
+            // Nothing here gives a start.
+            let new = &NewJob {
+                request: new.request.clone(),
+                priority: new.priority,
+                not_before: new.not_before.map(When::Utc),
+                every: new.every,
+                regardless: new.regardless,
+            };
             let id = match old {
                 Some(old) => jobs.replace(*old, new),
                 None => jobs.add(new),
@@ -371,6 +400,19 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
         Request::Cancel(id) => {
             jobs.cancel(*id).map_err(failed)?;
             Ok(())
+        }
+        Request::Sent(id) => {
+            jobs.sent(*id).map_err(failed)?;
+            Ok(())
+        }
+        Request::Reply(id, path) => {
+            let file = crate::forecast::read(path)?;
+            let done = jobs.reply(*id, &file).map_err(failed)?;
+            writeln!(
+                out,
+                "{} added, {} replaced, {} unchanged, {} not read",
+                done.added, done.replaced, done.unchanged, done.skipped
+            )
         }
         Request::Policy => write_policy(&mut out, &jobs.policy().map_err(failed)?),
         Request::Set(change) => {
@@ -420,6 +462,18 @@ fn write_job(out: &mut impl Write, job: &Job) -> io::Result<()> {
             area.south, area.west, area.north, area.east
         )?,
         JobRequest::TimeZones => write!(out, ": time zones")?,
+        JobRequest::Email(wanted) => {
+            let area = wanted.download.area;
+            write!(
+                out,
+                ": {} forecast by email {} {} {} {}",
+                crate::forecast::model_word(wanted.download.model),
+                area.south,
+                area.west,
+                area.north,
+                area.east
+            )?;
+        }
         JobRequest::ChartSet(set) => write!(out, ": {set} chart set")?,
         JobRequest::ChartCatalogue => write!(out, ": chart catalogue")?,
         JobRequest::WorldMap => write!(out, ": world map")?,
@@ -471,10 +525,23 @@ fn write_job(out: &mut impl Write, job: &Job) -> io::Result<()> {
         }
         Some(Held::Situation(name)) => write!(out, ", held by the situation {name}")?,
         Some(Held::Budget(_)) => write!(out, ", held by the budget")?,
+        Some(Held::NoMailAccount) => write!(out, ", no mail account")?,
         None => {}
     }
     if let Some(problem) = &job.problem {
         write!(out, " ({problem})")?;
     }
-    writeln!(out)
+    writeln!(out)?;
+    match &job.mail {
+        Some(MailProgress::ToSend(request)) => {
+            writeln!(out, "  to send to {}: {}", request.to, request.body)
+        }
+        Some(MailProgress::Awaiting { request, sent_at }) => writeln!(
+            out,
+            "  sent to {} at {}, no reply yet",
+            request.to,
+            engine_api::utc_text(*sent_at)
+        ),
+        None => Ok(()),
+    }
 }

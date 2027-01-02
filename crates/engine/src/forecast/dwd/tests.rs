@@ -3,7 +3,7 @@
 
 use engine_api::{
     Area, Download, Downloaded, ForecastChange, ForecastError, ForecastModel, ForecastRead,
-    Measure, Position, Product, utc_millis,
+    Measure, Position, Product, When, utc_millis,
 };
 
 use crate::forecast::dwd::Positions;
@@ -15,9 +15,15 @@ const RECORDED: &[u8] = include_bytes!("../../../tests/data/icon/f006.grib2");
 
 /// The recorded message of a quantity, as that of another hour.
 fn recorded(quantity: &str, hour: u32) -> Option<Vec<u8>> {
+    // Cloud cover and the total of rain are made from the pressure and the gust.
+    let (from, made) = match quantity {
+        "CLCT" => ("PMSL", Some((6, 1))),
+        "TOT_PREC" => ("VMAX_10M", Some((1, 52))),
+        _ => (quantity, None),
+    };
     let at = ["CLAT", "CLON", "U_10M", "V_10M", "VMAX_10M", "PMSL"]
         .iter()
-        .position(|&name| name == quantity)?;
+        .position(|&name| name == from)?;
     let mut rest = RECORDED;
     for _ in 0..at {
         let length = u64::from_be_bytes(rest[8..16].try_into().expect("8"));
@@ -33,9 +39,22 @@ fn recorded(quantity: &str, hour: u32) -> Option<Vec<u8>> {
         let size = u32::from_be_bytes(message[at..at + 4].try_into().expect("4")) as usize;
         if message[at + 4] == 4 {
             let template = message[at + 8];
+            if let Some((category, number)) = made {
+                message[at + 9..at + 11].copy_from_slice(&[category, number]);
+                // The ground.
+                message[at + 22] = 1;
+                message[at + 23..at + 28].fill(0);
+            }
             if template == 8 {
-                // The maximum of the hour before: its start in minutes, and the hour it ends.
-                let minutes = (hour.max(1) - 1) * 60;
+                // The maximum of the hour before, or the total since the run: its start in
+                // minutes, and the hour it ends.
+                let minutes = if made.is_some() {
+                    // The statistic: accumulated.
+                    message[at + 46] = 1;
+                    0
+                } else {
+                    (hour.max(1) - 1) * 60
+                };
                 message[at + 18..at + 22].copy_from_slice(&minutes.to_be_bytes());
                 // The end of the interval: year, month, day, hour, minute, second.
                 let day = if hour < 24 { 31 } else { 1 };
@@ -125,11 +144,11 @@ fn the_positions_are_fetched_again_only_for_another_run() {
             .expect("an answer");
         (grib.len(), received >> 21)
     };
-    // Two files of positions and three of hour 0.
-    assert_eq!(answer(run), (5 * (2 << 20), 5));
-    assert_eq!(answer(run), (5 * (2 << 20), 3));
-    assert_eq!(answer(run + 6 * 3_600_000), (5 * (2 << 20), 5));
-    assert_eq!(paths(&asked).len(), 13);
+    // Two files of positions and five of hour 0.
+    assert_eq!(answer(run), (7 * (2 << 20), 7));
+    assert_eq!(answer(run), (7 * (2 << 20), 5));
+    assert_eq!(answer(run + 6 * 3_600_000), (7 * (2 << 20), 7));
+    assert_eq!(paths(&asked).len(), 19);
 }
 
 // SPEC-0225, criterion 5: every run goes to 51 hours.
@@ -159,7 +178,7 @@ fn an_icon_download_of_51_hours_asks_every_run() {
     );
 }
 
-// SPEC-0225, criteria 3, 4 and 7
+// SPEC-0225, criteria 3, 4 and 7; SPEC-0305, criterion 7
 #[test]
 fn icon_eu_is_downloaded_with_its_positions_and_cut_to_the_area() {
     let directory = Directory::new();
@@ -179,7 +198,7 @@ fn icon_eu_is_downloaded_with_its_positions_and_cut_to_the_area() {
     let mut expected = vec![file("CLAT", "2026-12-31T03", 0), file("CLAT", run_00, 0)];
     expected.push(file("CLON", run_00, 0));
     for hour in [12, 0, 6] {
-        for quantity in ["U_10M", "V_10M", "PMSL", "VMAX_10M"] {
+        for quantity in ["U_10M", "V_10M", "PMSL", "CLCT", "TOT_PREC", "VMAX_10M"] {
             // Hour 0 has no gust.
             if !(hour == 0 && quantity == "VMAX_10M") {
                 expected.push(file(quantity, run_00, hour));
@@ -200,7 +219,13 @@ fn icon_eu_is_downloaded_with_its_positions_and_cut_to_the_area() {
     assert_eq!((dataset.area.west, dataset.area.east), (-5.0, -4.0));
     assert_eq!(
         dataset.measures,
-        [Measure::Wind, Measure::Gust, Measure::Pressure]
+        [
+            Measure::Wind,
+            Measure::Gust,
+            Measure::Pressure,
+            Measure::CloudCover,
+            Measure::Precipitation
+        ]
     );
     assert_eq!(
         dataset.first,
@@ -214,10 +239,10 @@ fn icon_eu_is_downloaded_with_its_positions_and_cut_to_the_area() {
     let at = utc_millis("2026-12-31T06:00:00Z").expect("a time");
     let samples = directory
         .open(&source)
-        .sample(&[(place, at)])
+        .sample(&[(place, When::Utc(at))])
         .expect("sample");
     let values = &samples[0][0].values;
-    assert_eq!(values.len(), 3);
+    assert_eq!(values.len(), 5);
     assert!(
         values.iter().all(|value| value.amount.is_some()),
         "{values:?}"

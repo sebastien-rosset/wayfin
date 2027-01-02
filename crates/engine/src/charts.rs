@@ -25,7 +25,7 @@ use engine_api::{
     ChartRead, ChartValue, CheckPoint, CheckedRoute, CheckedSimplifyError, DepthAnswer, Distance,
     ForecastSample, MAX_CHART_FEATURES, MAX_DEPTH_RADIUS_METRES, MAX_PICTURE_CELLS, PlannedRoute,
     Position, ProfileEntry, ProfileRead, RasterChart, Route, RouteAnswer, RouteTiming,
-    RoutingProblem, Saved, Simplified, Simplify, Source as Forecast, Stop, WaterProduct,
+    RoutingProblem, Saved, Simplified, Simplify, Source as Forecast, Stop, WaterProduct, When,
 };
 use route::check::{Revision, Source};
 use route::water::Tides;
@@ -69,6 +69,13 @@ fn local_millis(file: &ZoneFile, position: Option<Position>, unix_millis: i64) -
     position
         .and_then(|position| crate::local_time::at(file, position, unix_millis).ok())
         .map_or(unix_millis, |local| local.local_millis)
+}
+
+/// Whether a picture of the days from `at` to `until` is of something other than today, all
+/// three as the clocks at the chart show them.
+fn other_day(at: i64, until: Option<i64>, today: i64) -> bool {
+    let day = |time: i64| time.div_euclid(86_400_000);
+    day(at) != day(today) || until.is_some_and(|until| day(until) > day(at))
 }
 
 impl Charts {
@@ -169,6 +176,16 @@ impl ChartPictures for Charts {
         if !(1..=MAX_PICTURE_CELLS).contains(&names.len()) {
             return Err(ChartPictureError::Size);
         }
+        // Before any chart is read: a time that names no instant refuses the whole request.
+        let resolve = crate::local_time::resolver(&self.data);
+        let time = |what, when: Option<&When>| {
+            when.map(|when| resolve(what, when.clone()))
+                .transpose()
+                .map_err(ChartPictureError::Time)
+        };
+        let at = time("at", request.at.as_ref())?;
+        let until = time("until", request.until.as_ref())?;
+        let currents_at = time("currents", request.currents.as_ref().map(|c| &c.at))?;
         let failed = |error| ChartPictureError::Store(told(error));
         let installed = self.store.cells().map_err(failed)?;
         let mut cells = Vec::new();
@@ -201,21 +218,32 @@ impl ChartPictures for Charts {
             .collect();
         // A picture with no time of its own is of now, and its day is the local one where the
         // chart is (SPEC-0297).
-        let at = request.at.unwrap_or_else(crate::inputs::computer_clock);
+        let at = at.unwrap_or_else(crate::inputs::computer_clock);
         let (zones, _) = Zones::load(&self.data);
         let middle = middle(
             request.area.as_ref(),
             cells.iter().flat_map(|(_, _, whole)| &whole.features),
         );
-        let local = Some(local_millis(&zones.file(), middle, at));
-        let Some(asked) = &request.currents else {
-            return chart::portray::draw_cells(&sheets, request, local, None);
+        let clock = |time| local_millis(&zones.file(), middle, time);
+        let local = Some(clock(at));
+        let now = crate::inputs::computer_clock();
+        let other_day = other_day(clock(at), until.map(clock), clock(now));
+        // The portrayal has no zone rules: it is given the instants.
+        let mut request = request.clone();
+        // A range with no start of its own starts now.
+        request.at = Some(When::Utc(at));
+        request.until = until.map(When::Utc);
+        let request = &request;
+        let Some(time) = currents_at else {
+            let mut picture = chart::portray::draw_cells(&sheets, request, local, None)?;
+            picture.other_day = other_day;
+            return Ok(picture);
         };
         let store = database::forecast::Forecasts::open(&self.data)
             .map_err(|error| ChartPictureError::Forecast(error.to_string()))?;
         let issued = RefCell::new(BTreeSet::new());
         let flow = |at: &[Position]| {
-            let times: Vec<_> = at.iter().map(|&at| (at, asked.at)).collect();
+            let times: Vec<_> = at.iter().map(|&at| (at, time)).collect();
             let samples = store
                 .sample(&times, crate::inputs::computer_clock())
                 .map_err(|error| error.to_string())?;
@@ -230,6 +258,7 @@ impl ChartPictures for Charts {
         };
         let mut picture = chart::portray::draw_cells(&sheets, request, local, Some(&flow))?;
         picture.issued = issued.into_inner().into_iter().collect();
+        picture.other_day = other_day;
         Ok(picture)
     }
 }
@@ -306,6 +335,11 @@ impl ChartRead for Charts {
         let profile = routing_profiles::resolve(&self.data, problem.profile.as_deref())
             .map_err(ChartQueryError::Profile)?;
         let boat = self.boat(problem.boat.as_ref())?;
+        let timing = problem
+            .timing
+            .clone()
+            .try_map(crate::local_time::resolver(&self.data))
+            .map_err(ChartQueryError::Time)?;
         let wanted = route::router::Problem {
             channel_preference: profile.settings.channel_preference,
             start: problem.start,
@@ -315,7 +349,7 @@ impl ChartRead for Charts {
             night_begins: profile.night_begins,
             minimum: profile.minimum,
             close: profile.close_quarters,
-            timing: problem.timing,
+            timing,
         };
         // A value that is no time is one that the profile did not allow.
         let most = Duration::try_from_secs_f64(profile.solve_time_limit).unwrap_or(Duration::ZERO);
@@ -354,7 +388,9 @@ impl ChartRead for Charts {
                 // What is said of a route is what a check of it says, tides and all (SPEC-0283).
                 if sea::Sea::open(&self.data)?.is_some() {
                     let name = problem.profile.as_deref();
-                    let again = self.check_route(&points, Some(&boat), name, &problem.timing)?;
+                    // The instant that the route was made for, so that "now" has not moved on.
+                    let same = timing.try_map(|_, at| Ok::<_, ChartQueryError>(When::Utc(at)))?;
+                    let again = self.check_route(&points, Some(&boat), name, &same)?;
                     if again.water.iter().any(Option::is_some) {
                         checked = again;
                     }
@@ -374,8 +410,12 @@ impl ChartRead for Charts {
         points: &[CheckPoint],
         boat: Option<&BoatDimensions>,
         profile: Option<&str>,
-        timing: &RouteTiming,
+        timing: &RouteTiming<When>,
     ) -> Result<CheckedRoute, ChartQueryError> {
+        let timing = timing
+            .clone()
+            .try_map(crate::local_time::resolver(&self.data))
+            .map_err(ChartQueryError::Time)?;
         let profile =
             routing_profiles::resolve(&self.data, profile).map_err(ChartQueryError::Profile)?;
         let boat = self.boat(boat)?;
@@ -388,7 +428,7 @@ impl ChartRead for Charts {
         };
         let sea = sea::Sea::open(&self.data)?;
         let tides = sea.as_ref().map(|sea| sea as &dyn Tides);
-        let judged = route::sets::judge_with_tides(points, &margins, timing, self, tides)?;
+        let judged = route::sets::judge_with_tides(points, &margins, &timing, self, tides)?;
         if let Some(sea) = &sea {
             sea.whole()?;
         }

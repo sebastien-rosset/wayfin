@@ -13,7 +13,7 @@ use database::values::{FILE, ValuesStore};
 use engine_api::{
     Context, Exported, Freshness, Id, KeptValues, LibraryError, LibraryRead, Measured, Moment,
     Monotonic, Path, Quality, SourceHealth, Times, Value, ValuesError, ValuesPage, ValuesRequest,
-    utc_text,
+    When, utc_text,
 };
 use navcore::store::Snapshot;
 use route::vtk::{Attitude, Trackpoint};
@@ -447,16 +447,34 @@ fn attitude(moment: &Moment) -> Option<Attitude> {
     })
 }
 
+impl Kept {
+    fn resolved(&self, times: &Times<When>) -> Result<Times, ValuesError> {
+        times
+            .clone()
+            .try_map(crate::local_time::resolver(&self.data))
+            .map_err(ValuesError::Time)
+    }
+}
+
 impl KeptValues for Kept {
-    fn values(&self, request: &ValuesRequest) -> Result<ValuesPage, ValuesError> {
+    fn values(&self, request: &ValuesRequest<When>) -> Result<ValuesPage, ValuesError> {
+        let request = ValuesRequest {
+            times: self.resolved(&request.times)?,
+            paths: request.paths.clone(),
+            after: request.after,
+        };
         self.store()?
-            .map_or_else(|| Ok(ValuesPage::default()), |store| store.page(request))
+            .map_or_else(|| Ok(ValuesPage::default()), |store| store.page(&request))
     }
 
-    fn export_deltas(&self, what: &Exported, out: &mut dyn io::Write) -> Result<u64, ValuesError> {
+    fn export_deltas(
+        &self,
+        what: &Exported<When>,
+        out: &mut dyn io::Write,
+    ) -> Result<u64, ValuesError> {
         let times = match what {
-            Exported::Times(times) => *times,
-            Exported::Track(id, times) => self.of_track(id, *times)?,
+            Exported::Times(times) => self.resolved(times)?,
+            Exported::Track(id, times) => self.of_track(id, self.resolved(times)?)?,
         };
         let Some(store) = self.store()? else {
             return Ok(0);
@@ -477,9 +495,10 @@ impl KeptValues for Kept {
     fn export_vtk(
         &self,
         track: &Id,
-        times: Times,
+        times: Times<When>,
         out: &mut dyn io::Write,
     ) -> Result<u64, ValuesError> {
+        let times = self.resolved(&times)?;
         let library = Library::open(&self.data).map_err(of_library)?;
         let points = library.track(track).map_err(of_library)?.data.segments;
         let Some(store) = self.store()? else {

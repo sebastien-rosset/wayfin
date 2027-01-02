@@ -2,7 +2,8 @@
 //!
 //! SPEC-0186, criterion 10: and with its updates, none is behind or refused.
 //!
-//! The figures are those of the snapshot fetched on 2027-01-01; a new snapshot updates them.
+//! The figures are those of the snapshot fetched on 2027-01-01; a new snapshot updates them. Of the
+//! features, 231 are bridges that the conversion adds over their spans (SPEC-0312).
 
 // Helpers of a test file are not inside a test function, where `unwrap` is allowed.
 #![allow(clippy::unwrap_used)]
@@ -64,7 +65,7 @@ fn every_noaa_base_cell_is_read() {
         }
     }
     assert_eq!(refused, []);
-    assert_eq!((cells, features, soundings), (226, 172_903, 125_297));
+    assert_eq!((cells, features, soundings), (226, 173_134, 125_297));
     // S-101 does not allow every value that the cells hold (SPEC-0202, criterion 5).
     let all = warnings.len();
     warnings.retain(|(_, warning)| !matches!(warning, Warning::Disallowed { .. }));
@@ -130,7 +131,7 @@ fn every_noaa_cell_takes_its_updates() {
     assert_eq!(warnings, []);
     assert_eq!(
         (cells, applied, features, soundings),
-        (226, 130, 173_367, 125_327)
+        (226, 130, 173_598, 125_327)
     );
 }
 
@@ -260,7 +261,7 @@ fn the_noaa_cells_compile_into_a_store_that_holds_them() {
             );
         }
     }
-    assert_eq!((features, soundings), (173_367, 125_327));
+    assert_eq!((features, soundings), (173_598, 125_327));
     let held: usize = charts
         .find(
             &Area {
@@ -294,7 +295,7 @@ fn the_noaa_cells_compile_into_a_store_that_holds_them() {
         .iter()
         .filter(|(cell, place)| charts.feature(cell, *place).unwrap().is_some())
         .count();
-    assert_eq!(somewhere + nowhere, 173_367);
+    assert_eq!(somewhere + nowhere, 173_598);
 
     let step = (places.len() / 1000).max(1);
     let (mut asked, mut inside) = (0, 0);

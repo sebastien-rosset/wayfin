@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use database::library::Library;
 use engine_api::{
     ArrivalTimes, ArrivalsRefused, CoursePoint, Engine, Id, Key, Leg, LibraryChange, Pace, Route,
-    RoutePoint, Safety,
+    RoutePoint, Safety, When,
 };
 use geodesy::{Position, rhumb_line};
 
@@ -137,7 +137,7 @@ fn a_saved_route_has_the_local_time_at_each_point_without_being_followed() {
     let engine = engine::start(&data).expect("it starts");
     let speed = 5.0;
     let found = engine
-        .route_arrivals(&id, false, Some(WINTER), speed)
+        .route_arrivals(&id, false, Some(&When::Utc(WINTER)), speed)
         .expect("estimates");
     assert_eq!(found.pace, Pace::Given(speed));
     let names: Vec<&str> = found.points.iter().map(|p| p.name.as_str()).collect();
@@ -152,7 +152,7 @@ fn a_saved_route_has_the_local_time_at_each_point_without_being_followed() {
     assert_eq!(there.local_millis, last.at.expect("an arrival"));
 
     let summer = engine
-        .route_arrivals(&id, true, Some(SUMMER), speed)
+        .route_arrivals(&id, true, Some(&When::Utc(SUMMER)), speed)
         .expect("estimates");
     assert_eq!(summer.points[0].name, "Three");
     let offsets: Vec<i32> = summer

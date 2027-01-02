@@ -6,7 +6,7 @@ use std::time::Duration;
 use database::tides::{Kept, Term, Tides as Store};
 use engine_api::{
     Area, JobRequest, TideChange, TideError, TideEvent, TideEventKind, TideEvents, TideKind,
-    TidePrediction, TideRead, TideSource, TideStation, TidesDownloaded,
+    TidePrediction, TideRead, TideSource, TideStation, TidesDownloaded, When,
 };
 use envstore::harmonic::{Event, Harmonics, Kind};
 
@@ -133,12 +133,19 @@ impl TideRead for Tides {
         Ok(stations)
     }
 
-    fn predict(&self, id: &str, times: &[i64]) -> Result<TidePrediction, TideError> {
+    fn predict(&self, id: &str, times: &[When]) -> Result<TidePrediction, TideError> {
         if times.len() > MOST_TIMES {
             return Err(TideError::BadRequest(format!(
                 "more than {MOST_TIMES} times"
             )));
         }
+        let resolve = crate::local_time::resolver(&self.data);
+        let times = times
+            .iter()
+            .enumerate()
+            .map(|(n, when)| resolve(&format!("time {}", n + 1), when.clone()))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(TideError::Time)?;
         let (kept, harmonics) = self.station(id)?;
         Ok(TidePrediction {
             station: kept.station,
@@ -146,7 +153,10 @@ impl TideRead for Tides {
         })
     }
 
-    fn events(&self, id: &str, from: i64, to: i64) -> Result<TideEvents, TideError> {
+    fn events(&self, id: &str, from: &When, to: &When) -> Result<TideEvents, TideError> {
+        let resolve = crate::local_time::resolver(&self.data);
+        let from = resolve("from", from.clone()).map_err(TideError::Time)?;
+        let to = resolve("to", to.clone()).map_err(TideError::Time)?;
         let (kept, harmonics) = self.station(id)?;
         let found = match kept.station.kind {
             TideKind::Height => harmonics.highs_and_lows(from, to),

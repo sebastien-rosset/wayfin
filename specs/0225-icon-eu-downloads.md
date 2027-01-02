@@ -18,7 +18,7 @@ now read when the positions of its cells come with it. And the download gains th
 | | |
 | --- | --- |
 | Area | Europe and its waters, about 29.5° to 70.5° N, 23.5° W to 62.5° E |
-| What it has | wind, gust, pressure; no waves |
+| What it has | wind, gust, pressure, cloud, precipitation (SPEC-0305); no waves |
 | Steps | 1, 3, 6 hours; 3 when not given |
 | Furthest | 120 hours, from the runs of 00, 06, 12 and 18 UTC; up to 51 hours any run (every 3 hours); 48 when not given |
 
@@ -67,6 +67,7 @@ and cut.
 
 The reference download (10° by 10°, 48 h in steps of 3) is 69 MB received and 35 s, and the store
 then takes 4 MB. Measured on 2026-12-31 from a cloud container.
+Before cloud and precipitation; SPEC-0305 has the new size.
 
 ## Tests
 

@@ -99,6 +99,8 @@ pub struct Label {
     pub down: TextDown,
     /// Its face.
     pub face: TextFace,
+    /// Degrees clockwise about its place.
+    pub turn: f64,
 }
 
 /// How the rules have set the text that follows.
@@ -504,6 +506,12 @@ pub fn read(text: &str) -> Read {
                         colour: lettering.colour.clone(),
                         across: lettering.across,
                         down: lettering.down,
+                        // Along a line is a rotation of symbols only.
+                        turn: if transform.along {
+                            0.0
+                        } else {
+                            transform.rotation
+                        },
                         face: match (lettering.italic, lettering.light) {
                             (true, _) => TextFace::Italic,
                             (false, true) => TextFace::Light,

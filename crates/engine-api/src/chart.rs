@@ -1,6 +1,7 @@
 //! Charted features and depth, as a client reads them (SPEC-0191), and the parts of a chart they are
 //! made of (SPEC-0185). SI units, WGS84.
 
+use crate::{TimeRefused, When};
 use std::fmt;
 use std::path::Path;
 
@@ -112,7 +113,7 @@ pub trait ChartRead {
         points: &[CheckPoint],
         boat: Option<&BoatDimensions>,
         profile: Option<&str>,
-        timing: &RouteTiming,
+        timing: &RouteTiming<When>,
     ) -> Result<CheckedRoute, ChartQueryError>;
 
     /// A saved route with fewer points, as [`crate::LibraryRead::simplified_route`] gives it,
@@ -298,7 +299,7 @@ pub struct PermitImported {
 pub enum PermitError {
     /// The compiler cannot be run.
     NoCompiler(String),
-    /// There are no credentials, or `s63.toml` cannot be read.
+    /// There are no credentials, or the secret that holds them cannot be read.
     Credentials(String),
     /// The file is not a permit file.
     NotAPermitFile(String),
@@ -413,6 +414,8 @@ impl std::error::Error for ChartImportError {}
 /// Why the charts gave no answer. No part of one is given.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChartQueryError {
+    /// A time of the request names no instant (SPEC-0293).
+    Time(TimeRefused),
     /// The area or distance asked for is not one.
     BadRequest,
     /// The area holds more than [`MAX_CHART_FEATURES`].
@@ -432,6 +435,7 @@ pub enum ChartQueryError {
 impl fmt::Display for ChartQueryError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Time(why) => why.fmt(f),
             Self::BadRequest => f.write_str("the request is not a valid one"),
             Self::TooMany => f.write_str("the area holds too many features"),
             Self::Unreadable(why) => write!(f, "the chart store cannot be read: {why}"),

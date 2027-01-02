@@ -12,7 +12,7 @@ use mlua::chunk::ChunkMode;
 
 use super::catalogue::{Catalogue, read_text};
 use super::types::{COMPLEX, FEATURES, SIMPLE};
-use crate::model::{Value, Values};
+use crate::model::{FeatureId, Link, MERGED_LIGHT, THE_EQUIPMENT, THE_STRUCTURE, Value, Values};
 use crate::pieces::{Runs, Shape, Topology};
 use crate::query::Stored;
 
@@ -47,6 +47,24 @@ struct Feature {
     runs: Option<Runs>,
     /// How good the position of a point or of soundings is (`QUAPOS`), where the cell says.
     quality: Option<u8>,
+    /// The features of the cell that it is linked with, and what each is to it.
+    links: Vec<Tie>,
+}
+
+/// A link as one end sees it: the other feature, and its role.
+#[derive(Debug, PartialEq)]
+struct Tie {
+    to: usize,
+    association: Option<Box<str>>,
+    role: Option<Box<str>>,
+}
+
+impl Tie {
+    /// Whether it is of an association, with the other in a role where one is asked for.
+    fn is(&self, association: &str, role: Option<&str>) -> bool {
+        self.association.as_deref() == Some(association)
+            && role.is_none_or(|role| self.role.as_deref() == Some(role))
+    }
 }
 
 fn typed(to: &mut HashMap<String, Vec<String>>, name: &str, value: &Value<f64>) {
@@ -100,8 +118,10 @@ fn attributes(
 /// the collections, the meta objects and a control point that is no landmark (SPEC-0295).
 fn charted(stored: &Stored<'_>) -> bool {
     let name = stored.record.name.as_ref();
-    let uncharted =
-        matches!(name, "C_AGGR" | "C_ASSO" | "C_STAC" | "CTRPNT") || name.starts_with("M_");
+    let uncharted = matches!(
+        name,
+        "C_AGGR" | "C_ASSO" | "C_STAC" | "CTRPNT" | MERGED_LIGHT
+    ) || name.starts_with("M_");
     !uncharted && !stored.pieces.is_empty()
 }
 
@@ -148,9 +168,10 @@ fn feature(stored: &Stored<'_>, topology: &Topology) -> Feature {
         }
     }
     let mut attributes = attributes(&stored.record.values, &stored.record.attributes);
-    give_depth(&stored.record.name, &mut attributes);
+    let name = &stored.record.name;
+    give_depth(name, &mut attributes);
     Feature {
-        name: stored.record.name.clone(),
+        name: name.clone(),
         shape,
         attributes,
         points,
@@ -163,7 +184,68 @@ fn feature(stored: &Stored<'_>, topology: &Topology) -> Feature {
                 Value::Given(code) => Some(code),
                 Value::Absent | Value::Unknown => None,
             }),
+        links: Vec::new(),
     }
+}
+
+/// Gives each feature those it is linked with, from either end (SPEC-0301). `ids` are the
+/// identifiers of the features and `links` what each says.
+fn link(features: &mut [Feature], ids: &[FeatureId], links: &[&[Link]]) {
+    let at: HashMap<FeatureId, usize> = ids.iter().copied().zip(0..).collect();
+    for (from, links) in links.iter().enumerate() {
+        for link in *links {
+            let Some(&to) = at.get(&link.target).filter(|&&to| to != from) else {
+                continue;
+            };
+            for (one, other, role) in [
+                (from, to, link.role.clone()),
+                (to, from, link.role.as_deref().and_then(opposite)),
+            ] {
+                let tie = Tie {
+                    to: other,
+                    association: link.association.clone(),
+                    role,
+                };
+                if let Some(feature) = features.get_mut(one)
+                    && !feature.links.contains(&tie)
+                {
+                    feature.links.push(tie);
+                }
+            }
+        }
+    }
+}
+
+/// The role at the other end of a link, where the catalogue pairs one with it.
+fn opposite(role: &str) -> Option<Box<str>> {
+    let pairs = [
+        (THE_STRUCTURE, THE_EQUIPMENT),
+        ("theCartographicText", "thePositionProvider"),
+        ("theCollection", "theComponent"),
+        ("thePrimaryFeature", "theAuxiliaryFeature"),
+        ("theRoofedStructure", "theSupport"),
+        ("theUpdate", "theUpdatedObject"),
+    ];
+    pairs.iter().find_map(|&(one, other)| match role {
+        _ if role == one => Some(other.into()),
+        _ if role == other => Some(one.into()),
+        _ => None,
+    })
+}
+
+/// The features linked with one by an association, in a role where the rules name one.
+fn associated(
+    features: &[Feature],
+    at: usize,
+    association: &str,
+    role: Option<&str>,
+) -> Vec<usize> {
+    let links = features.get(at).map_or(&[][..], |feature| &feature.links);
+    links
+        .iter()
+        .filter(|tie| tie.is(association, role))
+        .map(|tie| tie.to)
+        .collect()
 }
 
 /// The features that run along each edge, by their indexes.
@@ -283,7 +365,10 @@ fn catalogue_functions(lua: &Lua) -> mlua::Result<()> {
         "HostGetInformationAssociationTypeCodes",
         codes(vec!["SpatialAssociation"])?,
     )?;
-    globals.set("HostGetFeatureAssociationTypeCodes", codes(Vec::new())?)?;
+    globals.set(
+        "HostGetFeatureAssociationTypeCodes",
+        codes(vec!["TextAssociation", "StructureEquipment"])?,
+    )?;
     globals.set(
         "HostGetInformationTypeInfo",
         lua.create_function(|lua, _: String| {
@@ -395,15 +480,20 @@ fn feature_functions(lua: &Lua, features: &Rc<Vec<Feature>>) -> mlua::Result<()>
         "HostGetSpatial",
         lua.create_function(move |lua, spatial: String| spatial_of(lua, &all, &spatial))?,
     )?;
-    for name in [
+    let all = features.clone();
+    globals.set(
         "HostFeatureGetAssociatedFeatureIDs",
+        lua.create_function(
+            move |_, (id, association, role): (String, String, Option<String>)| {
+                let linked = associated(&all, of(&all, &id)?, &association, role.as_deref());
+                Ok(linked.iter().map(ToString::to_string).collect::<Vec<_>>())
+            },
+        )?,
+    )?;
+    globals.set(
         "HostFeatureGetAssociatedInformationIDs",
-    ] {
-        globals.set(
-            name,
-            lua.create_function(|_, _: mlua::MultiValue| Ok(Vec::<String>::new()))?,
-        )?;
-    }
+        lua.create_function(|_, _: mlua::MultiValue| Ok(Vec::<String>::new()))?,
+    )?;
     Ok(())
 }
 
@@ -617,12 +707,17 @@ pub(super) fn portray(
     request: &ChartPictureRequest,
 ) -> Result<Portrayed, ChartPictureError> {
     // The rules see only what S-101 charts, and their answers go back to the places here.
-    let (places, asked): (Vec<usize>, Vec<Feature>) = features
+    let (places, mut asked): (Vec<usize>, Vec<Feature>) = features
         .iter()
         .enumerate()
         .filter(|(_, one)| charted(one))
         .map(|(at, one)| (at, feature(one, topology)))
         .unzip();
+    let records = places.iter().filter_map(|&at| features.get(at));
+    let (ids, links): (Vec<_>, Vec<_>) = records
+        .map(|one| (one.record.id, one.record.links.as_slice()))
+        .unzip();
+    link(&mut asked, &ids, &links);
     let count = u64::try_from(asked.len()).unwrap_or(u64::MAX);
     let budget = INSTRUCTIONS.saturating_add(INSTRUCTIONS_A_FEATURE.saturating_mul(count));
     let said = run(asked, &topology.positions, catalogue, request, budget)
@@ -727,3 +822,6 @@ fn run(
         failed: failed.get(),
     })
 }
+
+#[cfg(test)]
+mod tests;

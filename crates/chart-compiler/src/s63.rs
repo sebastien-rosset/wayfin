@@ -13,9 +13,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use database::chart::{Charts, Protection, day_after};
 use engine_api::{ChartPermit, PermitError, PermitImported, PermitState};
 use flate2::Crc;
+use secrets::{Holder, Secrets};
 
-/// The file of the credentials, in the data directory.
-const CREDENTIALS: &str = "s63.toml";
+/// The name of the credentials among the secrets of the data directory (SPEC-0311).
+const CREDENTIALS: &str = "s63";
+/// The most bytes of the credentials: three short values and what the crew notes beside them.
+const LONGEST_CREDENTIALS: usize = 4096;
 /// The certificate of the Scheme Administrator, in the data directory.
 const INSTALLED: &str = "IHO.CRT";
 /// The folder of the received permit files, in the data directory.
@@ -74,15 +77,25 @@ fn start(path: &Path, most: usize) -> std::io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
+fn unread(error: &secrets::Error) -> PermitError {
+    PermitError::Credentials(error.to_string())
+}
+
 fn credentials(data: &Path) -> Result<Option<Credentials>, PermitError> {
-    let text = match start(&data.join(CREDENTIALS), signature::LONGEST) {
-        Ok(bytes) => String::from_utf8(bytes).unwrap_or_default(),
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(PermitError::Credentials(error.to_string())),
-    };
+    Secrets::new(data)
+        .get(CREDENTIALS)
+        .map_err(|error| unread(&error))?
+        .map(|text| parse(text.expose()))
+        .transpose()
+}
+
+fn parse(text: &str) -> Result<Credentials, PermitError> {
     // The reasons name the key and never quote what is there.
-    let wrong = |why: &str| PermitError::Credentials(format!("{CREDENTIALS}: {why}"));
-    let table: toml::Table = toml::from_str(&text).map_err(|_| wrong("not TOML"))?;
+    let wrong = |why: &str| PermitError::Credentials(why.to_owned());
+    if text.len() > LONGEST_CREDENTIALS {
+        return Err(wrong("too long to be credentials"));
+    }
+    let table: toml::Table = toml::from_str(text).map_err(|_| wrong("not TOML"))?;
     let value = |key: &str, length: usize, allowed: fn(&u8) -> bool| {
         table
             .get(key)
@@ -95,12 +108,34 @@ fn credentials(data: &Path) -> Result<Option<Credentials>, PermitError> {
         value(key, 5, u8::is_ascii_hexdigit)
             .map(|text| <[u8; 5]>::try_from(text).unwrap_or_default())
     };
-    Ok(Some(Credentials {
+    Ok(Credentials {
         m_id: value("m_id", 2, u8::is_ascii_alphanumeric)
             .map(|text| <[u8; 2]>::try_from(text).unwrap_or_default())?,
         m_key: five("m_key")?,
         hw_id: five("hw_id")?,
-    }))
+    })
+}
+
+/// Keeps the credentials, given as TOML with `m_id`, `m_key` and `hw_id`, and says what holds
+/// them.
+///
+/// # Errors
+///
+/// They are no credentials, or nothing keeps them.
+pub fn set_credentials(secrets: &Secrets, text: &str) -> Result<Holder, PermitError> {
+    parse(text)?;
+    secrets
+        .put(CREDENTIALS, text)
+        .map_err(|error| unread(&error))
+}
+
+/// Removes the credentials.
+///
+/// # Errors
+///
+/// They stay.
+pub fn remove_credentials(secrets: &Secrets) -> Result<(), PermitError> {
+    secrets.remove(CREDENTIALS).map_err(|error| unread(&error))
 }
 
 /// The characters that a reseller knows this system by (S-63 4.2), or none without credentials.
@@ -274,13 +309,13 @@ fn state(expires: (u16, u8, u8)) -> PermitState {
 pub fn add_permits(file: &Path, data: &Path) -> Result<Vec<PermitImported>, PermitError> {
     let store = |error: std::io::Error| PermitError::Store(error.to_string());
     let ours = credentials(data)?
-        .ok_or_else(|| PermitError::Credentials(format!("there is no {CREDENTIALS}")))?;
+        .ok_or_else(|| PermitError::Credentials("there are no credentials".to_owned()))?;
     let not_one = |why: &str| PermitError::NotAPermitFile(why.to_owned());
     let bytes = start(file, LONGEST_PERMITS).map_err(|error| not_one(&error.to_string()))?;
     let read = records(&bytes, &ours).ok_or_else(|| not_one("it has no list of permits"))?;
     if read.iter().any(|(_, record)| record.is_ok()) {
         let folder = data.join(PERMITS);
-        std::fs::create_dir_all(&folder).map_err(store)?;
+        crate::private_directory(&folder).map_err(store)?;
         let number = received(data)?
             .iter()
             .filter_map(|file| file.file_stem()?.to_str()?.parse::<u32>().ok())

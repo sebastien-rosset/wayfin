@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use engine_api::{
     Area, ChartCurrents, ChartLayer, ChartPicture, ChartPictureRequest, ChartPictures, Distance,
-    Palette, utc_millis, utc_text,
+    Palette, When, utc_text,
 };
 
 use crate::say;
@@ -81,11 +81,12 @@ pub fn request(rest: &[OsString]) -> Option<Request> {
                     picture.hidden.retain(|&one| one != layer);
                 }
             }
-            "--at" => picture.at = Some(utc_millis(options.next()??)?),
+            "--at" => picture.at = Some(options.next()??.parse().ok()?),
+            "--until" => picture.until = Some(options.next()??.parse().ok()?),
             "--currents" => {
                 picture.currents = Some(ChartCurrents {
                     catalogue: options.next()??.into(),
-                    at: utc_millis(options.next()??)?,
+                    at: options.next()??.parse().ok()?,
                 });
             }
             _ => return None,
@@ -100,8 +101,16 @@ pub fn request(rest: &[OsString]) -> Option<Request> {
 /// Draws the picture, writes it and says what it leaves out.
 pub fn run(data: &Path, request: &Request) -> Result<(), String> {
     let charts = engine::charts(data).map_err(|error| error.to_string())?;
+    // Resolved here, so that what is printed is the instant that was drawn.
+    let mut asked = request.picture.clone();
+    let mut at = None;
+    if let Some(currents) = &mut asked.currents {
+        let instant = crate::time::instant(data, &currents.at)?;
+        currents.at = When::Utc(instant);
+        at = Some(instant);
+    }
     let picture = charts
-        .draw_chart(&request.picture)
+        .draw_chart(&asked)
         .map_err(|error| error.to_string())?;
     std::fs::write(&request.to, png(&picture)?)
         .map_err(|error| format!("{}: {error}", request.to.display()))?;
@@ -113,15 +122,21 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
         picture.features_drawn,
         picture.rules_failed,
     ));
+    if let Some(factor) = picture.overscale {
+        say(&format!("overscale X{factor:.1} at the middle"));
+    }
+    if picture.other_day {
+        say("not of today: the features are those of the days asked for");
+    }
     for (name, count) in &picture.left_out {
         say(&format!("not drawn: {count} {name}"));
     }
-    if let Some(asked) = &request.picture.currents {
+    if let Some(at) = at {
         let issued: Vec<String> = picture.issued.iter().map(|&at| utc_text(at)).collect();
         say(&format!(
             "current arrows: {} for {}, from forecasts issued {}",
             picture.arrows,
-            utc_text(asked.at),
+            utc_text(at),
             if issued.is_empty() {
                 "never: no forecast has a value here then".to_owned()
             } else {

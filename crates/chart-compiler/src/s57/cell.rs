@@ -12,7 +12,8 @@ use std::collections::HashMap;
 
 use chart::model::{
     Attribute, Behind, Cell, Code, Edge, EdgeUse, Fault, Feature, FeatureId, Geometry, Header,
-    Link, Node, Quality, Relation, SetValue, Sounding, SoundingGroup, Typed, Value, Values,
+    Link, Node, Quality, STRUCTURE_EQUIPMENT, SetValue, Sounding, SoundingGroup, THE_EQUIPMENT,
+    THE_STRUCTURE, Typed, Value, Values,
 };
 use geodesy::Position;
 
@@ -393,6 +394,7 @@ impl Records {
             features.push(feature(object, &spatial, &mut warnings).map_err(at)?);
         }
         convert::nest_topmarks(&mut features);
+        convert::build(&mut features);
         let header = Header {
             name: identification.name.clone(),
             agency: identification.agency,
@@ -694,14 +696,19 @@ fn object(
                         number: short(data.u32())?,
                         subdivision: short(data.u16())?,
                     };
-                    let relation = match short(data.u8())? {
-                        1 => Relation::Master,
-                        2 => Relation::Slave,
-                        3 => Relation::Peer,
+                    // What the other is: a master, a slave or a peer.
+                    let role = match short(data.u8())? {
+                        1 => Some(THE_STRUCTURE),
+                        2 => Some(THE_EQUIPMENT),
+                        3 => None,
                         _ => return Err(Damage::Field.into()),
                     };
                     short(data.text())?; // Comment.
-                    object.links.push(Link { target, relation });
+                    object.links.push(Link {
+                        target,
+                        association: role.map(|_| STRUCTURE_EQUIPMENT.into()),
+                        role: role.map(Into::into),
+                    });
                     Ok(())
                 })?;
             }
@@ -1059,6 +1066,13 @@ fn feature(
             attribute,
         });
     }
+    // A limit of the collision regulations is a line: the boundary of the area it is written as.
+    let geometry = match geometry {
+        Geometry::Area { outer, holes } if &*converted.name == "CollisionRegulationsLimit" => {
+            Geometry::Lines(std::iter::once(outer).chain(holes).collect())
+        }
+        other => other,
+    };
     Ok(Feature {
         id: object.id,
         class: codes::class(object.class),

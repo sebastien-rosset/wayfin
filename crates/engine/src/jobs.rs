@@ -13,15 +13,16 @@ use database::jobs::{self as store, Jobs, Stored};
 use database::library::Library;
 use engine_api::{
     Area, Category, ChartChange, ChartImportError, ChartSet, CurrentsDownloaded, Download,
-    DownloadPolicy, Downloaded, ForecastError, ForecastModel, Held, Job, JobChange, JobError,
-    JobId, JobRead, JobRequest, JobState, LegMethod, MAX_JOB_CELLS, ModelKind, ModelUpdateError,
-    ModelUpdated, NewJob, Passage, PassageEnd, Position, SHORTEST_REPEAT_MS, Stop, TideError,
-    TideSource, TidesDownloaded, UpdateError, Updated, is_cell_name,
+    DownloadPolicy, Downloaded, ForecastError, ForecastModel, Held, Imported, Job, JobChange,
+    JobError, JobId, JobRead, JobRequest, JobState, LegMethod, MAX_JOB_CELLS, ModelKind,
+    ModelUpdateError, ModelUpdated, NewJob, Passage, PassageEnd, Position, SHORTEST_REPEAT_MS,
+    Stop, TideError, TideSource, TidesDownloaded, UpdateError, Updated, When, is_cell_name,
 };
 use serde_json::{Value, json};
 
 use crate::inputs::computer_clock;
 
+mod email;
 mod passage;
 pub(crate) mod selection;
 mod world;
@@ -51,6 +52,8 @@ pub(crate) enum Outcome {
     Short(String),
     /// It cannot be run as asked.
     Refused(String),
+    /// It went as it should and is to be run again after so many milliseconds.
+    Later(i64),
 }
 
 /// Runs a request within a budget of bytes, telling how far it is and hearing whether to go on.
@@ -146,10 +149,11 @@ impl Queue {
                             .map_err(failed)?
                             .iter()
                             .any(|job| job.state == store::RUNNING && is_chart(job));
+                        let mailing = email::has_account(&data);
                         // The policy is the one of the claim's own transaction: a job that
                         // has just stopped for it is not taken again on an older one.
                         let may = |job: &Stored, set: Option<&str>| {
-                            policy_of(set).is_ok_and(|policy| held(&policy, job).is_none())
+                            policy_of(set).is_ok_and(|policy| held(&policy, mailing, job).is_none())
                                 && !(charting && is_chart(job))
                         };
                         self.store.claim(now(), may).map_err(failed)
@@ -222,9 +226,9 @@ fn run_one(
     let mine = move |job: &Stored| job.state == store::RUNNING && job.turn == turn;
     let allowed = |queue: &Queue, job: &Stored| {
         // A policy that cannot be read just now does not end the download.
-        queue
-            .policy()
-            .map_or(true, |policy| held(&policy, job).is_none())
+        queue.policy().map_or(true, |policy| {
+            held(&policy, email::has_account(data), job).is_none()
+        })
     };
     let claimed = job.clone();
     // What the budget is must be known before anything is asked.
@@ -243,8 +247,19 @@ fn run_one(
                 policy::budget(&policy).is_some_and(|now| budget.is_none_or(|then| now < then))
             })
     };
+    let claimed_mail = job.mail.clone();
+    let mut mail = claimed_mail.clone();
     let outcome = match read_request(&job.request) {
         _ if unknown.is_some() => Outcome::Short(unknown.unwrap_or_default()),
+        Some(JobRequest::Email(wanted)) => {
+            let go_on = || allowed(&queue, &claimed) && go_on();
+            // A job paused and resumed while it sends is not sent twice.
+            match email::alone(data, id) {
+                Ok(Some(_held)) => email::run(data, &wanted, &mut mail, now(), &go_on),
+                Ok(None) => Outcome::Later(60_000),
+                Err(error) => Outcome::Short(error.to_string()),
+            }
+        }
         Some(request) => run(&request, budget, &mut |done, total| {
             let kept = queue.store.update(id, |job| {
                 if mine(job) {
@@ -261,6 +276,11 @@ fn run_one(
     queue
         .store
         .update(id, |job| {
+            // What was sent stays sent, whatever became of the job meanwhile, unless a client
+            // has since said otherwise.
+            if job.mail == claimed_mail {
+                job.mail = mail;
+            }
             if mine(job) {
                 end(job, outcome, now());
             }
@@ -334,7 +354,9 @@ pub(crate) fn tracked<T>(
 /// What a request is of.
 fn category(request: &JobRequest) -> Category {
     match request {
-        JobRequest::Forecast(_) | JobRequest::Passage(_) => Category::Weather,
+        JobRequest::Forecast(_) | JobRequest::Passage(_) | JobRequest::Email(_) => {
+            Category::Weather
+        }
         JobRequest::ChartSet(_)
         | JobRequest::ChartCatalogue
         | JobRequest::ChartArea(_)
@@ -346,13 +368,17 @@ fn category(request: &JobRequest) -> Category {
     }
 }
 
-/// What keeps a stored job from running.
-fn held(policy: &DownloadPolicy, job: &Stored) -> Option<Held> {
+/// What keeps a stored job from running. `mailing` is whether a mail account is set.
+fn held(policy: &DownloadPolicy, mailing: bool, job: &Stored) -> Option<Held> {
+    // One that cannot be read is let through, to fail for what it is.
+    let request = read_request(&job.request)?;
+    // Without an account the client sends and answers, whatever the job is allowed.
+    if !mailing && matches!(request, JobRequest::Email(_)) {
+        return Some(Held::NoMailAccount);
+    }
     if job.regardless {
         return None;
     }
-    // One that cannot be read is let through, to fail for what it is.
-    let request = read_request(&job.request)?;
     policy::holds(policy, category(&request)).or_else(|| {
         // A passage is made to fit instead.
         let size = estimated(&request)?;
@@ -366,6 +392,9 @@ fn estimated(request: &JobRequest) -> Option<u64> {
         JobRequest::Forecast(wanted) => Some(size::forecast(wanted)),
         JobRequest::ChartSet(set) => Some(size::chart_set(*set)),
         JobRequest::Currents { area } => Some(crate::forecast::noaa::estimate(*area)),
+        JobRequest::Email(wanted) => email::request(wanted)
+            .ok()
+            .map(|request| request.estimated_bytes),
         JobRequest::ChartCatalogue => Some(selection::CATALOGUE_BYTES),
         JobRequest::WorldMap => Some(world::BYTES),
         _ => None,
@@ -375,7 +404,14 @@ fn estimated(request: &JobRequest) -> Option<u64> {
 /// What a job is after a run.
 fn end(job: &mut Stored, outcome: Outcome, now: i64) {
     match outcome {
+        Outcome::Later(after) => {
+            job.attempts = 0;
+            job.problem = None;
+            job.not_before = Some(now.saturating_add(after));
+            job.state = store::WAITING;
+        }
         Outcome::Complete => {
+            job.mail = None;
             job.attempts = 0;
             job.problem = None;
             job.not_before = job.every.map(|every| now.saturating_add(every));
@@ -404,6 +440,7 @@ fn end(job: &mut Stored, outcome: Outcome, now: i64) {
 impl JobRead for Queue {
     fn jobs(&self) -> Result<Vec<Job>, JobError> {
         let policy = self.policy()?;
+        let mailing = email::has_account(&self.data);
         // Read once for all jobs, and only when one asks for cells: it is large. One that cannot
         // be read gives no sizes, and the run says what is wrong with it.
         let mut catalogue = None;
@@ -422,7 +459,8 @@ impl JobRead for Queue {
             .map_err(failed)?
             .into_iter()
             .map(|stored| {
-                let held = held(&policy, &stored);
+                let held = held(&policy, mailing, &stored);
+                let kept = stored.mail.clone();
                 let budget = policy::budget(&policy).filter(|_| !stored.regardless);
                 job(stored).map(|job| {
                     let plan = match job.request {
@@ -436,8 +474,15 @@ impl JobRead for Queue {
                         .map(|wanted| size::forecast(&wanted))
                         .or_else(|| estimated(&job.request))
                         .or_else(|| cells_size(&job.request));
+                    let mail = match job.request {
+                        JobRequest::Email(wanted) if job.state != JobState::Done => {
+                            email::progress(&wanted, kept.as_deref())
+                        }
+                        _ => None,
+                    };
                     Job {
                         held,
+                        mail,
                         plan,
                         size,
                         ..job
@@ -481,6 +526,9 @@ fn checked(new: &NewJob) -> Result<(), JobError> {
     if let JobRequest::Passage(of) = &new.request {
         checked_passage(of)?;
     }
+    if let JobRequest::Email(wanted) = &new.request {
+        email::request(wanted).map_err(|error| JobError::BadRequest(error.to_string()))?;
+    }
     match &new.request {
         JobRequest::ChartArea(area) if !chart::catalogue::is_area(area) => {
             return Err(JobError::BadRequest("that is not an area".to_owned()));
@@ -510,8 +558,28 @@ fn checked(new: &NewJob) -> Result<(), JobError> {
     Ok(())
 }
 
+impl Queue {
+    /// A job as it is kept: its start resolved once (SPEC-0293).
+    fn resolved(&self, new: &NewJob<When>) -> Result<NewJob, JobError> {
+        let not_before = new
+            .not_before
+            .clone()
+            .map(|when| crate::local_time::at_data(&self.data, "not before", when))
+            .transpose()
+            .map_err(JobError::Time)?;
+        Ok(NewJob {
+            request: new.request.clone(),
+            priority: new.priority,
+            not_before,
+            every: new.every,
+            regardless: new.regardless,
+        })
+    }
+}
+
 impl JobChange for Queue {
-    fn add(&mut self, new: &NewJob) -> Result<JobId, JobError> {
+    fn add(&mut self, new: &NewJob<When>) -> Result<JobId, JobError> {
+        let new = &self.resolved(new)?;
         checked(new)?;
         self.store
             .add(
@@ -525,7 +593,8 @@ impl JobChange for Queue {
             .map_err(failed)
     }
 
-    fn replace(&mut self, id: JobId, new: &NewJob) -> Result<JobId, JobError> {
+    fn replace(&mut self, id: JobId, new: &NewJob<When>) -> Result<JobId, JobError> {
+        let new = &self.resolved(new)?;
         checked(new)?;
         self.store
             .replace(
@@ -549,6 +618,10 @@ impl JobChange for Queue {
         self.change(id, |job| {
             job.not_before = None;
             job.attempts = 0;
+            // One that ended is asked again from the start.
+            if matches!(job.state, store::DONE | store::FAILED) {
+                job.mail = None;
+            }
             // One that runs goes on.
             if job.state != store::RUNNING {
                 job.state = store::WAITING;
@@ -562,6 +635,14 @@ impl JobChange for Queue {
         } else {
             Err(JobError::NotFound(id))
         }
+    }
+
+    fn sent(&mut self, id: JobId) -> Result<(), JobError> {
+        self.sent_at(id, computer_clock())
+    }
+
+    fn reply(&mut self, id: JobId, file: &[u8]) -> Result<Imported, JobError> {
+        self.answered(id, file, computer_clock())
     }
 
     fn set_policy(&mut self, policy: &DownloadPolicy) -> Result<(), JobError> {
@@ -637,6 +718,8 @@ impl Files<'_> {
                     Err(why) => Outcome::Short(why),
                 },
             },
+            // Run by the queue itself, which keeps what it has sent.
+            JobRequest::Email(_) => Outcome::Refused("it is not a download".to_owned()),
             JobRequest::TimeZones => {
                 let zones = crate::local_time::Zones::load(&self.data).0;
                 #[cfg(test)]
@@ -973,6 +1056,7 @@ fn job(stored: Stored) -> Result<Job, JobError> {
         problem: stored.problem,
         regardless: stored.regardless,
         held: None,
+        mail: None,
         plan: None,
         size: None,
     })
@@ -992,6 +1076,7 @@ fn written(request: &JobRequest) -> String {
     let wanted = match request {
         JobRequest::Forecast(wanted) => wanted,
         JobRequest::TimeZones => return json!({ "kind": "time zones" }).to_string(),
+        JobRequest::Email(wanted) => return email::written(wanted).to_string(),
         JobRequest::ChartCatalogue => return json!({ "kind": "chart catalogue" }).to_string(),
         JobRequest::WorldMap => return json!({ "kind": "world map" }).to_string(),
         JobRequest::ChartArea(area) => {
@@ -1072,6 +1157,7 @@ fn read_request(text: &str) -> Option<JobRequest> {
     let value: Value = serde_json::from_str(text).ok()?;
     match value.get("kind")?.as_str()? {
         "forecast" => {}
+        "email" => return email::read(&value),
         "time zones" => return Some(JobRequest::TimeZones),
         "chart catalogue" => return Some(JobRequest::ChartCatalogue),
         "world map" => return Some(JobRequest::WorldMap),

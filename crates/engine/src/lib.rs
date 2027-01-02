@@ -39,11 +39,13 @@ mod jobs;
 mod limits;
 mod local_time;
 mod magnetic;
+mod mailbox;
 mod recording;
 mod reference;
 mod replay;
 mod routing_profiles;
 mod signal_k;
+mod sun;
 mod tides;
 mod track_log;
 mod values;
@@ -54,7 +56,7 @@ use std::path::{Path, PathBuf};
 
 use engine_api::{
     ForecastChange, ForecastError, ForecastRead, LibraryChange, LibraryError, LibraryRead,
-    TideChange, TideError, TideRead,
+    SunTimes, TideChange, TideError, TideRead,
 };
 
 pub use handle::{ClientSafety, Handle, start};
@@ -69,7 +71,7 @@ pub use replay::replay;
 pub fn library(
     data: &Path,
 ) -> Result<impl LibraryRead + LibraryChange + std::fmt::Debug + use<>, LibraryError> {
-    database::library::Library::open(data)
+    database::library::Library::open(data).map(|library| library.with_times(local_time::at_data))
 }
 
 /// The forecasts of a data directory (SPEC-0220), made when there are none. It starts no
@@ -82,6 +84,12 @@ pub fn forecasts(
     data: &Path,
 ) -> Result<impl ForecastRead + ForecastChange + std::fmt::Debug + use<>, ForecastError> {
     forecast::Forecasts::open(data)
+}
+
+/// Dawn, sunrise, sunset and dusk (SPEC-0304). The data directory is read only for a time that is
+/// not given in UTC.
+pub fn sun_times(data: &Path) -> impl SunTimes + std::fmt::Debug + use<> {
+    sun::Sun::new(data)
 }
 
 /// The tide stations of a data directory (SPEC-0256), made when there are none. It starts no
@@ -121,6 +129,24 @@ pub fn jobs(
     engine_api::JobError,
 > {
     jobs::Queue::open(data)
+}
+
+/// Makes a data directory, for its owner only (SPEC-0311, criterion 15); one that is there is left
+/// as it is.
+///
+/// # Errors
+///
+/// When it cannot be made.
+pub fn private_directory(data: &Path) -> std::io::Result<()> {
+    secrets::private_directory(data)
+}
+
+/// The mail account of a data directory (SPEC-0287). Reading it starts no connection.
+#[must_use]
+pub fn mail(
+    data: &Path,
+) -> impl engine_api::MailRead + engine_api::MailChange + std::fmt::Debug + use<> {
+    mailbox::Mail::new(data)
 }
 
 /// Reads an ECMWF index, for the fuzz target (SPEC-0222).

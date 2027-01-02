@@ -1,6 +1,6 @@
 //! SPEC-0185, criteria 1 to 9, 11 and 12: base cells.
 
-use chart::model::{Class, Code, EdgeUse, Feature as Charted, Geometry, Relation, Value};
+use chart::model::{Class, Code, EdgeUse, Feature as Charted, Geometry, Value};
 use geodesy::Position;
 
 use super::build::{self, CONNECTED, CellFile, EDGE, FT, Feature, ISOLATED, UT, Vector};
@@ -486,14 +486,14 @@ fn features_that_share_an_identifier_are_kept_and_links_are_not_guessed() {
     let relations: Vec<_> = features(&read)[3]
         .links
         .iter()
-        .map(|l| (l.target.number, l.relation))
+        .map(|l| (l.target.number, l.association.as_deref(), l.role.as_deref()))
         .collect();
     assert_eq!(
         relations,
         [
-            (8, Relation::Slave),
-            (7, Relation::Peer),
-            (99, Relation::Master)
+            (8, Some("StructureEquipment"), Some("theEquipment")),
+            (7, None, None),
+            (99, Some("StructureEquipment"), Some("theStructure"))
         ]
     );
     assert_eq!(

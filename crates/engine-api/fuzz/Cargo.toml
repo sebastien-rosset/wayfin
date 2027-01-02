@@ -1,0 +1,24 @@
+[package]
+name = "engine-api-fuzz"
+description = "Fuzz target for the engine-api crate (SPEC-0293 criterion 11). Not part of the workspace."
+version = "0.0.0"
+edition = "2024"
+license = "MPL-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+engine-api = { path = ".." }
+
+[[bin]]
+name = "when_text"
+path = "fuzz_targets/when_text.rs"
+test = false
+doc = false
+bench = false
+
+# Its own workspace: the core workspace must not see libfuzzer-sys (ADR-0023).
+[workspace]

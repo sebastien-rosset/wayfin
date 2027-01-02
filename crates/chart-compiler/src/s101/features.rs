@@ -3,8 +3,8 @@
 use std::collections::HashMap;
 
 use chart::model::{
-    Attribute, Class, Code, EdgeUse, Feature, FeatureId, Geometry, Link, Relation, SetValue, Typed,
-    Value, Values,
+    Attribute, Class, Code, EdgeUse, Feature, FeatureId, Geometry, Link, SetValue, THE_EQUIPMENT,
+    Typed, Value, Values,
 };
 
 use crate::s57::{Damage, Refusal, Warning};
@@ -45,9 +45,13 @@ pub(super) fn build(
     let mut scale: Option<u32> = None;
     for object in &records.features {
         let at = |bad| refusal(Some(object.record), bad);
-        let name = &object.class;
-        let class = codes::class(name);
+        let class = codes::class(&object.class);
         let written = flatten(&object.attributes);
+        let category = written
+            .iter()
+            .find(|a| a.plain == "categoryOfMooringWarpingFacility")
+            .map(|a| a.text.as_str());
+        let name = current_name(&object.class, category);
         let (mut values, attributes) = values(object, &written, warnings);
         if class == Class::Coverage {
             values.coverage_category = Value::Given(1);
@@ -60,7 +64,8 @@ pub(super) fn build(
         }
         let mut links = Vec::new();
         for link in &object.links {
-            let (Some(_), Some(&target)) = (&link.association, identifiers.get(&link.target))
+            let (Some(association), Some(&target)) =
+                (&link.association, identifiers.get(&link.target))
             else {
                 warnings.push(Warning::LinkToNothing {
                     update: object.update,
@@ -68,18 +73,17 @@ pub(super) fn build(
                 });
                 continue;
             };
-            let relation = match link.role.as_deref() {
-                Some("theEquipment") => Relation::Slave,
-                Some("supports") => Relation::Master,
-                _ => Relation::Peer,
-            };
-            links.push(Link { target, relation });
+            links.push(Link {
+                target,
+                association: Some(association.as_str().into()),
+                role: link.role.as_deref().map(|role| current_role(role).into()),
+            });
         }
         features.push(Feature {
             id: identifier(object),
             class,
-            source: Code::Name(name.as_str().into()),
-            name: name.as_str().into(),
+            source: Code::Name(object.class.as_str().into()),
+            name: name.into(),
             geometry: geometry(object, spatial).map_err(at)?,
             values,
             attributes,
@@ -88,6 +92,45 @@ pub(super) fn build(
         });
     }
     Ok(Built { features, scale })
+}
+
+/// The name in S-101 2.0 of a feature type that had another before (SPEC-0312); a mooring
+/// facility by its category, as there is one type for each kind now.
+pub(super) fn current_name<'a>(name: &'a str, category: Option<&str>) -> &'a str {
+    match name {
+        "BuoyLateral" => "LateralBuoy",
+        "BuoyCardinal" => "CardinalBuoy",
+        "BuoyIsolatedDanger" => "IsolatedDangerBuoy",
+        "BuoySafeWater" => "SafeWaterBuoy",
+        "BuoySpecialPurposeGeneral" => "SpecialPurposeGeneralBuoy",
+        "BuoyInstallation" => "InstallationBuoy",
+        "BuoyNewDangerMarking" => "EmergencyWreckMarkingBuoy",
+        "BeaconLateral" => "LateralBeacon",
+        "BeaconCardinal" => "CardinalBeacon",
+        "BeaconIsolatedDanger" => "IsolatedDangerBeacon",
+        "BeaconSafeWater" => "SafeWaterBeacon",
+        "BeaconSpecialPurposeGeneral" => "SpecialPurposeGeneralBeacon",
+        "RestrictedAreaNavigational" | "RestrictedAreaRegulatory" => "RestrictedArea",
+        "TrafficSeparationZone" => "SeparationZoneOrLine",
+        "MooringWarpingFacility" => match category {
+            Some("1" | "2") => "Dolphin",
+            Some("3") => "Bollard",
+            Some("4") => "ShorelineConstruction",
+            Some("5") => "Pile",
+            Some("7") => "MooringBuoy",
+            _ => name,
+        },
+        _ => name,
+    }
+}
+
+/// The name in S-101 2.0 of a role, which two had another before (SPEC-0301).
+fn current_role(role: &str) -> &str {
+    match role {
+        "supports" => THE_EQUIPMENT,
+        "consistsOf" => "theComponent",
+        _ => role,
+    }
 }
 
 /// The typed values of a feature, and every other attribute as written.

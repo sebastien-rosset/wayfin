@@ -39,6 +39,37 @@ pub(super) fn along(line: &[At], part: f64) -> Option<Anchor> {
     found
 }
 
+/// A ring cut to the box from the corner of the picture to `size` (S-100 Part 9a,
+/// `AreaPlacement:VisibleParts`): what is left is inside the same rings as before.
+pub(super) fn visible(ring: &[At], size: (f64, f64)) -> Vec<At> {
+    let mut ring = ring.to_vec();
+    // One side of the box after another, each as how far inside a point is.
+    for side in 0..4 {
+        let depth = |at: At| match side {
+            0 => at.0,
+            1 => size.0 - at.0,
+            2 => at.1,
+            _ => size.1 - at.1,
+        };
+        let mut kept = Vec::with_capacity(ring.len());
+        for (&from, &to) in ring.iter().zip(ring.iter().cycle().skip(1)) {
+            let (a, b) = (depth(from), depth(to));
+            if a >= 0.0 {
+                kept.push(from);
+            }
+            if (a >= 0.0) != (b >= 0.0) {
+                let share = a / (a - b);
+                kept.push((
+                    from.0 + (to.0 - from.0) * share,
+                    from.1 + (to.1 - from.1) * share,
+                ));
+            }
+        }
+        ring = kept;
+    }
+    ring
+}
+
 /// A position inside the rings of an area: the middle of the widest stretch of the row half way
 /// down them.
 pub(super) fn inside(rings: &[Vec<At>]) -> Option<At> {

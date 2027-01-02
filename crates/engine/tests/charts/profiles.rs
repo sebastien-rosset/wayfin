@@ -3,7 +3,7 @@
 
 use engine_api::{
     BoatDimensions, ChartQueryError, ChartRead, CheckPoint, CheckedRoute, FindingKind, LegMethod,
-    ProfileEntry, ProfileRead, ProfileSettings, RouteTiming, utc_millis,
+    ProfileEntry, ProfileRead, ProfileSettings, RouteTiming, When, utc_millis,
 };
 use route::profile::STANDARD;
 
@@ -199,13 +199,13 @@ fn an_unlit_mark_is_kept_farther_off_at_night() {
         method: LegMethod::Rhumb,
         set: None,
     };
-    let check = |timing: RouteTiming| {
+    let check = |timing: RouteTiming<When>| {
         open(&dir)
             .check_route(&[point(10.001), point(10.02)], Some(&BOAT), None, &timing)
             .unwrap()
     };
     let departing = |time: &str| RouteTiming::Departing {
-        at: utc_millis(time).unwrap(),
+        at: When::Utc(utc_millis(time).unwrap()),
         speed: 3.0,
     };
     let day = check(departing("2026-06-21T11:00:00Z"));
@@ -243,7 +243,7 @@ fn only_the_marks_beside_night_legs_are_kept_farther_off() {
         ("2026-06-22T02:30:00Z", [true, false]),
     ] {
         let timing = RouteTiming::Departing {
-            at: utc_millis(departure).unwrap(),
+            at: When::Utc(utc_millis(departure).unwrap()),
             speed: 2.0,
         };
         let found = open(&dir)

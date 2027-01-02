@@ -22,6 +22,8 @@ config = { path = "crates/config" }
 database = { path = "crates/database" }
 engine-api = { path = "crates/engine-api" }
 geodesy = { path = "crates/geodesy" }
+head = { path = "crates/head" }
+mapview = { path = "crates/mapview" }
 navcore = { path = "crates/navcore" }
 ingest = { path = "crates/ingest" }
 chart = { path = "crates/chart" }
@@ -33,6 +35,8 @@ timezones = { path = "crates/timezones" }
 engine = { path = "crates/engine" }
 transport = { path = "crates/transport" }
 signalk = { path = "crates/signalk" }
+mail = { path = "crates/mail" }
+secrets = { path = "crates/secrets" }
 # External crates (tools/allowed-deps.txt).
 # ADR-0022: geodesic direct and inverse (geodesy crate). Default features off (area calculations).
 geographiclib-rs = { version = "0.2", default-features = false }
@@ -48,10 +52,18 @@ proptest = { version = "1.12", default-features = false, features = ["std"] }
 jiff = { version = "1.1", default-features = false, features = ["alloc"] }
 # ADR-0037: the name of the computer's time zone (engine).
 iana-time-zone = "0.1"
+# ADR-0055: reading the messages of a mailbox (mail crate).
+mail-parser = "1.1.2"
 # ADR-0038, ADR-0044: downloads (engine). TLS by rustls with aws-lc-rs, the system's roots; no defaults.
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
 ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider"] }
 rustls-native-certs = "0.8"
+# ADR-0057: the system's stores of passwords (secrets crate). libdbus built from source.
+dbus-secret-service = { version = "4.2", features = ["vendored"] }
+keyring-core = "1.1"
+apple-native-keyring-store = { version = "1.0", default-features = false }
+windows-native-keyring-store = { version = "1.1", default-features = false }
+android-native-keyring-store = { version = "2.0", default-features = false }
 # ADR-0029: saved settings (engine).
 toml = { version = "1.2", default-features = false, features = ["parse", "serde", "std"] }
 toml_edit = { version = "0.25", default-features = false, features = ["parse", "display"] }
@@ -71,6 +83,10 @@ dsa = { version = "0.7", default-features = false, features = ["hazmat"] }
 # ADR-0053: drawing chart pictures and screens (chart-render). The version glyphon builds on.
 glyphon = "0.12"
 wgpu = { version = "30", default-features = false, features = ["std", "wgsl", "vulkan", "gles", "metal", "dx12"] }
+# ADR-0004: the screens of the native head. wgpu, so that the map is a texture of the screen.
+slint = { version = "1.19.1", default-features = false, features = ["std", "compat-1-2", "unstable-wgpu-30", "renderer-femtovg-wgpu", "backend-winit", "backend-android-activity-06"] }
+# ADR-0004: the fontconfig of Slint's fonts is loaded at run time (head, Linux).
+fontique = { version = "0.12", default-features = false }
 # ADR-0032: the SQLite stores (database crate). The bundled SQLite, the same on every platform.
 rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
 # ADR-0034: reading a Linux CAN interface (transport crate, Linux only). Default features off (no

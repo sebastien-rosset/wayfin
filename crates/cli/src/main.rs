@@ -7,7 +7,9 @@ mod describe;
 mod forecast;
 mod job;
 mod library;
+mod mail;
 mod report;
+mod sun;
 mod tide;
 mod time;
 mod typed;
@@ -39,8 +41,12 @@ const USAGE: &str = "usage: engine [--data-dir PATH] [--interactive | COMMAND]
 commands: waypoints | routes | tracks | import FILE | delete ID
           export [--deltas | --vtk] [--from TIME] [--to TIME] [ID...]
           values [--from TIME] [--to TIME] [PATH...]
-          variation LAT LON [YYYY-MM-DD]
+          variation LAT LON [TIME]
+          TIME is now, 2027-06-01T21:00Z, or a local date and time with an offset or a zone:
+          2027-06-01T14:00-07:00, ...T14:00[America/Los_Angeles], ...T14:00[@47.6,-122.3],
+          ...T14:00[display]; --from, --to and variation also take a date alone, in UTC
           time [LAT LON] | timezones status | timezones update
+          sun LAT LON [TIME] [--hours N]  (sunrise, sunset and the three twilights)
           magnetic status | magnetic update [high]
           forecasts | forecast import FILE | forecast delete ID
           forecast at LAT LON [TIME]
@@ -62,7 +68,13 @@ commands: waypoints | routes | tracks | import FILE | delete ID
           job add [...] passage gfs|ifs|aifs (LATITUDE LONGITUDE|course) KNOTS [--wind] [--waves]
           job add [...] currents SOUTH WEST NORTH EAST
           job add [...] tides SOUTH WEST NORTH EAST [--source noaa|openwaters]
+          job add [...] email SOUTH WEST NORTH EAST ... (as forecast request; by Saildocs)
           job pause ID | job resume ID | job cancel ID | job run  (run the due jobs, then end)
+          job sent ID | job reply ID FILE  (for an email job sent and answered by hand)
+          mail | mail test | mail remove
+          mail set ADDRESS --smtp HOST:PORT[:tls|starttls|plain] --imap|--pop3 HOST:PORT[:...]
+          [--user NAME] [--delete-collected] [--check MINUTES] [--give-up HOURS]
+          (the password is the first line of the input)
           policy | connection unmarked|free|metered|expensive | allow CLASS CATEGORIES | budget metered|expensive MEGABYTES|none
           situation NAME on|off | situation NAME pause CATEGORIES  (charts,weather,currents,reference)
           replay FILE [--speed N]  (a recorded log beside the boat; nothing is saved, and only
@@ -71,7 +83,7 @@ commands: waypoints | routes | tracks | import FILE | delete ID
           chart draw CELL CATALOGUE OUT.png [--area SOUTH WEST NORTH EAST] [--width N]
           [--palette day|dusk|night] [--safety-contour M] [--four-shades]
           [--shallow-contour M] [--deep-contour M] [--hide LAYER,LAYER] [--show LAYER,LAYER]
-          [--currents S111_CATALOGUE TIME] [--at TIME]  (dated features as of then)
+          [--currents S111_CATALOGUE TIME] [--at TIME] [--until TIME]  (dated features as of then)
 with no command, the engine runs and prints the live values
 with --interactive, it also reads commands about alerts, the anchor watch and the course from the input";
 
@@ -99,8 +111,11 @@ fn main() -> ExitCode {
             let done = match &command {
                 Command::Values(request) => values::print(&data, request),
                 Command::Export(asked) => values::write(&data, asked),
-                Command::Variation(position, date) => variation::run(&data, *position, *date),
+                Command::Variation(position, date) => {
+                    variation::run(&data, *position, date.as_ref())
+                }
                 Command::Time(request) => time::run(&data, request),
+                Command::Sun(request) => sun::run(&data, request),
                 Command::Chart(request) => chart::run(&data, request),
                 Command::Catalogue(area) => catalogue::run(&data, area.as_ref()),
                 Command::WorldMap(area, level) => world::run(&data, area, *level),
@@ -108,6 +123,7 @@ fn main() -> ExitCode {
                 Command::Forecast(request) => forecast::run(&data, request),
                 Command::Tide(request) => tide::run(&data, request),
                 Command::Job(request) => job::run(&data, request),
+                Command::Mail(request) => mail::run(&data, request),
                 command => library::run(&data, command),
             };
             return match done {
@@ -288,7 +304,7 @@ fn arguments(
 fn users_directory() -> Result<PathBuf, String> {
     let directory = engine::default_directory()
         .ok_or_else(|| format!("no directory for the data is known: give --data-dir\n{USAGE}"))?;
-    std::fs::create_dir_all(&directory)
+    engine::private_directory(&directory)
         .map_err(|error| format!("{}: {error}", directory.display()))?;
     say(&format!("data directory: {}", directory.display()));
     Ok(directory)

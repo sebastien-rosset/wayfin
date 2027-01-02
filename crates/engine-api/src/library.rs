@@ -8,7 +8,7 @@ use std::fmt;
 
 use geodesy::Position;
 
-use crate::Times;
+use crate::{TimeRefused, Times, When};
 
 /// The largest GPX document that is imported or exported, in bytes.
 pub const MAX_GPX_BYTES: usize = 100_000_000;
@@ -239,6 +239,8 @@ impl std::error::Error for CheckedSimplifyError {}
 /// Why an operation was not done.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LibraryError {
+    /// A time of the request names no instant (SPEC-0293).
+    Time(TimeRefused),
     /// A field is outside what may be saved.
     Invalid(Invalid),
     /// The saved revision is another one.
@@ -266,6 +268,7 @@ pub enum LibraryError {
 impl fmt::Display for LibraryError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Time(why) => why.fmt(f),
             Self::Invalid(invalid) => invalid.fmt(f),
             Self::Changed { revision } => write!(f, "changed since: it is now revision {revision}"),
             Self::NotFound(id) => write!(f, "nothing has the id {id}"),
@@ -483,7 +486,7 @@ pub trait LibraryRead {
     /// # Errors
     ///
     /// When there is nothing with one of the ids, or the document would be too large to import.
-    fn export(&self, ids: &[Id], times: Times) -> Result<String, LibraryError>;
+    fn export(&self, ids: &[Id], times: Times<When>) -> Result<String, LibraryError>;
 }
 
 /// The operations that change a library (ADR-0003, the change group).

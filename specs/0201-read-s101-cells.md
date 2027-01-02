@@ -43,7 +43,7 @@ the route check and the router are built on that model and do not change.
   `verticalDatum`, `categoryOfZoneOfConfidenceInData` (the worst, where there are several) and
   `scaleMinimum`. A `DataCoverage` is coverage. `defaultClearanceDepth` is not a sounding.
 - **Position quality:** the `SpatialQuality` information type of a point or curve.
-- **Links:** `StructureEquipment` gives master and slave, every other association peer.
+- **Links:** the association and the role as written (SPEC-0301).
 - **Marks:** what a mark or light shows is read from the S-101 attribute names as well as the S-57
   numbers, so that lateral marks make channel gates.
 

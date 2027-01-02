@@ -3,7 +3,7 @@
 #[cfg(test)]
 mod tests;
 
-use crate::model::{Attribute, Code, FeatureId, Link, Quality, Relation, Value, Values};
+use crate::model::{Attribute, Code, FeatureId, Link, Quality, Value, Values};
 use crate::pieces::bytes::{Reader, Writer};
 
 /// A feature without its geometry.
@@ -89,6 +89,12 @@ fn read_text(from: &mut Reader<'_>) -> Option<String> {
     let (text, rest) = from.rest.split_at_checked(length)?;
     from.rest = rest;
     String::from_utf8(text.to_vec()).ok()
+}
+
+/// A name that may not be there.
+fn read_name(from: &mut Reader<'_>) -> Option<Option<Box<str>>> {
+    let name = read_text(from)?;
+    Some((!name.is_empty()).then(|| name.into()))
 }
 
 fn code(to: &mut Writer, code: &Code) {
@@ -241,11 +247,9 @@ pub fn encode(record: &Record) -> Vec<u8> {
     to.length(record.links.len());
     for link in &record.links {
         id(&mut to, link.target);
-        to.bytes.push(match link.relation {
-            Relation::Master => 0,
-            Relation::Slave => 1,
-            Relation::Peer => 2,
-        });
+        // No name is an empty one.
+        text(&mut to, link.association.as_deref().unwrap_or(""));
+        text(&mut to, link.role.as_deref().unwrap_or(""));
     }
     to.length(record.qualities.len());
     for one in &record.qualities {
@@ -268,12 +272,8 @@ pub fn decode(bytes: &[u8]) -> Option<Record> {
         links: read_list(&mut from, 4, |from| {
             Some(Link {
                 target: read_id(from)?,
-                relation: match from.byte()? {
-                    0 => Relation::Master,
-                    1 => Relation::Slave,
-                    2 => Relation::Peer,
-                    _ => return None,
-                },
+                association: read_name(from)?,
+                role: read_name(from)?,
             })
         })?,
         qualities: read_list(&mut from, 2, read_quality)?,

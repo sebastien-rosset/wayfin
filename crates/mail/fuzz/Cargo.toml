@@ -1,0 +1,30 @@
+[package]
+name = "mail-fuzz"
+description = "Fuzz targets for what a mail server and a received message say (SPEC-0287). Not part of the workspace."
+version = "0.0.0"
+edition = "2024"
+license = "MPL-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+mail = { path = ".." }
+
+[[bin]]
+name = "servers"
+path = "fuzz_targets/servers.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "message"
+path = "fuzz_targets/message.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]

@@ -1,8 +1,11 @@
 //! S-57 classes and attributes as S-101 names them (SPEC-0202). It runs on what is left after the
 //! update files, and changes nothing that the typed values are read from.
 
+mod structure;
 mod table;
 mod values;
+
+pub(super) use structure::build;
 
 #[cfg(test)]
 mod tests;
@@ -105,6 +108,7 @@ pub(super) struct Converted {
 const CATHAF: u16 = 30;
 const CATPRA: u16 = 48;
 const SOUACC: u16 = 144;
+const RADWAL: u16 = 126;
 const POSACC: u16 = 401;
 
 /// The codes of a list, as S-57 writes it: one text with commas.
@@ -188,7 +192,7 @@ fn repeated(path: &str, index: usize) -> Box<str> {
         return path.into();
     }
     match path.split_once('.') {
-        Some((first @ ("featureName" | "information"), rest)) => {
+        Some((first @ ("featureName" | "information" | "radarWaveLength"), rest)) => {
             format!("{first}[{index}].{rest}").into()
         }
         _ => format!("{path}[{index}]").into(),
@@ -323,6 +327,9 @@ fn write(
         out.push_named(number.to_string().into(), text, national);
         return true;
     };
+    if number == RADWAL && kind == "RadarTransponderBeacon" {
+        return wavelengths(out, text, national);
+    }
     let started = rules
         .iter()
         .filter_map(|rule| of_number(rule.texts, number))
@@ -342,6 +349,23 @@ fn write(
             for &(path, value) in *parts {
                 out.push(path, if value == "{}" { found } else { value }, national);
             }
+        }
+    }
+    ok
+}
+
+/// Writes `RADWAL`, lengths in metres each with its band (`0.03-X,0.10-S`); false where one does
+/// not read so.
+fn wavelengths(out: &mut Out, text: &str, national: bool) -> bool {
+    let mut ok = true;
+    for part in text.split(',').filter(|part| !part.trim().is_empty()) {
+        let pair = part.trim().split_once('-');
+        match pair.filter(|(length, band)| length.parse::<f64>().is_ok() && !band.is_empty()) {
+            Some((length, band)) => {
+                out.push("radarWaveLength.radarBand", band, national);
+                out.push("radarWaveLength.waveLengthValue", length, national);
+            }
+            None => ok = false,
         }
     }
     ok
