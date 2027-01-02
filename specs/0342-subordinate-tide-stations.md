@@ -23,6 +23,10 @@ constants of its reference, so that it needs no other station to be kept.
   multiplied by its ratio; each slack is moved by the offset for slacks before flood or before ebb,
   after the maximum that follows it. The flood direction is the station's own.
 
+NOAA's list also calls a few current stations subordinate that have constants of their own, and its
+predictions for them follow those constants, not the offsets. Such a station is kept like any
+station with constants.
+
 A subordinate station has turns only. NOAA defines no height or speed between them, so `predict`
 refuses it, and the route check does not count its water (SPEC-0283).
 
@@ -37,6 +41,10 @@ refuses it, and the route check does not count its water (SPEC-0283).
 4. **Given** a subordinate station, **then** a route check does not take water levels from it.
 5. **Given** offsets that cannot be read (another reference type, no number), **then** the station is
    named as failed and the others are kept; the parser never panics.
+6. **Given** a current station that NOAA lists as subordinate and gives constants for, **then** it is
+   predicted from them: its events are NOAA's published ones, and speeds at times are given.
+7. **Given** a view that draws a curve, **then** it takes the nearest station with constants and not a
+   subordinate one.
 
 ## Decisions
 
@@ -48,8 +56,9 @@ refuses it, and the route check does not count its water (SPEC-0283).
 | --- | --- | --- |
 | 1, 2, 3, 4 | `engine::tides::tests::subordinate_stations_give_the_published_turns` | integration |
 | 5 | `engine::tides::noaa::tests::offsets_that_cannot_be_used_are_refused`, fuzz `noaa_tides` | unit, fuzz |
+| 6 | `engine::tides::tests::subordinate_stations_give_the_published_turns` | integration |
+| 7 | `mapview::timeline::lanes::tests::a_subordinate_station_is_passed_over_for_the_curve` | unit |
 
 ## Out of scope
 
-- Open Waters' subordinate stations: its licensed sources for other waters hold few, and none whose
-  predictions we can check against.
+- Open Waters' subordinate stations, and NOAA's stations marked weak and variable: #1342.

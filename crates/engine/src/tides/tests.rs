@@ -663,9 +663,14 @@ fn with_no_source_named_noaa_is_used_where_it_has_stations_and_the_database_else
     let base = std::sync::Arc::clone(&address);
     let noaa_has = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let listed = std::sync::Arc::clone(&noaa_has);
+    let noaa_tides = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let with_tides = std::sync::Arc::clone(&noaa_tides);
     let (mut tides, asked, _) = serving(move |path| {
-        // NOAA has no station anywhere until `noaa_has` is set.
-        if path.contains("stations.json") && !listed.load(Ordering::Relaxed) {
+        // NOAA has no station anywhere until `noaa_has` is set, and no tide station where
+        // `noaa_tides` is not.
+        let none = !listed.load(Ordering::Relaxed)
+            || (!with_tides.load(Ordering::Relaxed) && !path.contains("currentpredictions"));
+        if path.contains("stations.json") && none {
             return Answer::Body(200, br#"{"stations":[]}"#.to_vec());
         }
         if let Some(body) = noaa(path) {
@@ -704,12 +709,27 @@ fn with_no_source_named_noaa_is_used_where_it_has_stations_and_the_database_else
         .expect("fetched");
     // Seattle's tide and current stations.
     assert_eq!(done.stations, 2, "{done:?}");
-    let asked = asked.lock().expect("log");
     assert!(
-        !asked[before..]
+        !asked.lock().expect("log")[before..]
             .iter()
             .any(|(_, path, _)| path.contains("database")),
-        "NOAA has stations there"
+        "NOAA has tide stations there"
+    );
+
+    // NOAA has current stations in Canadian waters and no tide station: both are asked.
+    noaa_tides.store(false, Ordering::Relaxed);
+    let mut told = Vec::new();
+    let done = tides
+        .download(SEATTLE, TideSource::Automatic, &mut |done, total| {
+            told.push((done, total));
+            true
+        })
+        .expect("fetched");
+    assert_eq!(done.stations, 2, "NOAA's current and the database's: {done:?}");
+    assert!(!done.current);
+    assert!(
+        told.windows(2).all(|two| two[0].0 <= two[1].0),
+        "progress does not go back: {told:?}"
     );
 }
 
@@ -736,6 +756,12 @@ fn subordinates(path: &str) -> Option<String> {
         }
         "/stations/PCT1321_1/currentpredictionoffsets.json" => {
             include_str!("testdata/PCT1321-offsets.json")
+        }
+        "/stations/PCT1321/harcon.json?units=metric&bin=1" => {
+            include_str!("testdata/PCT1321-harcon.json")
+        }
+        "/stations/PUG1716/harcon.json?units=metric&bin=23" => {
+            include_str!("testdata/PUG1716-harcon.json")
         }
         "/stations/SFB1201/harcon.json?units=metric&bin=26" => {
             include_str!("testdata/SFB1201-harcon.json")
@@ -781,7 +807,7 @@ fn subordinate_stations_give_the_published_turns() {
     let done = tides
         .download(world, TideSource::Noaa, &mut |_, _| true)
         .expect("fetched");
-    assert_eq!(done.stations, 3, "{done:?}");
+    assert_eq!(done.stations, 4, "{done:?}");
     assert!(done.failed.is_empty(), "{done:?}");
     let fetched = asked
         .lock()
@@ -801,7 +827,9 @@ fn subordinate_stations_give_the_published_turns() {
         [
             ("9440563", Some("9439040")),
             ("9440573", Some("9439040")),
-            ("PCT1321", Some("SFB1201"))
+            ("PCT1321", Some("SFB1201")),
+            // Subordinate in NOAA's list, but with constants of its own.
+            ("PUG1716", None)
         ]
     );
 
@@ -844,6 +872,21 @@ fn subordinate_stations_give_the_published_turns() {
             "{refused:?}"
         );
     }
+    // Its own constants predict it, as NOAA predicts it, at any time.
+    let expected = published(include_str!("testdata/PUG1716-published.json"));
+    let (from, to) = (expected[0].0, expected[expected.len() - 1].0);
+    let margin = 15 * 60_000;
+    let events = tides
+        .events("PUG1716", &When::Utc(from - margin), &When::Utc(to + margin))
+        .expect("events")
+        .events;
+    assert_eq!(events.len(), expected.len(), "{events:?}");
+    for (event, (time, value)) in events.iter().zip(&expected) {
+        assert!((event.time - time).abs() <= margin, "{event:?} {time}");
+        assert!((event.value - value).abs() <= 0.05, "{event:?} {value}");
+    }
+    assert!(tides.predict("PUG1716", &[When::Utc(from)]).is_ok());
+
     let heights = database::tides::Tides::open(&data)
         .expect("the store")
         .heights()

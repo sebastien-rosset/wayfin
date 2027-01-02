@@ -22,7 +22,7 @@ States and its territories.
 - A current station gives the speed along the flood axis, positive flood, of its shallowest depth,
   and the direction of that axis.
 - Only stations with constants of their own are fetched (subordinate stations: SPEC-0342; not weak and variable ones,
-  and not the Great Lakes).
+  and not the Great Lakes: #1342).
 
 `engine-api` reads the stations in an area and the predictions of one (`TideRead`), and fetches
 (`TideChange`). The tool has `tide download`, `tide stations` and `tide at`.

@@ -102,10 +102,10 @@ fn winds_along_the_grid_are_turned_to_east_and_north() {
         let east = of(&bytes, Quantity::WindEastward);
         let north = of(&bytes, Quantity::WindNorthward);
         let mut checked = 0;
-        // Near the pole a direction changes too fast from one point to the next to compare.
+        // At the pole itself east and north have no meaning.
         for (latitude, longitude, direction) in places(name)
             .into_iter()
-            .filter(|place| place.0.abs() < 80.0)
+            .filter(|place| place.0.abs() < 85.0)
         {
             let (at, ..) = nearest(&east, latitude, longitude);
             let (Some(u), Some(v)) = (east.values[at], north.values[at]) else {

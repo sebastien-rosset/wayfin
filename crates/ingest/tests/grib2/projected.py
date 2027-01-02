@@ -91,14 +91,22 @@ for name, setup in cases.items():
     ec.codes_release(h)
     # Where the file's points are, and the way its x axis points there (degrees from east).
     lines = [f"columns {nx}"]
+    def point(at):
+        a, o = np.radians(lats[at]), np.radians(lons[at])
+        return np.array([np.cos(a) * np.cos(o), np.cos(a) * np.sin(o), np.sin(a)])
     for at in range(0, len(lats), 37):
         column = at % nx
-        other = at + 1 if column + 1 < nx else at - 1
-        east = (lons[other] - lons[at] + 180) % 360 - 180
-        east *= np.cos((lats[at] + lats[other]) / 2 * np.pi / 180)
-        north = lats[other] - lats[at]
-        if other < at:
-            east, north = -east, -north
+        # The tangent of the row at the point, from three of its points: a chord to one neighbour
+        # is some degrees off it near a pole.
+        if 0 < column < nx - 1:
+            tangent = point(at + 1) - point(at - 1)
+        elif column == 0:
+            tangent = -3 * point(at) + 4 * point(at + 1) - point(at + 2)
+        else:
+            tangent = 3 * point(at) - 4 * point(at - 1) + point(at - 2)
+        a, o = np.radians(lats[at]), np.radians(lons[at])
+        east = tangent @ np.array([-np.sin(o), np.cos(o), 0.0])
+        north = tangent @ np.array([-np.sin(a) * np.cos(o), -np.sin(a) * np.sin(o), np.cos(a)])
         lines.append(f"{lats[at]:.6f} {lons[at]:.6f} {np.degrees(np.arctan2(north, east)):.3f}")
     open(f"{out}/{name}.expected-places", "w").write("\n".join(lines) + "\n")
     print(name, len(p), lats.min(), lats.max(), lons.min(), lons.max(), lats[0], lons[0], lats[-1], lons[-1])

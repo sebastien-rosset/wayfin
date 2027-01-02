@@ -43,9 +43,10 @@ corrections are Schureman's for every station, though a source may name another 
 7. **Given** a download of an area whose release the registry still lists as the one last imported
    for that area, **then** only the list of releases is fetched and the answer says that nothing is
    new. Removing any station forgets what was imported.
-8. **Given** a download that names no source, **then** NOAA's stations of the area are fetched where
-   NOAA has any (SPEC-0256), and the database's where it has none. The database holds none of NOAA's
-   stations, so the two never give one station twice.
+8. **Given** a download that names no source, **then** NOAA's stations of the area are fetched
+   (SPEC-0256), and the database's too where NOAA has no tide station there: NOAA lists current
+   stations in Canadian waters, which give no heights. The database holds none of NOAA's stations,
+   so the two never give one station twice.
 
 ## Tests
 
@@ -64,5 +65,5 @@ corrections are Schureman's for every station, though a source may name another 
 ## Out of scope
 
 - Foreman's and IHO's nodal corrections (Kartverket's 33 stations name Foreman's): #1145.
-- Non-commercial stations, CHS stations (they hold no constants) and subordinate stations.
+- Non-commercial stations, CHS stations (they hold no constants) and subordinate stations: #1342.
 - Both sources at once for an area that NOAA covers in part: name `openwaters` for the rest.
