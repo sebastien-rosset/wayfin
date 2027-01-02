@@ -16,6 +16,7 @@ fn saved() -> Saved {
         watch: Watch {
             anchor: Position::from_degrees(48.1173, 11.5166667).expect("a position"),
             radius: 40.0,
+            sector: None,
         },
         by: "cli".to_owned(),
     }

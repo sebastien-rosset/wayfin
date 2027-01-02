@@ -1,0 +1,80 @@
+//! SPEC-0347: a sector of an anchor watch, and the radius that is suggested.
+
+#![allow(clippy::expect_used)]
+
+use std::path::PathBuf;
+
+use engine_api::{AnchorRefused, AnchorSector, Engine, Safety, View};
+use geodesy::Position;
+
+fn data(name: &str) -> PathBuf {
+    let directory = std::env::temp_dir().join(format!("sector-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).expect("made");
+    directory
+}
+
+fn sector() -> AnchorSector {
+    AnchorSector { from: 0.5, to: 2.5 }
+}
+
+// SPEC-0347, criteria 3 and 4.
+#[test]
+fn a_sector_is_kept_over_a_restart() {
+    let directory = data("kept");
+    let anchor = Position::from_degrees(48.0, -4.0).expect("a position");
+    let engine = engine::start(&directory).expect("an engine");
+    assert_eq!(
+        engine.set_anchor_sector(Some(sector())),
+        Err(AnchorRefused::NotWatching)
+    );
+    engine.set_anchor(Some(anchor), 40.0).expect("set");
+    let narrow = AnchorSector { from: 0.0, to: 0.1 };
+    assert_eq!(
+        engine.set_anchor_sector(Some(narrow)),
+        Err(AnchorRefused::Sector)
+    );
+    engine.set_anchor_sector(Some(sector())).expect("set");
+    drop(engine);
+
+    let engine = engine::start(&directory).expect("an engine");
+    // Read back once the document has been read.
+    let start = std::time::Instant::now();
+    let kept = loop {
+        let view = engine.read();
+        if let Some(sector) = view.anchor().and_then(|watch| watch.sector) {
+            break sector;
+        }
+        assert!(start.elapsed().as_secs() < 30);
+        std::thread::yield_now();
+    };
+    assert!((kept.from - 0.5).abs() < 1e-9 && (kept.to - 2.5).abs() < 1e-9);
+    engine.set_anchor_sector(None).expect("cleared");
+    assert!(
+        engine
+            .read()
+            .anchor()
+            .and_then(|watch| watch.sector)
+            .is_none()
+    );
+}
+
+// SPEC-0347, criteria 5 and 6.
+#[test]
+fn a_radius_is_suggested_from_the_rode_and_the_depth() {
+    let engine = engine::start(&data("suggest")).expect("an engine");
+    let found = engine
+        .suggest_anchor_radius(50.0, Some(30.0))
+        .expect("suggested");
+    assert!((found.radius - 45.0).abs() < 1e-9);
+    assert!((found.depth - 30.0).abs() < 1e-9);
+    assert_eq!((found.fall, found.from_bow), (0.0, None));
+    assert_eq!(
+        engine.suggest_anchor_radius(50.0, None),
+        Err(AnchorRefused::NoDepth)
+    );
+    assert_eq!(
+        engine.suggest_anchor_radius(20.0, Some(30.0)),
+        Err(AnchorRefused::Rode)
+    );
+}
