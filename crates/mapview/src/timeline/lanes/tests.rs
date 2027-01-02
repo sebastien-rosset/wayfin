@@ -25,6 +25,7 @@ fn only(kind: LaneKind) -> Lanes {
         LaneKind::Waves,
         LaneKind::Current,
         LaneKind::Tide,
+        LaneKind::Sky,
     ] {
         let shown = lanes.shown().iter().any(|(k, _)| *k == other);
         if shown != (other == kind) {
@@ -593,9 +594,17 @@ fn symbols_take_the_least_round_step_that_keeps_them_apart() {
 #[test]
 fn lanes_and_drawings_are_named() {
     let names: Vec<_> = LaneKind::ALL.iter().map(|kind| kind.name()).collect();
-    assert_eq!(names, ["Wind", "Waves", "Current", "Tide"]);
-    let drawings = [Drawing::Barbs, Drawing::Curve, Drawing::Arrows];
-    assert_eq!(drawings.map(Drawing::name), ["Barbs", "Curve", "Arrows"]);
+    assert_eq!(names, ["Wind", "Waves", "Current", "Tide", "Sky"]);
+    let drawings = [
+        Drawing::Barbs,
+        Drawing::Curve,
+        Drawing::Arrows,
+        Drawing::Icons,
+    ];
+    assert_eq!(
+        drawings.map(Drawing::name),
+        ["Barbs", "Curve", "Arrows", "Icons"]
+    );
 }
 
 /// Remembers the area asked about.
@@ -1099,7 +1108,7 @@ fn under(weather: Weather) -> LaneFace {
     face(&only(LaneKind::Sky), &sky(|_| weather.amounts()))
 }
 
-fn words(face: &LaneFace) -> Vec<&str> {
+fn captions(face: &LaneFace) -> Vec<&str> {
     let mut words: Vec<&str> = face.numbers.iter().map(|(_, word)| word.as_str()).collect();
     words.dedup();
     words
@@ -1114,6 +1123,7 @@ fn a_sky_lane_is_added_as_icons_or_a_curve_of_cloud() {
     let cloudy = sky(|_| {
         Weather {
             cloud: 90.0,
+            low: 90.0,
             ..FAIR
         }
         .amounts()
@@ -1132,7 +1142,7 @@ fn the_first_rule_that_holds_chooses_the_icon_and_its_words() {
     use PrecipitationType::{FreezingRain, IcePellets, Mixed, Rain, Snow};
     let of = |weather| {
         let face = under(weather);
-        let word = words(&face).join(",");
+        let word = captions(&face).join(",");
         (word, face.value.clone())
     };
     let wet = |kind, rain| {
@@ -1197,7 +1207,7 @@ fn the_first_rule_that_holds_chooses_the_icon_and_its_words() {
         &only(LaneKind::Sky),
         &sky(|_| vec![(Measure::PrecipitationType, Amount::Precipitation(Rain))]),
     );
-    assert_eq!(words(&typed), ["rain"]);
+    assert_eq!(captions(&typed), ["rain"]);
 }
 
 /// SPEC-0356, criterion 3.
@@ -1286,7 +1296,7 @@ fn a_missing_value_is_said_and_never_made_up() {
             vec![(Measure::Precipitation, Amount::Number(rain / 3600.0))]
         }),
     );
-    assert!(words(&wet) == ["rain"] && wet.numbers.len() < times().symbols.len());
+    assert!(captions(&wet) == ["rain"] && wet.numbers.len() < times().symbols.len());
 
     let past = face(&lanes, &forecast(Measure::CloudCover, |_| None));
     assert_eq!(past.value, "past the forecast");
