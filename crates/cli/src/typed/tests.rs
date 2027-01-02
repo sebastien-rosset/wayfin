@@ -372,6 +372,25 @@ impl ArrivalTimes for Times {
     ) -> Result<Arrivals, ArrivalsRefused> {
         Err(ArrivalsRefused::UnknownRoute)
     }
+
+    fn course_positions(
+        &self,
+        _: &[engine_api::When],
+        _: Option<f64>,
+    ) -> Result<engine_api::Positions, ArrivalsRefused> {
+        Err(ArrivalsRefused::NoCourse)
+    }
+
+    fn route_positions(
+        &self,
+        _: &Id,
+        _: bool,
+        _: Option<&engine_api::When>,
+        _: f64,
+        _: &[engine_api::When],
+    ) -> Result<engine_api::Positions, ArrivalsRefused> {
+        Err(ArrivalsRefused::UnknownRoute)
+    }
 }
 
 // SPEC-0173, criterion 11.

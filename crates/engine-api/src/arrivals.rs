@@ -44,6 +44,47 @@ pub struct Arrivals {
     pub points: Vec<PointArrival>,
 }
 
+/// Where the boat will be at one time (SPEC-0349).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Whereabouts {
+    /// The time is before the start.
+    BeforeDeparture,
+    /// On the way.
+    At {
+        /// Where.
+        position: Position,
+        /// The point it is going to, from 0 among those ahead.
+        ahead: usize,
+        /// The distance along the legs from the start, in metres.
+        distance: f64,
+    },
+    /// The time is after the arrival at the last point.
+    AfterArrival,
+    /// There is no estimate that far, no date or no position.
+    Unknown,
+}
+
+/// The answer for one of the times asked.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlaceAtTime {
+    /// The time, in milliseconds since 1970-01-01 UTC.
+    pub time: i64,
+    /// Where the boat will be then.
+    pub whereabouts: Whereabouts,
+}
+
+/// Where the boat will be at each time asked, and the speeds that rests on.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Positions {
+    /// The speeds used.
+    pub pace: Pace,
+    /// In the order asked.
+    pub places: Vec<PlaceAtTime>,
+}
+
+/// The most times that one question may name.
+pub const MOST_TIMES: usize = 10_000;
+
 /// Why there is no answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ArrivalsRefused {
@@ -55,6 +96,8 @@ pub enum ArrivalsRefused {
     UnknownRoute,
     /// The given speed is not one an estimate is made with.
     Speed,
+    /// More times are asked than [`MOST_TIMES`].
+    TooMany,
     /// The library cannot be read, and why.
     Library(String),
     /// The engine no longer runs.
@@ -83,4 +126,29 @@ pub trait ArrivalTimes {
         departure: Option<&When>,
         speed: f64,
     ) -> Result<Arrivals, ArrivalsRefused>;
+
+    /// Where the boat will be on the active course at each time (SPEC-0349).
+    ///
+    /// # Errors
+    ///
+    /// As [`ArrivalTimes::course_arrivals`], and for too many times or one that names no instant.
+    fn course_positions(
+        &self,
+        times: &[When],
+        speed: Option<f64>,
+    ) -> Result<Positions, ArrivalsRefused>;
+
+    /// Where the boat will be on a saved route at each time (SPEC-0349).
+    ///
+    /// # Errors
+    ///
+    /// As [`ArrivalTimes::route_arrivals`], and for too many times or one that names no instant.
+    fn route_positions(
+        &self,
+        route: &Id,
+        reversed: bool,
+        departure: Option<&When>,
+        speed: f64,
+        times: &[When],
+    ) -> Result<Positions, ArrivalsRefused>;
 }
