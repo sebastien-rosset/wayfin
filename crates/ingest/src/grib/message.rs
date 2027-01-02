@@ -3,7 +3,7 @@
 
 use super::cells::Cells;
 use super::decode::{Packed, Packing, Raster, Scan, supported};
-use super::lambert::{Lambert, Said};
+use super::projected::{Kind, Projected, Said};
 use super::{Grid, Identity, Limits, Quantity, Refusal, Skip, Statistic};
 use geodesy::Angle;
 
@@ -332,7 +332,7 @@ fn unstructured(section: Section<'_>, count: usize) -> Result<Raster, Refusal> {
             columns: 0,
         },
         scan: Scan(0x40),
-        lambert: None,
+        projected: None,
         cells: Some(Cells {
             count,
             name: section.bytes(19)?,
@@ -340,8 +340,14 @@ fn unstructured(section: Section<'_>, count: usize) -> Result<Raster, Refusal> {
     })
 }
 
-/// Template 3.30: a Lambert conformal grid, if it is one that is read.
-fn lambert(section: Section<'_>, points: usize, limits: Limits) -> Result<Option<Raster>, Refusal> {
+/// Templates 3.10, 3.20 and 3.30: a Mercator, polar stereographic or Lambert conformal grid, if it
+/// is one that is read.
+fn projected(
+    section: Section<'_>,
+    template: u16,
+    points: usize,
+    limits: Limits,
+) -> Result<Option<Raster>, Refusal> {
     let number = |at| {
         section
             .u32(at)
@@ -362,31 +368,60 @@ fn lambert(section: Section<'_>, points: usize, limits: Limits) -> Result<Option
         #[allow(clippy::cast_precision_loss)]
         section.signed(at).map(|angle| angle as f64 / 1e6)
     };
-    // The North Pole on the plane, one centre, and points that go east, then north.
-    let scan = section.u8(64)?;
-    if section.u8(63)? != 0 || scan != 0x40 {
+    let metres = |at| section.u32(at).map(|mm| f64::from(mm) / 1e3);
+    // Points that go east, then north.
+    let scan = section.u8(if template == 10 { 59 } else { 64 })?;
+    if scan != 0x40 {
         return Ok(None);
     }
+    let (kind, spacing) = match template {
+        10 => {
+            // A grid turned from the equator is not read.
+            if section.u32(60)? != 0 {
+                return Ok(None);
+            }
+            (Kind::Mercator, (metres(64)?, metres(68)?))
+        }
+        20 => {
+            // Flag table 3.5: bit 1, the South Pole; bit 2, both poles, which is not read.
+            let centre = section.u8(63)?;
+            if centre & 0x40 != 0 {
+                return Ok(None);
+            }
+            let kind = Kind::Polar {
+                central: degrees(51)?,
+                south: centre & 0x80 != 0,
+            };
+            (kind, (metres(55)?, metres(59)?))
+        }
+        _ => {
+            // The North Pole on the plane, one centre.
+            if section.u8(63)? != 0 {
+                return Ok(None);
+            }
+            let kind = Kind::Lambert {
+                central: degrees(51)?,
+                parallels: (degrees(65)?, degrees(69)?),
+            };
+            (kind, (metres(55)?, metres(59)?))
+        }
+    };
     let said = Said {
         radius,
         columns,
         rows,
         first: (degrees(38)?, degrees(42)?),
-        central: degrees(51)?,
         true_at: degrees(47)?,
-        parallels: (degrees(65)?, degrees(69)?),
-        spacing: (
-            f64::from(section.u32(55)?) / 1e3,
-            f64::from(section.u32(59)?) / 1e3,
-        ),
+        spacing,
+        kind,
     };
     // Flag table 3.3, bit 5: winds along the grid's axes.
     let turns = section.u8(46)? & 0x08 != 0;
     Ok(
-        Lambert::new(said, turns, limits.points).map(|(lambert, grid)| Raster {
+        Projected::new(said, turns, limits.points).map(|(projected, grid)| Raster {
             grid,
             scan: Scan(scan),
-            lambert: Some(lambert),
+            projected: Some(projected),
             cells: None,
         }),
     )
@@ -402,8 +437,9 @@ fn grid(section: Section<'_>, limits: Limits) -> Result<(usize, Option<Raster>),
     if section.u16(12)? == 101 && list_octets == 0 {
         return Ok((points, Some(unstructured(section, points)?)));
     }
-    if section.u16(12)? == 30 && list_octets == 0 {
-        return Ok((points, lambert(section, points, limits)?));
+    let template = section.u16(12)?;
+    if matches!(template, 10 | 20 | 30) && list_octets == 0 {
+        return Ok((points, projected(section, template, points, limits)?));
     }
     if section.u16(12)? != 0 || list_octets != 0 {
         return Ok((points, None));
@@ -498,7 +534,7 @@ pub(super) fn regular(corners: Corners) -> Result<Raster, Refusal> {
     Ok(Raster {
         grid,
         scan,
-        lambert: None,
+        projected: None,
         cells: None,
     })
 }

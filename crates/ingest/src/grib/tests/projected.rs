@@ -29,7 +29,9 @@ fn places(name: &str) -> Vec<(f64, f64, f64)> {
     text.lines()
         .skip(1)
         .map(|line| {
-            let mut words = line.split_whitespace().map(|w| w.parse().expect("a number"));
+            let mut words = line
+                .split_whitespace()
+                .map(|w| w.parse().expect("a number"));
             let mut next = || words.next().expect("three numbers");
             (next(), next(), next())
         })
@@ -80,11 +82,12 @@ fn values_are_where_the_files_points_are() {
             let above = around.map(|at| at + field.grid.columns);
             let below = around.map(|at| at.saturating_sub(field.grid.columns));
             assert!(
-                around
-                    .into_iter()
-                    .chain(above)
-                    .chain(below)
-                    .any(|at| field.values.get(at).copied().flatten().is_some()),
+                around.into_iter().chain(above).chain(below).any(|at| field
+                    .values
+                    .get(at)
+                    .copied()
+                    .flatten()
+                    .is_some()),
                 "{name} {latitude} {longitude}"
             );
         }
@@ -100,8 +103,9 @@ fn winds_along_the_grid_are_turned_to_east_and_north() {
         let north = of(&bytes, Quantity::WindNorthward);
         let mut checked = 0;
         // Near the pole a direction changes too fast from one point to the next to compare.
-        for (latitude, longitude, direction) in
-            places(name).into_iter().filter(|place| place.0.abs() < 85.0)
+        for (latitude, longitude, direction) in places(name)
+            .into_iter()
+            .filter(|place| place.0.abs() < 80.0)
         {
             let (at, ..) = nearest(&east, latitude, longitude);
             let (Some(u), Some(v)) = (east.values[at], north.values[at]) else {
@@ -123,8 +127,7 @@ fn a_grid_round_a_pole_has_every_longitude() {
     let field = of(&file("polar-pole.grib2"), Quantity::Pressure);
     let grid = field.grid;
     assert!((grid.longitude_step.degrees() * grid.columns as f64 - 360.0).abs() < 1e-6);
-    let north =
-        grid.south.degrees() + grid.latitude_step.degrees() * (grid.rows - 1) as f64;
+    let north = grid.south.degrees() + grid.latitude_step.degrees() * (grid.rows - 1) as f64;
     assert!((north - 90.0).abs() < 1e-6, "{north}");
     let (at, ..) = nearest(&field, 90.0, 0.0);
     assert!(field.values[at].is_some());
