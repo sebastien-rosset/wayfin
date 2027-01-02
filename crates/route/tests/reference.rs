@@ -1,9 +1,10 @@
-//! SPEC-0003, the berth and margin cases S22 to S25: criteria 27 to 30 (SPEC-0203, criterion 12). The boat draws 2 m, is
+//! SPEC-0003: the channel and traffic cases S3, S13, S15 and S20 (criteria 4, 13, 18 and 23), and
+//! the berth and margin cases S22 to S25: criteria 27 to 30 (SPEC-0203, criterion 12). The boat draws 2 m, is
 //! 4 m wide and has the margins of the Standard routing profile but where a case states others.
 
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
-use chart::model::{Class, Code, FeatureId, Header, Value, Values};
+use chart::model::{Attribute, Class, Code, FeatureId, Header, Value, Values};
 use chart::pieces::{Piece, Point, Shape};
 use chart::plane::{Plane, Xy};
 use chart::query::Stored;
@@ -63,6 +64,15 @@ fn thing(cell: &'static str, class: Class, shape: Shape) -> Thing {
 impl Thing {
     fn values(mut self, set: impl FnOnce(&mut Values)) -> Self {
         set(&mut self.record.values);
+        self
+    }
+
+    fn attribute(mut self, name: &str, text: &str) -> Self {
+        self.record.attributes.push(Attribute {
+            code: Code::Name(name.into()),
+            text: text.to_owned(),
+            national: false,
+        });
         self
     }
 
@@ -531,4 +541,224 @@ fn zz_probe() {
         &chart(20.0, pontoons().into_iter().chain([rock(45.0, 0.0)])),
     );
     eprintln!("{:?}", r.map(|f| (f.clear, f.sets().len())));
+}
+
+/// The legs of a route as pairs of places, in metres.
+fn legs(found: &Found) -> Vec<[Xy; 2]> {
+    let plane = Plane::at(origin());
+    found
+        .points
+        .windows(2)
+        .map(|pair| [pair[0], pair[1]].map(|p| plane.xy(Point::new(p.position))))
+        .collect()
+}
+
+/// The places of a route within a box, 1 m apart.
+fn within(found: &Found, west: f64, south: f64, east: f64, north: f64) -> Vec<(usize, Xy)> {
+    let mut samples = found.samples();
+    samples.retain(|(_, at)| at.x > west && at.x < east && at.y > south && at.y < north);
+    samples
+}
+
+/// The angle of a leg from due east, degrees, anticlockwise.
+fn heading(leg: [Xy; 2]) -> f64 {
+    (leg[1].y - leg[0].y)
+        .atan2(leg[1].x - leg[0].x)
+        .to_degrees()
+}
+
+fn lane(west: f64, south: f64, east: f64, north: f64, direction: &str) -> Thing {
+    thing("B", Class::TrafficLane, square(west, south, east, north))
+        .attribute("orientationValue", direction)
+}
+
+fn mark(category: &str, x: f64, y: f64) -> Thing {
+    thing("B", Class::LateralBuoy, point(x, y)).attribute("categoryOfLateralMark", category)
+}
+
+// SPEC-0003, criterion 4: case S3, a channel 20 m wide with paired lateral marks and a bend. The
+// water outside it is too shallow. The direction of buoyage is east, so port-hand marks are on
+// the north side and starboard-hand ones on the south.
+#[test]
+fn s3_a_buoyed_channel_with_a_bend_is_followed_between_its_marks() {
+    // The middle of the channel: east to 600 m, then east-north-east.
+    let bend = 600.0;
+    let middle = move |x: f64| if x < bend { 0.0 } else { (x - bend) * 0.5 };
+    let channel = Shape::Area(vec![vec![
+        m(-300.0, -10.0),
+        m(bend, -10.0),
+        m(1500.0, middle(1500.0) - 10.0),
+        m(1500.0, middle(1500.0) + 10.0),
+        m(bend, 10.0),
+        m(-300.0, 10.0),
+    ]]);
+    let all = || square(-25_000.0, -25_000.0, 27_000.0, 25_000.0);
+    let (Shape::Area(mut rings), Shape::Area(hole)) = (all(), channel.clone()) else {
+        unreachable!()
+    };
+    rings.extend(hole);
+    let mut things = vec![
+        thing("B", Class::Coverage, all()).values(|v| v.coverage_category = Value::Given(1)),
+        thing("B", Class::DepthArea, Shape::Area(rings)).depth(1.0),
+        thing("B", Class::DepthArea, channel).depth(20.0),
+        thing("B", Class::DataQuality, all()).values(|v| v.zone_of_confidence = Value::Given(1)),
+        thing("B", Class::LocalDirectionOfBuoyage, all()).attribute("orientationValue", "90"),
+    ];
+    let gates = [200.0, 500.0, 900.0, 1200.0];
+    for x in gates {
+        things.push(mark("1", x, middle(x) + 10.0));
+        things.push(mark("2", x, middle(x) - 10.0));
+    }
+    let problem = problem(at(0.0, 0.0), at(1300.0, middle(1300.0)));
+    let found = solved(&problem, &Chart(things)).expect("a route");
+    let samples = found.samples();
+    for (_, at) in &samples {
+        assert!((at.y - middle(at.x)).abs() < 10.0, "{at:?}");
+    }
+    // Each gate is passed, in order, between its two marks.
+    let passed: Vec<usize> = gates
+        .iter()
+        .map(|&x| {
+            samples
+                .iter()
+                .position(|(_, at)| at.x >= x)
+                .expect("passed")
+        })
+        .collect();
+    assert!(passed.is_sorted(), "{passed:?}");
+}
+
+// SPEC-0003, criterion 13: case S13, a traffic separation scheme, a prohibited area and an
+// unsurveyed area. The problem carries no override, so the unsurveyed water is not entered.
+#[test]
+fn s13_lanes_are_taken_their_way_and_what_is_closed_is_not_entered() {
+    let prohibited = thing(
+        "B",
+        Class::RestrictedArea,
+        square(2600.0, -300.0, 3200.0, 300.0),
+    )
+    .attribute("restriction", "7");
+    let unsurveyed = thing(
+        "B",
+        Class::UnsurveyedArea,
+        square(4000.0, -400.0, 4500.0, 200.0),
+    );
+    let chart = chart(
+        20.0,
+        [
+            lane(800.0, -2_000.0, 1100.0, 2_000.0, "180"),
+            thing(
+                "B",
+                Class::TrafficSeparationZone,
+                square(1100.0, -2_000.0, 1300.0, 2_000.0),
+            ),
+            lane(1300.0, -2_000.0, 1600.0, 2_000.0, "0"),
+            prohibited,
+            unsurveyed,
+        ],
+    );
+    let problem = problem(at(0.0, 0.0), at(5500.0, 0.0));
+    let found = solved(&problem, &chart).expect("a route");
+    assert!(found.clear);
+    assert!(within(&found, 2600.0, -300.0, 3200.0, 300.0).is_empty());
+    assert!(within(&found, 4000.0, -400.0, 4500.0, 200.0).is_empty());
+    // A lane running south is crossed heading east or a little south of it, never north of east
+    // by more than the tolerance.
+    for (west, east) in [(800.0, 1100.0), (1300.0, 1600.0)] {
+        for (leg, at) in within(&found, west, -2_000.0, east, 2_000.0) {
+            let off = heading(legs(&found)[leg]);
+            assert!(off.abs() <= 30.5, "{off} at {at:?}");
+        }
+    }
+}
+
+// SPEC-0003, criterion 18: case S15, a scheme across the direct line, with a profile that allows
+// crossing and one that avoids schemes.
+#[test]
+fn s15_a_scheme_is_crossed_squarely_or_kept_clear_of() {
+    let scheme = || {
+        chart(
+            20.0,
+            [
+                lane(700.0, -600.0, 900.0, 400.0, "180"),
+                thing(
+                    "B",
+                    Class::TrafficSeparationZone,
+                    square(900.0, -600.0, 1100.0, 400.0),
+                ),
+                lane(1100.0, -600.0, 1300.0, 400.0, "0"),
+            ],
+        )
+    };
+    let mut crossing = problem(at(0.0, 0.0), at(2000.0, 300.0));
+    let found = solved(&crossing, &scheme()).expect("a route");
+    assert!(found.clear);
+    for (leg, at) in within(&found, 700.0, -600.0, 1300.0, 400.0) {
+        let off = heading(legs(&found)[leg]);
+        assert!(off.abs() <= 30.5, "{off} at {at:?}");
+    }
+    crossing.day.scheme_distance = Some(200.0);
+    crossing.night.scheme_distance = Some(200.0);
+    let found = solved(&crossing, &scheme()).expect("a route");
+    // No part of the way is nearer the scheme than the margin.
+    let nearest = found
+        .samples()
+        .iter()
+        .map(|(_, at)| {
+            let east = (700.0 - at.x).max(at.x - 1300.0).max(0.0);
+            let north = (-600.0 - at.y).max(at.y - 400.0).max(0.0);
+            east.hypot(north)
+        })
+        .fold(f64::INFINITY, f64::min);
+    assert!(nearest >= 197.0, "{nearest} {:?}", found.points);
+}
+
+// SPEC-0003, criterion 23: case S20, a dredged channel through shallows, for a deep-draft boat
+// and for a shallow-draft one that avoids ship channels.
+#[test]
+fn s20_the_deep_boat_keeps_to_the_channel_and_the_shallow_one_leaves_it() {
+    let dredged = || {
+        let all = || square(-25_000.0, -25_000.0, 27_000.0, 25_000.0);
+        let channel = square(-400.0, -100.0, 2400.0, 100.0);
+        let (Shape::Area(mut rings), Shape::Area(hole)) = (all(), channel.clone()) else {
+            unreachable!()
+        };
+        rings.extend(hole);
+        Chart(vec![
+            thing("B", Class::Coverage, all()).values(|v| v.coverage_category = Value::Given(1)),
+            thing("B", Class::DepthArea, Shape::Area(rings)).depth(2.0),
+            thing("B", Class::DepthArea, channel.clone()).depth(20.0),
+            thing("B", Class::Fairway, channel),
+            thing("B", Class::DataQuality, all())
+                .values(|v| v.zone_of_confidence = Value::Given(1)),
+        ])
+    };
+    let boat = |draft| BoatDimensions {
+        draft,
+        air_draft: 15.0,
+        beam: 4.0,
+    };
+    // 5 m of draft: the 2 m outside is too shallow.
+    let standard = route::profile::standard();
+    let mut deep = problem(at(0.0, 0.0), at(2000.0, 0.0));
+    deep.day = route::profile::limits(&boat(5.0), &standard.settings);
+    deep.night = route::profile::limits(&boat(5.0), &standard.night);
+    let found = solved(&deep, &dredged()).expect("a route");
+    let samples = within(&found, 200.0, -25_000.0, 1800.0, 25_000.0);
+    assert!(!samples.is_empty());
+    for (_, at) in samples {
+        // In the channel, and going east the starboard side is the south one.
+        assert!((-100.0..0.0).contains(&at.y), "{at:?}");
+    }
+    // 0.5 m of draft, and a profile that avoids ship channels.
+    let mut shallow = problem(at(0.0, 0.0), at(2000.0, 0.0));
+    shallow.day = route::profile::limits(&boat(0.5), &standard.settings);
+    shallow.night = route::profile::limits(&boat(0.5), &standard.night);
+    shallow.day.avoid_ship_channels = true;
+    shallow.night.avoid_ship_channels = true;
+    let found = solved(&shallow, &dredged()).expect("a route");
+    let outside = within(&found, 200.0, -25_000.0, 1800.0, 25_000.0)
+        .iter()
+        .all(|(_, at)| at.y.abs() > 100.0);
+    assert!(outside, "{:?}", found.points);
 }
