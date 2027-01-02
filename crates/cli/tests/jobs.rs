@@ -404,3 +404,23 @@ fn the_world_map_is_read_and_its_job_added() {
     );
     let _ = std::fs::remove_dir_all(&data);
 }
+
+// SPEC-0344, criterion 5
+#[test]
+fn a_job_is_added_with_a_start_and_keeps_its_local_time() {
+    let data = std::env::temp_dir().join(format!("cli-job-at-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(&data).expect("directory");
+    done(&data, &["connection", "free"]);
+    let at = "2099-03-13T06:00[America/Los_Angeles]";
+    done(
+        &data,
+        &["job", "add", "--at", at, "--every", "24", "timezones"],
+    );
+    assert_eq!(
+        done(&data, &["jobs"]),
+        "1 waiting, priority 0, every 24 h at 06:00 America/Los_Angeles: time zones\n"
+    );
+    assert!(!run(&data, &["job", "add", "--at", "06:00", "timezones"]).0);
+    let _ = std::fs::remove_dir_all(&data);
+}

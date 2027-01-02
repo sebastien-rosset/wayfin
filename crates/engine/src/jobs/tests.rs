@@ -14,6 +14,7 @@ use engine_api::{
 use super::{Outcome, Queue, written};
 
 mod budget;
+mod repeat;
 mod tides;
 
 const MINUTE: i64 = 60_000;
