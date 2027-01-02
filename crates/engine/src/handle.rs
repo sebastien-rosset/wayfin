@@ -703,6 +703,17 @@ impl ZoneMaps for Handle {
         crate::zone_map::map(&self.zones.file(), area, at)
     }
 
+    fn zone_map_within(
+        &self,
+        corners: &[Position; 4],
+        when: &When,
+    ) -> Result<ZoneMap, ZoneMapError> {
+        let at = self
+            .instant(when)
+            .map_err(|why| local_time::refused("when", why))?;
+        crate::zone_map::map_within(&self.zones.file(), corners, at)
+    }
+
     fn next_zone_change(
         &self,
         position: Position,

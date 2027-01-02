@@ -86,6 +86,19 @@ pub trait ZoneMaps {
     /// A time that names no instant, or an area that is none.
     fn zone_map(&self, area: &Area, when: &When) -> Result<ZoneMap, ZoneMapError>;
 
+    /// The time zones of a turned rectangle at an instant: its four corners in order, as it is on
+    /// a Mercator map. Labels are within it; lines and nautical zones are those of the box around
+    /// it (SPEC-0360).
+    ///
+    /// # Errors
+    ///
+    /// A time that names no instant, or corners that are no convex shape.
+    fn zone_map_within(
+        &self,
+        corners: &[Position; 4],
+        when: &When,
+    ) -> Result<ZoneMap, ZoneMapError>;
+
     /// The next change of the offset at a place after an instant; none where it does not change.
     ///
     /// # Errors
