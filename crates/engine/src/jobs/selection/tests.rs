@@ -476,3 +476,24 @@ fn the_catalogue_is_read_for_an_area_that_is_one() {
         Err(ChartQueryError::BadRequest)
     );
 }
+
+// SPEC-0269, criterion 10
+#[cfg(unix)]
+#[test]
+fn a_compile_is_stopped_while_it_says_nothing() {
+    let data = Directory::new();
+    let (from, _) = serve(vec![
+        ("ENCProdCat.xml", catalogue(&three())),
+        ("US5FAR.zip", vec![1; 20]),
+    ]);
+    let mut queue = queue(&data, &from);
+    queue.compiler = Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/stand-in-slow.sh"));
+    queue.add(&job(names(&["US5FAR"]))).expect("added");
+    let started = data.0.join("unpacking");
+    let begun = std::time::Instant::now();
+    while queue.run_due(&|| !started.exists()).expect("run").is_none() {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(started.exists(), "the compiler ran");
+    assert!(begun.elapsed() < std::time::Duration::from_secs(30));
+}

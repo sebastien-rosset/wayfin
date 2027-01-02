@@ -12,11 +12,11 @@ use self::selection::Selection;
 use database::jobs::{self as store, Jobs, Stored};
 use database::library::Library;
 use engine_api::{
-    Area, Category, ChartChange, ChartImportError, ChartSet, CurrentsDownloaded, Download,
-    DownloadPolicy, Downloaded, ForecastError, ForecastModel, Held, Imported, Job, JobChange,
-    JobError, JobId, JobRead, JobRequest, JobState, LegMethod, MAX_JOB_CELLS, ModelKind,
-    ModelUpdateError, ModelUpdated, NewJob, Passage, PassageEnd, Position, SHORTEST_REPEAT_MS,
-    Stop, TideError, TideSource, TidesDownloaded, UpdateError, Updated, When, is_cell_name,
+    Area, Category, ChartImportError, ChartSet, CurrentsDownloaded, Download, DownloadPolicy,
+    Downloaded, ForecastError, ForecastModel, Held, Imported, Job, JobChange, JobError, JobId,
+    JobRead, JobRequest, JobState, LegMethod, MAX_JOB_CELLS, ModelKind, ModelUpdateError,
+    ModelUpdated, NewJob, Passage, PassageEnd, Position, SHORTEST_REPEAT_MS, Stop, TideError,
+    TideSource, TidesDownloaded, UpdateError, Updated, When, is_cell_name,
 };
 use serde_json::{Value, json};
 
@@ -930,7 +930,9 @@ impl Files<'_> {
             }
         }
         let stop = Stop::default();
-        let added = crate::chart_library(&self.data, None).add_set(
+        let mut library =
+            crate::charts::library::Library::new(&self.data, self.compiler().as_deref());
+        let added = library.add_set_watched(
             &into,
             &mut |_| {
                 if !progress(0, 0) {
