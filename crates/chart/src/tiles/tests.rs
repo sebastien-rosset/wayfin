@@ -306,3 +306,25 @@ proptest! {
         }
     }
 }
+
+/// SPEC-0322, criterion 8.
+#[test]
+fn points_and_soundings_are_read_back_and_a_corner_past_the_last_is_refused() {
+    let mark = |depth| Mark {
+        feature: 7,
+        at: [12, -3],
+        depth,
+    };
+    let mut tile = Tile {
+        areas: vec![Area {
+            feature: 1,
+            corners: vec![[0, 0], [5, 0], [5, 5]],
+            triangles: vec![0, 1, 2],
+        }],
+        lines: Vec::new(),
+        marks: vec![mark(None), mark(Some(4.5))],
+    };
+    assert_eq!(decode(&encode(&tile)).as_ref(), Some(&tile));
+    tile.areas[0].triangles = vec![0, 1, 3];
+    assert_eq!(decode(&encode(&tile)), None);
+}

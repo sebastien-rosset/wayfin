@@ -460,3 +460,6 @@ pub fn cut(
     tiles.retain(|_, tile| *tile != Tile::default());
     tiles
 }
+
+#[cfg(test)]
+mod tests;
