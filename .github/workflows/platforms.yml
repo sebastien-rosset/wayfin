@@ -5,8 +5,8 @@ name: Platforms
 #
 # A merge to main builds macOS, Android and iOS, to leave the concurrent jobs free while development
 # is busy. It does not run on pull requests, for the same reason. The weekly run, and a run by hand,
-# build every platform: those three, Linux (x86_64 and ARM) and Windows (x86_64 and ARM). To check a
-# branch before merging, run the workflow by hand.
+# build every platform: those three, Linux (x86_64, and 64-bit and 32-bit ARM) and Windows (x86_64
+# and ARM). To check a branch before merging, run the workflow by hand.
 on:
   push:
     branches: [main]
@@ -41,6 +41,24 @@ jobs:
           sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross
       - name: Build for ARM Linux
         run: mise run cross-aarch64
+
+  # Older Raspberry Pi systems are 32-bit.
+  linux-armv7:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+      - uses: jdx/mise-action@v5
+        with:
+          version: 2026.12.14
+      - name: Install the cross compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-arm-linux-gnueabihf libc6-dev-armhf-cross
+      - name: Build for 32-bit ARM Linux
+        run: mise run cross-armv7
 
   # Cross-compiled from x86_64, with the NDK that GitHub's Ubuntu runners have.
   android:
