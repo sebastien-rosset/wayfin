@@ -324,8 +324,10 @@ fn report(out: impl std::io::Read, send: &SyncSender<Line>) {
             .take(MAX_LINE)
             .read_until(b'\n', &mut line)
             .ok()?;
-        // A line without its end was cut off.
-        read(std::str::from_utf8(line.strip_suffix(b"\n")?).ok()?)
+        // A line without its end was cut off. A Windows program may end it with `\r\n`.
+        let line = line.strip_suffix(b"\n")?;
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        read(std::str::from_utf8(line).ok()?)
     };
     while let Some(line) = next() {
         let last = !matches!(line, Line::Cell(_));

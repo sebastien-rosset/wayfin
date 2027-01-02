@@ -42,7 +42,10 @@ fn connect(server: &TcpServer) -> TcpStream {
 
 /// Whether the other end has closed the connection (a read gives the end of the stream or an error).
 fn is_closed_by_server(peer: &mut TcpStream) -> bool {
-    peer.set_read_timeout(Some(PATIENCE)).unwrap();
+    // macOS refuses an option of a connection that was reset already: closed, then.
+    if let Err(error) = peer.set_read_timeout(Some(PATIENCE)) {
+        return error.kind() == std::io::ErrorKind::InvalidInput;
+    }
     let mut buffer = [0u8; 16];
     matches!(peer.read(&mut buffer), Ok(0) | Err(_))
 }

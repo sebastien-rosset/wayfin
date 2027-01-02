@@ -82,13 +82,18 @@ fn a_refused_connection_is_retried_with_growing_delays() {
     config.policy.initial_backoff = Duration::from_millis(50);
     config.policy.max_backoff = Duration::from_millis(400);
     let handle = spawn(1, Tcp::new(address), config, Instant::now(), tx).unwrap();
-    let events = collect_until(&rx, |e| {
+    // Longer than one `collect_until`: Windows takes 2 s to report each refused connection.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut events = Vec::new();
+    let failures = |e: &[Event]| {
         states(e)
             .iter()
             .filter(|s| matches!(s, State::Disconnected(_)))
             .count()
-            >= 4
-    });
+    };
+    while failures(&events) < 4 && Instant::now() < deadline {
+        events.extend(collect_until(&rx, |e| !e.is_empty()));
+    }
     handle.stop();
     // Only attempts and failures are reported.
     for state in states(&events) {
@@ -386,7 +391,11 @@ fn what_has_not_left_is_discarded_when_the_connection_closes() {
             Err(error) => break Some(error.kind()),
         }
     };
-    assert_eq!(end, Some(std::io::ErrorKind::ConnectionReset));
+    // The reset may not reach a macOS peer whose window is full: it is then left with silence. The
+    // rest is discarded either way.
+    let reset = end == Some(std::io::ErrorKind::ConnectionReset);
+    let silent = cfg!(target_os = "macos") && end == Some(std::io::ErrorKind::WouldBlock);
+    assert!(reset || silent, "{end:?}");
     assert!(got < written, "{got} of {written} arrived");
 }
 

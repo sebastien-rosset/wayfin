@@ -319,7 +319,10 @@ fn a_stop_ends_every_connection_thread_within_two_seconds() {
 
     let start = Instant::now();
     drop(inputs);
-    assert!(start.elapsed() < Duration::from_secs(2));
+    // A refused connection takes Windows 2 s to report, and a stop waits that long for a thread
+    // that is connecting before it leaves it to end by itself.
+    let within = Duration::from_millis(if cfg!(windows) { 2_500 } else { 2_000 });
+    assert!(start.elapsed() < within, "{:?}", start.elapsed());
     peer.set_read_timeout(Some(Duration::from_secs(2)))
         .expect("timeout");
     let mut byte = [0];
