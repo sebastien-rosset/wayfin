@@ -82,6 +82,18 @@ fn a_season_returns_every_year() {
     assert!(!there(&winter, "2027-06-15"));
 }
 
+/// SPEC-0297, criterion 2: S-101 data writes a date with no year as `----MMDD`.
+#[test]
+fn a_season_written_as_s100_writes_it_is_read() {
+    let summer = [
+        ("periodicDateRange.dateStart", "----0401"),
+        ("periodicDateRange.dateEnd", "----10--"),
+    ];
+    assert!(there(&summer, "2027-10-31"));
+    assert!(!there(&summer, "2027-03-31"));
+    assert!(!there(&summer, "2027-11-01"));
+}
+
 /// SPEC-0297, criterion 4.
 #[test]
 fn a_date_that_cannot_be_read_hides_nothing() {

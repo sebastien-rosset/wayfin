@@ -211,13 +211,10 @@ struct ChartDate {
 /// `YYYYMMDD`, `--MMDD` or a shorter form of either, with dashes for what is not said; none for
 /// anything else, or for nothing said.
 fn chart_date(text: &str) -> Option<ChartDate> {
-    let (year, rest) = match text.strip_prefix("--") {
-        Some(rest) => (None, rest),
-        None => (text.get(..4), text.get(4..)?),
-    };
-    let year = match year {
-        Some(year) if year != "----" => Some(digits(year)?),
-        _ => None,
+    // S-100 writes a date with no year as `----MMDD`, and ISO 8601 as `--MMDD`.
+    let (year, rest) = match (text.strip_prefix("----"), text.strip_prefix("--")) {
+        (Some(rest), _) | (None, Some(rest)) => (None, rest),
+        (None, None) => (Some(digits(text.get(..4)?)?), text.get(4..)?),
     };
     let part = |from: usize| -> Option<Option<u16>> {
         match rest.get(from..from + 2) {

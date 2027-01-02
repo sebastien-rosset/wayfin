@@ -12,7 +12,7 @@ use chart::portray::{Sheet, draw_cells};
 use chart::query::Stored;
 use engine_api::{
     Area, ChartLayer, ChartPicture, ChartPictureRequest, ChartValue, DisplayCategory, Distance,
-    Palette, PictureShape,
+    Palette, PictureShape, When,
 };
 
 fn root() -> PathBuf {
@@ -111,7 +111,12 @@ impl Set {
         };
         let mut request = ChartPictureRequest::new(cell, catalogue());
         ask(&mut request);
-        draw_cells(&[sheet], &request, None, None).unwrap()
+        // Dates are judged by the day of the request's instant, in UTC here.
+        let on = match request.at {
+            Some(When::Utc(millis)) => Some(millis),
+            _ => None,
+        };
+        draw_cells(&[sheet], &request, on, None).unwrap()
     }
 
     fn picture(&self, cell: &str, ask: impl FnOnce(&mut ChartPictureRequest)) -> ChartPicture {
@@ -296,6 +301,8 @@ fn safety_contour_display() {
     };
     let [ten, fifteen, twenty] = [at(10.0), at(15.0), at(20.0)];
     assert!(!at(30.0).is_empty());
+    assert!(!ten.is_empty() && !twenty.is_empty());
+    assert_ne!(ten, twenty);
     // The cell has no contour of 15 m: the next deeper one, of 20 m, is the safety contour. A few
     // other lines of the same look, about dangers no deeper than 15 m, come with it.
     assert!(twenty.is_subset(&fifteen));
@@ -448,6 +455,60 @@ fn overscale_indication() {
     };
     assert_eq!(at(1.0), None);
     assert!(at(0.05).unwrap() > 2.0);
+}
+
+/// How many of the features of one class in the Settings set are left out for their date.
+fn undated(set: &Set, class: &str, day: &str) -> usize {
+    let at = engine_api::utc_millis(&format!("{day}T12:00:00Z")).unwrap();
+    let picture = set.picture_of(
+        "10100AA_X0001",
+        |name| name == class,
+        |request| {
+            settings(request);
+            request.at = Some(When::Utc(at));
+        },
+    );
+    picture.left_out.get("Date").copied().unwrap_or(0)
+}
+
+/// SPEC-0321, criterion 9. S-164 FixedDateRange: a cardinal buoy until 2012-08-16, a special
+/// purpose buoy from that day. In January no season of the set's other buoys is running.
+#[test]
+fn fixed_date_range() {
+    let Some(data) = data() else { return };
+    let set = Set::compile(&data, "Settings");
+    assert_eq!(undated(&set, "CardinalBuoy", "2011-01-15"), 0);
+    assert_eq!(undated(&set, "CardinalBuoy", "2013-01-15"), 1);
+    let before = undated(&set, "SpecialPurposeGeneralBuoy", "2011-01-15");
+    let after = undated(&set, "SpecialPurposeGeneralBuoy", "2013-01-15");
+    assert_eq!((before, after), (3, 2));
+}
+
+/// SPEC-0321, criterion 9. S-164 PeriodicDateRange: one buoy from March to October, one from
+/// October to December.
+#[test]
+fn periodic_date_range() {
+    let Some(data) = data() else { return };
+    let set = Set::compile(&data, "Settings");
+    let months = ["01", "04", "10", "12"].map(|month| {
+        undated(
+            &set,
+            "SpecialPurposeGeneralBuoy",
+            &format!("2050-{month}-15"),
+        )
+    });
+    assert_eq!(months, [2, 1, 0, 1]);
+}
+
+/// S-164 FullLightLines: the legs of sectored lights reach as far as the lights do.
+#[test]
+fn full_light_lines() {
+    let Some(data) = data() else { return };
+    let set = Set::compile(&data, "PowerUp");
+    let cell = "10100AA_X0000";
+    let short = set.picture(cell, settings);
+    let full = changed(&set, cell, |request| request.full_light_lines = Some(true));
+    assert_ne!(full.shapes, short.shapes);
 }
 
 /// SPEC-0321, criterion 10: every test reference is recorded, as run by a test of this file or as

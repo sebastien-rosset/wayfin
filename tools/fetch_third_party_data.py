@@ -8,7 +8,8 @@ The manifest `third-party-data/sources.json` describes every source. There are t
   only the files that match, at the same relative paths, less those that `exclude` names.
 * http with `sha256` on each file: a download pinned by hash (`fetch` recreates it).
   With `"local": true` it is not committed (its `dest` is under target/): `fetch ID` downloads it
-  where a test needs it, and `verify` checks it only when it is there.
+  where a test needs it, unless the folder already matches, and `verify` checks it only when it is
+  there.
 * http `"mode": "snapshot"`: a source that changes under us (NOAA publishes weekly). `snapshot`
   downloads the current files, keeps what the entry selects and records the folder's hash. The
   folder is committed, so builds work offline; `fetch` does not touch it, and a refresh is an
@@ -342,6 +343,9 @@ def command_verify(args) -> int:
 def command_fetch(args) -> int:
     wanted = (lambda e: not is_snapshot(e)) if args.ids else is_fetched_unasked
     for entry in selected(load_manifest(), args.ids, wanted):
+        if entry.get("local") and (ROOT / entry["dest"]).is_dir() and check_entry(entry) is None:
+            print(f"{entry['id']} is already there")
+            continue
         fetch_entry(entry)
         problem = check_entry(entry)
         if problem:

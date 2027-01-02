@@ -17,6 +17,7 @@ import tempfile
 import threading
 import unittest
 import zipfile
+from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
 SPEC = importlib.util.spec_from_file_location("fetch_tpd", HERE.parent / "fetch_third_party_data.py")
@@ -78,6 +79,20 @@ class FetchTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             tpd.fetch_entry(entry, root=self.root)
         self.assertFalse(dest.exists())
+
+    def test_a_local_folder_that_matches_is_not_fetched_again(self):
+        # SPEC-0321, criterion 5.
+        dest = self.root / "target" / "files"
+        dest.mkdir(parents=True)
+        (dest / "cell").write_bytes(b"cell")
+        # A source that is not there: fetching it would fail.
+        spec = {"url": (self.tmp / "gone").as_uri(), "filename": "cell", "sha256": "0" * 64}
+        entry = {"id": "files", "dest": "target/files", "kind": "http", "local": True,
+                 "files": [spec], "tree_sha256": tpd.tree_hash(dest)}
+        manifest = self.tmp / "sources.json"
+        tpd.save_manifest([entry], manifest)
+        with mock.patch.object(tpd, "ROOT", self.root), mock.patch.object(tpd, "MANIFEST", manifest):
+            self.assertEqual(tpd.main(["fetch", "files"]), 0)
 
     def test_tree_hash_depends_on_names_and_bytes(self):
         a = self.tmp / "a"; a.mkdir(); (a / "f").write_text("x")
