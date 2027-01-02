@@ -47,12 +47,14 @@ must be made once and stay on the GPU.
 - The finest level of a cell is the first whose 256th of a tile side is no more than 0.3 mm at
   the cell's compilation scale. Coarser levels follow two apart, down to the level where the cell
   is within one tile across. A level is drawn from its own size up to four times that.
-- A tile holds, for each feature in it: areas cut into triangles, lines with the distance along
-  them (for dashes and symbols on lines), and points. An edge made by cutting at the tile's side is
-  marked, so that it is not stroked.
-- A coarser level may simplify a line or area edge by no more than a quarter of a pixel at the
-  largest size the level is drawn at. No feature is dropped from any level.
-- A tile holds no colour, symbol, text or drawing order. Each entry names its feature.
+- A tile holds areas cut into triangles, each naming its feature; lines, each naming the edge of
+  the cell that it is part of, with the distance along the edge (for dashes and symbols on lines);
+  and points and soundings, each naming its feature. Area outlines are the edges, so a cut at the
+  tile's side is never stroked, and a shared edge is held once.
+- A level may move a line or an area's edge by no more than a quarter of a pixel at the largest
+  size the level is drawn at. Edges are simplified one by one, so neighbouring areas keep meeting.
+  No feature is dropped from any level.
+- A tile holds no colour, symbol, text or drawing order.
 
 ### Portrayal beside the tiles
 
