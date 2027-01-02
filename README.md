@@ -68,6 +68,16 @@ mise run check      # before pushing: lint, tests, licences and fuzz packages, a
 mise tasks          # all tasks: bench, fuzz, aarch64, ...
 ```
 
+The Android app and the Garmin watch app have tools of their own, which `mise install` gets only
+when asked. For the Android app (a few gigabytes;
+[Google's licences](https://developer.android.com/studio/terms) apply):
+
+```sh
+export MISE_ENV=android          # or android,garmin
+ANDROID_SDK_ACCEPT_LICENSES=1 mise install
+mise run build                   # also writes target/android/app.apk
+```
+
 The plain `cargo` commands still work, where `cargo` is on your `PATH` (rustup's installer or
 [mise activation](https://mise.jdx.dev/getting-started.html) puts it there). The Rust version is pinned
 in `rust-toolchain.toml`; the other tools in `mise.toml`. Claude Code hooks need `jq` installed and `cargo` on `PATH`.

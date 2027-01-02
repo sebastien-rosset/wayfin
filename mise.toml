@@ -20,11 +20,11 @@ python = "3.15.3"                        # tools/*.py and their tests
 
 [tasks.lock]
 description = "Rewrite the lock files for every environment. Needs network; the mise lock workflow runs it, so you need not"
-run = ["mise lock", "MISE_ENV=fuzz mise lock", "MISE_ENV=garmin mise lock", "MISE_ENV=nightly mise lock", "MISE_ENV=coverage mise lock"]
+run = ["mise lock", "MISE_ENV=fuzz mise lock", "MISE_ENV=garmin mise lock", "MISE_ENV=nightly mise lock", "MISE_ENV=coverage mise lock", "MISE_ENV=android mise lock"]
 
 [tasks."lock:check"]
 description = "Lock files match the tool versions (offline)"
-run = ["mise lock --check", "MISE_ENV=fuzz mise lock --check", "MISE_ENV=garmin mise lock --check", "MISE_ENV=nightly mise lock --check", "MISE_ENV=coverage mise lock --check"]
+run = ["mise lock --check", "MISE_ENV=fuzz mise lock --check", "MISE_ENV=garmin mise lock --check", "MISE_ENV=nightly mise lock --check", "MISE_ENV=coverage mise lock --check", "MISE_ENV=android mise lock --check"]
 
 [tasks.outdated]
 description = "Tools with a newer release, in mise.toml and every mise.<env>.toml (Dependabot cannot check them)"
@@ -198,13 +198,6 @@ run = "cargo build --workspace --all-targets --target aarch64-unknown-linux-gnu"
 # Needs the Android NDK, with ANDROID_NDK_HOME saying where it is. API level 21 is the lowest that
 # both Rust and the NDK support, so the check promises nothing about which Android versions an app
 # will support.
-[tasks."build:android-app"]
-description = "Build the Android app (target/android/app.apk); needs ANDROID_HOME, ANDROID_NDK_HOME (r30 or later) and a JDK"
-run = [
-  "rustup target add aarch64-linux-android",
-  "python3 tools/build_apk.py",
-]
-
 [tasks.cross-android]
 description = "Build everything, tests included, for Android (aarch64)"
 run = '''

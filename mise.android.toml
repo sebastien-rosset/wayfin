@@ -1,0 +1,26 @@
+# The Android app's tools (SPEC-0291), so `mise install` stays fast for everyone else.
+# Use with `MISE_ENV=android mise install` and `MISE_ENV=android mise run build:android-app`
+# (ADR-0024). The SDK and NDK are a few gigabytes, under Google's licences
+# (https://developer.android.com/studio/terms): the first install stops until
+# ANDROID_SDK_ACCEPT_LICENSES=1 says that you accept them.
+[tools]
+java = "temurin-21"                      # sdkmanager, keytool and apksigner run on it
+
+[tools.android-sdk]
+version = "24.0"                         # the command-line tools, which install the packages
+packages = [
+  "platforms;android-37.0",
+  "build-tools;37.0.0",
+  "ndk;30.0.16248370",                   # Slint's Skia needs r30 or later
+]
+
+[env]
+# The plugin sets ANDROID_HOME.
+ANDROID_NDK_HOME = { value = "{{env.ANDROID_HOME}}/ndk/30.0.16248370", tools = true }
+
+[tasks."build:android-app"]
+description = "Build the Android app (target/android/app.apk)"
+run = [
+  "rustup target add aarch64-linux-android",
+  "python3 tools/build_apk.py",
+]
