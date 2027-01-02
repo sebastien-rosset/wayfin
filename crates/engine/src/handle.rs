@@ -19,6 +19,7 @@ use engine_api::{
     SignalKServer, TimeRefused, TrackPoint, Tracked, Transition, UpdateError, Updated, View, When,
     WhenError, Zone, ZoneFileStatus, ZoneUpdate,
 };
+use engine_api::{Area, ZoneChange, ZoneCrossing, ZoneMap, ZoneMapError, ZoneMaps};
 use geodesy::magnetic::{Date, LegCourse, Variation};
 use geodesy::{Distance, Leg, Position};
 use navcore::alerts::{AlertsCell, RefusedCell, Times};
@@ -613,7 +614,34 @@ impl LocalTimes for Handle {
     }
 }
 
+impl ZoneMaps for Handle {
+    fn zone_map(&self, _area: &Area, _when: &When) -> Result<ZoneMap, ZoneMapError> {
+        Err(ZoneMapError::BadRequest("not yet".to_owned()))
+    }
+
+    fn next_zone_change(
+        &self,
+        _position: Position,
+        _when: &When,
+    ) -> Result<Option<ZoneChange>, ZoneMapError> {
+        Err(ZoneMapError::BadRequest("not yet".to_owned()))
+    }
+
+    fn zone_crossings(
+        &self,
+        _route: &[Position],
+        _departure: &When,
+        _speed: f64,
+    ) -> Result<Vec<ZoneCrossing>, ZoneMapError> {
+        Err(ZoneMapError::BadRequest("not yet".to_owned()))
+    }
+}
+
 impl ZoneUpdate for Handle {
+    fn set_display_zone(&self, _zone: &str) -> Result<(), String> {
+        Err("not yet".to_owned())
+    }
+
     fn update_zone_file(&self) -> Result<Updated, UpdateError> {
         // On the caller's thread: the input goes on while the file is fetched.
         self.zones.update_by_hand()

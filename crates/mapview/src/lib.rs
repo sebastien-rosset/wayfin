@@ -3,6 +3,7 @@
 
 mod camera;
 mod draw;
+pub mod layers;
 pub mod timeline;
 mod view;
 

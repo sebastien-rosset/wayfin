@@ -3,7 +3,8 @@
 use std::path::{Path, PathBuf};
 
 use engine_api::{
-    Daylight, NightBegins, Position, SunError, SunEvent, SunEventKind, SunEvents, SunTimes, When,
+    Daylight, LightArea, NightBegins, Position, SunError, SunEvent, SunEventKind, SunEvents,
+    SunTimes, When,
 };
 use geodesy::Angle;
 use geodesy::sun::{crossings, elevation};
@@ -104,5 +105,9 @@ impl SunTimes for Sun {
             .collect();
         events.sort_by_key(|event| event.time);
         Ok(SunEvents { at_start, events })
+    }
+
+    fn light_areas(&self, _when: &When) -> Result<Vec<LightArea>, SunError> {
+        Ok(Vec::new())
     }
 }

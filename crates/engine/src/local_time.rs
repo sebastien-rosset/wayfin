@@ -9,6 +9,7 @@ use std::time::SystemTime;
 
 use database::library::{FILE, Library};
 use engine_api::JobRequest;
+use engine_api::{Area, ZoneChange, ZoneCrossing, ZoneMap, ZoneMapError, ZoneMaps};
 use engine_api::{
     DisplayZone, LocalTime, LocalTimes, Position, TimeRefused, UpdateError, Updated, ZoneChoice,
     ZoneFileOrigin, ZoneFileStatus, ZoneRule, ZoneUpdate,
@@ -68,7 +69,7 @@ pub fn display(file: &ZoneFile, map: &impl ZoneAt, facts: &Facts) -> DisplayZone
     let (rule, zone) = match facts.choice {
         ZoneChoice::Utc => (ZoneRule::Utc, None),
         ZoneChoice::Fixed => (ZoneRule::Fixed, None),
-        ZoneChoice::Computer => computers(file, facts),
+        ZoneChoice::Computer | ZoneChoice::Named => computers(file, facts),
         ZoneChoice::Arrival => match facts.arrival {
             Some(position) => (ZoneRule::Arrival, Some(map.zone_of(position))),
             None => computers(file, facts),
@@ -621,7 +622,34 @@ impl LocalTimes for Standalone {
     }
 }
 
+impl ZoneMaps for Standalone {
+    fn zone_map(&self, _area: &Area, _when: &When) -> Result<ZoneMap, ZoneMapError> {
+        Err(ZoneMapError::BadRequest("not yet".to_owned()))
+    }
+
+    fn next_zone_change(
+        &self,
+        _position: Position,
+        _when: &When,
+    ) -> Result<Option<ZoneChange>, ZoneMapError> {
+        Err(ZoneMapError::BadRequest("not yet".to_owned()))
+    }
+
+    fn zone_crossings(
+        &self,
+        _route: &[Position],
+        _departure: &When,
+        _speed: f64,
+    ) -> Result<Vec<ZoneCrossing>, ZoneMapError> {
+        Err(ZoneMapError::BadRequest("not yet".to_owned()))
+    }
+}
+
 impl ZoneUpdate for Standalone {
+    fn set_display_zone(&self, _zone: &str) -> Result<(), String> {
+        Err("not yet".to_owned())
+    }
+
     fn update_zone_file(&self) -> Result<Updated, UpdateError> {
         self.zones.update_by_hand()
     }

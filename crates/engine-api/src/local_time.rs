@@ -19,6 +19,8 @@ pub enum ZoneChoice {
     Position,
     /// The offset of `display.time_offset`.
     Fixed,
+    /// The named zone of `display.zone_name`.
+    Named,
 }
 
 /// Which rule gave the zone that is shown: the choice, or what stands in when it cannot be known.
@@ -36,6 +38,8 @@ pub enum ZoneRule {
     LastPosition,
     /// The fixed offset.
     Fixed,
+    /// The zone that the settings name.
+    Named,
 }
 
 /// The zone screens show times in, now.
@@ -160,6 +164,13 @@ pub trait ZoneUpdate {
     ///
     /// See [`UpdateError`].
     fn update_zone_file(&self) -> Result<Updated, UpdateError>;
+
+    /// Makes a named zone the display zone, and saves it (SPEC-0317).
+    ///
+    /// # Errors
+    ///
+    /// A name the zone file does not have, or a setting that cannot be saved; nothing changes.
+    fn set_display_zone(&self, zone: &str) -> Result<(), String>;
 }
 
 /// An offset as it is shown beside a time: `UTC`, `UTC+2`, `UTC-6`, `UTC+5:45`. Seconds, which

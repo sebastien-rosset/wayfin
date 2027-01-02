@@ -49,6 +49,7 @@ mod values;
 mod way;
 mod when;
 mod world_map;
+mod zone_map;
 
 pub use active_course::*;
 pub use alert::*;
@@ -103,6 +104,7 @@ pub use values::*;
 pub use way::*;
 pub use when::*;
 pub use world_map::*;
+pub use zone_map::*;
 
 /// Version of the engine API contract, bumped according to semantic versioning.
 pub const API_VERSION: &str = "0.0.0";

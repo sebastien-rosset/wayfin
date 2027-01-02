@@ -59,6 +59,19 @@ pub struct SunEvents {
     pub events: Vec<SunEvent>,
 }
 
+/// The part of the world that is at least as dark as `inside`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LightArea {
+    /// The lightest it is inside the area.
+    pub inside: Daylight,
+    /// Closed rings; none crosses the 180° meridian. Inside is inside an odd number of them.
+    pub rings: Vec<Vec<Position>>,
+    /// The boundary where the sun is going down.
+    pub dusk: Vec<Vec<Position>>,
+    /// The boundary where the sun is coming up.
+    pub dawn: Vec<Vec<Position>>,
+}
+
 /// Why there is no answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SunError {
@@ -88,4 +101,11 @@ pub trait SunTimes {
     /// When a time names no instant, or the span is backwards or longer than 366 days.
     fn sun_events(&self, position: Position, from: &When, to: &When)
     -> Result<SunEvents, SunError>;
+
+    /// The areas of the world darker than day at an instant, the lightest first (SPEC-0316).
+    ///
+    /// # Errors
+    ///
+    /// A time that names no instant.
+    fn light_areas(&self, when: &When) -> Result<Vec<LightArea>, SunError>;
 }
