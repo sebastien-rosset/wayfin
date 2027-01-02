@@ -37,6 +37,9 @@ def bumped(text: str, name: str, old: str, new: str) -> str:
     """`text` with the version of the tool `name` changed from `old` to `new`."""
     line = rf'^("?{re.escape(name)}"?[ \t]*=[ \t]*"){re.escape(old)}"'
     text, count = re.subn(line, lambda m: f'{m[1]}{new}"', text, flags=re.MULTILINE)
+    if count == 0:  # a tool with options: `version` in its `[tools.<name>]` table
+        table = rf'^(\[tools\."?{re.escape(name)}"?\]\n(?:(?!\[).*\n)*?version[ \t]*=[ \t]*"){re.escape(old)}"'
+        text, count = re.subn(table, lambda m: f'{m[1]}{new}"', text, flags=re.MULTILINE)
     if count != 1:
         raise ValueError(f"{name} = \"{old}\" is on {count} lines, not one")
     return text
