@@ -23,6 +23,7 @@ The paths are those of SPEC-0092 and SPEC-0159, in SI units, from a source that 
 | 61444 | speed; actual torque | `.revolutions`; `.engineTorque` |
 | 61445 | current gear: below 0, 0, above 0 | `.transmission.gear`: `Reverse`, `Neutral`, `Forward` |
 | 65253 | total hours | `.runTime` |
+| 65257 | trip fuel | `.fuel.used` (m³, since the engine's own reset) |
 | 65262 | coolant temperature; oil temperature | `.temperature`; `.oilTemperature` |
 | 65263 | oil, fuel delivery and coolant pressure | `.oilPressure`; `.fuel.pressure`; `.coolantPressure` |
 | 65266 | fuel rate | `.fuel.rate` |
@@ -35,10 +36,15 @@ its engine or transmission in NMEA 2000 (127488, 127489, 127493); without one, o
 different ones (one gateway for two engines), 1 for the source addresses
 1 (engine 2) and 4 (transmission 2), and 0 for every other.
 
-**Not stored,** each because no path says what it is of, or the message does not say which tank or battery:
-ambient conditions, cab and air inlet temperatures, fuel used and fuel economy, idle and ECU hours, fuel
-level and filter pressures of 65276, battery potential and currents of 65271, oil temperature 2 and 3, and
-the aftertreatment messages.
+**Not stored:**
+
+| Values | Why |
+|---|---|
+| total fuel used (65257), fuel economy (65266) | `fuel.used` is since a reset, which the total never has; economy is distance per volume by the engine's own idea of distance, which a boat's engine has not |
+| fuel level and filter pressures (65276), battery potential and currents (65271) | the message names no tank or battery; a guessed one would overwrite what NMEA 2000 127505 and 127508 say of it |
+| ambient conditions, cab and air inlet temperatures (65269, 65270) | measured at the engine or in a vehicle's cab: not the outside air or any cabin of a boat |
+| idle and ECU hours, oil temperature 2 and 3, filter pressures, aftertreatment | no path of the store says them, and nothing reads them |
+| previously active codes (65227) | they are not wrong now, so they are no alert, and no client asks for an engine's history |
 
 ## Fault codes
 
@@ -108,9 +114,8 @@ None of `goals/budgets.toml` applies.
 
 ## Out of scope
 
-- The J1939 values listed as not stored: each needs a path or a way to say which tank or battery, a
-  deferred issue: #762.
-- Stored (previously active) codes, PGN 65227, and clearing codes: the same issue.
+- The J1939 values listed as not stored, for the reasons given there.
+- Clearing codes: nothing is sent to an engine.
 
 ## Sources
 

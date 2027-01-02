@@ -12,8 +12,8 @@ use crate::n2k::typed::messages::{ActiveTroubleCodes, ActiveTroubleCodesItem, Me
 pub(super) const FAULTS: u32 = 65_226;
 
 /// The PGNs that fill paths or raise alerts.
-pub(crate) const PGNS: [u32; 10] = [
-    61_443, 61_444, 61_445, 65_253, 65_262, 65_263, 65_266, 65_270, 65_271, 65_272,
+pub(crate) const PGNS: [u32; 11] = [
+    61_443, 61_444, 61_445, 65_253, 65_257, 65_262, 65_263, 65_266, 65_270, 65_271, 65_272,
 ];
 
 /// The most codes of one message that are taken.
@@ -52,6 +52,7 @@ pub(super) fn values(message: &J1939) -> Vec<(&'static str, Read)> {
             },
         )],
         J1939::EngineHours(m) => vec![("runTime", number(m.engine_total_hours_of_operation))],
+        J1939::FuelConsumptionLiquid1(m) => vec![("fuel.used", number(m.engine_trip_fuel))],
         J1939::EngineTemp1(m) => vec![
             ("temperature", number(m.engine_coolant_temp)),
             ("oilTemperature", number(m.engine_oil_temp)),

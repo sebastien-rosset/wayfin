@@ -36,7 +36,7 @@ fn told(mapper: &mut Mapper, message: &Message) -> BTreeMap<String, Report> {
 #[test]
 fn each_value_has_its_path() {
     let rpm = 1800.0 * std::f64::consts::TAU / 60.0;
-    let cases: [(u32, &'static str, f64, &str, f64); 13] = [
+    let cases: [(u32, &'static str, f64, &str, f64); 14] = [
         (61_443, "engineLoadAtCurrentSpeed", 0.5, "engineLoad", 0.5),
         (61_444, "engineRpm", rpm, "revolutions", 30.0),
         (
@@ -76,6 +76,7 @@ fn each_value_has_its_path() {
             "coolantPressure",
             100_000.0,
         ),
+        (65_257, "engineTripFuel", 0.2, "fuel.used", 0.2),
         (65_266, "fuelRate", 1e-6, "fuel.rate", 1e-6),
         (
             65_270,
