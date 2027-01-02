@@ -2,7 +2,7 @@
 """Lists the tools of mise.toml and of every mise.<env>.toml that have a newer release, and with
 `--write` puts the new versions in those files. Dependabot has no mise ecosystem (ADR-0024).
 
-The Android SDK packages of a file are options of a tool, which mise does not check: they are
+The Android SDK packages of a file (`ANDROID_SDK_PACKAGES`) are not a tool of mise: they are
 compared with Google's list of packages, stable releases only.
 
 Rust is left out: rust-toolchain.toml pins it, and Dependabot updates that file. Run `mise run lock`
@@ -75,14 +75,14 @@ def android_packages(write: bool) -> None:
     newest = None
     for path in sorted(ROOT.glob("mise*.toml")):
         text = path.read_text(encoding="utf-8")
-        sdk = tomllib.loads(text).get("tools", {}).get("android-sdk")
-        if not isinstance(sdk, dict):
+        packages = tomllib.loads(text).get("env", {}).get("ANDROID_SDK_PACKAGES", "").split()
+        if not packages:
             continue
         if newest is None:
             with urllib.request.urlopen(ANDROID_PACKAGES, timeout=60) as response:
                 newest = newest_android(response.read().decode("utf-8"))
-        for package in sdk.get("packages", []):
-            kind, _, name = package.partition(";")
+        for package in packages:
+            kind, _, name = package.partition("/")
             if kind not in ANDROID_VERSIONS:
                 continue
             old = name.removeprefix("android-")
@@ -91,9 +91,8 @@ def android_packages(write: bool) -> None:
                 continue
             new = name.replace(old, newest[kind])
             print(f"{kind}: {old} -> {newest[kind]} ({path.name})")
-            # The NDK's version is also in the path that `ANDROID_NDK_HOME` names.
-            text = text.replace(f"{kind};{name}", f"{kind};{new}")
-            text = text.replace(f"/{kind}/{name}", f"/{kind}/{new}")
+            # This also rewrites the NDK's version in the path that `ANDROID_NDK_HOME` names.
+            text = text.replace(f"{kind}/{name}", f"{kind}/{new}")
         if write:
             path.write_text(text, encoding="utf-8")
 

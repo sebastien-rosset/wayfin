@@ -70,7 +70,8 @@ mise tasks          # all tasks: bench, fuzz, aarch64, ...
 
 The Android app and the Garmin watch app have tools of their own, which `mise install` gets only
 when asked. For the Android app (a few gigabytes;
-[Google's licences](https://developer.android.com/studio/terms) apply):
+[Google's licences](https://developer.android.com/studio/terms) apply). The SDK goes where Android
+Studio keeps it (`~/Library/Android/sdk` on macOS, `~/Android/Sdk` on Linux), or to `ANDROID_HOME`:
 
 ```sh
 export MISE_ENV=android          # or android,garmin

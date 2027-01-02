@@ -2,26 +2,26 @@
 
 lockfile_version = 5
 
-[[tools.android-sdk]]
-version = "24.0"
-backend = "vfox:jdx/vfox-android-sdk"
-specifiers = ["24.0"]
+[[tools."http:android-cli"]]
+version = "1.1.17205650"
+backend = "http:android-cli"
+specifiers = ["1.1.17205650"]
 
-[tools.android-sdk."platforms.linux-arm64"]
-checksum = "sha256:c71a5ad028f8cd0ed744b0876beb0007f93d082a7ba3e215685bb2b6420da9d3"
-url = "https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip"
+[tools."http:android-cli"."platforms.linux-arm64"]
+checksum = "sha256:689c8f9ea8ea8d98bd62840ae5e18268aa332ba8219b0156514828d293ae185a"
+url = "https://dl.google.com/android/cli/1.1.17205650/linux_arm64/android-cli"
 
-[tools.android-sdk."platforms.linux-x64"]
-checksum = "sha256:c71a5ad028f8cd0ed744b0876beb0007f93d082a7ba3e215685bb2b6420da9d3"
-url = "https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip"
+[tools."http:android-cli"."platforms.linux-x64"]
+checksum = "sha256:b212fd14721f4d8eb384da72901230546bc67277a211eb1f41ef32f964896981"
+url = "https://dl.google.com/android/cli/1.1.17205650/linux_x86_64/android-cli"
 
-[tools.android-sdk."platforms.macos-arm64"]
-checksum = "sha256:ad8b5eb52d4c3138caa7cc23533d6ac2fb2768276c4c2ccf903965e89a39bb9a"
-url = "https://dl.google.com/android/repository/commandlinetools-mac_arm64-17093898_latest.zip"
+[tools."http:android-cli"."platforms.macos-arm64"]
+checksum = "sha256:7e0dd284b4f0e61d715d87e33905f77ab9a04a2b2567cf12f0f56a99e48aa9f6"
+url = "https://dl.google.com/android/cli/1.1.17205650/darwin_arm64/android-cli"
 
-[tools.android-sdk."platforms.windows-x64"]
-checksum = "sha256:38b020bc7228564ced7ca5657410569f2528e1a64d4987d9a3eb5ca19c2fdf4a"
-url = "https://dl.google.com/android/repository/commandlinetools-win-17093898_latest.zip"
+[tools."http:android-cli"."platforms.windows-x64"]
+checksum = "sha256:9ee3c5314655b8b52b4f3599be63a46ba84f8d5aa0f11c768178415c052378f1"
+url = "https://dl.google.com/android/cli/1.1.17205650/windows_x86_64/android-cli.exe"
 
 [[tools.java]]
 version = "temurin-21.0.13.1+2.0.LTS"
