@@ -216,6 +216,62 @@ impl ZoneFile {
     }
 }
 
+/// One polygon of the zone map, in degrees.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Polygon<'a> {
+    /// The name of its zone.
+    pub zone: &'a str,
+    /// Its outline and holes: longitude and latitude. Each closes on itself.
+    pub rings: Vec<Vec<(f64, f64)>>,
+}
+
+impl ZoneFile {
+    /// The polygons whose bounding box meets a box of degrees. `west` is not above `east`.
+    #[must_use]
+    pub fn polygons_in(&self, south: f64, north: f64, west: f64, east: f64) -> Vec<Polygon<'_>> {
+        #[allow(clippy::cast_precision_loss)]
+        let degrees = |value: i64| value as f64 / SCALE;
+        self.areas
+            .iter()
+            .filter(|area| {
+                degrees(area.west) <= east
+                    && degrees(area.east) >= west
+                    && degrees(area.south) <= north
+                    && degrees(area.north) >= south
+            })
+            .filter_map(|area| {
+                let zone = self.names.get(area.zone)?;
+                let rings = area
+                    .rings
+                    .iter()
+                    .map(|ring| {
+                        ring.iter()
+                            .map(|&(x, y)| (degrees(x), degrees(y)))
+                            .collect()
+                    })
+                    .collect();
+                Some(Polygon { zone, rings })
+            })
+            .collect()
+    }
+
+    /// The first instant after `unix_seconds` at which a zone's offset changes, with the offset
+    /// from then; `None` for a zone that keeps one offset, or a name the file does not have.
+    #[must_use]
+    pub fn next_change(&self, zone: &str, unix_seconds: i64) -> Option<(i64, i32)> {
+        // Transitions that keep the offset (a new name only) are few in a row.
+        const LOOKED: usize = 16;
+        let rules = self.rules.get(*self.zones.get(zone)?)?;
+        let instant = Timestamp::from_second(unix_seconds).ok()?;
+        let now = rules.to_offset(instant).seconds();
+        rules
+            .following(instant)
+            .take(LOOKED)
+            .find(|change| change.offset().seconds() != now)
+            .map(|change| (change.timestamp().as_second(), change.offset().seconds()))
+    }
+}
+
 /// The nautical zone of a longitude: 15 degrees to the hour. The names count the other way from
 /// the offsets: `Etc/GMT+3` is three hours behind.
 fn nautical(longitude: f64) -> &'static str {

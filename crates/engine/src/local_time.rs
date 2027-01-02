@@ -31,11 +31,12 @@ const PUBLISHED: &str = concat!(
     "/releases/download/timezones-v1/timezones.tzf"
 );
 
-/// The settings `display.time_zone` and `display.time_offset`.
-#[derive(Debug, Clone, Copy, Default)]
+/// The settings `display.time_zone`, `display.time_offset` and `display.zone_name`.
+#[derive(Debug, Clone, Default)]
 pub struct Display {
     pub choice: ZoneChoice,
     pub offset_minutes: i64,
+    pub zone_name: Option<String>,
 }
 
 /// The value of `display.time_zone`; the registry takes no other than these.
@@ -45,6 +46,7 @@ pub fn choice(text: &str) -> ZoneChoice {
         "arrival" => ZoneChoice::Arrival,
         "position" => ZoneChoice::Position,
         "fixed" => ZoneChoice::Fixed,
+        "named" => ZoneChoice::Named,
         _ => ZoneChoice::Computer,
     }
 }
@@ -54,6 +56,8 @@ pub fn choice(text: &str) -> ZoneChoice {
 pub struct Facts {
     pub choice: ZoneChoice,
     pub offset_minutes: i64,
+    /// The zone that the settings name.
+    pub zone_name: Option<String>,
     /// The name of the computer's zone.
     pub computer: Option<String>,
     /// The last own position, and whether it is fresh.
@@ -69,7 +73,15 @@ pub fn display(file: &ZoneFile, map: &impl ZoneAt, facts: &Facts) -> DisplayZone
     let (rule, zone) = match facts.choice {
         ZoneChoice::Utc => (ZoneRule::Utc, None),
         ZoneChoice::Fixed => (ZoneRule::Fixed, None),
-        ZoneChoice::Computer | ZoneChoice::Named => computers(file, facts),
+        ZoneChoice::Computer => computers(file, facts),
+        ZoneChoice::Named => match facts
+            .zone_name
+            .as_ref()
+            .filter(|zone| file.offset(zone, 0).is_some())
+        {
+            Some(zone) => (ZoneRule::Named, Some(zone.clone())),
+            None => computers(file, facts),
+        },
         ZoneChoice::Arrival => match facts.arrival {
             Some(position) => (ZoneRule::Arrival, Some(map.zone_of(position))),
             None => computers(file, facts),
@@ -543,7 +555,7 @@ fn read(path: &Path) -> Result<Option<ZoneFile>, String> {
 pub struct Standalone {
     data: PathBuf,
     zones: Zones,
-    display: Display,
+    display: Mutex<Display>,
 }
 
 impl Standalone {
@@ -557,7 +569,7 @@ impl Standalone {
         Ok(Self {
             data: data.to_owned(),
             zones,
-            display,
+            display: Mutex::new(display),
         })
     }
 
@@ -570,9 +582,11 @@ impl Standalone {
     }
 
     fn facts(&self, file: &ZoneFile, millis: Option<i64>) -> Facts {
+        let display = self.display.lock().unwrap_or_else(PoisonError::into_inner);
         Facts {
-            choice: self.display.choice,
-            offset_minutes: self.display.offset_minutes,
+            choice: display.choice,
+            offset_minutes: display.offset_minutes,
+            zone_name: display.zone_name.clone(),
             computer: this_computer(file),
             position: None,
             arrival: self.arrival(),
@@ -623,31 +637,74 @@ impl LocalTimes for Standalone {
 }
 
 impl ZoneMaps for Standalone {
-    fn zone_map(&self, _area: &Area, _when: &When) -> Result<ZoneMap, ZoneMapError> {
-        Err(ZoneMapError::BadRequest("not yet".to_owned()))
+    fn zone_map(&self, area: &Area, when: &When) -> Result<ZoneMap, ZoneMapError> {
+        let at = self.instant(when).map_err(|why| refused("when", why))?;
+        crate::zone_map::map(&self.zones.file(), area, at)
     }
 
     fn next_zone_change(
         &self,
-        _position: Position,
-        _when: &When,
+        position: Position,
+        when: &When,
     ) -> Result<Option<ZoneChange>, ZoneMapError> {
-        Err(ZoneMapError::BadRequest("not yet".to_owned()))
+        let at = self.instant(when).map_err(|why| refused("when", why))?;
+        Ok(crate::zone_map::next_change(
+            &self.zones.file(),
+            position,
+            at,
+        ))
     }
 
     fn zone_crossings(
         &self,
-        _route: &[Position],
-        _departure: &When,
-        _speed: f64,
+        route: &[Position],
+        departure: &When,
+        speed: f64,
     ) -> Result<Vec<ZoneCrossing>, ZoneMapError> {
-        Err(ZoneMapError::BadRequest("not yet".to_owned()))
+        let at = self
+            .instant(departure)
+            .map_err(|why| refused("departure", why))?;
+        crate::zone_map::crossings(&self.zones.file(), route, at, speed)
     }
 }
 
+pub(crate) fn refused(what: &str, why: WhenError) -> ZoneMapError {
+    ZoneMapError::Time(TimeRefused {
+        what: what.to_owned(),
+        why,
+    })
+}
+
+/// Saves a named zone as the display zone in `display.toml`, keeping what else is there.
+pub(crate) fn save_display_zone(data: &Path, file: &ZoneFile, zone: &str) -> Result<(), String> {
+    if file.offset(zone, 0).is_none() {
+        return Err(format!("there is no time zone {zone}"));
+    }
+    let path = data.join("display.toml");
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(format!("{}: {error}", path.display())),
+    };
+    let mut document: toml_edit::DocumentMut = text
+        .parse()
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    if !document.contains_key("schema") {
+        document["schema"] = toml_edit::value(1);
+    }
+    document["time_zone"] = toml_edit::value("named");
+    document["zone_name"] = toml_edit::value(zone);
+    download::save(&path, document.to_string().as_bytes())
+        .map_err(|error| format!("{}: {error}", path.display()))
+}
+
 impl ZoneUpdate for Standalone {
-    fn set_display_zone(&self, _zone: &str) -> Result<(), String> {
-        Err("not yet".to_owned())
+    fn set_display_zone(&self, zone: &str) -> Result<(), String> {
+        save_display_zone(&self.data, &self.zones.file(), zone)?;
+        let mut display = self.display.lock().unwrap_or_else(PoisonError::into_inner);
+        display.choice = ZoneChoice::Named;
+        display.zone_name = Some(zone.to_owned());
+        Ok(())
     }
 
     fn update_zone_file(&self) -> Result<Updated, UpdateError> {

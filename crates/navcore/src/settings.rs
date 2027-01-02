@@ -41,6 +41,9 @@ pub const DISPLAY_TIME_ZONE: &str = "display.time_zone";
 /// The key of the offset of `display.time_zone = "fixed"`, in minutes ahead of UTC.
 pub const DISPLAY_TIME_OFFSET: &str = "display.time_offset";
 
+/// The key of the zone of `display.time_zone = "named"`.
+pub const DISPLAY_ZONE_NAME: &str = "display.zone_name";
+
 /// The key of the seconds between the points of the current track (SPEC-0166).
 pub const TRACK_INTERVAL: &str = "track.interval";
 
@@ -73,6 +76,14 @@ pub const MAX_BEAM: f64 = 40.0;
 
 /// The greatest draft of a boat, in metres.
 pub const MAX_DRAFT: f64 = 30.0;
+
+/// Whether a text can be the name of a zone; the zone file says whether there is one.
+fn zone_name(text: &str) -> bool {
+    (1..=64).contains(&text.len())
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"_+-/".contains(&byte))
+}
 
 /// The definitions of this crate.
 pub const DEFINITIONS: &[Definition] = &[
@@ -209,11 +220,22 @@ pub const DEFINITIONS: &[Definition] = &[
     },
     Definition {
         key: DISPLAY_TIME_ZONE,
-        kind: Kind::Choice(&["computer", "utc", "arrival", "position", "fixed"]),
+        kind: Kind::Choice(&["computer", "utc", "arrival", "position", "fixed", "named"]),
         default: Some(Literal::Text("computer")),
         applies: Applies::AtOnce,
         description: "Which time zone screens show times in.",
-        doc: Doc::new("display", "Which zone times are shown in: that of the computer, UTC, that where the course arrives, that where the boat is, or a fixed offset. It changes no stored time.").related(&["display.time_offset"]),
+        doc: Doc::new("display", "Which zone times are shown in: that of the computer, UTC, that where the course arrives, that where the boat is, a fixed offset, or a named zone. It changes no stored time.").related(&["display.time_offset", "display.zone_name"]),
+    },
+    Definition {
+        key: DISPLAY_ZONE_NAME,
+        kind: Kind::Text {
+            pattern: "^[A-Za-z0-9_+/-]{1,64}$",
+            check: zone_name,
+        },
+        default: None,
+        applies: Applies::AtOnce,
+        description: "The time zone when the choice is a named one.",
+        doc: Doc::new("display", "A name of the IANA time zone database, such as Europe/Paris, used when display.time_zone is named. A name that the zone file does not have leaves the computer's zone.").related(&["display.time_zone"]),
     },
     Definition {
         key: ARRIVAL_RADIUS,

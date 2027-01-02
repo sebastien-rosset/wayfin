@@ -162,7 +162,7 @@ pub(crate) fn start_on(data: &Path, clock: Option<Arc<RunClock>>) -> Result<Hand
         anchor: None,
         course: None,
         dates: inputs.pipeline().dates().clone(),
-        display: documents.display,
+        display: documents.display.clone(),
         position: None,
         arrival: None,
     }));
@@ -578,6 +578,7 @@ impl Handle {
         local_time::Facts {
             choice: shared.display.choice,
             offset_minutes: shared.display.offset_minutes,
+            zone_name: shared.display.zone_name.clone(),
             computer: computer_zone,
             position: shared
                 .position
@@ -615,31 +616,48 @@ impl LocalTimes for Handle {
 }
 
 impl ZoneMaps for Handle {
-    fn zone_map(&self, _area: &Area, _when: &When) -> Result<ZoneMap, ZoneMapError> {
-        Err(ZoneMapError::BadRequest("not yet".to_owned()))
+    fn zone_map(&self, area: &Area, when: &When) -> Result<ZoneMap, ZoneMapError> {
+        let at = self
+            .instant(when)
+            .map_err(|why| local_time::refused("when", why))?;
+        crate::zone_map::map(&self.zones.file(), area, at)
     }
 
     fn next_zone_change(
         &self,
-        _position: Position,
-        _when: &When,
+        position: Position,
+        when: &When,
     ) -> Result<Option<ZoneChange>, ZoneMapError> {
-        Err(ZoneMapError::BadRequest("not yet".to_owned()))
+        let at = self
+            .instant(when)
+            .map_err(|why| local_time::refused("when", why))?;
+        Ok(crate::zone_map::next_change(
+            &self.zones.file(),
+            position,
+            at,
+        ))
     }
 
     fn zone_crossings(
         &self,
-        _route: &[Position],
-        _departure: &When,
-        _speed: f64,
+        route: &[Position],
+        departure: &When,
+        speed: f64,
     ) -> Result<Vec<ZoneCrossing>, ZoneMapError> {
-        Err(ZoneMapError::BadRequest("not yet".to_owned()))
+        let at = self
+            .instant(departure)
+            .map_err(|why| local_time::refused("departure", why))?;
+        crate::zone_map::crossings(&self.zones.file(), route, at, speed)
     }
 }
 
 impl ZoneUpdate for Handle {
-    fn set_display_zone(&self, _zone: &str) -> Result<(), String> {
-        Err("not yet".to_owned())
+    fn set_display_zone(&self, zone: &str) -> Result<(), String> {
+        local_time::save_display_zone(&self.data, &self.zones.file(), zone)?;
+        let mut shared = lock(&self.shared);
+        shared.display.choice = engine_api::ZoneChoice::Named;
+        shared.display.zone_name = Some(zone.to_owned());
+        Ok(())
     }
 
     fn update_zone_file(&self) -> Result<Updated, UpdateError> {
@@ -1347,7 +1365,7 @@ impl Running {
             Some(position) => Some((position, true)),
             None => shared.position.map(|(position, _)| (position, false)),
         };
-        shared.display = self.documents.display;
+        shared.display = self.documents.display.clone();
         shared.dates = self.inputs.pipeline().dates().clone();
         shared.connections = connections;
         shared.outputs = outputs;
@@ -1584,7 +1602,8 @@ impl Documents {
 
     /// Follows the display zone as its file changes (SPEC-0155).
     fn look_at_display(&mut self, said: &mut Said) {
-        let (display, problems) = config::display_zone(&self.registry, &self.data, self.display);
+        let (display, problems) =
+            config::display_zone(&self.registry, &self.data, self.display.clone());
         for new in problems
             .iter()
             .filter(|p| !self.display_problems.contains(*p))

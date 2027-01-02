@@ -36,6 +36,7 @@ fn at(latitude: f64, longitude: f64) -> Position {
 fn facts(choice: ZoneChoice) -> Facts {
     Facts {
         choice,
+        zone_name: None,
         offset_minutes: 0,
         computer: Some("Europe/Paris".to_owned()),
         position: None,

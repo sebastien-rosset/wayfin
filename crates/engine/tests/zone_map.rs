@@ -86,7 +86,8 @@ fn the_open_sea_has_nautical_zones_and_the_date_line_two_sides() {
         .expect("answered");
     assert!(!map.sea.is_empty());
     assert!(map.labels.iter().all(|label| label.sea));
-    assert_eq!(offsets(&map), [-43_200, 43_200]);
+    // Half an hour of longitude on each side of the meridian, and the zone beyond it.
+    assert_eq!(offsets(&map), [-43_200, -39_600, 39_600, 43_200]);
     let on_the_line = map.lines.iter().flatten();
     assert!(
         on_the_line

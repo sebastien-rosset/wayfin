@@ -51,6 +51,7 @@ mod track_log;
 mod values;
 mod watches;
 mod world;
+mod zone_map;
 
 use std::path::{Path, PathBuf};
 
