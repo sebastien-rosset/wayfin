@@ -29,6 +29,7 @@ fn noaa(path: &str) -> Option<&'static str> {
         "/stations.json?type=currentpredictions&units=metric" => {
             include_str!("../../tides/testdata/current-stations.json")
         }
+        "/stations.json?type=tidepredictions&units=metric" => r#"{"stations":[]}"#,
         "/stations/9447130/harcon.json?units=metric" => {
             include_str!("../../tides/testdata/9447130-harcon.json")
         }

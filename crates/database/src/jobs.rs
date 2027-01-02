@@ -15,7 +15,7 @@ pub const FILE: &str = "jobs.sqlite";
 const STORE: Store = Store {
     file: FILE,
     backup: "jobs.backup.sqlite",
-    version: 3,
+    version: 5,
     shrinks: false,
     checked: true,
     waits: store::BUSY,
@@ -35,7 +35,13 @@ const STORE: Store = Store {
             problem TEXT,
             turn INTEGER NOT NULL,
             regardless INTEGER NOT NULL,
-            mail TEXT);
+            mail TEXT,
+            local TEXT);
+        CREATE TABLE received (
+            day INTEGER NOT NULL,
+            class INTEGER NOT NULL,
+            bytes INTEGER NOT NULL,
+            PRIMARY KEY (day, class));
         CREATE TABLE policy (id INTEGER PRIMARY KEY CHECK (id = 0), policy TEXT NOT NULL);
     ",
 };
@@ -80,9 +86,11 @@ pub struct Stored {
     pub regardless: bool,
     /// What the engine remembers of an email job it has started on, as it writes it.
     pub mail: Option<String>,
+    /// The local time it repeats at, as the engine writes it.
+    pub local: Option<String>,
 }
 
-const COLUMNS: &str = "id, request, priority, state, not_before, every, attempts, done, total, problem, turn, regardless, mail";
+const COLUMNS: &str = "id, request, priority, state, not_before, every, attempts, done, total, problem, turn, regardless, mail, local";
 
 fn stored(row: &Row<'_>) -> rusqlite::Result<Stored> {
     Ok(Stored {
@@ -99,6 +107,7 @@ fn stored(row: &Row<'_>) -> rusqlite::Result<Stored> {
         turn: row.get(10)?,
         regardless: row.get(11)?,
         mail: row.get(12)?,
+        local: row.get(13)?,
     })
 }
 
@@ -125,20 +134,38 @@ fn write(change: &Transaction<'_>, job: &Stored) -> rusqlite::Result<usize> {
     )
 }
 
-fn insert(
-    change: &Transaction<'_>,
-    request: &str,
-    priority: i64,
-    not_before: Option<i64>,
-    every: Option<i64>,
-    regardless: bool,
-) -> rusqlite::Result<i64> {
+fn insert(change: &Transaction<'_>, new: &New<'_>) -> rusqlite::Result<i64> {
     change.execute(
         "INSERT INTO job (request, priority, state, not_before, every, attempts, done, total,
-             turn, regardless) VALUES (?1, ?2, ?3, ?4, ?5, 0, 0, 0, 0, ?6)",
-        params![request, priority, WAITING, not_before, every, regardless],
+             turn, regardless, local) VALUES (?1, ?2, ?3, ?4, ?5, 0, 0, 0, 0, ?6, ?7)",
+        params![
+            new.request,
+            new.priority,
+            WAITING,
+            new.not_before,
+            new.every,
+            new.regardless,
+            new.local
+        ],
     )?;
     Ok(change.last_insert_rowid())
+}
+
+/// A job to be kept.
+#[derive(Debug, Clone, Copy)]
+pub struct New<'a> {
+    /// What it asks.
+    pub request: &'a str,
+    /// The higher starts first.
+    pub priority: i64,
+    /// It does not start before this time.
+    pub not_before: Option<i64>,
+    /// How often it repeats.
+    pub every: Option<i64>,
+    /// Whether it runs whatever the policy says.
+    pub regardless: bool,
+    /// The local time it repeats at.
+    pub local: Option<&'a str>,
 }
 
 /// The open store.
@@ -174,19 +201,8 @@ impl Jobs {
     /// # Errors
     ///
     /// When it cannot be written.
-    pub fn add(
-        &mut self,
-        request: &str,
-        priority: i64,
-        not_before: Option<i64>,
-        every: Option<i64>,
-        regardless: bool,
-    ) -> Result<i64, Unusable> {
-        store::change(&mut self.connection, |change| {
-            Ok(insert(
-                change, request, priority, not_before, every, regardless,
-            )?)
-        })
+    pub fn add(&mut self, new: &New<'_>) -> Result<i64, Unusable> {
+        store::change(&mut self.connection, |change| Ok(insert(change, new)?))
     }
 
     /// Adds a job that its caller is running already, and that runs whatever the policy says.
@@ -197,7 +213,15 @@ impl Jobs {
     /// When it cannot be written.
     pub fn add_running(&mut self, request: &str, hold: impl FnOnce(i64)) -> Result<i64, Unusable> {
         store::change(&mut self.connection, |change| {
-            let id = insert(change, request, 0, None, None, true)?;
+            let new = New {
+                request,
+                priority: 0,
+                not_before: None,
+                every: None,
+                regardless: true,
+                local: None,
+            };
+            let id = insert(change, &new)?;
             change.execute("UPDATE job SET state = ?1 WHERE id = ?2", [RUNNING, id])?;
             hold(id);
             Ok(id)
@@ -210,23 +234,47 @@ impl Jobs {
     /// # Errors
     ///
     /// When it cannot be written.
-    pub fn replace(
-        &mut self,
-        id: i64,
-        request: &str,
-        priority: i64,
-        not_before: Option<i64>,
-        every: Option<i64>,
-        regardless: bool,
-    ) -> Result<Option<i64>, Unusable> {
+    pub fn replace(&mut self, id: i64, new: &New<'_>) -> Result<Option<i64>, Unusable> {
         store::change(&mut self.connection, |change| {
             if change.execute("DELETE FROM job WHERE id = ?1", [id])? == 0 {
                 return Ok(None);
             }
-            Ok(Some(insert(
-                change, request, priority, not_before, every, regardless,
-            )?))
+            Ok(Some(insert(change, new)?))
         })
+    }
+
+    /// Counts bytes received on a day on a class of connection, and forgets the days long past.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be written.
+    pub fn add_received(&mut self, day: i64, class: i64, bytes: i64) -> Result<(), Unusable> {
+        store::change(&mut self.connection, |change| {
+            change.execute(
+                "INSERT INTO received (day, class, bytes) VALUES (?1, ?2, ?3)
+                     ON CONFLICT (day, class) DO UPDATE SET bytes = bytes + excluded.bytes",
+                [day, class, bytes],
+            )?;
+            change.execute(
+                "DELETE FROM received WHERE day < ?1",
+                [day.saturating_sub(62)],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// The bytes counted on a class of connection from one day to another, both included.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be read.
+    pub fn received(&self, from: i64, to: i64, class: i64) -> Result<i64, Unusable> {
+        Ok(self.connection.query_row(
+            "SELECT COALESCE(SUM(bytes), 0) FROM received
+                 WHERE day BETWEEN ?1 AND ?2 AND class = ?3",
+            [from, to, class],
+            |row| row.get(0),
+        )?)
     }
 
     /// Removes a job; whether there was one.

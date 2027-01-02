@@ -18,3 +18,7 @@ ECMWF does not accept liability for any error or omission in the data.
 
 - `sky-*` (SPEC-0305), made by `make_sky.py`: cloud cover and precipitation of the same GFS, IFS and AIFS
   runs, cut to the same area, under the terms above. `sky-not-read.grib2` holds fields that are skipped.
+
+- `polar-north`, `polar-pole`, `polar-south` and `mercator` (SPEC-0341): made-up values written by
+  ecCodes 2.50 with `projected.py DIRECTORY`; each `.expected-places` holds some of the points as
+  ecCodes places them, with the way the grid's x axis points there.

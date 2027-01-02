@@ -146,6 +146,7 @@ fn an_engine_that_stopped_shows_the_watch_with_no_distance() {
     lock(&engine.shared).anchor = Some(AnchorWatch {
         anchor: Position::from_degrees(48.0, 11.0).expect("a position"),
         radius: 40.0,
+        sector: None,
         by: "cli".to_owned(),
         distance: Some(12.0),
     });

@@ -46,3 +46,34 @@ fn a_current_station_is_taken_at_its_shallowest_depth() {
     }
     assert_eq!(chosen(&[bin(5, "null"), bin(6, "null")]), Some((5, None)));
 }
+
+/// SPEC-0342, criterion 5.
+#[test]
+fn offsets_that_cannot_be_used_are_refused() {
+    let tide = include_str!("../testdata/9440573-tidepredoffsets.json");
+    assert!(super::tide_offsets(tide.as_bytes()).is_ok());
+    let current = include_str!("../testdata/PCT1321-offsets.json");
+    assert!(super::current_offsets(current.as_bytes()).is_ok());
+    for changed in [
+        tide.replace("\"R\"", "\"X\""),
+        tide.replace("1.12", "null"),
+        tide.replace("9439040", "../x"),
+        "{}".to_owned(),
+    ] {
+        assert!(
+            super::tide_offsets(changed.as_bytes()).is_err(),
+            "{changed}"
+        );
+    }
+    for changed in [
+        current.replace("0.1", "-1"),
+        current.replace("15.0", "null"),
+        current.replace("SFB1201", "a/b"),
+        "[]".to_owned(),
+    ] {
+        assert!(
+            super::current_offsets(changed.as_bytes()).is_err(),
+            "{changed}"
+        );
+    }
+}

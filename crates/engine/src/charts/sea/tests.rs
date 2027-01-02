@@ -23,6 +23,7 @@ fn kept(test: &str, name: &str) -> (PathBuf, Vec<Term>) {
         line: None,
     }];
     let station = TideStation {
+        reference: None,
         id: "T".to_owned(),
         name: "t".to_owned(),
         position: Position::from_degrees(47.0, -122.0).expect("a place"),
@@ -35,6 +36,7 @@ fn kept(test: &str, name: &str) -> (PathBuf, Vec<Term>) {
         mean: 1.0,
         constituents: constituents.clone(),
         high_water: None,
+        offsets: None,
     };
     Store::open(&data)
         .expect("a store")

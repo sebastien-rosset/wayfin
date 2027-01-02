@@ -115,8 +115,13 @@ description = "New acceptance criteria have a test or a `Not implemented: #N`"
 run = "python3 tools/spec-status.py --check"
 
 [tasks."data:verify"]
-description = "Committed third-party data matches its manifest (offline)"
-run = "python3 tools/fetch_third_party_data.py verify"
+description = "Third-party data matches its manifest (offline unless a local download is stale)"
+# A restored build cache can hold a download from before the manifest changed: it is fetched
+# again first. Committed folders are only checked.
+run = [
+  "python3 tools/fetch_third_party_data.py fetch --stale",
+  "python3 tools/fetch_third_party_data.py verify",
+]
 
 [tasks."data:s63"]
 description = "Fetch IHO's S-63 test data (not committed) and run the tests on it"

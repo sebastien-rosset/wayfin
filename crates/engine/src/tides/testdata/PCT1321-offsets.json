@@ -1,0 +1,14 @@
+{
+  "id": "PCT1321",
+  "refStationId": "SFB1201",
+  "refStationBin": 26,
+  "meanFloodDir": 15.0,
+  "meanEbbDir": 345.0,
+  "mfcTimeAdjMin": -12,
+  "sbeTimeAdjMin": 24,
+  "mecTimeAdjMin": 0,
+  "sbfTimeAdjMin": -12,
+  "mfcAmpAdj": 0.1,
+  "mecAmpAdj": 0.5,
+  "self": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/PCT1321_1/currentpredictionoffsets.json"
+}

@@ -18,6 +18,7 @@ use engine_api::{
     ModelUpdated, NewJob, Passage, PassageEnd, Position, SHORTEST_REPEAT_MS, Stop, TideError,
     TideSource, TidesDownloaded, UpdateError, Updated, When, is_cell_name,
 };
+use engine_api::{ConnectionClass, Received};
 use serde_json::{Value, json};
 
 use crate::inputs::computer_clock;
@@ -28,6 +29,7 @@ pub(crate) mod selection;
 mod world;
 use crate::download::{Failed, file};
 mod policy;
+mod repeat;
 mod size;
 #[cfg(test)]
 mod tests;
@@ -37,6 +39,8 @@ const AT_ONCE: usize = 3;
 
 /// How long a job waits after each run in a row that fell short, in minutes; the last goes on.
 const LATER: [i64; 4] = [1, 5, 15, 60];
+
+const DAY_MS: i64 = 24 * 60 * 60 * 1_000;
 
 /// How often a runner looks for a job that became due.
 const LOOK: Duration = Duration::from_secs(1);
@@ -156,23 +160,27 @@ impl Queue {
                             .iter()
                             .any(|job| job.state == store::RUNNING && is_chart(job));
                         let mailing = email::has_account(&data);
+                        // Read before the claim's transaction: a byte counted since costs at
+                        // most one job that stops at its first request.
+                        let used = self.used_now(now())?;
                         // The policy is the one of the claim's own transaction: a job that
                         // has just stopped for it is not taken again on an older one.
                         let may = |job: &Stored, set: Option<&str>| {
-                            policy_of(set).is_ok_and(|policy| held(&policy, mailing, job).is_none())
+                            policy_of(set)
+                                .is_ok_and(|policy| held(&policy, mailing, job, used).is_none())
                                 && !(charting && is_chart(job))
                         };
                         self.store.claim(now(), may).map_err(failed)
                     });
                     match claimed {
                         Ok(Some(job)) => {
-                            let (data, ended) = (&data, ended.clone());
+                            let (data, ended, here) = (&data, ended.clone(), self.here);
                             threads.spawn(move || {
                                 let mut ended = Ended {
                                     to: ended,
                                     with: Some(Err(JobError::Failed("a job panicked".to_owned()))),
                                 };
-                                ended.with = Some(run_one(data, job, now, run, go_on));
+                                ended.with = Some(run_one(data, here, job, now, run, go_on));
                             });
                             running += 1;
                             started += 1;
@@ -192,6 +200,52 @@ impl Queue {
             }
             result.map(|()| Some(started))
         })
+    }
+
+    /// The bytes counted on a class of connection in the day and the month of `at`.
+    fn used(&self, class: i64, at: i64) -> Result<Received, JobError> {
+        let day = at.div_euclid(DAY_MS);
+        let month = engine_api::utc_text(at);
+        let first = month
+            .get(..7)
+            .and_then(|month| engine_api::utc_millis(&format!("{month}-01T00:00:00Z")))
+            .map_or(day, |start| start.div_euclid(DAY_MS));
+        let sum = |from| {
+            let bytes = self.store.received(from, day, class).map_err(failed)?;
+            Ok::<_, JobError>(u64::try_from(bytes).unwrap_or(0))
+        };
+        Ok(Received {
+            day: sum(day)?,
+            month: sum(first)?,
+        })
+    }
+
+    /// [`Queue::used`] of the connection in use; nothing where it is not counted.
+    fn used_now(&self, at: i64) -> Result<Received, JobError> {
+        match policy::counted(self.policy()?.connection) {
+            Some(class) => self.used(class, at),
+            None => Ok(Received::default()),
+        }
+    }
+
+    /// Counts bytes received on the connection in use (SPEC-0343).
+    fn count(&mut self, at: i64, bytes: u64) -> Result<(), JobError> {
+        let Some(class) = policy::counted(self.policy()?.connection) else {
+            return Ok(());
+        };
+        let bytes = i64::try_from(bytes).unwrap_or(i64::MAX);
+        self.store
+            .add_received(at.div_euclid(DAY_MS), class, bytes)
+            .map_err(failed)
+    }
+
+    /// Counts what this thread has received since it was last counted.
+    fn count_received(&mut self, at: i64) {
+        let bytes = crate::download::take_received();
+        // A store that is busy just now keeps them for the next time.
+        if bytes > 0 && self.count(at, bytes).is_err() {
+            crate::download::note(usize::try_from(bytes).unwrap_or(usize::MAX));
+        }
     }
 
     fn change(&mut self, id: JobId, what: impl FnOnce(&mut Stored)) -> Result<(), JobError> {
@@ -222,6 +276,7 @@ impl Drop for Ended {
 /// Runs a claimed job and writes how it ended, unless the job was taken from this run meanwhile.
 fn run_one(
     data: &Path,
+    here: Option<Position>,
     job: Stored,
     now: &(dyn Fn() -> i64 + Sync),
     run: &Run<'_>,
@@ -233,16 +288,27 @@ fn run_one(
     let allowed = |queue: &Queue, job: &Stored| {
         // A policy that cannot be read just now does not end the download.
         queue.policy().map_or(true, |policy| {
-            held(&policy, email::has_account(data), job).is_none()
+            let used = queue.used_now(now()).unwrap_or_default();
+            // What is under way stops only once nothing is left, whatever it was estimated at.
+            let spent =
+                !job.regardless && policy::left(&policy, used).is_some_and(|(left, _)| left == 0);
+            held(&policy, email::has_account(data), job, Received::default()).is_none() && !spent
         })
     };
     let claimed = job.clone();
     // What the budget is must be known before anything is asked.
     let (budget, unknown) = match queue.policy() {
         _ if job.regardless => (None, None),
-        Ok(policy) => (policy::budget(&policy), None),
+        Ok(policy) => {
+            let used = queue.used_now(now())?;
+            let left = policy::left(&policy, used).map(|(left, _)| left);
+            let most = policy::budget(&policy).into_iter().chain(left).min();
+            (most, None)
+        }
         Err(error) => (None, Some(error.to_string())),
     };
+    // What this thread received before is another's.
+    crate::download::take_received();
     // What a passage asks for was chosen to fit: a smaller budget ends the run, and the next is
     // planned anew.
     let planned_to_fit = !claimed.regardless
@@ -267,6 +333,7 @@ fn run_one(
             }
         }
         Some(request) => run(&request, budget, &mut |done, total| {
+            queue.count_received(now());
             let kept = queue.store.update(id, |job| {
                 if mine(job) {
                     job.done = i64::try_from(done).unwrap_or(i64::MAX);
@@ -279,6 +346,8 @@ fn run_one(
         }),
         None => Outcome::Refused("what it asks cannot be read".to_owned()),
     };
+    queue.count_received(now());
+    let next_local = matches!(outcome, Outcome::Complete);
     queue
         .store
         .update(id, |job| {
@@ -288,7 +357,16 @@ fn run_one(
                 job.mail = mail;
             }
             if mine(job) {
-                end(job, outcome, now());
+                let at = now();
+                end(job, outcome, at);
+                // A daily job set for a local time starts when that clock next shows it.
+                if next_local
+                    && let Some(every) = job.every
+                    && let Some(kept) = job.local.as_deref().and_then(repeat::read)
+                    && let Some(next) = repeat::next(data, here, &kept, every, at)
+                {
+                    job.not_before = Some(next);
+                }
             }
         })
         .map_err(failed)?;
@@ -327,7 +405,9 @@ pub(crate) fn tracked<T>(
     let Some((mut queue, id)) = kept else {
         return run(&mut |_, _| true);
     };
+    crate::download::take_received();
     let result = run(&mut |done, total| {
+        queue.count_received(computer_clock());
         let found = queue.store.update(id, |job| {
             if job.state == store::RUNNING {
                 job.done = i64::try_from(done).unwrap_or(i64::MAX);
@@ -337,6 +417,7 @@ pub(crate) fn tracked<T>(
         // A store that is busy just now does not end the download.
         !matches!(&found, Ok(job) if job.as_ref().is_none_or(|job| job.state != store::RUNNING))
     });
+    queue.count_received(computer_clock());
     let outcome = ended(&result);
     // One that was paused, cancelled or taken meanwhile is left as it is. What cannot be written
     // here is found by the next runner, and downloaded again.
@@ -375,7 +456,7 @@ fn category(request: &JobRequest) -> Category {
 }
 
 /// What keeps a stored job from running. `mailing` is whether a mail account is set.
-fn held(policy: &DownloadPolicy, mailing: bool, job: &Stored) -> Option<Held> {
+fn held(policy: &DownloadPolicy, mailing: bool, job: &Stored, used: Received) -> Option<Held> {
     // One that cannot be read is let through, to fail for what it is.
     let request = read_request(&job.request)?;
     // Without an account the client sends and answers, whatever the job is allowed.
@@ -387,7 +468,13 @@ fn held(policy: &DownloadPolicy, mailing: bool, job: &Stored) -> Option<Held> {
     }
     policy::holds(policy, category(&request)).or_else(|| {
         // A passage is made to fit instead.
-        let size = estimated(&request)?;
+        let size = estimated(&request);
+        if let Some((left, period)) = policy::left(policy, used)
+            && (left == 0 || size.is_some_and(|size| size > left))
+        {
+            return Some(Held::Allowance(period));
+        }
+        let size = size?;
         (size > policy::budget(policy)?).then_some(Held::Budget(size))
     })
 }
@@ -447,6 +534,7 @@ impl JobRead for Queue {
     fn jobs(&self) -> Result<Vec<Job>, JobError> {
         let policy = self.policy()?;
         let mailing = email::has_account(&self.data);
+        let used = self.used_now(computer_clock())?;
         // Read once for all jobs, and only when one asks for cells: it is large. One that cannot
         // be read gives no sizes, and the run says what is wrong with it.
         let mut catalogue = None;
@@ -465,7 +553,7 @@ impl JobRead for Queue {
             .map_err(failed)?
             .into_iter()
             .map(|stored| {
-                let held = held(&policy, mailing, &stored);
+                let held = held(&policy, mailing, &stored, used);
                 let kept = stored.mail.clone();
                 let budget = policy::budget(&policy).filter(|_| !stored.regardless);
                 job(stored).map(|job| {
@@ -500,6 +588,13 @@ impl JobRead for Queue {
 
     fn policy(&self) -> Result<DownloadPolicy, JobError> {
         policy_of(self.store.policy().map_err(failed)?.as_deref())
+    }
+
+    fn received(&self, class: ConnectionClass) -> Result<Received, JobError> {
+        match policy::counted(class) {
+            Some(class) => self.used(class, computer_clock()),
+            None => Ok(Received::default()),
+        }
     }
 }
 
@@ -583,33 +678,37 @@ impl Queue {
     }
 }
 
+/// A job as the store takes it.
+fn kept_as<'a>(new: &NewJob, request: &'a str, local: Option<&'a str>) -> store::New<'a> {
+    store::New {
+        request,
+        priority: i64::from(new.priority),
+        not_before: new.not_before,
+        every: new.every,
+        regardless: new.regardless,
+        local,
+    }
+}
+
 impl JobChange for Queue {
     fn add(&mut self, new: &NewJob<When>) -> Result<JobId, JobError> {
+        let local = repeat::kept(new).map(|kept| repeat::written(&kept));
         let new = &self.resolved(new)?;
         checked(new)?;
         self.store
-            .add(
-                &written(&new.request),
-                i64::from(new.priority),
-                new.not_before,
-                new.every,
-                new.regardless,
-            )
+            .add(&kept_as(new, &written(&new.request), local.as_deref()))
             .map(JobId)
             .map_err(failed)
     }
 
     fn replace(&mut self, id: JobId, new: &NewJob<When>) -> Result<JobId, JobError> {
+        let local = repeat::kept(new).map(|kept| repeat::written(&kept));
         let new = &self.resolved(new)?;
         checked(new)?;
         self.store
             .replace(
                 id.0,
-                &written(&new.request),
-                i64::from(new.priority),
-                new.not_before,
-                new.every,
-                new.regardless,
+                &kept_as(new, &written(&new.request), local.as_deref()),
             )
             .map_err(failed)?
             .map(JobId)
@@ -818,7 +917,9 @@ fn planned(
     match budget {
         None => Ok(Some(wanted)),
         Some(budget) => passage::fit(wanted, budget).map(Some).ok_or_else(|| {
-            "the forecast is over the budget of this connection even at its smallest".to_owned()
+            "the forecast is over what this connection's budget or allowance leaves, even at its \
+             smallest"
+                .to_owned()
         }),
     }
 }
@@ -1059,6 +1160,7 @@ fn job(stored: Stored) -> Result<Job, JobError> {
         },
         not_before: stored.not_before,
         every: stored.every,
+        repeats_at: stored.local.as_deref().and_then(repeat::read),
         done: usize::try_from(stored.done).map_err(|_| damaged())?,
         total: usize::try_from(stored.total).map_err(|_| damaged())?,
         problem: stored.problem,
@@ -1099,6 +1201,7 @@ fn written(request: &JobRequest) -> String {
         }
         JobRequest::Tides { area, source } => {
             let from = match source {
+                TideSource::Automatic => "automatic",
                 TideSource::Noaa => "noaa",
                 TideSource::OpenWaters => "openwaters",
             };
@@ -1201,6 +1304,7 @@ fn read_request(text: &str) -> Option<JobRequest> {
                 east: edge(3)?,
             };
             let source = match value.get("from")?.as_str()? {
+                "automatic" => TideSource::Automatic,
                 "noaa" => TideSource::Noaa,
                 "openwaters" => TideSource::OpenWaters,
                 _ => return None,

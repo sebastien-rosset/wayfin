@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use engine_api::{Position, TideError, TideKind, TideStation};
-use envstore::harmonic::Line;
+use envstore::harmonic::{Line, Offsets, Shift};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 
 use crate::store::{self, Store, Unusable};
@@ -35,6 +35,8 @@ pub struct Kept {
     pub constituents: Vec<Term>,
     /// Mean high water above the datum, m, where the source states it (SPEC-0283).
     pub high_water: Option<f64>,
+    /// A subordinate station's offsets; the constants are then its reference's (SPEC-0342).
+    pub offsets: Option<Offsets>,
 }
 
 /// A height station and the levels that a route check counts from.
@@ -51,7 +53,7 @@ pub struct HeightStation {
 const STORE: Store = Store {
     file: FILE,
     backup: "tides.backup.sqlite",
-    version: 4,
+    version: 5,
     shrinks: false,
     checked: true,
     // `flood` is null for a tide station.
@@ -69,7 +71,9 @@ const STORE: Store = Store {
             depth REAL,
             datum TEXT,
             attribution TEXT,
-            high_water REAL);
+            high_water REAL,
+            reference TEXT,
+            offsets TEXT);
         CREATE TABLE constituent (
             station TEXT NOT NULL REFERENCES station ON DELETE CASCADE,
             name TEXT NOT NULL,
@@ -84,7 +88,8 @@ const STORE: Store = Store {
 #[cfg(test)]
 mod tests;
 
-const COLUMNS: &str = "id, name, latitude, longitude, mean, flood, depth, datum, attribution";
+const COLUMNS: &str =
+    "id, name, latitude, longitude, mean, flood, depth, datum, attribution, reference";
 
 /// The tide store.
 #[derive(Debug)]
@@ -123,12 +128,59 @@ fn row(row: &Row<'_>) -> rusqlite::Result<Option<(TideStation, f64)>> {
         kind: flood.map_or(TideKind::Height, |flood| TideKind::Stream { flood, depth }),
         datum: row.get(7)?,
         attribution: row.get(8)?,
+        reference: row.get(9)?,
     };
     Ok(Some((station, row.get(4)?)))
 }
 
 fn damaged() -> Failure {
     Failure(TideError::Unreadable("a damaged station".to_owned()))
+}
+
+/// Offsets as their column holds them.
+fn written_offsets(offsets: &Offsets) -> String {
+    let shift = |s: &Shift| serde_json::json!([s.time, s.value]);
+    match offsets {
+        Offsets::Tide { high, low, ratio } => {
+            serde_json::json!({ "high": shift(high), "low": shift(low), "ratio": ratio })
+        }
+        Offsets::Stream {
+            before_flood,
+            flood,
+            before_ebb,
+            ebb,
+        } => serde_json::json!({
+            "before_flood": before_flood,
+            "flood": shift(flood),
+            "before_ebb": before_ebb,
+            "ebb": shift(ebb),
+        }),
+    }
+    .to_string()
+}
+
+fn read_offsets(text: &str) -> Option<Offsets> {
+    let value: serde_json::Value = serde_json::from_str(text).ok()?;
+    let shift = |key: &str| {
+        let pair = value.get(key)?;
+        Some(Shift {
+            time: pair.get(0)?.as_i64()?,
+            value: pair.get(1)?.as_f64()?,
+        })
+    };
+    if let Some(ratio) = value.get("ratio") {
+        return Some(Offsets::Tide {
+            high: shift("high")?,
+            low: shift("low")?,
+            ratio: ratio.as_bool()?,
+        });
+    }
+    Some(Offsets::Stream {
+        before_flood: value.get("before_flood")?.as_i64()?,
+        flood: shift("flood")?,
+        before_ebb: value.get("before_ebb")?.as_i64()?,
+        ebb: shift("ebb")?,
+    })
 }
 
 /// A line as its column holds it.
@@ -150,6 +202,7 @@ fn put_one(transaction: &Transaction<'_>, kept: &Kept) -> Result<(), Failure> {
         mean,
         constituents,
         high_water,
+        offsets,
     } = kept;
     let (flood, depth) = match station.kind {
         TideKind::Height => (None, None),
@@ -158,8 +211,8 @@ fn put_one(transaction: &Transaction<'_>, kept: &Kept) -> Result<(), Failure> {
     transaction.execute("DELETE FROM station WHERE id = ?1", [&station.id])?;
     transaction
         .prepare(&format!(
-            "INSERT INTO station ({COLUMNS}, high_water)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)"
+            "INSERT INTO station ({COLUMNS}, high_water, offsets)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)"
         ))?
         .execute(params![
             station.id,
@@ -171,7 +224,9 @@ fn put_one(transaction: &Transaction<'_>, kept: &Kept) -> Result<(), Failure> {
             depth,
             station.datum,
             station.attribution,
-            high_water
+            station.reference,
+            high_water,
+            offsets.as_ref().map(written_offsets)
         ])?;
     let mut insert = transaction.prepare("INSERT INTO constituent VALUES (?1, ?2, ?3, ?4, ?5)")?;
     for term in constituents {
@@ -267,7 +322,7 @@ impl Tides {
         Ok(removed)
     }
 
-    /// Every height station with its mean level and mean high water, by id.
+    /// Every height station with constants of its own, with its mean level and mean high water, by id.
     ///
     /// # Errors
     ///
@@ -275,10 +330,11 @@ impl Tides {
     pub fn heights(&self) -> Result<Vec<HeightStation>, TideError> {
         let read = || -> Result<Vec<HeightStation>, Failure> {
             let mut query = self.connection.prepare(&format!(
-                "SELECT {COLUMNS}, high_water FROM station WHERE flood IS NULL ORDER BY id"
+                "SELECT {COLUMNS}, high_water FROM station
+                 WHERE flood IS NULL AND offsets IS NULL ORDER BY id"
             ))?;
             query
-                .query_map([], |found| Ok((row(found)?, found.get(9)?)))?
+                .query_map([], |found| Ok((row(found)?, found.get(10)?)))?
                 .map(|found| {
                     let (station, high_water) = found?;
                     let (station, mean) = station.ok_or_else(damaged)?;
@@ -330,11 +386,14 @@ impl Tides {
                 return Ok(None);
             };
             let (station, mean) = found.ok_or_else(damaged)?;
-            let high_water = self.connection.query_row(
-                "SELECT high_water FROM station WHERE id = ?1",
+            let (high_water, offsets): (Option<f64>, Option<String>) = self.connection.query_row(
+                "SELECT high_water, offsets FROM station WHERE id = ?1",
                 [id],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )?;
+            let offsets = offsets
+                .map(|text| read_offsets(&text).ok_or_else(damaged))
+                .transpose()?;
             let mut query = self.connection.prepare(
                 "SELECT name, amplitude, phase, line FROM constituent WHERE station = ?1
                  ORDER BY name",
@@ -358,6 +417,7 @@ impl Tides {
                 mean,
                 constituents,
                 high_water,
+                offsets,
             }))
         };
         read().map_err(|error| error.0)

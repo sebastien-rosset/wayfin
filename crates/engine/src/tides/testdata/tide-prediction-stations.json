@@ -1,0 +1,71 @@
+{
+ "count": 3,
+ "stations": [
+  {
+   "state": "OR",
+   "tidepredoffsets": {
+    "self": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/9439040/tidepredoffsets.json"
+   },
+   "type": "R",
+   "timemeridian": 0,
+   "reference_id": "",
+   "timezonecorr": -8,
+   "id": "9439040",
+   "name": "ASTORIA (Tongue Point), Oreg.",
+   "lat": 46.207305908203125,
+   "lng": -123.76830291748047,
+   "affiliations": "",
+   "portscode": "",
+   "products": null,
+   "disclaimers": null,
+   "notices": null,
+   "self": null,
+   "expand": null,
+   "tideType": ""
+  },
+  {
+   "state": "WA",
+   "tidepredoffsets": {
+    "self": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/9440563/tidepredoffsets.json"
+   },
+   "type": "S",
+   "timemeridian": -120,
+   "reference_id": "9439040",
+   "timezonecorr": -8,
+   "id": "9440563",
+   "name": "Hungry Harbor, Wash.",
+   "lat": 46.2583,
+   "lng": -123.848,
+   "affiliations": "",
+   "portscode": "",
+   "products": null,
+   "disclaimers": null,
+   "notices": null,
+   "self": null,
+   "expand": null,
+   "tideType": ""
+  },
+  {
+   "state": "WA",
+   "tidepredoffsets": {
+    "self": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/9440573/tidepredoffsets.json"
+   },
+   "type": "S",
+   "timemeridian": -120,
+   "reference_id": "9439040",
+   "timezonecorr": -8,
+   "id": "9440573",
+   "name": "Chinook, Baker Bay, Wash.",
+   "lat": 46.2717,
+   "lng": -123.948,
+   "affiliations": "",
+   "portscode": "",
+   "products": null,
+   "disclaimers": null,
+   "notices": null,
+   "self": null,
+   "expand": null,
+   "tideType": ""
+  }
+ ]
+}

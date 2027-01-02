@@ -58,6 +58,10 @@ impl Harmonics {
     /// span that is backwards or longer than [`LONGEST_SPAN`].
     #[must_use]
     pub fn highs_and_lows(&self, from: i64, to: i64) -> Option<Vec<Event>> {
+        within_longest(from, to).then(|| self.highs_and_lows_between(from, to))
+    }
+
+    pub(super) fn highs_and_lows_between(&self, from: i64, to: i64) -> Vec<Event> {
         self.events(from, to, false, |turn, _| match turn {
             Turn::Top => Some(Kind::High),
             Turn::Bottom => Some(Kind::Low),
@@ -68,6 +72,10 @@ impl Harmonics {
     /// The slacks, maximum floods and maximum ebbs of a stream, as [`Self::highs_and_lows`].
     #[must_use]
     pub fn slacks_and_maxima(&self, from: i64, to: i64) -> Option<Vec<Event>> {
+        within_longest(from, to).then(|| self.slacks_and_maxima_between(from, to))
+    }
+
+    pub(super) fn slacks_and_maxima_between(&self, from: i64, to: i64) -> Vec<Event> {
         self.events(from, to, true, |turn, value| match turn {
             Turn::Zero => Some(Kind::Slack),
             Turn::Top if value > 0.0 => Some(Kind::MaxFlood),
@@ -82,27 +90,21 @@ impl Harmonics {
         to: i64,
         zeros: bool,
         kind: impl Fn(Turn, f64) -> Option<Kind>,
-    ) -> Option<Vec<Event>> {
-        let span = to.checked_sub(from)?;
-        if !(0..=LONGEST_SPAN).contains(&span) {
-            return None;
-        }
+    ) -> Vec<Event> {
         let turns = self.turns(
             from.saturating_sub(AROUND),
             to.saturating_add(AROUND),
             zeros,
         );
-        Some(
-            turns
-                .iter()
-                .enumerate()
-                .filter(|&(_, &(_, time, _))| (from..=to).contains(&time))
-                .filter(|&(at, _)| stands_out(&turns, at))
-                .filter_map(|(_, &(turn, time, value))| {
-                    kind(turn, value).map(|kind| Event { time, kind, value })
-                })
-                .collect(),
-        )
+        turns
+            .iter()
+            .enumerate()
+            .filter(|&(_, &(_, time, _))| (from..=to).contains(&time))
+            .filter(|&(at, _)| stands_out(&turns, at))
+            .filter_map(|(_, &(turn, time, value))| {
+                kind(turn, value).map(|kind| Event { time, kind, value })
+            })
+            .collect()
     }
 
     /// The tops, bottoms and, with `zeros`, the passings of zero around a span, in order.
@@ -163,6 +165,12 @@ impl Harmonics {
         }
         low.midpoint(high)
     }
+}
+
+/// Whether a span is one that may be asked about.
+fn within_longest(from: i64, to: i64) -> bool {
+    to.checked_sub(from)
+        .is_some_and(|span| (0..=LONGEST_SPAN).contains(&span))
 }
 
 /// Whether a turn is more than a wiggle, judged by the turns within [`AROUND`] of it.

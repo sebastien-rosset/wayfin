@@ -90,6 +90,12 @@ pub enum FindingKind {
         /// The charted depth; negative dries.
         depth: f64,
     },
+    /// Too shallow only if the chart sounds from a datum as far above the tide's as the water
+    /// can be told to fall below mean sea level (SPEC-0346). It does not block.
+    ShallowOnDatum {
+        /// The charted depth.
+        depth: f64,
+    },
     /// Something of no known depth is within the clearance, or covered water states none.
     UnknownDepth,
     /// A dredged area that charts no depth is under the hull: the check reads the depth taken for

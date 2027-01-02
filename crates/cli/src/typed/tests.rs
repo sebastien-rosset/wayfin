@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::io::Cursor;
 
 use super::*;
-use engine_api::{Arrivals, Pace, PointArrival};
+use engine_api::{AnchorSuggestion, Arrivals, Pace, PointArrival};
 
 /// Refuses every number but 1, and keeps what it was asked.
 #[derive(Default)]
@@ -63,6 +63,33 @@ impl Safety for Taker {
         self.anchor_refuses.clone().map_or(Ok(()), Err)
     }
 
+    fn set_anchor_sector(&self, sector: Option<AnchorSector>) -> Result<(), AnchorRefused> {
+        let degrees = sector.map(|s| (s.from.to_degrees().round(), s.to.to_degrees().round()));
+        self.anchored
+            .borrow_mut()
+            .push(format!("sector {degrees:?}"));
+        self.anchor_refuses.clone().map_or(Ok(()), Err)
+    }
+
+    fn suggest_anchor_radius(
+        &self,
+        rode: f64,
+        depth: Option<f64>,
+    ) -> Result<AnchorSuggestion, AnchorRefused> {
+        self.anchored
+            .borrow_mut()
+            .push(format!("suggest {rode} {depth:?}"));
+        self.anchor_refuses.clone().map_or(
+            Ok(AnchorSuggestion {
+                radius: 45.0,
+                depth: depth.unwrap_or(30.0),
+                fall: 0.0,
+                from_bow: None,
+            }),
+            Err,
+        )
+    }
+
     fn go_to(&self, to: CoursePoint) -> Result<(), CourseRefused> {
         self.steer(format!(
             "goto {} {}",
@@ -108,7 +135,7 @@ fn the_two_commands_are_done_and_nothing_else() {
             take(&taker, line),
             Err(format!(
                 "not a command: {line}; the commands are ack N, silence N, mob, end N, \
-                 anchor RADIUS [LATITUDE LONGITUDE], anchor radius METRES, anchor off, \
+                 anchor RADIUS [LATITUDE LONGITUDE], anchor radius METRES, anchor sector FROM TO, anchor sector off, anchor suggest RODE [DEPTH], anchor off, \
                  goto LATITUDE LONGITUDE, goto off, follow ROUTE, next, previous, apply and eta [KNOTS]"
             ))
         );
@@ -377,4 +404,23 @@ fn eta_says_why_there_is_no_answer() {
         };
         assert_eq!(eta(&times, "eta"), Some(Err(format!("eta: {words}"))));
     }
+}
+
+// SPEC-0347: the words for a sector and for a suggested radius.
+#[test]
+fn a_sector_and_a_suggestion_are_typed() {
+    let taker = Taker::default();
+    for line in ["anchor sector 45 135", "anchor sector off"] {
+        assert_eq!(take(&taker, line), Ok(None), "{line}");
+    }
+    let said = take(&taker, "anchor suggest 50 30").expect("suggested");
+    assert!(said.is_some_and(|said| said.contains("45 m")));
+    assert_eq!(
+        *taker.anchored.borrow(),
+        [
+            "sector Some((45.0, 135.0))",
+            "sector None",
+            "suggest 50 Some(30.0)"
+        ]
+    );
 }

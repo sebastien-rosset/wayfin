@@ -74,7 +74,7 @@ The estimate is arithmetic on the request; listing jobs asks no server.
 
 ## Out of scope
 
-- A budget over a day or a month, counted from what was received: #1202.
+- A budget over a day or a month: SPEC-0343.
 - Fetching when a new run is published, sources with a limited area for a passage, splitting a request
   over a source's limit: #1203.
 

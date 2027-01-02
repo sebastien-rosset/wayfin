@@ -544,3 +544,101 @@ fn a_palette_of_8_bit_values_keeps_its_colours() {
     set_short(&mut bytes, 262, 3);
     assert_eq!(colours(bytes), [Some([40, 50, 60]); 4]);
 }
+
+// SPEC-0240, criterion 6: a palette picture in a BigTIFF file.
+#[test]
+fn a_palette_picture_in_a_bigtiff_has_its_colours() {
+    let mut map = vec![0_u16; 768];
+    for (number, colour) in [[10, 20, 30], [40, 50, 60]].iter().enumerate() {
+        for (part, &value) in colour.iter().enumerate() {
+            map[part * 256 + number] = value << 8;
+        }
+    }
+    let data = four([[0], [1], [0], [1]]);
+    let mut bytes = Cursor::new(Vec::new());
+    let mut encoder = TiffEncoder::new_big(&mut bytes).unwrap();
+    let mut image = encoder.new_image::<colortype::Gray8>(32, 8).unwrap();
+    let directory = image.encoder();
+    directory
+        .write_tag(Tag::GeoKeyDirectoryTag, GEOGRAPHIC)
+        .unwrap();
+    let tie = [0.0, 0.0, 0.0, -123.0, 48.0, 0.0];
+    directory
+        .write_tag(Tag::ModelTiepointTag, &tie[..])
+        .unwrap();
+    directory
+        .write_tag(Tag::ModelPixelScaleTag, &[0.001, 0.001, 0.0][..])
+        .unwrap();
+    directory.write_tag(Tag::ColorMap, &map[..]).unwrap();
+    image.write_data(&data).unwrap();
+    let mut bytes = bytes.into_inner();
+    // The encoder writes no palette pictures: say it is one.
+    let entry = bytes
+        .windows(12)
+        .position(|w| w == [6, 1, 3, 0, 1, 0, 0, 0, 0, 0, 0, 0])
+        .unwrap();
+    bytes[entry + 12] = 3;
+    let (first, second) = (Some([10, 20, 30]), Some([40, 50, 60]));
+    assert_eq!(colours(bytes), [first, second, first, second]);
+}
+
+/// A classic TIFF of 32 by 8 RGB pixels stored plane by plane, which the encoder does not write.
+fn plane_by_plane(planes: [Vec<u8>; 3]) -> Vec<u8> {
+    let mut bytes = b"II*\0\0\0\0\0".to_vec();
+    let put = |bytes: &mut Vec<u8>, data: &[u8]| {
+        let at = bytes.len() as u32;
+        bytes.extend(data);
+        at
+    };
+    let longs = |values: [u32; 3]| values.map(u32::to_le_bytes).concat();
+    let doubles = |values: &[f64]| {
+        values
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect::<Vec<_>>()
+    };
+    let offsets = planes.each_ref().map(|plane| put(&mut bytes, plane));
+    let bits = put(&mut bytes, &[8, 0, 8, 0, 8, 0]);
+    let offsets = put(&mut bytes, &longs(offsets));
+    let counts = put(&mut bytes, &longs([256; 3]));
+    let scale = put(&mut bytes, &doubles(&[0.001, 0.001, 0.0]));
+    let tie = put(&mut bytes, &doubles(&[0.0, 0.0, 0.0, -123.0, 48.0, 0.0]));
+    let keys: Vec<u8> = GEOGRAPHIC.iter().flat_map(|k| k.to_le_bytes()).collect();
+    let keys = put(&mut bytes, &keys);
+    // Tag, type, count and value or where it is.
+    let entries: [(u16, u16, u32, u32); 13] = [
+        (256, 3, 1, 32),
+        (257, 3, 1, 8),
+        (258, 3, 3, bits),
+        (259, 3, 1, 1),
+        (262, 3, 1, 2),
+        (273, 4, 3, offsets),
+        (277, 3, 1, 3),
+        (278, 3, 1, 8),
+        (279, 4, 3, counts),
+        (284, 3, 1, 2),
+        (33550, 12, 3, scale),
+        (33922, 12, 6, tie),
+        (34735, 3, GEOGRAPHIC.len() as u32, keys),
+    ];
+    let directory = bytes.len() as u32;
+    bytes.extend((entries.len() as u16).to_le_bytes());
+    for (tag, kind, count, value) in entries {
+        bytes.extend(tag.to_le_bytes());
+        bytes.extend(kind.to_le_bytes());
+        bytes.extend(count.to_le_bytes());
+        bytes.extend(value.to_le_bytes());
+    }
+    bytes.extend([0; 4]);
+    bytes[4..8].copy_from_slice(&directory.to_le_bytes());
+    bytes
+}
+
+// SPEC-0240, criterion 7: a picture stored plane by plane.
+#[test]
+fn a_picture_stored_plane_by_plane_has_its_colours() {
+    let rgb = [[10, 20, 30], [40, 50, 60], [70, 80, 90], [1, 2, 3]];
+    let plane = |part: usize| four(rgb.map(|colour| [colour[part]]));
+    let bytes = plane_by_plane([plane(0), plane(1), plane(2)]);
+    assert_eq!(colours(bytes), rgb.map(Some));
+}

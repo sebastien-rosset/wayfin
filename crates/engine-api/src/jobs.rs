@@ -1,6 +1,6 @@
 //! Download jobs: what is to be downloaded, kept until it is cancelled (SPEC-0263).
 
-use crate::{TimeRefused, When};
+use crate::{TimeRefused, When, Zone};
 use std::fmt;
 
 use crate::{
@@ -203,6 +203,34 @@ pub struct Situation {
     pub paused: Vec<Category>,
 }
 
+/// The most that may be received over a day and over a month on a connection, in bytes; `None`
+/// for any (SPEC-0343).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Allowance {
+    /// Over a day of UTC.
+    pub day: Option<u64>,
+    /// Over a calendar month of UTC.
+    pub month: Option<u64>,
+}
+
+/// What an allowance is over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Period {
+    /// A day.
+    Day,
+    /// A month.
+    Month,
+}
+
+/// The bytes the downloads have received on a connection, today and this month.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Received {
+    /// Today.
+    pub day: u64,
+    /// This month.
+    pub month: u64,
+}
+
 /// What may be downloaded by the jobs, and when (SPEC-0264).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DownloadPolicy {
@@ -221,6 +249,10 @@ pub struct DownloadPolicy {
     pub metered_budget: Option<u64>,
     /// As `metered_budget`, on an expensive connection.
     pub expensive_budget: Option<u64>,
+    /// The allowance of a metered connection.
+    pub metered_allowance: Allowance,
+    /// The allowance of an expensive connection.
+    pub expensive_allowance: Allowance,
 }
 
 impl Default for DownloadPolicy {
@@ -233,6 +265,8 @@ impl Default for DownloadPolicy {
             expensive: Vec::new(),
             metered_budget: Some(50_000_000),
             expensive_budget: Some(2_000_000),
+            metered_allowance: Allowance::default(),
+            expensive_allowance: Allowance::default(),
             situations: vec![Situation {
                 name: "ocean race".to_owned(),
                 active: false,
@@ -251,6 +285,8 @@ pub enum Held {
     Situation(String),
     /// It is estimated at this many bytes, more than the connection's budget.
     Budget(u64),
+    /// The day's or the month's allowance is used up, or it is estimated at more than is left.
+    Allowance(Period),
     /// No mail account is set, so the engine can neither send the request nor collect its reply.
     NoMailAccount,
 }
@@ -270,6 +306,15 @@ pub enum JobState {
     Failed,
 }
 
+/// The local time a daily job keeps (SPEC-0344).
+#[derive(Debug, Clone, PartialEq)]
+pub struct LocalRepeat {
+    /// The time of day, in milliseconds after midnight.
+    pub time_of_day: i64,
+    /// Whose clock.
+    pub zone: Zone,
+}
+
 /// A job as it is kept.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Job {
@@ -285,6 +330,8 @@ pub struct Job {
     pub not_before: Option<i64>,
     /// How often it repeats, in milliseconds.
     pub every: Option<i64>,
+    /// For a job that repeats at a local time, that time.
+    pub repeats_at: Option<LocalRepeat>,
     /// Answers received in the last or present run.
     pub done: usize,
     /// Answers that run asks for; 0 before it is known.
@@ -347,6 +394,14 @@ pub trait JobRead {
     ///
     /// When it cannot be read.
     fn policy(&self) -> Result<DownloadPolicy, JobError>;
+
+    /// What has been received on a metered or an expensive connection; nothing is counted on
+    /// another.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be read.
+    fn received(&self, class: ConnectionClass) -> Result<Received, JobError>;
 }
 
 /// The operations that change the jobs (ADR-0003, the change group).

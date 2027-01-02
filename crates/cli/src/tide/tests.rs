@@ -126,6 +126,7 @@ fn a_download_and_a_prediction_are_said() {
 #[test]
 fn a_station_is_said() {
     let mut station = TideStation {
+        reference: None,
         id: "A".to_owned(),
         name: "West\u{1b}Point".to_owned(),
         position: Position::from_degrees(47.5, -122.25).expect("a place"),

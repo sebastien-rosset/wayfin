@@ -43,6 +43,10 @@ corrections are Schureman's for every station, though a source may name another 
 7. **Given** a download of an area whose release the registry still lists as the one last imported
    for that area, **then** only the list of releases is fetched and the answer says that nothing is
    new. Removing any station forgets what was imported.
+8. **Given** a download that names no source, **then** NOAA's stations of the area are fetched
+   (SPEC-0256), and the database's too where NOAA has no tide station there: NOAA lists current
+   stations in Canadian waters, which give no heights. The database holds none of NOAA's stations,
+   so the two never give one station twice.
 
 ## Tests
 
@@ -54,11 +58,12 @@ corrections are Schureman's for every station, though a source may name another 
 | 4 | `engine::tides::tests::a_file_that_is_not_the_database_is_refused`, fuzz `tcdb_tides` | integration, fuzz |
 | 5, 7 | `engine::tides::tests::the_database_is_downloaded_from_the_registry` | integration |
 | 6 | `cli/tests/tide.rs::a_database_file_is_imported_and_read` | integration |
+| 8 | `engine::tides::tests::with_no_source_named_noaa_is_used_where_it_has_stations_and_the_database_elsewhere` | integration |
 | 2 | `envstore/tests/tides.rs::a_defined_line_is_predicted_as_the_one_it_names` | integration |
 | 2, 4 | `engine::tides::openwaters::tests::a_line_made_of_lines_adds_their_arguments_and_takes_their_corrections` | unit |
 
 ## Out of scope
 
 - Foreman's and IHO's nodal corrections (Kartverket's 33 stations name Foreman's): #1145.
-- Non-commercial stations, CHS stations (they hold no constants) and subordinate stations: #1271.
-- Choosing the source by the area, without asking for it: #1139 stays for that.
+- Non-commercial stations, CHS stations (they hold no constants) and subordinate stations: #1342.
+- Both sources at once for an area that NOAA covers in part: name `openwaters` for the rest.

@@ -8,6 +8,8 @@ mod edition1;
 mod hostile;
 /// SPEC-0224: Lambert conformal grids.
 mod lambert;
+/// SPEC-0341: polar stereographic and Mercator grids.
+mod projected;
 /// Criteria 1 to 5: what is read, against what ecCodes reads.
 mod reading;
 /// Criteria 6 and 7: what is skipped or refused.

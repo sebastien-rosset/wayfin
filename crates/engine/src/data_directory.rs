@@ -18,6 +18,10 @@ pub enum Platform {
     MacOs,
     /// Windows.
     Windows,
+    /// Android: only the application knows where its files go (SPEC-0345).
+    Android,
+    /// iOS, as Android.
+    Ios,
 }
 
 impl Platform {
@@ -26,6 +30,10 @@ impl Platform {
         Self::Windows
     } else if cfg!(target_os = "macos") {
         Self::MacOs
+    } else if cfg!(target_os = "android") {
+        Self::Android
+    } else if cfg!(target_os = "ios") {
+        Self::Ios
     } else {
         Self::Linux
     };
@@ -50,6 +58,7 @@ pub fn default_directory(
         }
         Platform::MacOs => absolute("HOME")?.join("Library/Application Support"),
         Platform::Windows => PathBuf::from(set("APPDATA")?),
+        Platform::Android | Platform::Ios => return None,
     };
     Some(base.join(name()?))
 }

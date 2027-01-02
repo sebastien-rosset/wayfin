@@ -78,6 +78,9 @@ pub struct LegWater {
     pub lowest: f64,
     /// The highest.
     pub highest: f64,
+    /// The lowest height below the mean sea level of its station, m; what counts where a chart
+    /// sounds from mean sea level.
+    pub lowest_from_mean: f64,
     /// The ids of the tide stations the heights are from.
     pub stations: Vec<String>,
 }

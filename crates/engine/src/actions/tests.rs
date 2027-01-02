@@ -57,6 +57,7 @@ fn due(rule: &str, alert: u64, repeat: bool, change: Change) -> Due {
 
 fn runner() -> Runner {
     Runner {
+        player: super::Player::default(),
         sounds: PathBuf::new(),
         limit: LIMIT,
         slots: BTreeMap::new(),

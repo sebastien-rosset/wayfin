@@ -84,7 +84,7 @@ No new entry. Shapes are computed when asked, from at most 20 parts.
 
 ## Out of scope
 
-- Entering an aid's area as a guard zone: #696.
+- Entering an aid's area as a guard zone: SPEC-0348.
 - Screens: #625.
 
 ## Decisions

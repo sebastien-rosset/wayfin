@@ -9,6 +9,7 @@ mod aid_area;
 mod alert;
 mod alert_history;
 mod anchor;
+mod app;
 mod approach;
 mod arrivals;
 mod beacons;
@@ -54,6 +55,7 @@ mod zone_map;
 pub use active_course::*;
 pub use alert::*;
 pub use alert_history::*;
+pub use app::{AppFix, FixRefused};
 // A client that gives a position makes it with this, and needs no other crate.
 pub use aid_area::{AidArea, AidAreaPart, AidShape};
 pub use anchor::*;

@@ -213,6 +213,7 @@ fn answer(data: &Path, reply: &mail::message::Received) -> Outcome {
         files
             .iter()
             .try_for_each(|file| forecasts.import(&file.data).map(drop))
+            .and_then(|()| forecasts.remove_outdated(crate::inputs::computer_clock()))
     });
     match imported {
         Ok(()) => Outcome::Complete,

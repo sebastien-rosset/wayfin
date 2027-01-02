@@ -234,7 +234,7 @@ fn a_tide_job_is_added_and_listed() {
     done(&data, &[&add[..], &["--source", "openwaters"]].concat());
     assert_eq!(
         done(&data, &["jobs"]),
-        "1 waiting, priority 0: noaa tides 47 -123 48 -122\n\
+        "1 waiting, priority 0: automatic tides 47 -123 48 -122\n\
          2 waiting, priority 0: openwaters tides 47 -123 48 -122\n"
     );
     assert!(!run(&data, &["job", "add", "tides", "47", "-123"]).0);
@@ -402,5 +402,46 @@ fn the_world_map_is_read_and_its_job_added() {
         done(&data, &["jobs"]),
         "1 waiting, priority 0, every 720 h: world map\n"
     );
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+// SPEC-0344, criterion 5
+#[test]
+fn a_job_is_added_with_a_start_and_keeps_its_local_time() {
+    let data = std::env::temp_dir().join(format!("cli-job-at-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(&data).expect("directory");
+    done(&data, &["connection", "free"]);
+    let at = "2099-03-13T06:00[America/Los_Angeles]";
+    done(
+        &data,
+        &["job", "add", "--at", at, "--every", "24", "timezones"],
+    );
+    assert_eq!(
+        done(&data, &["jobs"]),
+        "1 waiting, priority 0, every 24 h at 06:00 America/Los_Angeles: time zones\n"
+    );
+    assert!(!run(&data, &["job", "add", "--at", "06:00", "timezones"]).0);
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+// SPEC-0343, criterion 7
+#[test]
+fn an_allowance_is_set_and_listed() {
+    let data = std::env::temp_dir().join(format!("cli-allowance-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(&data).expect("directory");
+    done(&data, &["connection", "metered"]);
+    assert!(!done(&data, &["policy"]).contains("allowance"));
+    done(&data, &["allowance", "metered", "day", "50"]);
+    done(&data, &["allowance", "metered", "month", "500"]);
+    let said = done(&data, &["policy"]);
+    assert!(
+        said.contains("allowance: metered 50 MB a day (0 MB used), 500 MB a month (0 MB used)\n"),
+        "{said}"
+    );
+    done(&data, &["allowance", "metered", "day", "none"]);
+    assert!(done(&data, &["policy"]).contains("allowance: metered 500 MB a month (0 MB used)\n"));
+    assert!(!run(&data, &["allowance", "free", "day", "1"]).0);
     let _ = std::fs::remove_dir_all(&data);
 }

@@ -497,6 +497,7 @@ pub(crate) fn stations(
                 .map(|(high, low)| high - low);
             Ok(Kept {
                 station: TideStation {
+                    reference: None,
                     id: id.to_owned(),
                     name: name.to_owned(),
                     position,
@@ -507,6 +508,7 @@ pub(crate) fn stations(
                 mean: level("MSL")? - level(chart)?,
                 constituents,
                 high_water,
+                offsets: None,
             })
         };
         found.push(judged().map_err(|why| (id.to_owned(), why)));

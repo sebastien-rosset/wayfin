@@ -69,7 +69,7 @@ pub fn replay(boat: &Path, log: &Path) -> Result<Handle, String> {
     let document = format!("schema = 1\nkind = \"log\"\nfile = {}\n", quoted(file));
     std::fs::write(scratch.0.join("connections").join("replay.toml"), document).map_err(failed)?;
     let clock = Arc::new(RunClock::new());
-    Ok(handle::start_on(&scratch.0, Some(clock))?.replaying(scratch))
+    Ok(handle::start_on(&scratch.0, Some(clock), None)?.replaying(scratch))
 }
 
 fn copy(boat: &Path, scratch: &Path) -> io::Result<()> {

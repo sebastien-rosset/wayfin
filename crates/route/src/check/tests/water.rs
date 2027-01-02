@@ -91,6 +91,7 @@ fn a_low_water_that_leaves_too_little_blocks_and_is_named() {
     let (kinds, water) = checked(shoal(3.5), &tide(-1.0, 2.0), None);
     assert!(shallow(&kinds));
     let told = LegWater {
+        lowest_from_mean: -1.0,
         lowest: -1.0,
         highest: 2.0,
         stations: vec!["one".to_owned()],
@@ -232,4 +233,57 @@ fn a_shortcut_is_judged_with_the_water() {
     };
     assert!(may(&tide(0.0, 2.0)));
     assert!(!may(&tide(-1.0, 2.0)));
+}
+
+fn on_datum(kinds: &[FindingKind]) -> bool {
+    kinds
+        .iter()
+        .any(|kind| matches!(kind, FindingKind::ShallowOnDatum { .. }))
+}
+
+// SPEC-0346, criteria 2 and 3: a chart that may sound from above the station's datum.
+#[test]
+fn a_fall_that_the_datums_may_hide_is_reported_and_does_not_block() {
+    // The chart of these things sounds from mean lower low water (12).
+    let mut tides = tide(0.5, 11.0);
+    tides.stations[0].mean = 10.0;
+    assert_eq!(checked(shoal(8.0), &tides, None).0, []);
+    // Above lowest astronomical tide (23), the chart's datum is higher by an amount not kept.
+    tides.stations[0].datum = Some(23);
+    let kinds = checked(shoal(8.0), &tides, None).0;
+    assert!(on_datum(&kinds) && !shallow(&kinds), "{kinds:?}");
+    assert!(kinds.iter().all(|kind| !kind.blocks()));
+    // Deep enough for any such datum.
+    assert_eq!(checked(shoal(20.0), &tides, None).0, []);
+    // What is shallow anyway is said as that.
+    let kinds = checked(shoal(1.0), &tides, None).0;
+    assert!(shallow(&kinds) && !on_datum(&kinds), "{kinds:?}");
+}
+
+// SPEC-0346, criterion 2: the report stands beside what else the chart says.
+#[test]
+fn the_datum_report_hides_nothing_else() {
+    let mut tides = tide(0.5, 11.0);
+    tides.stations[0].mean = 10.0;
+    tides.stations[0].datum = Some(23);
+    let wreck = thing("B", Class::Wreck, square(900.0, -100.0, 1100.0, 100.0)).depth(8.0);
+    let restricted = with([wreck.attribute(131, "7")]);
+    let kinds = checked(restricted, &tides, None).0;
+    assert!(kinds.contains(&FindingKind::EntryProhibited), "{kinds:?}");
+    assert!(on_datum(&kinds), "{kinds:?}");
+}
+
+// SPEC-0346, criterion 2: a sounding too far to count takes nothing from the report.
+#[test]
+fn a_shallow_sounding_off_the_track_does_not_hide_the_report() {
+    let mut tides = tide(0.5, 11.0);
+    tides.stations[0].mean = 10.0;
+    tides.stations[0].datum = Some(23);
+    let soundings = thing(
+        "B",
+        Class::Soundings,
+        Shape::Soundings(vec![(m(1000.0, 0.0), 8.0), (m(1000.0, 300.0), 1.0)]),
+    );
+    let kinds = checked(with([soundings]), &tides, None).0;
+    assert!(on_datum(&kinds), "{kinds:?}");
 }

@@ -50,12 +50,13 @@ pub fn request(arguments: &[OsString]) -> Option<Request> {
                 [rest @ .., "--source", source] => (
                     rest,
                     match *source {
+                        "automatic" => TideSource::Automatic,
                         "noaa" => TideSource::Noaa,
                         "openwaters" => TideSource::OpenWaters,
                         _ => return None,
                     },
                 ),
-                _ => (rest, TideSource::Noaa),
+                _ => (rest, TideSource::Automatic),
             };
             area(rest).map(|area| Request::Download(area, source))
         }

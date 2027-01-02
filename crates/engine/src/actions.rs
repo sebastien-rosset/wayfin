@@ -7,6 +7,7 @@ use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use engine_api::Monotonic;
@@ -33,6 +34,10 @@ const PLAYER: Option<(&str, &[&str])> = Some(("aplay", &["-q"]));
 const PLAYER: Option<(&str, &[&str])> = Some(("afplay", &[]));
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 const PLAYER: Option<(&str, &[&str])> = None;
+
+/// An application's player of a tone, given the alert's priority and the tone's file. It starts
+/// the sound and returns (SPEC-0345).
+pub type SoundPlayer = Arc<dyn Fn(Priority, &Path) -> Result<(), String> + Send + Sync>;
 
 /// The actions of an engine: the rules, what is running, and the alerts about both.
 #[derive(Debug)]
@@ -63,6 +68,7 @@ impl Service {
             actions: Actions::default(),
             rules: Vec::new(),
             runner: Runner {
+                player: Player::default(),
                 sounds,
                 limit,
                 slots: BTreeMap::new(),
@@ -91,6 +97,11 @@ impl Service {
         }
         self.rules.clone_from(&rules);
         self.actions.set_rules(rules);
+    }
+
+    /// Plays the sounds with the application's player.
+    pub fn play_with(&mut self, player: SoundPlayer) {
+        self.runner.player = Player(Some(player));
     }
 
     /// Runs that were due and never started.
@@ -180,9 +191,21 @@ struct Slot {
     waiting: BTreeMap<AlertId, (u64, Due)>,
 }
 
+/// The application's player, if it gave one.
+#[derive(Default)]
+struct Player(Option<SoundPlayer>);
+
+impl std::fmt::Debug for Player {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.0.is_some() { "given" } else { "none" })
+    }
+}
+
 /// Starts programs, one at a time for each rule.
 #[derive(Debug)]
 struct Runner {
+    /// The application's player, which comes before the system's.
+    player: Player,
     sounds: PathBuf,
     limit: Duration,
     slots: BTreeMap<String, Slot>,
@@ -265,7 +288,8 @@ impl Runner {
                 continue;
             };
             match self.start(&due) {
-                Ok(child) => {
+                Ok(None) => self.ended.push((rule, Ok(()))),
+                Ok(Some(child)) => {
                     if let Some(slot) = self.slots.get_mut(&rule) {
                         let started = Instant::now();
                         slot.run = Some(Run { child, started });
@@ -276,7 +300,12 @@ impl Runner {
         }
     }
 
-    fn start(&self, due: &Due) -> Result<Child, String> {
+    /// Starts what a run asks for; `None` when it is done at once.
+    fn start(&self, due: &Due) -> Result<Option<Child>, String> {
+        if let (Action::Sound, Some(player)) = (&due.action, &self.player.0) {
+            let tone = tone_file(&self.sounds, due.alert.priority);
+            return player(due.alert.priority, &tone).map(|()| None);
+        }
         let mut command = match &due.action {
             Action::Sound => {
                 let (player, arguments) = PLAYER.ok_or("no sound player on this system")?;
@@ -302,6 +331,7 @@ impl Runner {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
+            .map(Some)
             .map_err(|error| error.to_string())
     }
 

@@ -18,6 +18,7 @@ The manifest `third-party-data/sources.json` describes every source. There are t
 
     python3 tools/fetch_third_party_data.py verify               # offline: folders match the manifest
     python3 tools/fetch_third_party_data.py fetch [id ...]       # recreate pinned folders
+    python3 tools/fetch_third_party_data.py fetch --stale        # redo local folders left behind
     python3 tools/fetch_third_party_data.py update ID --ref REF  # move a git source to REF
     python3 tools/fetch_third_party_data.py snapshot [id ...]    # refresh snapshot folders
     python3 tools/fetch_third_party_data.py snapshot --dry-run   # download to a temp dir, report only
@@ -340,9 +341,19 @@ def command_verify(args) -> int:
     return 1 if problems else 0
 
 
+def is_stale_download(entry: dict, root: pathlib.Path | None = None) -> bool:
+    """A local source whose folder is there and holds something else than the manifest says, as a
+    build cache leaves one after the manifest has moved on."""
+    return bool(entry.get("local")) and ((root or ROOT) / entry["dest"]).is_dir() \
+        and check_entry(entry, root) is not None
+
+
 def command_fetch(args) -> int:
-    wanted = (lambda e: not is_snapshot(e)) if args.ids else is_fetched_unasked
-    for entry in selected(load_manifest(), args.ids, wanted):
+    wanted = (lambda e: not is_snapshot(e)) if args.ids or args.stale else is_fetched_unasked
+    entries = selected(load_manifest(), args.ids, wanted)
+    if args.stale:
+        entries = [e for e in entries if is_stale_download(e)]
+    for entry in entries:
         if entry.get("local") and (ROOT / entry["dest"]).is_dir() and check_entry(entry) is None:
             print(f"{entry['id']} is already there")
             continue
@@ -568,6 +579,8 @@ def main(argv: list | None = None) -> int:
     sub.add_parser("verify").set_defaults(run=command_verify)
     fetch = sub.add_parser("fetch")
     fetch.add_argument("ids", nargs="*")
+    fetch.add_argument("--stale", action="store_true",
+                       help="only the local folders that are there and no longer match")
     fetch.set_defaults(run=command_fetch)
     snap = sub.add_parser("snapshot")
     snap.add_argument("ids", nargs="*")

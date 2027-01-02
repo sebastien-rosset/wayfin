@@ -53,6 +53,7 @@ pub(super) fn anchor_watch() -> anchor::Watch {
     anchor::Watch {
         anchor: north(0.0),
         radius: 40.0,
+        sector: None,
     }
 }
 

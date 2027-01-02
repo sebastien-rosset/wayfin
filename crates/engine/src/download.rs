@@ -114,6 +114,22 @@ fn gap_of(server: &str) -> Duration {
     }
 }
 
+std::thread_local! {
+    /// The bytes received by the requests of this thread since they were last taken.
+    static RECEIVED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Counts bytes that arrived (SPEC-0343).
+pub(crate) fn note(bytes: usize) {
+    let bytes = u64::try_from(bytes).unwrap_or(u64::MAX);
+    RECEIVED.with(|received| received.set(received.get().saturating_add(bytes)));
+}
+
+/// The bytes counted on this thread since the last call.
+pub(crate) fn take_received() -> u64 {
+    RECEIVED.with(std::cell::Cell::take)
+}
+
 pub(crate) mod file;
 pub(crate) mod published;
 
@@ -278,21 +294,21 @@ fn read(
     request: ureq::RequestBuilder<ureq::typestate::WithoutBody>,
     most: u64,
 ) -> (Result<Vec<u8>, Failed>, Option<Duration>) {
-    let mut response = match called(request) {
+    let response = match called(request) {
         Ok(response) => response,
         Err((why, asked)) => return (Err(why), asked),
     };
-    let body = response
-        .body_mut()
-        .with_config()
-        .limit(most)
-        .read_to_vec()
-        .map_err(|error| match error {
-            ureq::Error::BodyExceedsLimit(_) => Failed::TooLarge,
-            error @ ureq::Error::Timeout(ureq::Timeout::Global) => Failed::Slow(error.to_string()),
-            error => Failed::CutOff(error.to_string()),
-        });
+    let body = as_it_comes(response, most, &mut || true);
     (body, None)
+}
+
+/// Why an answer did not come whole.
+fn broken(error: std::io::Error) -> Failed {
+    match ureq::Error::from(error) {
+        ureq::Error::BodyExceedsLimit(_) => Failed::TooLarge,
+        error @ ureq::Error::Timeout(ureq::Timeout::Global) => Failed::Slow(error.to_string()),
+        error => Failed::CutOff(error.to_string()),
+    }
 }
 
 /// Why a request had no answer to read.
@@ -333,11 +349,11 @@ fn as_it_comes(
     let mut bytes = Vec::new();
     let mut part = vec![0; 64 << 10];
     loop {
-        let read = std::io::Read::read(&mut body, &mut part)
-            .map_err(|error| Failed::CutOff(error.to_string()))?;
+        let read = std::io::Read::read(&mut body, &mut part).map_err(broken)?;
         if read == 0 {
             return Ok(bytes);
         }
+        note(read);
         bytes.extend_from_slice(&part[..read]);
         if !go_on() {
             return Err(Failed::Stopped);
@@ -659,5 +675,17 @@ mod tests {
         let within = Duration::from_secs(10);
         let answer = super::get_while(&agent, &address, 100, within, &mut || true);
         assert!(matches!(answer, Err(Failed::Status(404))), "{answer:?}");
+    }
+
+    // SPEC-0343, criterion 1
+    #[test]
+    fn what_is_received_is_counted() {
+        let (address, _asked) = super::serve("200 OK", vec![b'x'; 70_000]);
+        let agent = super::agent(false);
+        super::take_received();
+        let got = super::get(&agent, &address, 100_000).expect("got");
+        assert_eq!(got.len(), 70_000);
+        assert_eq!(super::take_received(), 70_000);
+        assert_eq!(super::take_received(), 0);
     }
 }

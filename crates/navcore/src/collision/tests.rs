@@ -576,3 +576,5 @@ fn places_older_than_twenty_minutes_go() {
     let later: Vec<u64> = every_minute.into_iter().chain([1210]).collect();
     assert_eq!(kept(&later).0.first(), Some(&secs(60)));
 }
+
+mod aid_area;

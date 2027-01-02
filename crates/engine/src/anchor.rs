@@ -8,8 +8,9 @@ use std::path::{Path, PathBuf};
 use config::Kind as Holds;
 use config::document::DocumentType;
 use config::reference::{Doc, Safer};
+use engine_api::AnchorSector;
 use geodesy::Position;
-use navcore::anchor::{MAX_RADIUS, MIN_RADIUS, Watch};
+use navcore::anchor::{MAX_RADIUS, MIN_RADIUS, Watch, sector_in_range};
 
 use crate::inputs::documents::{Reading, Settled, field, label, read_file, required, text};
 
@@ -36,6 +37,8 @@ pub const DOCUMENT: DocumentType = DocumentType {
             "radius",
             number("m", MIN_RADIUS, MAX_RADIUS),
             "How far from the anchor the boat may be.", Doc::new("anchor watch", "The anchor alarm sounds when the boat is further from the anchor than this. Larger allows more swing and is later to warn of dragging.").safer(Safer::Smaller).related(&["latitude", "longitude"])),
+        field("sector_from", number("deg", 0.0, 360.0), "Where the allowed sector begins.", Doc::new("anchor watch", "The true bearing from the anchor at which the allowed sector begins, clockwise to sector_to. With neither, the boat may be all round.").absent("the whole circle").related(&["sector_to", "radius"])),
+        field("sector_to", number("deg", 0.0, 360.0), "Where the allowed sector ends.", Doc::new("anchor watch", "The true bearing from the anchor at which the allowed sector ends.").absent("the whole circle").related(&["sector_from", "radius"])),
         field("by", text("^.{1,64}$", label), "Who set it.", Doc::new("anchor watch", "The name of the person or program that set the watch. It is only shown.").absent("shown as unknown")),
     ],
     tables: &[],
@@ -62,8 +65,32 @@ pub fn read(text: &str) -> Result<Saved, Vec<String>> {
     };
     let anchor = Position::from_degrees(latitude, longitude)
         .map_err(|_| vec!["latitude, longitude: not a position".to_owned()])?;
+    let sector = match (fields.number("sector_from"), fields.number("sector_to")) {
+        (None, None) => None,
+        (Some(from), Some(to)) => {
+            let sector = AnchorSector {
+                from: from.to_radians(),
+                to: to.to_radians(),
+            };
+            if !sector_in_range(sector) {
+                return Err(vec![
+                    "sector_from, sector_to: not a sector of 10 to 350 deg".to_owned(),
+                ]);
+            }
+            Some(sector)
+        }
+        _ => {
+            return Err(vec![
+                "sector_from, sector_to: one without the other".to_owned(),
+            ]);
+        }
+    };
     Ok(Saved {
-        watch: Watch { anchor, radius },
+        watch: Watch {
+            anchor,
+            radius,
+            sector,
+        },
         by: fields.text("by").unwrap_or("unknown").to_owned(),
     })
 }
@@ -82,8 +109,15 @@ fn written(saved: &Saved) -> String {
     } else {
         by
     };
+    let sector = saved.watch.sector.map_or_else(String::new, |sector| {
+        format!(
+            "sector_from = {}\nsector_to = {}\n",
+            sector.from.to_degrees(),
+            sector.to.to_degrees()
+        )
+    });
     format!(
-        "schema = 1\nlatitude = {}\nlongitude = {}\nradius = {}\nby = \"{by}\"\n",
+        "schema = 1\nlatitude = {}\nlongitude = {}\nradius = {}\n{sector}by = \"{by}\"\n",
         saved.watch.anchor.latitude_degrees(),
         saved.watch.anchor.longitude_degrees(),
         saved.watch.radius,

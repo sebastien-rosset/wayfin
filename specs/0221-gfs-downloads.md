@@ -85,6 +85,6 @@ Answers recorded from NOMADS, served by a local server: complete, failed, cut of
 ## Out of scope
 
 - ECMWF: #981. Regional models: #982. Requests by email: #983.
-- Deleting old runs by itself: runs stay until deleted. #1061.
+- Removing old runs after a download: SPEC-0340.
 - Fetching only the hours that a stopped download lacks: a new request fetches all of them again.
 - A screen: #987.

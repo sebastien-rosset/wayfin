@@ -20,7 +20,7 @@ pub enum TideKind {
     },
 }
 
-/// A station that has constants of its own.
+/// A tide or current station.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TideStation {
     /// NOAA's id of it.
@@ -35,13 +35,18 @@ pub struct TideStation {
     pub datum: Option<String>,
     /// The credit its source's licence requires wherever its data is shown.
     pub attribution: Option<String>,
+    /// For a subordinate station, the id of the station whose constants its turns are worked out
+    /// from (SPEC-0342). It has turns only: [`TideRead::predict`] refuses it.
+    pub reference: Option<String>,
 }
 
 /// Where stations are downloaded from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TideSource {
-    /// NOAA CO-OPS: US waters, tides and currents (SPEC-0256).
+    /// NOAA, and Open Waters' database too where NOAA has no station with heights (SPEC-0257).
     #[default]
+    Automatic,
+    /// NOAA CO-OPS: US waters, tides and currents (SPEC-0256).
     Noaa,
     /// Open Waters' database: tides elsewhere (SPEC-0257).
     OpenWaters,

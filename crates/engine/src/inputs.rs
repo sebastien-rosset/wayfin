@@ -2,6 +2,7 @@
 //! store they fill. Connections come, change and go while it runs (SPEC-0077).
 
 pub mod alert_output;
+pub(crate) mod app;
 pub mod course_output;
 pub mod documents;
 pub mod join;
@@ -390,10 +391,6 @@ impl Pipeline {
     }
 
     /// Adds a connection as the least preferred one. `None` when there is no id left.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "read by the tests; no client operation yet")
-    )]
     pub fn add(&mut self, source: &Source) -> Option<ConnectionId> {
         self.add_avoiding(source, &BTreeSet::new())
     }
@@ -1194,6 +1191,14 @@ impl Pipeline {
         }
     }
 
+    /// The number at this path at `now`.
+    pub fn fresh_number(&self, path: &str, now: Monotonic) -> Option<f64> {
+        match self.fresh(path, now)? {
+            Value::Number(number) => Some(number),
+            _ => None,
+        }
+    }
+
     /// The true heading at `now`, also from a magnetic one and its variation.
     pub fn fresh_heading(&self, now: Monotonic) -> Option<Angle> {
         let number = |path| match self.fresh(path, now)? {
@@ -1661,6 +1666,8 @@ pub struct Inputs {
     satellite: Arc<AtomicI64>,
     finished: bool,
     recorder: Option<Recorder>,
+    /// The connection of the application's positions, once it has given one.
+    app: Option<ConnectionId>,
     actions: Option<Service>,
     /// What happened to the alerts that nobody has taken yet.
     transitions: Vec<Transition>,
@@ -1695,6 +1702,7 @@ impl Inputs {
             satellite: Arc::new(AtomicI64::new(NO_OFFSET)),
             finished: false,
             recorder: None,
+            app: None,
             actions: None,
             transitions: Vec::new(),
             output_lost: 0,
@@ -1955,6 +1963,33 @@ impl Inputs {
         self.recorder = Some(recorder);
     }
 
+    /// Takes a position of the application (SPEC-0345), as a connection after every other.
+    pub fn app_position(&mut self, fix: &engine_api::AppFix) -> Result<(), engine_api::FixRefused> {
+        // The engine's clock has no time before it started, and a fix must not look newer.
+        let age = Duration::from_millis(fix.age_ms);
+        let Some(read) = self.since_start().checked_sub(age) else {
+            return Err(engine_api::FixRefused::Old);
+        };
+        let connection = match self.app {
+            Some(connection) => connection,
+            None => {
+                let source = Source {
+                    name: app::NAME.to_owned(),
+                    tier: u32::MAX,
+                    ..Source::default()
+                };
+                let Some(connection) = self.pipeline.add(&source) else {
+                    return Ok(());
+                };
+                *self.app.insert(connection)
+            }
+        };
+        let bytes = app::sentence(fix).into_bytes();
+        self.pipeline
+            .line(usize::from(connection), monotonic(read), None, &bytes);
+        Ok(())
+    }
+
     /// Acts on alert changes with this service (SPEC-0101).
     pub fn act_with(&mut self, actions: Service) {
         self.actions = Some(actions);
@@ -2190,6 +2225,16 @@ impl Inputs {
     /// The position that can be relied on now.
     pub fn fresh_position(&self) -> Option<Position> {
         self.pipeline.fresh_position(self.now())
+    }
+
+    /// The engine's date now, in milliseconds since 1970.
+    pub fn date_now(&self) -> Option<i64> {
+        self.pipeline.date(self.now()).millis
+    }
+
+    /// The number at this path of the own vessel now.
+    pub fn fresh_number(&self, path: &str) -> Option<f64> {
+        self.pipeline.fresh_number(path, self.now())
     }
 
     /// The true heading now.

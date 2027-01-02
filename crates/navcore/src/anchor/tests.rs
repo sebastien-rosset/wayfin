@@ -1,6 +1,6 @@
 //! Tests for SPEC-0106, criteria 1 to 6.
 
-use engine_api::{Alert, Change, Condition, Monotonic, Priority, Subject};
+use engine_api::{Alert, AnchorSector, Change, Condition, Monotonic, Priority, Subject};
 use geodesy::{Angle, Distance, Position};
 
 use super::*;
@@ -32,6 +32,7 @@ fn watching() -> (Watcher, Alerts) {
         Some(Watch {
             anchor: anchor(),
             radius: 40.0,
+            sector: None,
         }),
         &mut alerts,
         secs(0),
@@ -207,6 +208,7 @@ fn a_changed_radius_starts_the_ten_seconds_again() {
     let wider = Watch {
         anchor: anchor(),
         radius: 45.0,
+        sector: None,
     };
     watcher.set(Some(wider), &mut alerts, secs(9));
     stay(&mut watcher, &mut alerts, 10, 19, Some(50.0));
@@ -304,4 +306,72 @@ fn another_reason_for_blindness_raises_an_acknowledged_alarm_afresh() {
     watcher.unreadable(true);
     stay(&mut watcher, &mut alerts, 102, 102, None);
     assert_ne!(blind(&alerts).expect("a third").id, second.id);
+}
+
+fn over_sector(from: f64, to: f64) -> (Watcher, Alerts) {
+    let mut watcher = Watcher::default();
+    let mut alerts = Alerts::default();
+    watcher.set(
+        Some(Watch {
+            anchor: anchor(),
+            radius: 40.0,
+            sector: Some(AnchorSector {
+                from: from.to_radians(),
+                to: to.to_radians(),
+            }),
+        }),
+        &mut alerts,
+        secs(0),
+    );
+    (watcher, alerts)
+}
+
+fn held(at_metres: f64, bearing: f64, from: f64, to: f64) -> bool {
+    let (mut watcher, mut alerts) = over_sector(from, to);
+    for t in 0..=20 {
+        watcher.step(Some(at(at_metres, bearing)), &mut alerts, secs(t));
+    }
+    drag(&alerts).is_none()
+}
+
+// SPEC-0347, criteria 1 and 2.
+#[test]
+fn a_boat_outside_the_sector_is_outside() {
+    // From north-east to south-east.
+    assert!(held(30.0, 90.0, 45.0, 135.0));
+    assert!(!held(30.0, 270.0, 45.0, 135.0));
+    assert!(!held(30.0, 20.0, 45.0, 135.0));
+    assert!(!held(50.0, 90.0, 45.0, 135.0));
+    assert!(held(9.0, 270.0, 45.0, 135.0));
+    // Through north.
+    assert!(held(30.0, 0.0, 315.0, 45.0));
+    assert!(!held(30.0, 180.0, 315.0, 45.0));
+}
+
+// SPEC-0347, criterion 4: the widths a sector may have.
+#[test]
+fn a_sector_is_from_10_to_350_degrees_wide() {
+    let sector = |width: f64| AnchorSector {
+        from: 0.0,
+        to: width.to_radians(),
+    };
+    for width in [10.5, 180.0, 349.5] {
+        assert!(sector_in_range(sector(width)), "{width}");
+    }
+    for width in [0.0, 9.0, 351.0, f64::NAN] {
+        assert!(!sector_in_range(sector(width)), "{width}");
+    }
+}
+
+// SPEC-0347, criteria 5 and 6: the reach of a straight rode.
+#[test]
+fn the_suggested_radius_is_the_reach_of_the_rode() {
+    // sqrt(50² - 30²) is 40, and 5 m for the position.
+    assert_eq!(suggested_radius(50.0, 30.0, None), Some(45.0));
+    assert_eq!(suggested_radius(50.0, 30.0, Some(3.0)), Some(48.0));
+    // Less water, as at a low tide: farther.
+    assert!(suggested_radius(50.0, 20.0, None) > suggested_radius(50.0, 30.0, None));
+    assert_eq!(suggested_radius(30.0, 30.0, None), None);
+    assert_eq!(suggested_radius(f64::NAN, 3.0, None), None);
+    assert_eq!(suggested_radius(2000.0, 3.0, None), Some(MAX_RADIUS));
 }

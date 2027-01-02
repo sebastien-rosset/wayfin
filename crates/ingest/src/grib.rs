@@ -10,8 +10,8 @@ use geodesy::{Angle, Position};
 mod cells;
 mod decode;
 mod edition1;
-mod lambert;
 mod message;
+mod projected;
 #[cfg(test)]
 mod tests;
 
@@ -314,7 +314,11 @@ pub fn read_with(bytes: &[u8], limits: Limits) -> Result<Forecast<'_>, Refusal> 
         key.northward = !key.northward;
         let other = components.get(&key);
         // Along the axes of a grid, each component needs the other to be turned.
-        if field.raster.lambert.is_some_and(|lambert| lambert.turns) {
+        if field
+            .raster
+            .projected
+            .is_some_and(|projected| projected.turns)
+        {
             field.partner = other.cloned().map(Box::new);
         }
         other.is_some()

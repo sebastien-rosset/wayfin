@@ -10,7 +10,7 @@ use std::sync::Arc;
 use grib::{DecodeLimits, Grib2SubmessageDecoder};
 
 use super::cells::{Cells, Mesh};
-use super::lambert::Lambert;
+use super::projected::Projected;
 use super::{Field, Grid, Identity, Quantity, Refusal, Statistic};
 
 /// The scanning mode of code table 3.4.
@@ -33,8 +33,8 @@ pub(super) struct Raster {
     /// The grid of latitude and longitude of the values returned.
     pub grid: Grid,
     pub scan: Scan,
-    /// The file's own grid, when it is not that one: a Lambert grid, or cells.
-    pub lambert: Option<Lambert>,
+    /// The file's own grid, when it is not that one: a projected grid, or cells.
+    pub projected: Option<Projected>,
     pub cells: Option<Cells>,
 }
 
@@ -44,9 +44,9 @@ impl Raster {
         if let Some(cells) = self.cells {
             return (1, cells.count);
         }
-        self.lambert
-            .map_or((self.grid.rows, self.grid.columns), |lambert| {
-                (lambert.rows, lambert.columns)
+        self.projected
+            .map_or((self.grid.rows, self.grid.columns), |projected| {
+                (projected.rows, projected.columns)
             })
     }
 
@@ -189,8 +189,8 @@ impl Packed<'_> {
             angle.degrees().to_bits().hash(&mut hasher);
         }
         (grid.rows, grid.columns).hash(&mut hasher);
-        if let Some(lambert) = self.raster.lambert {
-            lambert.hash_into(&mut hasher);
+        if let Some(projected) = self.raster.projected {
+            projected.hash_into(&mut hasher);
         }
         if let Some(cells) = self.raster.cells {
             (cells.count, cells.name).hash(&mut hasher);
@@ -210,16 +210,16 @@ impl Packed<'_> {
         if let Some(mesh) = &self.mesh {
             values = self.resampled(&values, |values| mesh.resample(values));
         }
-        if let Some(lambert) = self.raster.lambert {
+        if let Some(projected) = self.raster.projected {
             let grid = self.raster.grid;
             values = match &self.partner {
-                None => self.resampled(&values, |values| lambert.resample(values, grid)),
+                None => self.resampled(&values, |values| projected.resample(values, grid)),
                 Some(partner) => {
                     let other = partner.file_values()?;
                     if self.quantity == Quantity::WindNorthward {
-                        lambert.turned(&other, &values, grid, true)
+                        projected.turned(&other, &values, grid, true)
                     } else {
-                        lambert.turned(&values, &other, grid, false)
+                        projected.turned(&values, &other, grid, false)
                     }
                 }
             };

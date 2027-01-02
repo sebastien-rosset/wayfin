@@ -97,7 +97,9 @@ impl Forecasts {
         area: Area,
         progress: &mut dyn FnMut(usize, usize) -> bool,
     ) -> Result<CurrentsDownloaded, ForecastError> {
-        noaa::download(self, &self.source.clone(), area, progress)
+        let done = noaa::download(self, &self.source.clone(), area, progress)?;
+        self.remove_outdated((self.source.now)())?;
+        Ok(done)
     }
 
     /// The download itself, which [`ForecastChange::download`] keeps as a job.
@@ -106,7 +108,9 @@ impl Forecasts {
         request: &Download,
         progress: &mut dyn FnMut(usize, usize) -> bool,
     ) -> Result<Downloaded, ForecastError> {
-        nomads::download(self, &self.source.clone(), request, progress)
+        let done = nomads::download(self, &self.source.clone(), request, progress)?;
+        self.remove_outdated((self.source.now)())?;
+        Ok(done)
     }
 }
 
@@ -164,6 +168,14 @@ impl ForecastChange for Forecasts {
 }
 
 impl Forecasts {
+    /// Removes the datasets that newer ones have made useless (SPEC-0340), after a download.
+    pub(crate) fn remove_outdated(&mut self, now: i64) -> Result<(), ForecastError> {
+        for id in envstore::retention::outdated(&self.datasets()?, now) {
+            self.store.delete(id)?;
+        }
+        Ok(())
+    }
+
     /// Whether what a download `asked` for is kept. A store that cannot say is asked again.
     fn holds(&self, asked: &str) -> bool {
         self.store.has_answer(asked).unwrap_or(false)

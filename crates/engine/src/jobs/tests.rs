@@ -13,7 +13,9 @@ use engine_api::{
 
 use super::{Outcome, Queue, written};
 
+mod allowance;
 mod budget;
+mod repeat;
 mod tides;
 
 const MINUTE: i64 = 60_000;
@@ -446,6 +448,14 @@ fn a_policy_is_kept() {
         expensive: vec![Category::Weather],
         metered_budget: Some(1),
         expensive_budget: None,
+        metered_allowance: engine_api::Allowance {
+            day: Some(3),
+            month: None,
+        },
+        expensive_allowance: engine_api::Allowance {
+            day: None,
+            month: Some(4),
+        },
         situations: vec![Situation {
             name: "night".to_owned(),
             active: true,

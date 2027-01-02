@@ -365,6 +365,7 @@ impl ForecastRead for NoForecasts {
 #[test]
 fn the_nearest_station_of_each_kind_within_twenty_miles_is_read() {
     let station = |id: &str, latitude: f64, kind| TideStation {
+        reference: None,
         id: id.to_owned(),
         name: id.to_owned(),
         position: Position::from_degrees(latitude, -122.0).expect("a position"),
@@ -388,6 +389,27 @@ fn the_nearest_station_of_each_kind_within_twenty_miles_is_read() {
     assert!((tide.distance - 6.0).abs() < 0.1);
     assert_eq!(tide.values.len(), times().all.len());
     assert!(data.stream.is_none(), "30 nm away");
+}
+
+/// SPEC-0342, criterion 7.
+#[test]
+fn a_subordinate_station_is_passed_over_for_the_curve() {
+    let station = |id: &str, latitude: f64, reference: Option<&str>| TideStation {
+        reference: reference.map(str::to_owned),
+        id: id.to_owned(),
+        name: id.to_owned(),
+        position: Position::from_degrees(latitude, -122.0).expect("a position"),
+        kind: TideKind::Height,
+        datum: None,
+        attribution: None,
+    };
+    let stations = Kept(vec![
+        station("subordinate", 48.01, Some("gauge")),
+        station("gauge", 48.1, None),
+    ]);
+    let here = Position::from_degrees(48.0, -122.0).expect("a position");
+    let data = read(&NoForecasts, &stations, here, &times());
+    assert_eq!(data.tide.expect("a station").name, "gauge");
 }
 
 /// SPEC-0313, criteria 6 and 11.

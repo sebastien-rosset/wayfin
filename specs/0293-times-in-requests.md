@@ -155,7 +155,7 @@ unknown station included.
   files. They are stored and exchanged in UTC.
 - The monotonic times of the live stores (`Monotonic`): they are not dates.
 - A job that repeats at the same local time of day across a clock change. Repeating stays a fixed
-  duration: #1260.
+  duration (a daily job set for a local time keeps it: SPEC-0344).
 - A time relative to now, such as "in two hours": #1261.
 
 ## Decisions
