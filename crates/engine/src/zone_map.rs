@@ -17,7 +17,23 @@ pub(crate) fn map(file: &ZoneFile, area: &Area, at: i64) -> Result<ZoneMap, Zone
         east: area.east,
     };
     let found = file.map(&bounds, at.div_euclid(1000)).map_err(refused)?;
-    Ok(ZoneMap {
+    Ok(answered(file, found))
+}
+
+/// The time zones of a turned rectangle at an instant.
+pub(crate) fn map_within(
+    file: &ZoneFile,
+    corners: &[Position; 4],
+    at: i64,
+) -> Result<ZoneMap, ZoneMapError> {
+    let found = file
+        .map_within(corners, at.div_euclid(1000))
+        .map_err(refused)?;
+    Ok(answered(file, found))
+}
+
+fn answered(file: &ZoneFile, found: timezones::Map) -> ZoneMap {
+    ZoneMap {
         lines: found.lines,
         sea: found.sea,
         labels: found
@@ -31,7 +47,7 @@ pub(crate) fn map(file: &ZoneFile, area: &Area, at: i64) -> Result<ZoneMap, Zone
             })
             .collect(),
         credit: file.attribution().to_owned(),
-    })
+    }
 }
 
 /// The next change of the offset at a place after an instant.

@@ -39,8 +39,8 @@ fn labels_are_within_what_is_seen() {
 #[test]
 fn a_sliver_has_a_label_and_an_unseen_corner_none() {
     let world = world(1.0);
-    // Its eastern tip reaches 0.4 degrees into Land B.
-    let map = world.map_within(&diamond(6.0, 5.0, 4.4), 0).unwrap();
+    // Its eastern tip reaches 0.8 degrees into Land B: two of the places looked at.
+    let map = world.map_within(&diamond(6.0, 5.0, 4.8), 0).unwrap();
     assert_eq!(offsets(&map), [1, 2]);
     // The box reaches into Land B, the diamond does not.
     let map = world.map_within(&diamond(6.0, 7.0, 4.0), 0).unwrap();

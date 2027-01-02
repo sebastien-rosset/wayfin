@@ -323,8 +323,81 @@ fn middle(part: &[usize], columns: usize) -> Option<usize> {
         .min_by(|&a, &b| away(a).total_cmp(&away(b)))
 }
 
+/// A latitude as its northing on a Mercator map, in the degrees of the equator.
+fn northing(latitude: f64) -> f64 {
+    let latitude = latitude.clamp(-89.9, 89.9).to_radians();
+    latitude.tan().asinh().to_degrees()
+}
+
+/// A convex four-sided shape as a Mercator map has it, its longitudes following on from the first
+/// corner's, which may take them past 180.
+struct Quad {
+    corners: [(f64, f64); 4],
+    latitudes: (f64, f64),
+}
+
+impl Quad {
+    fn new(corners: &[Position; 4]) -> Option<Self> {
+        let mut longitude = corners[0].longitude_degrees();
+        let points = corners.map(|corner| {
+            longitude += wrapped(corner.longitude_degrees() - longitude);
+            (longitude, northing(corner.latitude_degrees()))
+        });
+        let latitudes = corners.map(|corner| corner.latitude_degrees());
+        let latitudes = latitudes.iter().fold((90.0_f64, -90.0_f64), |held, &at| {
+            (held.0.min(at), held.1.max(at))
+        });
+        let quad = Self {
+            corners: points,
+            latitudes,
+        };
+        // Convex when it turns the same way at every corner.
+        let turns: Vec<f64> = (0..4)
+            .map(|i| turn(points[i], points[(i + 1) % 4], points[(i + 2) % 4]))
+            .collect();
+        (turns.iter().all(|&t| t > 0.0) || turns.iter().all(|&t| t < 0.0)).then_some(quad)
+    }
+
+    /// The box around it.
+    fn bounds(&self) -> Bounds {
+        let longitudes = self.corners.map(|corner| corner.0);
+        let west = longitudes.iter().copied().fold(f64::INFINITY, f64::min);
+        let east = longitudes.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let (west, east) = if east - west >= 360.0 {
+            (-180.0, 180.0)
+        } else {
+            let from = if west < -180.0 { west + 360.0 } else { west };
+            let to = if east > 180.0 { east - 360.0 } else { east };
+            (from, to)
+        };
+        Bounds {
+            south: self.latitudes.0,
+            north: self.latitudes.1,
+            west,
+            east,
+        }
+    }
+
+    fn holds(&self, position: Position) -> bool {
+        let middle = self.corners.iter().map(|c| c.0).sum::<f64>() / 4.0;
+        let at = (
+            middle + wrapped(position.longitude_degrees() - middle),
+            northing(position.latitude_degrees()),
+        );
+        let turns: Vec<f64> = (0..4)
+            .map(|i| turn(self.corners[i], self.corners[(i + 1) % 4], at))
+            .collect();
+        turns.iter().all(|&t| t >= 0.0) || turns.iter().all(|&t| t <= 0.0)
+    }
+}
+
+/// Which way, and how sharply, the way from `a` by `b` to `c` turns.
+fn turn(a: (f64, f64), b: (f64, f64), c: (f64, f64)) -> f64 {
+    (b.0 - a.0) * (c.1 - b.1) - (b.1 - a.1) * (c.0 - b.0)
+}
+
 /// One label for each connected part of the places with one offset, on land or at sea.
-fn labels(offsets: &mut Offsets<'_>, bounds: &Bounds) -> Vec<Label> {
+fn labels(offsets: &mut Offsets<'_>, bounds: &Bounds, seen: Option<&Quad>) -> Vec<Label> {
     let (width, height) = (bounds.across(), bounds.north - bounds.south);
     let mut places = Vec::new();
     for row in 0..ROWS {
@@ -340,21 +413,43 @@ fn labels(offsets: &mut Offsets<'_>, bounds: &Bounds) -> Vec<Label> {
             };
             let zone = offsets.file.zone_at(position).to_owned();
             let offset = offsets.of(&zone);
-            places.push(Label {
+            // A place out of sight keeps its square of the grid and is no part of anything.
+            places.push(seen.is_none_or(|seen| seen.holds(position)).then(|| Label {
                 at: position,
                 sea: at_sea(&zone),
                 zone,
                 offset,
-            });
+            }));
         }
     }
-    let alike: Vec<(i32, bool)> = places.iter().map(|p| (p.offset, p.sea)).collect();
-    let parts = parts(&alike, COLUMNS);
+    let alike: Vec<Option<(i32, bool)>> = places
+        .iter()
+        .map(|p| p.as_ref().map(|p| (p.offset, p.sea)))
+        .collect();
+    let mut parts = parts(&alike, COLUMNS);
+    parts.retain(|part| {
+        part.first()
+            .is_some_and(|&i| alike.get(i).is_some_and(Option::is_some))
+    });
     let alone = parts.len() == 1;
-    parts
+    let kind = |part: &Vec<usize>| part.first().and_then(|&i| alike.get(i).copied().flatten());
+    let mut chosen: Vec<&Vec<usize>> = parts
         .iter()
         .filter(|part| alone || part.len() >= LABELLED)
-        .filter_map(|part| places.get(middle(part, COLUMNS)?).cloned())
+        .collect();
+    // In a turned view, every offset seen is named, though its parts are all small.
+    if seen.is_some() {
+        let mut small: Vec<&Vec<usize>> = parts.iter().collect();
+        small.sort_by_key(|part| std::cmp::Reverse(part.len()));
+        for part in small {
+            if !chosen.iter().any(|held| kind(held) == kind(part)) {
+                chosen.push(part);
+            }
+        }
+    }
+    chosen
+        .into_iter()
+        .filter_map(|part| places.get(middle(part, COLUMNS)?).cloned().flatten())
         .collect()
 }
 
@@ -365,6 +460,16 @@ impl ZoneFile {
     ///
     /// [`MapError::Bounds`] for bounds that are no part of the world.
     pub fn map(&self, bounds: &Bounds, unix_seconds: i64) -> Result<Map, MapError> {
+        self.mapped(bounds, unix_seconds, None)
+    }
+
+    /// The map of `bounds`, labelled within `seen` when only that much of it is looked at.
+    fn mapped(
+        &self,
+        bounds: &Bounds,
+        unix_seconds: i64,
+        seen: Option<&Quad>,
+    ) -> Result<Map, MapError> {
         if !bounds.valid() {
             return Err(MapError::Bounds);
         }
@@ -376,7 +481,7 @@ impl ZoneFile {
         let span = bounds.across().max(bounds.north - bounds.south).max(0.05);
         let (cell, longest) = (span / DETAIL, (span / PIECES).max(BESIDE));
         let mut found = Map {
-            labels: labels(&mut offsets, bounds),
+            labels: labels(&mut offsets, bounds, seen),
             ..Map::default()
         };
         #[allow(clippy::cast_precision_loss)]
@@ -432,8 +537,8 @@ impl ZoneFile {
     ///
     /// [`MapError::Bounds`] for corners that are no convex shape.
     pub fn map_within(&self, corners: &[Position; 4], unix_seconds: i64) -> Result<Map, MapError> {
-        let _ = (corners, unix_seconds);
-        Err(MapError::Bounds)
+        let seen = Quad::new(corners).ok_or(MapError::Bounds)?;
+        self.mapped(&seen.bounds(), unix_seconds, Some(&seen))
     }
 
     /// Where a route sailed at `speed` metres a second, leaving at `departure` (ms since 1970
