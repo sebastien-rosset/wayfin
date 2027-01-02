@@ -622,20 +622,20 @@ export component TimeSlider inherits Rectangle {
             spacing: 4px;
             HorizontalLayout {
                 Text { text: "Lanes"; color: #0d2230; font-size: 16px; font-weight: 700; vertical-alignment: center; }
-                Key { text: "Done"; clicked => { root.sheet = false; } }
+                Key { text: "Done"; width: 72px; clicked => { root.sheet = false; } }
             }
             for name[index] in ["Wind", "Waves", "Current", "Tide"]: HorizontalLayout {
+                spacing: 6px;
                 Text { text: name; color: #0d2230; vertical-alignment: center; horizontal-stretch: 1; }
                 if root.ways[index] != "": Key {
-                    width: 72px;
                     text: root.ways[index];
+                    icon: Icons.of-drawing(root.ways[index]);
                     name: "Draw " + name + " another way";
                     clicked => { root.lane-redrawn(index); }
                 }
                 Key {
-                    width: 88px;
-                    text: root.offered[index] ? "Remove" : "Add";
-                    name: self.text + " " + name;
+                    icon: root.offered[index] ? Icons.remove : Icons.plus;
+                    name: (root.offered[index] ? "Remove " : "Add ") + name;
                     clicked => { root.lane-toggled(index); }
                 }
             }
