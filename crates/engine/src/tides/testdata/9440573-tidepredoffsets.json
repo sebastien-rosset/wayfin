@@ -1,0 +1,10 @@
+{
+  "refStationId": "9439040",
+  "type": "S",
+  "heightOffsetHighTide": 0.95,
+  "heightOffsetLowTide": 1.12,
+  "timeOffsetHighTide": -30,
+  "timeOffsetLowTide": -52,
+  "heightAdjustedType": "R",
+  "self": null
+}

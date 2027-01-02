@@ -30,6 +30,7 @@ fn noaa(path: &str) -> Option<String> {
         "/stations.json?type=currentpredictions&units=metric" => {
             include_str!("testdata/current-stations.json")
         }
+        "/stations.json?type=tidepredictions&units=metric" => r#"{"stations":[]}"#,
         "/stations/9447130/harcon.json?units=metric" => {
             include_str!("testdata/9447130-harcon.json")
         }
@@ -88,8 +89,8 @@ fn stations_of_an_area_are_fetched_and_predicted() {
     assert_eq!((done.stations, done.stopped), (2, false), "{done:?}");
     assert!(done.failed.is_empty(), "{done:?}");
     assert_eq!(told.last(), Some(&(2, 2)));
-    // Two lists, then the two stations inside: the current once, at its shallowest depth.
-    assert_eq!(asked.lock().expect("log").len(), 5);
+    // Three lists, then the two stations inside: the current once, at its shallowest depth.
+    assert_eq!(asked.lock().expect("log").len(), 6);
     drop(tides);
 
     let tides = Tides::open(&data).expect("opened again");
@@ -703,4 +704,143 @@ fn with_no_source_named_noaa_is_used_where_it_has_stations_and_the_database_else
             .any(|(_, path, _)| path.contains("database")),
         "NOAA has stations there"
     );
+}
+
+fn subordinates(path: &str) -> Option<String> {
+    let body = match path {
+        "/stations.json?type=harcon&units=metric" => r#"{"stations":[]}"#,
+        "/stations.json?type=tidepredictions&units=metric" => {
+            include_str!("testdata/tide-prediction-stations.json")
+        }
+        "/stations.json?type=currentpredictions&units=metric" => {
+            include_str!("testdata/current-subordinate-stations.json")
+        }
+        "/stations/9440563/tidepredoffsets.json" => {
+            include_str!("testdata/9440563-tidepredoffsets.json")
+        }
+        "/stations/9440573/tidepredoffsets.json" => {
+            include_str!("testdata/9440573-tidepredoffsets.json")
+        }
+        "/stations/9439040/harcon.json?units=metric" => {
+            include_str!("testdata/9439040-harcon.json")
+        }
+        "/stations/9439040/datums.json?units=metric" => {
+            include_str!("testdata/9439040-datums.json")
+        }
+        "/stations/PUG1716_3/currentpredictionoffsets.json" => return None,
+        "/stations/PUG1716_23/currentpredictionoffsets.json" => {
+            include_str!("testdata/PUG1716-offsets.json")
+        }
+        "/stations/PUG1703/harcon.json?units=metric&bin=16" => {
+            include_str!("testdata/PUG1703-harcon.json")
+        }
+        _ => return None,
+    };
+    Some(body.to_owned())
+}
+
+/// NOAA's published turns: time, height or speed.
+fn published(file: &str) -> Vec<(i64, f64)> {
+    let value: serde_json::Value = serde_json::from_str(file).expect("an answer");
+    let list = value["predictions"]
+        .as_array()
+        .or_else(|| value["current_predictions"]["cp"].as_array())
+        .expect("a list");
+    list.iter()
+        .map(|one| {
+            let time = one["t"]
+                .as_str()
+                .or_else(|| one["Time"].as_str())
+                .expect("a time");
+            let time = utc_millis(&format!("{}:00Z", time.replace(' ', "T"))).expect("a time");
+            let value = one["v"].as_str().map_or_else(
+                || one["Velocity_Major"].as_f64().expect("a speed") / 100.0,
+                |v| v.parse().expect("a height"),
+            );
+            (time, value)
+        })
+        .collect()
+}
+
+// SPEC-0342, criteria 1 to 4
+#[test]
+fn subordinate_stations_give_the_published_turns() {
+    let (mut tides, asked, data) = served(subordinates);
+    let world = Area {
+        south: 45.0,
+        north: 49.0,
+        west: -125.0,
+        east: -122.0,
+    };
+    let done = tides
+        .download(world, TideSource::Noaa, &mut |_, _| true)
+        .expect("fetched");
+    assert_eq!(done.stations, 3, "{done:?}");
+    assert!(done.failed.is_empty(), "{done:?}");
+    let fetched = asked
+        .lock()
+        .expect("log")
+        .iter()
+        .filter(|(_, path, _)| path.contains("9439040/harcon"))
+        .count();
+    assert_eq!(fetched, 1, "the reference of two stations");
+
+    let stations = tides.stations(world).expect("read");
+    let references: Vec<_> = stations
+        .iter()
+        .map(|s| (s.id.as_str(), s.reference.as_deref()))
+        .collect();
+    assert_eq!(
+        references,
+        [
+            ("9440563", Some("9439040")),
+            ("9440573", Some("9439040")),
+            ("PUG1716", Some("PUG1703"))
+        ]
+    );
+
+    let cases = [
+        (
+            "9440563",
+            include_str!("testdata/9440563-published.json"),
+            0.03,
+        ),
+        (
+            "9440573",
+            include_str!("testdata/9440573-published.json"),
+            0.03,
+        ),
+        (
+            "PUG1716",
+            include_str!("testdata/PUG1716-published.json"),
+            0.05,
+        ),
+    ];
+    for (id, file, within) in cases {
+        let expected = published(file);
+        let (from, to) = (expected[0].0, expected[expected.len() - 1].0);
+        let margin = 15 * 60_000;
+        let events = tides
+            .events(id, &When::Utc(from - margin), &When::Utc(to + margin))
+            .expect("events")
+            .events;
+        assert_eq!(events.len(), expected.len(), "{id} {events:?}");
+        for (event, (time, value)) in events.iter().zip(&expected) {
+            assert!((event.time - time).abs() <= margin, "{id} {event:?} {time}");
+            assert!(
+                (event.value - value).abs() <= within,
+                "{id} {event:?} {value}"
+            );
+        }
+        let refused = tides.predict(id, &[When::Utc(from)]);
+        assert!(
+            matches!(&refused, Err(TideError::BadRequest(why)) if why.contains("highs and lows")),
+            "{refused:?}"
+        );
+    }
+    let heights = database::tides::Tides::open(&data)
+        .expect("the store")
+        .heights()
+        .expect("read");
+    assert_eq!(heights, []);
 }

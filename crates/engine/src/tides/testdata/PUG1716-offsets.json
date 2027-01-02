@@ -1,0 +1,14 @@
+{
+  "id": "PUG1716",
+  "refStationId": "PUG1703",
+  "refStationBin": 16,
+  "meanFloodDir": 325.0,
+  "meanEbbDir": 252.0,
+  "mfcTimeAdjMin": -27,
+  "sbeTimeAdjMin": 21,
+  "mecTimeAdjMin": 33,
+  "sbfTimeAdjMin": -60,
+  "mfcAmpAdj": 0.48,
+  "mecAmpAdj": 0.25,
+  "self": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/PUG1716_23/currentpredictionoffsets.json"
+}

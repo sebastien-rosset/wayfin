@@ -64,5 +64,5 @@ corrections are Schureman's for every station, though a source may name another 
 ## Out of scope
 
 - Foreman's and IHO's nodal corrections (Kartverket's 33 stations name Foreman's): #1145.
-- Non-commercial stations, CHS stations (they hold no constants) and subordinate stations: #1271.
+- Non-commercial stations, CHS stations (they hold no constants) and subordinate stations.
 - Both sources at once for an area that NOAA covers in part: name `openwaters` for the rest.
