@@ -380,9 +380,20 @@ fn what_has_not_left_is_discarded_when_the_connection_closes() {
     let mut peer = accept(&listener);
     let mut writer = endpoint.writer(&reader).unwrap().unwrap();
     let mut written = 0usize;
-    while let Ok(n) = writer.write(&[b'x'; 1024]) {
-        written += n;
+    // Until nothing has been taken for a while: one write that times out may only wait for a late
+    // acknowledgement, with room still on the other side and nothing left unsent.
+    let mut took = Instant::now();
+    while took.elapsed() < Duration::from_secs(1) {
+        if let Ok(n) = writer.write(&[b'x'; 1024]) {
+            written += n;
+            took = Instant::now();
+        }
     }
+    eprintln!(
+        "PROBE written={written} rcvbuf={:?} sndbuf={:?}",
+        socket2::SockRef::from(&peer).recv_buffer_size(),
+        socket2::SockRef::from(&reader).send_buffer_size(),
+    );
     // Before the close: macOS refuses an option of a connection that was reset.
     peer.set_read_timeout(Some(PATIENCE)).unwrap();
     drop(writer);
@@ -396,6 +407,7 @@ fn what_has_not_left_is_discarded_when_the_connection_closes() {
             Err(error) => break Some(error.kind()),
         }
     };
+    eprintln!("PROBE got={got} end={end:?}");
     // The reset may not reach a macOS peer whose window is full: it is then left with silence. The
     // rest is discarded either way.
     let reset = end == Some(std::io::ErrorKind::ConnectionReset);
