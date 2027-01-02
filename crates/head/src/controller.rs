@@ -9,6 +9,68 @@ const NOTCH: f64 = 1.25;
 /// How far a finger may move, in pixels, and still tap.
 const SLIP: f64 = 12.0;
 
+/// How far a key turns the map.
+const KEY_TURN: f64 = 15.0;
+
+/// How far two fingers twist before the map turns, so that a pinch leaves north up.
+const TWIST_SLIP: f64 = 10.0;
+
+/// A gesture that leaves the map this near north leaves it north up.
+const NEAR_NORTH: f64 = 5.0;
+
+/// A key that may move the map.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Key {
+    Left,
+    Right,
+    Up,
+    Char(char),
+}
+
+/// The modifiers held with a key, as the toolkit names them: on Apple's systems `control` is
+/// Command and `alt` is Option.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Modifiers {
+    pub shift: bool,
+    pub alt: bool,
+    pub control: bool,
+    pub meta: bool,
+}
+
+/// What a key asks of the map.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Command {
+    Clockwise,
+    Anticlockwise,
+    NorthUp,
+    ZoomIn,
+    ZoomOut,
+}
+
+/// What a key asks for, with the shortcuts of Apple's systems or of the others (SPEC-0320).
+pub(crate) fn command(key: Key, held: Modifiers, apple: bool) -> Option<Command> {
+    let Modifiers {
+        shift,
+        alt,
+        control,
+        meta,
+    } = held;
+    let turning = if apple {
+        alt && !shift && !control && !meta
+    } else {
+        shift && !alt && !control && !meta
+    };
+    match key {
+        Key::Right if turning => Some(Command::Clockwise),
+        Key::Left if turning => Some(Command::Anticlockwise),
+        Key::Up if apple && shift && control && !alt && !meta => Some(Command::NorthUp),
+        Key::Char('n' | 'N') if !(alt || control || meta) => Some(Command::NorthUp),
+        Key::Char('+' | '=') if !(alt || meta) => Some(Command::ZoomIn),
+        Key::Char('-' | '_') if !(alt || meta) => Some(Command::ZoomOut),
+        _ => None,
+    }
+}
+
 /// What the screen is to show.
 pub(crate) struct Frame {
     /// The map's drawing data; none when the map cannot be read.
@@ -31,10 +93,20 @@ pub(crate) struct Controller {
     /// Whether two fingers are, or were a moment ago, on the map.
     pinching: bool,
     pinch: Pinch,
+    twist: Twist,
     /// Whether the toolkit compounds the scale it reports for a pinch. Slint 1.19 multiplies it
     /// at each step by one plus the change of the fingers' ratio, which is right for a trackpad
     /// on macOS, whose steps are relative, and not for fingers on a screen.
     compounded: bool,
+}
+
+/// How far the fingers of a gesture have twisted.
+#[derive(Clone, Copy, Default)]
+struct Twist {
+    /// At the last step, in degrees clockwise since the gesture began.
+    last: f64,
+    /// Whether it has gone far enough to turn the map.
+    turning: bool,
 }
 
 /// A pinch at its last step.
@@ -62,6 +134,7 @@ impl Controller {
             pressed: None,
             pinching: false,
             pinch: NO_PINCH,
+            twist: Twist::default(),
             compounded: !cfg!(target_os = "macos"),
         }
     }
@@ -77,9 +150,7 @@ impl Controller {
 
     /// The place at the middle of the screen; none above or below the world.
     pub(crate) fn middle(&self) -> Option<Position> {
-        let (width, height) = self.view.camera.screen_size();
-        let middle = (f64::from(width) / 2.0, f64::from(height) / 2.0);
-        self.view.camera.position(middle)
+        self.view.camera.position(self.screen_middle())
     }
 
     pub(crate) fn hide_credit(&mut self) {
@@ -130,11 +201,59 @@ impl Controller {
         self.pressed = None;
         self.pinching = true;
         self.pinch = NO_PINCH;
+        self.twist = Twist::default();
+    }
+
+    /// `reported` is how far the gesture has twisted, in degrees clockwise.
+    pub(crate) fn twist(&mut self, reported: f64, middle: (f64, f64)) {
+        if !reported.is_finite() {
+            return;
+        }
+        if self.twist.turning {
+            self.view.camera.turn(reported - self.twist.last, middle);
+        } else {
+            self.twist.turning = reported.abs() > TWIST_SLIP;
+        }
+        self.twist.last = reported;
+    }
+
+    /// The true direction that is up on the screen, in degrees: 0 when north is up.
+    pub(crate) fn bearing(&self) -> f64 {
+        self.view.camera.bearing()
+    }
+
+    fn screen_middle(&self) -> (f64, f64) {
+        let (width, height) = self.view.camera.screen_size();
+        (f64::from(width) / 2.0, f64::from(height) / 2.0)
+    }
+
+    /// Turns the map back to north.
+    pub(crate) fn north_up(&mut self) {
+        let bearing = self.bearing();
+        self.view.camera.turn(bearing, self.screen_middle());
+    }
+
+    /// Does what a key asks, about the middle of the screen.
+    pub(crate) fn run(&mut self, command: Command) {
+        self.hide_credit();
+        let middle = self.screen_middle();
+        match command {
+            Command::Clockwise => self.view.camera.turn(KEY_TURN, middle),
+            Command::Anticlockwise => self.view.camera.turn(-KEY_TURN, middle),
+            Command::NorthUp => self.north_up(),
+            Command::ZoomIn => self.view.camera.zoom(NOTCH, middle),
+            Command::ZoomOut => self.view.camera.zoom(NOTCH.recip(), middle),
+        }
     }
 
     /// The pinch is over, and the fingers have had the time to leave.
     pub(crate) fn pinch_end(&mut self) {
         self.pinching = false;
+        let bearing = self.bearing();
+        if self.twist.turning && (bearing < NEAR_NORTH || bearing > 360.0 - NEAR_NORTH) {
+            self.north_up();
+        }
+        self.twist = Twist::default();
     }
 
     /// `reported` is the toolkit's scale of the gesture so far.

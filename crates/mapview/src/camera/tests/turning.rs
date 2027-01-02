@@ -63,7 +63,7 @@ fn land_that_only_the_turned_screen_shows_is_drawn() {
     let mut camera = zoomed();
     // A quarter turn: the screen is now 600 across the world and 1000 from north to south.
     camera.turn(90.0, (500.0, 300.0));
-    let south = camera.position((950.0, 300.0)).unwrap();
+    let south = camera.position((50.0, 300.0)).unwrap();
     assert!(south.latitude_degrees() < -10.0, "{south:?}");
     let (latitude, longitude) = (south.latitude_degrees(), south.longitude_degrees());
     let map = WorldMap {
