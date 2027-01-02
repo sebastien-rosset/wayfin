@@ -305,9 +305,11 @@ impl Tides {
             }
             listed?
         };
-        // NOAA's stations come first: Open Waters' database leaves them out, so the two do not
-        // overlap.
-        if from == TideSource::Automatic && listed.is_empty() {
+        // Open Waters' database leaves NOAA's stations out, so the two do not overlap. It is asked
+        // too where NOAA has no station with heights: its current stations reach Canadian waters.
+        let database_too =
+            from == TideSource::Automatic && listed.iter().all(|station| station.bin.is_some());
+        if database_too && listed.is_empty() {
             return self.fetch_database(&source, area, progress);
         }
         if listed.len() > MOST_STATIONS {
@@ -316,11 +318,12 @@ impl Tides {
                 listed.len()
             )));
         }
+        let stations = listed.len();
         let mut line = Line::new(
             download::agent(source.https_only),
             source.retry,
-            listed.len(),
-            progress,
+            stations,
+            &mut *progress,
         );
         let mut done = TidesDownloaded::default();
         let mut lost = 0;
@@ -350,6 +353,14 @@ impl Tides {
             }
         }
         done.stopped = line.stopped;
+        if database_too && !done.stopped && !done.unanswered {
+            let more = self.fetch_database(&source, area, &mut |n, of| {
+                progress(stations + n, stations + of)
+            })?;
+            done.stations += more.stations;
+            done.failed.extend(more.failed);
+            done.stopped = more.stopped;
+        }
         Ok(done)
     }
 
@@ -482,6 +493,15 @@ fn ask(line: &mut Line<'_>, source: &Source, path: &str) -> Result<Vec<u8>, Miss
     })
 }
 
+/// Whether NOAA gives constants for a current station at a depth bin.
+fn has_constants(line: &mut Line<'_>, source: &Source, id: &str, bin: i64) -> Result<bool, Missed> {
+    let path = format!("{id}/harcon.json?units=metric&bin={bin}");
+    let answer = ask(line, source, &path)?;
+    Ok(!noaa::current_constants(&answer, bin)?
+        .constituents
+        .is_empty())
+}
+
 /// The constants of a station and what they predict; `bin` is a current station's depth bin.
 fn constants(
     line: &mut Line<'_>,
@@ -539,7 +559,13 @@ fn fetched(
     references: &mut References,
 ) -> Result<Kept, Missed> {
     let id = &station.id;
-    let (predictor, reference, offsets) = if station.subordinate {
+    // NOAA predicts a station with constants of its own from them, even one its list calls
+    // subordinate.
+    let subordinate = match station.bin {
+        Some((bin, _)) if station.subordinate => !has_constants(line, source, id, bin)?,
+        _ => station.subordinate,
+    };
+    let (predictor, reference, offsets) = if subordinate {
         let found = if let Some((bin, _)) = station.bin {
             let answer = ask(
                 line,

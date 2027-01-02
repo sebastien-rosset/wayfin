@@ -725,7 +725,10 @@ fn with_no_source_named_noaa_is_used_where_it_has_stations_and_the_database_else
             true
         })
         .expect("fetched");
-    assert_eq!(done.stations, 2, "NOAA's current and the database's: {done:?}");
+    assert_eq!(
+        done.stations, 2,
+        "NOAA's current and the database's: {done:?}"
+    );
     assert!(!done.current);
     assert!(
         told.windows(2).all(|two| two[0].0 <= two[1].0),
@@ -794,7 +797,7 @@ fn published(file: &str) -> Vec<(i64, f64)> {
         .collect()
 }
 
-// SPEC-0342, criteria 1 to 4
+// SPEC-0342, criteria 1 to 4 and 6
 #[test]
 fn subordinate_stations_give_the_published_turns() {
     let (mut tides, asked, data) = served(subordinates);
@@ -877,7 +880,11 @@ fn subordinate_stations_give_the_published_turns() {
     let (from, to) = (expected[0].0, expected[expected.len() - 1].0);
     let margin = 15 * 60_000;
     let events = tides
-        .events("PUG1716", &When::Utc(from - margin), &When::Utc(to + margin))
+        .events(
+            "PUG1716",
+            &When::Utc(from - margin),
+            &When::Utc(to + margin),
+        )
         .expect("events")
         .events;
     assert_eq!(events.len(), expected.len(), "{events:?}");
