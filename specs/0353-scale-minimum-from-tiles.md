@@ -24,4 +24,4 @@ without the geometry being sent again.
 
 ## Out of scope
 
-- The scale of a view is that at the middle latitude of the cell, not of the view: #1341.
+- The scale of a view is that at the middle latitude of the cell, not of the view: #1368.

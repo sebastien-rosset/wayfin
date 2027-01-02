@@ -27,6 +27,6 @@ over the areas of a cell.
 
 ## Out of scope
 
-- A repeat wider than the distance to its neighbours is cut: #1341.
+- A repeat wider than the distance to its neighbours is cut: #1368.
 - The lattice is set from the corner of the cell's tiles, not from 0° east on the equator as in a
-  picture, so that single repeats fall elsewhere than there: #1341.
+  picture, so that single repeats fall elsewhere than there: #1368.

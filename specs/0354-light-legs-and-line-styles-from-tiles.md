@@ -27,4 +27,4 @@ the features of one cell drawn from tiles (SPEC-0323).
 ## Out of scope
 
 - Line styles whose spacing stays the same at every zoom, and a text at the end of a leg whose
-  length is on the ground: #1341.
+  length is on the ground: #1368.

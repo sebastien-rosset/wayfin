@@ -26,4 +26,4 @@ stamped at its places as a symbol is.
 
 ## Out of scope
 
-- The text at the end of a light sector's leg, and texts that give way to one another: #1341.
+- The text at the end of a light sector's leg, and texts that give way to one another: #1368.

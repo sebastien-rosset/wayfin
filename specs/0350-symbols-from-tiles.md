@@ -38,5 +38,5 @@ the pull request.
 ## Out of scope
 
 - A symbol of an area stays at one place inside the whole area, not the part that the view shows:
-  #1341.
-- Symbols along the catalogue's line styles and in area patterns, texts, scale minimum: #1341.
+  #1368.
+- Symbols along the catalogue's line styles and in area patterns, texts, scale minimum: #1368.
