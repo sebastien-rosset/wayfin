@@ -1,0 +1,101 @@
+// The app's icons and buttons, in one place so that every screen looks alike (design/README.md).
+
+// Every icon is a line drawing on a 24 by 24 grid, drawn with one stroke. They are drawn here, as
+// a phone's font may not have the characters.
+export global Icons {
+    out property <string> earlier: "M 15 5 L 8 12 L 15 19";
+    out property <string> later: "M 9 5 L 16 12 L 9 19";
+    out property <string> fold: "M 5 9 L 12 16 L 19 9";
+    out property <string> unfold: "M 5 15 L 12 8 L 19 15";
+    out property <string> plus: "M 12 5 L 12 19 M 5 12 L 19 12";
+    out property <string> minus: "M 5 12 L 19 12";
+    out property <string> pin: "M 8 3 L 16 3 M 9 3 L 9 10 L 6 14 L 18 14 L 15 10 L 15 3 M 12 14 L 12 21";
+    out property <string> menu: "M 3 6 L 21 6 M 3 12 L 21 12 M 3 18 L 21 18";
+    // The list of lanes: three sliders.
+    out property <string> lanes: "M 3 6 L 21 6 M 15 3 L 15 9 M 3 12 L 21 12 M 8 9 L 8 15 M 3 18 L 21 18 M 17 15 L 17 21";
+
+    // The picture of a way a lane is drawn; none for a way it does not know.
+    public pure function of-drawing(way: string) -> string {
+        way == "Barbs" ? "M 4 21 L 17 4 M 17 4 L 22 8 M 14 8 L 19 12"
+            : way == "Curve" ? "M 2 15 C 6 3 10 5 12 12 C 14 19 18 21 22 9"
+            : way == "Arrows" ? "M 4 20 L 19 5 M 9 5 L 19 5 L 19 15"
+            : ""
+    }
+}
+
+// The colours of the buttons.
+export global Style {
+    out property <color> ink: #0f2233;
+    out property <color> on-ink: #ffffff;
+    out property <color> fill: #e8eef3;
+    out property <color> pressed: #d3dee6;
+    out property <length> radius: 12px;
+}
+
+export component Icon inherits Path {
+    in property <color> colour: Style.ink;
+    width: 24px;
+    height: 24px;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    stroke: root.colour;
+    stroke-width: 2px;
+    stroke-line-cap: round;
+}
+
+// A control at least 44 pixels each way.
+export component Key inherits Rectangle {
+    in property <string> text;
+    // A picture in place of the text.
+    in property <string> icon;
+    in property <string> name: root.text;
+    in property <bool> on;
+    // One of a group, which has the background.
+    in property <bool> grouped;
+    // How far inside the control its fill is drawn, where controls touch.
+    in property <length> inset;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-action-default => { root.clicked(); }
+    min-width: root.icon == "" ? max(44px, label.preferred-width + 24px) : 44px;
+    height: 44px;
+    Rectangle {
+        x: root.inset;
+        y: root.inset;
+        width: parent.width - 2 * root.inset;
+        height: parent.height - 2 * root.inset;
+        border-radius: Style.radius;
+        background: root.on ? Style.ink
+            : touch.pressed ? Style.pressed
+            : root.grouped ? transparent : Style.fill;
+    }
+    label := Text {
+        text: root.icon == "" ? root.text : "";
+        color: root.on ? Style.on-ink : Style.ink;
+        font-size: 15px;
+        font-weight: 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if root.icon != "": Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        commands: root.icon;
+        colour: root.on ? Style.on-ink : Style.ink;
+    }
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// Buttons that belong together, on one background.
+export component Group inherits Rectangle {
+    height: 44px;
+    horizontal-stretch: 0;
+    border-radius: Style.radius;
+    background: Style.fill;
+    HorizontalLayout {
+        @children
+    }
+}

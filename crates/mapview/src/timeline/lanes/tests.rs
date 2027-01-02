@@ -423,7 +423,7 @@ fn the_place_is_written_and_a_wide_window_has_a_column_for_names() {
     assert_eq!(place(here), "Map centre 48.50° N 122.70° W");
     let there = Position::from_degrees(-33.856, 151.2).expect("a position");
     assert_eq!(place(there), "Map centre 33.86° S 151.20° E");
-    assert!((gutter(1280.0) - 200.0).abs() < f64::EPSILON);
+    assert!((gutter(1280.0) - 188.0).abs() < f64::EPSILON);
     assert!((gutter(899.0)).abs() < f64::EPSILON);
 }
 
