@@ -74,7 +74,6 @@ dependencies = [
  "flate2",
  "geodesy",
  "mlua",
- "navcore",
  "quick-xml",
  "spade",
 ]
@@ -313,15 +312,6 @@ dependencies = [
  "lua-src",
  "luajit-src",
  "pkg-config",
-]
-
-[[package]]
-name = "navcore"
-version = "0.0.0"
-dependencies = [
- "config",
- "engine-api",
- "geodesy",
 ]
 
 [[package]]
