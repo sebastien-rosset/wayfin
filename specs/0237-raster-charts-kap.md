@@ -79,6 +79,11 @@ limits are well above them and keep the decoded picture under 400 MB.
 11. **Given** a stop, **then** the compiler is ended, `add_raster` fails as cancelled and the store is
     as before.
 12. **Given** any raster chart in the store, **then** a route check and a route are as without it.
+13. **Given** an obfuscated `.NOS` or `.NO1` file, which has 9 added to every byte, **then** it is read as
+    the chart it hides, whatever its name.
+14. **Given** a chart across the 180° meridian, **then** it has its tiles at both edges of the world and
+    its bounds have the west edge above the east one. Reference points that span more than half the world
+    are refused.
 
 ## Design
 
@@ -92,8 +97,7 @@ peak of 113 MB into 10 MB of tiles (4-core x86 machine). A scanned chart compres
 ## Out of scope
 
 - MBTiles and GeoTIFF: #825.
-- Obfuscated `.NOS` and `.NO1` files: #1080. The dusk and night palettes: #1081. Charts across the date
-  line: #1082. Checking against published charts: #1083.
+- The dusk and night palettes: #1081. Checking against published charts: #1083.
 - Quilting of overlapping charts, and drawing: #712 and UI issues.
 
 ## Decisions

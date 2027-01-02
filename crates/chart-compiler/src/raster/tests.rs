@@ -67,13 +67,52 @@ fn points_on_one_line_place_nothing() {
     assert!(Fit::of(&[line[0]; 4], 3).is_none());
 }
 
+// SPEC-0237, criterion 14.
 #[test]
-fn a_chart_across_the_date_line_is_refused() {
-    let mut kap = halves(10, 10, "");
-    for (n, one) in kap.references.iter_mut().enumerate() {
-        one.longitude = if n % 3 == 0 { 179.9 } else { -179.9 };
+fn a_chart_across_the_date_line_has_its_tiles_on_both_sides() {
+    let mut kap = halves(500, 400, "");
+    // The chart of `halves`, moved so that its middle, at 123° W, is on the meridian.
+    for one in &mut kap.references {
+        one.longitude -= 57.0;
+        if one.longitude < -180.0 {
+            one.longitude += 360.0;
+        }
     }
-    assert!(matches!(pyramid(kap), Err(RasterFailure::Refused(why)) if why.contains("180")));
+    for (_, longitude) in &mut kap.outline {
+        *longitude -= 57.0;
+        if *longitude < -180.0 {
+            *longitude += 360.0;
+        }
+    }
+    let (chart, tiles) = pyramid(kap).unwrap();
+    assert!(
+        (chart.bounds.west - 179.9).abs() < 1e-6,
+        "{:?}",
+        chart.bounds
+    );
+    assert!(
+        (chart.bounds.east + 179.9).abs() < 1e-6,
+        "{:?}",
+        chart.bounds
+    );
+    assert_eq!(chart.max_zoom, 12);
+    let colour_at = |x: u32| {
+        let found = tiles
+            .iter()
+            .filter(|(key, _)| key.0 == 12 && key.1 == x)
+            .flat_map(|(_, tile)| decoded(tile).unwrap())
+            .collect::<Vec<u8>>();
+        found
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .find(|pixel| pixel[3] == 255)
+            .copied()
+    };
+    // The western half of the picture is at the eastern edge of the world, and the other way.
+    assert_eq!(colour_at(4095), Some([10, 20, 30, 255]));
+    assert_eq!(colour_at(0), Some([40, 50, 60, 255]));
+    assert!(tiles.keys().all(|key| key.1 < 1 << key.0));
 }
 
 #[test]

@@ -165,3 +165,15 @@ fn a_chart_that_cannot_be_placed_or_drawn_is_refused() {
     let shifted = whole.replace("GD=WGS84", "GD=NAD27") + "DTM/1,1\r\n";
     assert!(read(&file_of(&shifted, &[&[(1, 2)]])).is_ok());
 }
+
+// SPEC-0237, criterion 13: an obfuscated file is the chart with 9 added to every byte.
+#[test]
+fn an_obfuscated_file_reads_as_the_chart_it_hides() {
+    let plain = file_of(&header_of(4, 2, ""), &[&[(1, 4)], &[(2, 4)]]);
+    let hidden: Vec<u8> = plain.iter().map(|byte| byte.wrapping_add(9)).collect();
+    assert_eq!(read(&hidden), read(&plain));
+    assert!(read(&hidden).is_ok());
+    for cut in (hidden.len() - 8)..hidden.len() {
+        assert_eq!(read(&hidden[..cut]), Err(KapError::CutShort), "{cut}");
+    }
+}

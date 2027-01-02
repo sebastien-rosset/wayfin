@@ -5,7 +5,11 @@
 #[cfg(test)]
 pub(crate) mod tests;
 
+use std::borrow::Cow;
 use std::fmt;
+
+/// What an obfuscated file has added to every byte.
+const HIDDEN_BY: u8 = 9;
 
 /// The most bytes of a file.
 pub const MAX_FILE: usize = 1 << 29;
@@ -292,6 +296,11 @@ fn row(rest: &mut std::slice::Iter<'_, u8>, bits: u8, pixels: &mut [u8]) -> Opti
     }
 }
 
+/// Whether the start of a file holds the record that a chart begins with.
+fn tagged(start: &[u8]) -> bool {
+    start.windows(4).any(|tag| tag == b"BSB/" || tag == b"NOS/")
+}
+
 /// Reads the whole file.
 ///
 /// # Errors
@@ -301,10 +310,18 @@ pub fn read(bytes: &[u8]) -> Result<Kap, KapError> {
     if bytes.len() > MAX_FILE {
         return Err(KapError::TooLarge);
     }
+    // A `.NOS` or `.NO1` file is the same chart with 9 added to every byte.
+    let bare = |byte: &u8| byte.wrapping_sub(HIDDEN_BY);
+    let first: Vec<u8> = bytes.iter().take(MAX_HEADER).map(bare).collect();
+    let hidden = !tagged(&bytes[..first.len()]) && tagged(&first);
+    let bytes: Cow<'_, [u8]> = if hidden {
+        Cow::Owned(bytes.iter().map(bare).collect())
+    } else {
+        Cow::Borrowed(bytes)
+    };
     let start = &bytes[..bytes.len().min(MAX_HEADER)];
     let Some(end) = start.windows(2).position(|pair| pair == [0x1a, 0]) else {
-        let kap = start.windows(4).any(|tag| tag == b"BSB/" || tag == b"NOS/");
-        return Err(if kap {
+        return Err(if tagged(start) {
             KapError::CutShort
         } else {
             KapError::NotAChart
