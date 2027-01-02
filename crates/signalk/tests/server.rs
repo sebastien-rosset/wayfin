@@ -204,6 +204,9 @@ impl LibraryRead for Library {
     fn export(&self, _: &[Id], _: Times<engine_api::When>) -> Result<String, LibraryError> {
         Ok(String::new())
     }
+    fn export_rtz(&self, _: &Id) -> Result<String, LibraryError> {
+        Ok(String::new())
+    }
 }
 
 fn reading(value: Value, origin: StatementOrigin) -> Reading {
