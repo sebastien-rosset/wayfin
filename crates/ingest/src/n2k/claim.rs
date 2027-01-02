@@ -125,6 +125,12 @@ fn message(pgn: u32, priority: u8, source: u8, destination: Option<u8>, data: Ve
     }
 }
 
+/// The request for product information, of one device or of all.
+fn ask_product(address: u8, of: Option<u8>) -> Message {
+    let data = PRODUCT.to_le_bytes()[..3].to_vec();
+    message(REQUEST, 6, address, of, data)
+}
+
 fn written(pgn: u32, values: &[(&'static str, usize, Value<'static>)]) -> Option<Vec<u8>> {
     let values: Vec<FieldValue<'_>> = values
         .iter()
@@ -187,7 +193,8 @@ impl Claimer {
                     address,
                     next_beat: now.saturating_add(HEARTBEAT),
                 };
-                Vec::new()
+                // Who everybody on the bus is (SPEC-0190): only a device can ask.
+                vec![ask_product(address, None)]
             }
             State::Claimed { address, next_beat } if now >= next_beat => {
                 self.state = State::Claimed {
@@ -227,6 +234,7 @@ impl Claimer {
         if name == self.name() {
             return Vec::new();
         }
+        let known = self.taken.values().any(|held| *held == name);
         // A device has one address.
         self.taken.retain(|_, held| *held != name);
         if heard.source > HIGHEST_ADDRESS {
@@ -244,6 +252,10 @@ impl Claimer {
                     self.taken.remove(&address);
                     vec![self.claim(address)]
                 }
+            }
+            // One that has joined since everybody was asked.
+            State::Claimed { address, .. } if !known => {
+                vec![ask_product(address, Some(heard.source))]
             }
             _ => Vec::new(),
         }

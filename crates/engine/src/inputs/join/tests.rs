@@ -130,7 +130,9 @@ fn the_request_the_claim_and_then_the_values() {
     assert_eq!(claim.iter().map(|w| pgn(w)).collect::<Vec<_>>(), [60_928]);
     echo(&mut p, 1000, &claim);
     assert!(tick(&mut p, 1900).is_empty());
-    assert!(tick(&mut p, 2000).is_empty());
+    let asked = tick(&mut p, 2000);
+    assert_eq!(asked.iter().map(|w| pgn(w)).collect::<Vec<_>>(), [59_904]);
+    echo(&mut p, 2000, &asked);
     depth(&mut p, 2100);
     let values = tick(&mut p, 2100);
     assert_eq!(values.iter().map(|w| pgn(w)).collect::<Vec<_>>(), [128_267]);
