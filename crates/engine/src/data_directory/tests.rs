@@ -64,3 +64,12 @@ fn with_no_variable_to_use_there_is_no_directory() {
     }
     assert_eq!(of(Platform::Windows, &[("APPDATA", "")]), None);
 }
+
+// SPEC-0345, criterion 1
+#[test]
+fn a_phone_has_no_default_directory() {
+    let set = [("HOME", "/home/a"), ("XDG_DATA_HOME", "/data")];
+    for platform in [Platform::Android, Platform::Ios] {
+        assert_eq!(of(platform, &set), None);
+    }
+}
