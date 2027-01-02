@@ -2,11 +2,9 @@
 
 #![allow(clippy::unwrap_used, clippy::panic)]
 
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use chart::report::{Line, read};
 use chart_compiler::s63::{remove_credentials, set_credentials, user_permit};
 use secrets::{Holder, Secrets};
 
@@ -33,21 +31,6 @@ impl Drop for Dir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
-}
-
-fn run(args: &[&str], data: &Path) -> Vec<Line> {
-    let output = Command::new(env!("CARGO_BIN_EXE_chart-compiler"))
-        .args(args)
-        .arg(data)
-        .env_remove("DBUS_SESSION_BUS_ADDRESS")
-        .env_remove("XDG_RUNTIME_DIR")
-        .output()
-        .unwrap();
-    String::from_utf8(output.stdout)
-        .unwrap()
-        .lines()
-        .map(|line| read(line).unwrap())
-        .collect()
 }
 
 /// Kept, used and removed.
@@ -77,34 +60,58 @@ fn what_is_no_credential_is_not_kept() {
     }
 }
 
-/// the compiler takes them on its input, never as an argument. Linux
+/// The compiler takes them on its input, never as an argument. Linux
 /// only: elsewhere this would write to the developer's own Keychain or Credential Manager.
 #[cfg(target_os = "linux")]
-#[test]
-fn the_compiler_takes_the_credentials_on_its_input() {
+mod on_its_input {
     use std::io::Write as _;
-    let dir = Dir::new();
-    std::fs::remove_file(dir.0.join("secrets/s63")).unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_chart-compiler"))
-        .arg("set-credentials")
-        .arg(&dir.0)
-        .env_remove("DBUS_SESSION_BUS_ADDRESS")
-        .env_remove("XDG_RUNTIME_DIR")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(CREDENTIALS.as_bytes())
-        .unwrap();
-    let output = child.wait_with_output().unwrap();
-    assert!(output.status.success());
-    let said = String::from_utf8(output.stdout).unwrap();
-    let said: Vec<_> = said.lines().map(|line| read(line).unwrap()).collect();
-    assert_eq!(said, [Line::UserPermit(USER_PERMIT.into()), Line::Done]);
-    assert_eq!(run(&["remove-credentials"], &dir.0), [Line::Done]);
-    assert_eq!(run(&["user-permit"], &dir.0), [Line::Done]);
+    use std::path::Path;
+    use std::process::{Command, Stdio};
+
+    use chart::report::{Line, read};
+
+    use super::{CREDENTIALS, Dir, USER_PERMIT};
+
+    fn run(args: &[&str], data: &Path) -> Vec<Line> {
+        let output = Command::new(env!("CARGO_BIN_EXE_chart-compiler"))
+            .args(args)
+            .arg(data)
+            .env_remove("DBUS_SESSION_BUS_ADDRESS")
+            .env_remove("XDG_RUNTIME_DIR")
+            .output()
+            .unwrap();
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .lines()
+            .map(|line| read(line).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn the_compiler_takes_the_credentials_on_its_input() {
+        let dir = Dir::new();
+        std::fs::remove_file(dir.0.join("secrets/s63")).unwrap();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_chart-compiler"))
+            .arg("set-credentials")
+            .arg(&dir.0)
+            .env_remove("DBUS_SESSION_BUS_ADDRESS")
+            .env_remove("XDG_RUNTIME_DIR")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(CREDENTIALS.as_bytes())
+            .unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success());
+        let said = String::from_utf8(output.stdout).unwrap();
+        let said: Vec<_> = said.lines().map(|line| read(line).unwrap()).collect();
+        assert_eq!(said, [Line::UserPermit(USER_PERMIT.into()), Line::Done]);
+        assert_eq!(run(&["remove-credentials"], &dir.0), [Line::Done]);
+        assert_eq!(run(&["user-permit"], &dir.0), [Line::Done]);
+    }
 }
