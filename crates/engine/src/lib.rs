@@ -61,7 +61,7 @@ use engine_api::{
 };
 
 pub use actions::SoundPlayer;
-pub use handle::{ClientSafety, Handle, start};
+pub use handle::{ClientSafety, Handle, start, start_with_player};
 pub use replay::replay;
 
 /// The waypoints and routes of a data directory (SPEC-0103), made when there are none. It starts no

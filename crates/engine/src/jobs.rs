@@ -174,13 +174,13 @@ impl Queue {
                     });
                     match claimed {
                         Ok(Some(job)) => {
-                            let (data, ended) = (&data, ended.clone());
+                            let (data, ended, here) = (&data, ended.clone(), self.here);
                             threads.spawn(move || {
                                 let mut ended = Ended {
                                     to: ended,
                                     with: Some(Err(JobError::Failed("a job panicked".to_owned()))),
                                 };
-                                ended.with = Some(run_one(data, job, now, run, go_on));
+                                ended.with = Some(run_one(data, here, job, now, run, go_on));
                             });
                             running += 1;
                             started += 1;
@@ -276,6 +276,7 @@ impl Drop for Ended {
 /// Runs a claimed job and writes how it ended, unless the job was taken from this run meanwhile.
 fn run_one(
     data: &Path,
+    here: Option<Position>,
     job: Stored,
     now: &(dyn Fn() -> i64 + Sync),
     run: &Run<'_>,
@@ -362,7 +363,7 @@ fn run_one(
                 if next_local
                     && let Some(every) = job.every
                     && let Some(kept) = job.local.as_deref().and_then(repeat::read)
-                    && let Some(next) = repeat::next(data, &kept, every, at)
+                    && let Some(next) = repeat::next(data, here, &kept, every, at)
                 {
                     job.not_before = Some(next);
                 }
@@ -916,7 +917,9 @@ fn planned(
     match budget {
         None => Ok(Some(wanted)),
         Some(budget) => passage::fit(wanted, budget).map(Some).ok_or_else(|| {
-            "the forecast is over the budget of this connection even at its smallest".to_owned()
+            "the forecast is over what this connection's budget or allowance leaves, even at its \
+             smallest"
+                .to_owned()
         }),
     }
 }

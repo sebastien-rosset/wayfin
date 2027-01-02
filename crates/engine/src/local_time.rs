@@ -560,9 +560,16 @@ pub struct Standalone {
     data: PathBuf,
     zones: Zones,
     display: Mutex<Display>,
+    /// Where the boat is, when whoever asks knows it.
+    position: Option<Position>,
 }
 
 impl Standalone {
+    /// With where the boat is, for a display zone that follows it.
+    pub(crate) fn at_position(self, position: Option<Position>) -> Self {
+        Self { position, ..self }
+    }
+
     pub fn open(data: &Path) -> Result<Self, String> {
         let registry =
             crate::config::registry().map_err(|_| "the settings of the app are badly defined")?;
@@ -574,6 +581,7 @@ impl Standalone {
             data: data.to_owned(),
             zones,
             display: Mutex::new(display),
+            position: None,
         })
     }
 
@@ -592,7 +600,7 @@ impl Standalone {
             offset_minutes: display.offset_minutes,
             zone_name: display.zone_name.clone(),
             computer: this_computer(file),
-            position: None,
+            position: self.position.map(|at| (at, true)),
             arrival: self.arrival(),
             millis,
         }

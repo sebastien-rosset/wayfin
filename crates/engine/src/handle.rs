@@ -63,11 +63,25 @@ const READ_EVERY: Duration = Duration::from_secs(1);
 ///
 /// The directory is not one, or the engine's thread could not be started.
 pub fn start(data: &Path) -> Result<Handle, String> {
-    start_on(data, None)
+    start_on(data, None, None)
+}
+
+/// [`start`], with the `sound` action played by the application's own player (SPEC-0345). It is
+/// given here so that an alert restored from before is heard.
+///
+/// # Errors
+///
+/// As [`start`].
+pub fn start_with_player(data: &Path, player: SoundPlayer) -> Result<Handle, String> {
+    start_on(data, None, Some(player))
 }
 
 /// [`start`], with time counted on a replay's clock when there is one.
-pub(crate) fn start_on(data: &Path, clock: Option<Arc<RunClock>>) -> Result<Handle, String> {
+pub(crate) fn start_on(
+    data: &Path,
+    clock: Option<Arc<RunClock>>,
+    player: Option<SoundPlayer>,
+) -> Result<Handle, String> {
     let registry = config::registry().map_err(|_| "the settings of the app are badly defined")?;
     let saved = config::load(&registry, data)?;
     let mut said = Said::default();
@@ -132,7 +146,11 @@ pub(crate) fn start_on(data: &Path, clock: Option<Arc<RunClock>>) -> Result<Hand
         Ok(recorder) => inputs.record_with(recorder),
         Err(error) => said.push(Event::NotRecording(error.to_string())),
     }
-    inputs.act_with(Service::new(data));
+    let mut actions = Service::new(data);
+    if let Some(player) = player {
+        actions.play_with(player);
+    }
+    inputs.act_with(actions);
     inputs.identify(data);
     let mut documents = Documents::new(data.to_owned(), registry);
     // What is wrong with the settings has been said.
@@ -378,15 +396,7 @@ impl Handle {
         crate::inputs::app::checked(fix)?;
         self.safety("the application")
             .ask(|to| Ask::Position(*fix, to))
-            .ok_or(FixRefused::EngineStopped)
-    }
-
-    /// Plays the `sound` action with the application's own player (SPEC-0345).
-    pub fn set_sound_player(&self, player: SoundPlayer) {
-        // An engine that has stopped sounds nothing, and says so by `has_failed`.
-        let _ = self
-            .safety("the application")
-            .ask(|to| Ask::Player(actions::Player(Some(player)), to));
+            .unwrap_or(Err(FixRefused::EngineStopped))
     }
 
     /// The operations of the *safety* group for a client that is named `client` (SPEC-0104). Whoever
@@ -548,9 +558,7 @@ enum Ask {
     SetLimit(LimitSetting, String, SyncSender<Result<(), LimitRefused>>),
     RemoveLimit(String, String, SyncSender<Result<(), LimitRefused>>),
     /// A position of the application.
-    Position(AppFix, SyncSender<()>),
-    /// The application's sound player.
-    Player(actions::Player, SyncSender<()>),
+    Position(AppFix, SyncSender<Result<(), FixRefused>>),
     /// The magnetic models changed.
     Models(SyncSender<()>),
     Acknowledge(AlertId, String, SyncSender<Result<(), NotAcknowledged>>),
@@ -1374,16 +1382,7 @@ impl Running {
                 Ask::Course(op, to) => answer(to, self.keeper.act(op, &mut self.inputs)),
                 Ask::RaiseMob(client, to) => answer(to, self.inputs.raise_mob(&client)),
                 Ask::EndAlert(id, client, to) => answer(to, self.inputs.end_alert(id, &client)),
-                Ask::Position(fix, to) => {
-                    self.inputs.app_position(&fix);
-                    answer(to, ())
-                }
-                Ask::Player(player, to) => {
-                    if let Some(player) = player.0 {
-                        self.inputs.play_with(player);
-                    }
-                    answer(to, ())
-                }
+                Ask::Position(fix, to) => answer(to, self.inputs.app_position(&fix)),
                 Ask::Models(to) => {
                     let mut said = Said::default();
                     self.take_models(&mut said);

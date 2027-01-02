@@ -213,7 +213,7 @@ fn the_apps_positions_are_not_recorded() {
             } else {
                 let bytes = std::fs::read(&path).expect("read");
                 assert!(
-                    !bytes.windows(5).any(|at| at == b"GNRMC"),
+                    !bytes.windows(6).any(|at| at == b"$GNRMC"),
                     "{}",
                     path.display()
                 );

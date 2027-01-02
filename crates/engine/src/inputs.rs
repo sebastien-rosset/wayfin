@@ -1956,7 +1956,12 @@ impl Inputs {
     }
 
     /// Takes a position of the application (SPEC-0345), as a connection after every other.
-    pub fn app_position(&mut self, fix: &engine_api::AppFix) {
+    pub fn app_position(&mut self, fix: &engine_api::AppFix) -> Result<(), engine_api::FixRefused> {
+        // The engine's clock has no time before it started, and a fix must not look newer.
+        let age = Duration::from_millis(fix.age_ms);
+        let Some(read) = self.since_start().checked_sub(age) else {
+            return Err(engine_api::FixRefused::Old);
+        };
         let connection = match self.app {
             Some(connection) => connection,
             None => {
@@ -1966,38 +1971,15 @@ impl Inputs {
                     ..Source::default()
                 };
                 let Some(connection) = self.pipeline.add(&source) else {
-                    return;
+                    return Ok(());
                 };
                 *self.app.insert(connection)
             }
         };
-        let age = Duration::from_millis(fix.age_ms);
-        let read = monotonic(self.since_start().saturating_sub(age));
         let bytes = app::sentence(fix).into_bytes();
-        let wall = dated(wall_clock().saturating_sub(age), &self.pipeline.date(read));
-        if let Some(recorder) = &mut self.recorder {
-            recorder.line(
-                &Line {
-                    connection: app::NAME,
-                    name: app::NAME,
-                    format: None,
-                    interface: None,
-                    sender: None,
-                    bytes: &bytes,
-                    read,
-                },
-                wall,
-            );
-        }
         self.pipeline
-            .line(usize::from(connection), read, None, &bytes);
-    }
-
-    /// Plays the sounds of the actions with the application's player (SPEC-0345).
-    pub fn play_with(&mut self, player: crate::actions::SoundPlayer) {
-        if let Some(actions) = &mut self.actions {
-            actions.play_with(player);
-        }
+            .line(usize::from(connection), monotonic(read), None, &bytes);
+        Ok(())
     }
 
     /// Acts on alert changes with this service (SPEC-0101).

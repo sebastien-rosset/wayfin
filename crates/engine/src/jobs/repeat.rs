@@ -9,6 +9,9 @@ use crate::local_time::Standalone;
 
 const DAY: i64 = 24 * 3_600_000;
 
+/// A run this shortly before the time counts for it.
+const COUNTS_FOR: i64 = 6 * 3_600_000;
+
 /// What a new job keeps: its time of day and zone, when it starts at a local time and repeats
 /// every whole days.
 pub(super) fn kept(new: &NewJob<When>) -> Option<LocalRepeat> {
@@ -28,9 +31,15 @@ pub(super) fn kept(new: &NewJob<When>) -> Option<LocalRepeat> {
 }
 
 /// The first instant at which the zone shows the time, `every` less a day or more after a run at
-/// `ran`; `None` when the zone cannot be read.
-pub(super) fn next(data: &Path, kept: &LocalRepeat, every: i64, ran: i64) -> Option<i64> {
-    let times = Standalone::open(data).ok()?;
+/// `ran`; `None` when the zone cannot be read. `here` is where the boat is, for `display`.
+pub(super) fn next(
+    data: &Path,
+    here: Option<Position>,
+    kept: &LocalRepeat,
+    every: i64,
+    ran: i64,
+) -> Option<i64> {
+    let times = Standalone::open(data).ok()?.at_position(here);
     let after = ran.saturating_add(every - DAY);
     let local = times.time_in(&kept.zone, &When::Utc(after)).ok()?;
     let first = local.local_millis.div_euclid(DAY);
@@ -48,7 +57,7 @@ pub(super) fn next(data: &Path, kept: &LocalRepeat, every: i64, ran: i64) -> Opt
             Err(WhenError::Repeated { earlier, .. }) => earlier.at,
             Err(_) => return None,
         };
-        (at > after.saturating_add(engine_api::SHORTEST_REPEAT_MS)).then_some(at)
+        (at > after.saturating_add(COUNTS_FOR)).then_some(at)
     })
 }
 

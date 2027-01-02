@@ -193,7 +193,7 @@ struct Slot {
 
 /// The application's player, if it gave one.
 #[derive(Default)]
-pub(crate) struct Player(pub(crate) Option<SoundPlayer>);
+struct Player(Option<SoundPlayer>);
 
 impl std::fmt::Debug for Player {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
