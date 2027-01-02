@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use database::library::Library;
 use engine_api::{
     ArrivalTimes, ArrivalsRefused, CoursePoint, Engine, Id, Key, Leg, LibraryChange, Pace, Route,
-    RoutePoint, Safety, When,
+    RoutePoint, Safety, When, Whereabouts,
 };
 use geodesy::{Position, rhumb_line};
 
@@ -321,5 +321,48 @@ fn with_a_position_and_no_speed_there_is_a_distance_and_no_estimate() {
             .points
             .iter()
             .all(|p| p.distance.is_some() && p.seconds.is_none())
+    );
+}
+
+// SPEC-0349, criteria 1, 2 and 5.
+#[test]
+fn a_saved_route_says_where_the_boat_will_be() {
+    let data = std::env::temp_dir().join(format!("places-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(&data).expect("made");
+    let (id, points) = route(&data);
+    let engine = engine::start(&data).expect("it starts");
+    let departure = When::Utc(WINTER);
+    let leg = length(&points[0], &points[1]);
+    let half = WINTER + (leg / 5.0 * 500.0) as i64;
+    let times = [When::Utc(WINTER - 1), When::Utc(half)];
+    let found = engine
+        .route_positions(&id, false, Some(&departure), 5.0, &times)
+        .expect("positions");
+    assert_eq!(found.pace, Pace::Given(5.0));
+    assert_eq!(found.places[0].whereabouts, Whereabouts::BeforeDeparture);
+    let Whereabouts::At {
+        position, ahead, ..
+    } = found.places[1].whereabouts
+    else {
+        panic!("{found:?}");
+    };
+    assert_eq!(ahead, 1);
+    assert!(
+        (position.latitude_degrees() - 48.25).abs() < 1e-3,
+        "{position:?}"
+    );
+    let many = vec![When::Utc(WINTER); 10_001];
+    assert_eq!(
+        engine.route_positions(&id, false, Some(&departure), 5.0, &many),
+        Err(ArrivalsRefused::TooMany)
+    );
+    assert_eq!(
+        engine.route_positions(&id, false, Some(&departure), 500.0, &times),
+        Err(ArrivalsRefused::Speed)
+    );
+    assert_eq!(
+        engine.course_positions(&times, None),
+        Err(ArrivalsRefused::NoCourse)
     );
 }
