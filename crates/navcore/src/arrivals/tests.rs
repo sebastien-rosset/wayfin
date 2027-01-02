@@ -2,11 +2,11 @@
 
 #![allow(clippy::expect_used, clippy::indexing_slicing, clippy::float_cmp)]
 
-use engine_api::{Leg, LegMethod, Monotonic, Pace, Route, RoutePoint};
+use engine_api::{Leg, LegMethod, Monotonic, Pace, Route, RoutePoint, Whereabouts};
 use geodesy::{Position, geodesic, rhumb_line};
 use proptest::prelude::*;
 
-use super::{average, estimate, in_order, usable};
+use super::{average, estimate, in_order, places, usable};
 
 fn at(latitude: f64, longitude: f64) -> Position {
     Position::from_degrees(latitude, longitude).expect("a position")
@@ -191,4 +191,82 @@ proptest! {
         prop_assert!(times.windows(2).all(|pair| pair[0] <= pair[1]));
         prop_assert!(usable(speed) || times.is_empty());
     }
+}
+
+fn on_route(times: &[i64]) -> Vec<Whereabouts> {
+    let route = points();
+    let arrivals = estimate(&route, Some(0.0), Pace::Given(5.0), Some(START));
+    let from = route[0].position;
+    places(&route, from, &arrivals, Some(START), times)
+        .into_iter()
+        .map(|place| place.whereabouts)
+        .collect()
+}
+
+// SPEC-0349, criteria 1 and 2.
+#[test]
+fn a_time_on_a_leg_is_that_far_along_its_path() {
+    let millis = |metres: f64| START + (metres / 5.0 * 1000.0).round() as i64;
+    let (first, second) = (great_circle(), rhumb());
+    let found = on_route(&[
+        START - 1,
+        START,
+        millis(first / 2.0),
+        millis(first),
+        millis(first + second / 2.0),
+        millis(first + second) + 1000,
+    ]);
+    assert_eq!(found[0], Whereabouts::BeforeDeparture);
+    assert_eq!(found[5], Whereabouts::AfterArrival);
+    let there = |at: &Whereabouts| match at {
+        Whereabouts::At {
+            position,
+            ahead,
+            distance,
+        } => (*position, *ahead, *distance),
+        other => unreachable!("{other:?}"),
+    };
+    let near = |a: Position, b: Position| geodesic::inverse(a, b).distance.metres() < 1.0;
+    assert!(near(there(&found[1]).0, at(45.0, -40.0)));
+    // Half way along the great circle, which is far north of the rhumb line.
+    let course = geodesic::inverse(at(45.0, -40.0), at(50.0, -10.0)).initial_azimuth;
+    let half = geodesic::direct(
+        at(45.0, -40.0),
+        course,
+        geodesy::Distance::from_metres(first / 2.0),
+    )
+    .expect("a position")
+    .end;
+    let (position, ahead, distance) = there(&found[2]);
+    assert!(near(position, half) && ahead == 1, "{ahead}");
+    assert!((distance - first / 2.0).abs() < 1.0);
+    assert!(near(there(&found[3]).0, at(50.0, -10.0)));
+    let (position, ahead, _) = there(&found[4]);
+    assert!((position.latitude_degrees() - 50.0).abs() < 1e-6 && ahead == 2);
+}
+
+// SPEC-0349, criterion 4.
+#[test]
+fn past_the_estimate_nothing_is_known() {
+    let route = points();
+    let pace = Pace::UnderWay {
+        closing: Some(5.0),
+        average: None,
+    };
+    let arrivals = estimate(&route, Some(1000.0), pace, Some(START));
+    let from = at(44.99, -40.0);
+    let found = places(
+        &route,
+        from,
+        &arrivals,
+        Some(START),
+        &[START, START + 900_000],
+    );
+    assert!(matches!(
+        found[0].whereabouts,
+        Whereabouts::At { ahead: 0, .. }
+    ));
+    assert_eq!(found[1].whereabouts, Whereabouts::Unknown);
+    let undated = places(&route, from, &arrivals, None, &[START]);
+    assert_eq!(undated[0].whereabouts, Whereabouts::Unknown);
 }

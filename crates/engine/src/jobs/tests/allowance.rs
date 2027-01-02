@@ -171,7 +171,11 @@ fn a_running_job_stops_when_the_allowance_is_used_up() {
             &|| went_on.lock().expect("log").len() < 2,
         )
         .expect("run");
-    assert_eq!(*went_on.lock().expect("log"), [true, false]);
+    // The loop may take the job again with a count of bytes read just before the last ones, and that
+    // run stops at its first request.
+    let went_on = went_on.lock().expect("log");
+    assert_eq!(went_on.get(..2), Some([true, false].as_slice()));
+    assert!(went_on.iter().skip(2).all(|go_on| !go_on), "{went_on:?}");
 }
 
 // SPEC-0343, criterion 5

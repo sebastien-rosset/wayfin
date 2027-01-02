@@ -27,6 +27,7 @@ specs, CI and Claude Code configuration) and one worked example of the test-firs
 | [`docs/plan.md`](docs/plan.md) | The 12-month technical plan (architecture, choices, roadmap). |
 | [`adr/`](adr/README.md) | Architecture decision records: the current design direction. |
 | [`specs/`](specs/) | One spec per feature, with acceptance criteria and its tests. |
+| [`docs/command-line.md`](docs/command-line.md) | Routes, tracks, recorded values and magnetic variation from the command line. |
 | [`goals/budgets.toml`](goals/budgets.toml) | Machine-readable performance and quality budgets enforced by CI. |
 | [`CLAUDE.md`](CLAUDE.md) | How Claude Code (and humans) work in this repository. |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Workflow, definition of done, sign-off. |

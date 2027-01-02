@@ -608,6 +608,11 @@ enum Ask {
         SyncSender<Result<engine_api::Saved<Route>, ArrivalsRefused>>,
     ),
     CourseArrivals(Option<f64>, SyncSender<Result<Arrivals, ArrivalsRefused>>),
+    CourseWay(
+        Option<f64>,
+        Option<i64>,
+        SyncSender<Result<arrivals::CourseWay, ArrivalsRefused>>,
+    ),
 }
 
 /// An answer that is ready, to be given once what it did can be read.
@@ -695,6 +700,17 @@ impl ZoneMaps for Handle {
             .instant(when)
             .map_err(|why| local_time::refused("when", why))?;
         crate::zone_map::map(&self.zones.file(), area, at)
+    }
+
+    fn zone_map_within(
+        &self,
+        corners: &[Position; 4],
+        when: &When,
+    ) -> Result<ZoneMap, ZoneMapError> {
+        let at = self
+            .instant(when)
+            .map_err(|why| local_time::refused("when", why))?;
+        crate::zone_map::map_within(&self.zones.file(), corners, at)
     }
 
     fn next_zone_change(
@@ -1480,6 +1496,7 @@ impl Running {
                 }
                 Ask::Route(id, to) => answer(to, self.saved_route(&id)),
                 Ask::CourseArrivals(speed, to) => answer(to, self.course_arrivals(speed)),
+                Ask::CourseWay(speed, start, to) => answer(to, self.course_way(speed, start)),
                 Ask::Known(of, at, to) => {
                     let now = self.inputs.now();
                     answer(to, self.inputs.pipeline().history().known(of, at, now))

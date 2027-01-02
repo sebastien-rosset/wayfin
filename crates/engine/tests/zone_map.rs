@@ -237,3 +237,23 @@ fn a_named_zone_is_read_and_set() {
         ZoneRule::Computer | ZoneRule::Utc
     ));
 }
+
+/// SPEC-0360, criteria 1, 2 and 5: a client asks for a turned view, with and without an engine
+/// running.
+#[test]
+fn a_turned_view_of_the_channel_is_answered_by_both() {
+    let directory = data("turned");
+    let corners = [at(50.0, -3.0), at(51.5, 0.0), at(50.0, 2.0), at(48.5, -1.0)];
+    let crossed = [corners[0], corners[2], corners[1], corners[3]];
+    let alone = engine::local_times(&directory).expect("opens");
+    let running = engine::start(&directory).expect("it starts");
+    let when = When::Utc(JANUARY);
+    let map = alone.zone_map_within(&corners, &when).expect("answered");
+    assert_eq!(running.zone_map_within(&corners, &when), Ok(map.clone()));
+    assert!(!map.labels.is_empty());
+    for label in &map.labels {
+        assert!((48.5..51.5).contains(&label.at.latitude_degrees()));
+    }
+    assert!(alone.zone_map_within(&crossed, &when).is_err());
+    assert!(running.zone_map_within(&crossed, &when).is_err());
+}

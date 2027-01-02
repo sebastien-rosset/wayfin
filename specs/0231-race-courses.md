@@ -43,6 +43,9 @@ told, gates, lines, areas I must stay out of), so that the route is one I am all
     finish line, a keep-out area), **then** a check written apart from the router confirms each
     mark's side by the angle the route sweeps about it, the order, the crossings and the keep-out
     area.
+11. **Given** a line that cannot be crossed at the place first picked but can elsewhere along it,
+    **then** the route crosses it there. **No** route that goes round an end of a line counts as
+    crossing it.
 
 ## Design
 
@@ -56,6 +59,11 @@ told, gates, lines, areas I must stay out of), so that the route is one I am all
   checked: the angle it sweeps about the mark turns the required way, or there is no route.
 - A mark about which the course turns more than 225° towards its side is passed, not rounded:
   turning the other way is the shorter way to say the same.
+- The crossing place first tried is where the straight way from the element before to the one
+  after meets the line. Where no route is found that crosses there, or the whole route is refused,
+  up to nine other places along the line are tried, nearest first. With several lines, the last
+  line that still has a place moves on and those after it start again; 40 tries are made for a
+  course at most.
 - While the route comes to a line and leaves it, the line itself is closed, so it is crossed only
   from the place before it to the place after it, between its ends.
 - Keep-out areas are closed to every search of the course.
@@ -73,12 +81,12 @@ The solve time budgets of `goals/budgets.toml` are for cases without a course an
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
 | 1 to 5, 10 | `crates/route/src/router/tests/course.rs` | unit |
-| 6 to 9 | `crates/route/src/router/tests/course.rs` | unit |
+| 6 to 9, 11 | `crates/route/src/router/tests/course.rs` | unit |
 
 ## Out of scope
 
 - A charted course mark at the course-mark clearance, clearances by condition, and visual
   roundings: #1016.
-- The search choosing where to cross a line: #1017.
+- The search choosing the crossing that makes the route shortest: #1361.
 - Laylines, tacking and the boat's speed: weather routing, #803.
 - A screen to draw a course: #1018.
