@@ -215,6 +215,11 @@ fn a_named_zone_is_read_and_set() {
 
     times.set_display_zone("Europe/Paris").expect("set");
     assert_eq!(times.display_zone().zone.as_deref(), Some("Europe/Paris"));
+    // A file that had no schema line is given one.
+    std::fs::remove_file(data.join("display.toml")).expect("removed");
+    times.set_display_zone("Europe/Paris").expect("set");
+    let saved = std::fs::read_to_string(data.join("display.toml")).expect("saved");
+    assert!(saved.contains("schema = 1"), "{saved}");
     let again = engine::local_times(&data).expect("opens");
     assert_eq!(again.display_zone().zone.as_deref(), Some("Europe/Paris"));
 
