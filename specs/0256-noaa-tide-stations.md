@@ -50,6 +50,9 @@ States and its territories.
    letters, digits and `_`, or a place that is not on the earth.
 8. **Given** the tool, **then** `tide download`, `tide stations` and `tide at` do the above, and it
    says what it cannot do.
+9. **Given** kept stations, **when** a client removes those of an area or the one of an id through
+   `engine-api`, **then** they are gone, tide and current alike, and the number is given back; an
+   unknown id and an area that is not one are refused.
 
 ## Tests
 
@@ -66,10 +69,11 @@ NOAA's answers for two stations, in `crates/engine/src/tides/testdata`, served b
 | 5, 6 | `engine::tides::tests::too_many_stations_are_refused_and_the_lists_can_be_stopped` | integration |
 | 7 | `engine::tides::noaa::tests::what_is_not_an_answer_is_refused`, fuzz `noaa_tides` | unit, fuzz |
 | 8 | `cli/tests/tide.rs::the_tool_reads_the_stations_and_says_what_it_cannot` | integration |
+| 9 | `engine::tides::tests::stations_are_removed_by_area_or_id` | integration |
 
 ## Out of scope
 
 - Stations outside the United States (Open Waters' database, built from TICON-4): #1139.
 - High and low water, slack water and maximum stream: SPEC-0300. Subordinate stations: #1271.
-- Deleting stations: a download replaces them; #1140.
+- Removing stations from the tool: a client does it through `engine-api`.
 - A screen: #987.

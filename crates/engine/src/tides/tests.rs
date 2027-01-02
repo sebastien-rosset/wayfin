@@ -5,7 +5,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use engine_api::{
-    Area, TideChange, TideError, TideEventKind, TideKind, TideRead, TideSource, When, utc_millis,
+    Area, TideChange, TideError, TideEventKind, TideKind, TideRead, TideRemoval, TideSource, When,
+    utc_millis,
 };
 
 use super::{Source, Tides};
@@ -433,7 +434,7 @@ fn package() -> Vec<u8> {
     gzip.finish().expect("finished")
 }
 
-// SPEC-0257, criterion 5
+// SPEC-0257, criteria 5 and 7
 #[test]
 fn the_database_is_downloaded_from_the_registry() {
     let address = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
@@ -466,21 +467,73 @@ fn the_database_is_downloaded_from_the_registry() {
     assert_eq!(done.stations, 2);
     assert_eq!(told.last(), Some(&(2, 2)));
     assert_eq!(asked.lock().expect("log").len(), 2);
-    // Stopped while the package comes.
+    // Fetched again, there is nothing new: only the list. Removed, it is fetched anew.
+    let again = |tides: &mut Tides| {
+        tides
+            .download(NORTH, TideSource::OpenWaters, &mut |_, _| true)
+            .expect("fetched")
+    };
+    let done = again(&mut tides);
+    assert!(done.current && done.stations == 0, "{done:?}");
+    assert_eq!(asked.lock().expect("log").len(), 3);
+    assert_eq!(tides.stations(NORTH).expect("read").len(), 2);
+    assert_eq!(tides.remove(&TideRemoval::Area(NORTH)).expect("removed"), 2);
+    let done = again(&mut tides);
+    assert!(!done.current && done.stations == 2, "{done:?}");
+    assert_eq!(asked.lock().expect("log").len(), 5);
+    // Stopped while the package comes, for an area that has not been fetched.
+    let other = Area {
+        south: NORTH.south - 1.0,
+        ..NORTH
+    };
     let mut asked_to_go_on = 0;
     let done = tides
-        .download(NORTH, TideSource::OpenWaters, &mut |done, _| {
+        .download(other, TideSource::OpenWaters, &mut |done, _| {
             asked_to_go_on += usize::from(done == 1);
             asked_to_go_on < 2
         })
         .expect("stopped");
     assert!(done.stopped && done.stations == 0, "{done:?}");
-    assert_eq!(asked.lock().expect("log").len(), 4);
+    assert_eq!(asked.lock().expect("log").len(), 7);
     let done = tides
-        .download(NORTH, TideSource::OpenWaters, &mut |_, _| false)
+        .download(other, TideSource::OpenWaters, &mut |_, _| false)
         .expect("stopped");
     assert!(done.stopped, "{done:?}");
-    assert_eq!(asked.lock().expect("log").len(), 4);
+    assert_eq!(asked.lock().expect("log").len(), 7);
+}
+
+// SPEC-0256, criterion 9
+#[test]
+fn stations_are_removed_by_area_or_id() {
+    let (mut tides, _, _) = served(noaa);
+    tides
+        .download(NORTH, TideSource::Noaa, &mut |_, _| true)
+        .expect("fetched");
+    let kept = tides.stations(NORTH).expect("read");
+    assert!(kept.len() > 1);
+    let first = TideRemoval::Id(kept[0].id.clone());
+    assert_eq!(tides.remove(&first).expect("removed"), 1);
+    assert_eq!(
+        tides.remove(&first),
+        Err(TideError::NotFound(kept[0].id.clone()))
+    );
+    assert_eq!(tides.stations(NORTH).expect("read").len(), kept.len() - 1);
+    let bad = Area {
+        south: 1.0,
+        north: 0.0,
+        west: 0.0,
+        east: 1.0,
+    };
+    assert!(matches!(
+        tides.remove(&TideRemoval::Area(bad)),
+        Err(TideError::BadRequest(_))
+    ));
+    assert_eq!(
+        tides.remove(&TideRemoval::Area(NORTH)).expect("removed"),
+        kept.len() - 1
+    );
+    assert!(tides.stations(NORTH).expect("read").is_empty());
+    assert_eq!(tides.remove(&TideRemoval::Area(NORTH)).expect("none"), 0);
 }
 
 /// `count` tide stations at one place, as NOAA lists them.
