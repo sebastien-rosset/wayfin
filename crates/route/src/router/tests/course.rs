@@ -307,3 +307,42 @@ fn the_reference_course_is_sailed() {
     let inside = |p: &(f64, f64)| (901.0..1599.0).contains(&p.0) && (501.0..1199.0).contains(&p.1);
     assert!(!walk.iter().any(inside));
 }
+
+// SPEC-0231, criterion 11: the crossing place is chosen where the line can be crossed.
+#[test]
+fn a_gate_is_crossed_where_it_is_clear() {
+    // The gate is foul from its southern end to 500 m north of the straight way: on the places
+    // of the crossing first picked, and then only between them.
+    let gate = CourseElement::Line {
+        ends: [at(3000.0, -300.0), at(3000.0, 1500.0)],
+        toward: Some(std::f64::consts::FRAC_PI_2),
+    };
+    let problem = Problem {
+        goal: at(6000.0, 0.0),
+        ..by_day()
+    };
+    for (west, east) in [(2800.0, 3200.0), (2990.0, 3010.0)] {
+        let chart = with([thing(
+            "B",
+            Class::Land,
+            square(west, -400.0, east, 500.0),
+        )]);
+        let solved = solve_course(
+            &problem,
+            &course(std::slice::from_ref(&gate)),
+            CLEARANCE,
+            &chart,
+            &Kept::default(),
+            &|| None,
+        )
+        .unwrap();
+        let Solved::Route { points, check, .. } = solved else {
+            panic!("{solved:?}");
+        };
+        assert!(check.clear, "{check:?}");
+        let places: Vec<_> = points.iter().map(|p| p.position).collect();
+        let walk = walked(&places);
+        assert_eq!(crossings(&walk, 3000.0, 500.0, 1500.0), [1]);
+        assert_eq!(crossings(&walk, 3000.0, -300.0, 500.0), [0_i32; 0]);
+    }
+}
