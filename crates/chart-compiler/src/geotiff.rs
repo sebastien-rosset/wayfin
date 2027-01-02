@@ -156,39 +156,41 @@ fn key(directory: &[u16], wanted: u16) -> u16 {
         .map_or(0, |entry| entry[3])
 }
 
-/// The decoder knows no palette pictures: in a classic TIFF whose first picture has a palette, says
-/// that it is grey, so that its pixels are read as the numbers they are. Whether it did.
+/// The decoder knows no palette pictures: in a TIFF whose first picture has a palette, says that
+/// it is grey, so that its pixels are read as the numbers they are. Whether it did.
 fn as_numbers(bytes: &mut [u8]) -> bool {
-    let little = bytes.starts_with(b"II*\0");
-    if !little && !bytes.starts_with(b"MM\0*") {
-        return false;
-    }
-    let short = |bytes: &[u8], at: usize| {
-        let two: [u8; 2] = bytes.get(at..at.checked_add(2)?)?.try_into().ok()?;
+    let little = bytes.starts_with(b"II");
+    // An unsigned number of `size` bytes.
+    let number = |bytes: &[u8], at: usize, size: usize| {
+        let part = bytes.get(at..at.checked_add(size)?)?;
+        let add = |sum: u64, &byte: &u8| (sum << 8) | u64::from(byte);
         Some(if little {
-            u16::from_le_bytes(two)
+            part.iter().rev().fold(0, add)
         } else {
-            u16::from_be_bytes(two)
+            part.iter().fold(0, add)
         })
     };
-    let Some(four) = bytes
-        .get(4..8)
-        .and_then(|four| <[u8; 4]>::try_from(four).ok())
-    else {
+    // In BigTIFF offsets are of 8 bytes, and an entry of 20 with its value at 12.
+    let (start, count, entry, value) = match number(bytes, 2, 2) {
+        Some(42) if is_tiff(bytes) => (number(bytes, 4, 4), 2, 12, 8),
+        Some(43) if is_tiff(bytes) => (number(bytes, 8, 8), 8, 20, 12),
+        _ => return false,
+    };
+    let Some(start) = start.and_then(|start| usize::try_from(start).ok()) else {
         return false;
     };
-    let start = if little {
-        u32::from_le_bytes(four)
-    } else {
-        u32::from_be_bytes(four)
-    } as usize;
-    let entries = short(bytes, start).unwrap_or(0);
-    for entry in 0..usize::from(entries) {
-        let at = start.saturating_add(2 + 12 * entry);
+    let entries = number(bytes, start, count)
+        .unwrap_or(0)
+        .min(u64::from(u16::MAX));
+    for n in 0..entries as usize {
+        let at = start.saturating_add(count + entry * n);
         // PhotometricInterpretation, of one short: 3 is a palette, 1 is grey with black at 0.
-        if short(bytes, at) == Some(262) && short(bytes, at + 8) == Some(3) {
+        if number(bytes, at, 2) == Some(262)
+            && number(bytes, at.saturating_add(value), 2) == Some(3)
+        {
             let grey = if little { [1, 0] } else { [0, 1] };
-            if let Some(value) = bytes.get_mut(at + 8..at + 10) {
+            let at = at.saturating_add(value);
+            if let Some(value) = bytes.get_mut(at..at.saturating_add(2)) {
                 value.copy_from_slice(&grey);
                 return true;
             }
@@ -387,12 +389,26 @@ pub fn pyramid(mut bytes: Vec<u8>, number: &str) -> Result<(RasterChart, Tiles),
     if samples_each as usize != channels || (kind == ColorType::YCbCr(8) && compression != 7) {
         return Err(refused("samples of its kind are not read"));
     }
-    let DecodingResult::U8(samples) = decoder.read_image().map_err(refused)? else {
+    // 2 is a plane for each sample, one after the other.
+    let planar = decoder.get_tag_u32(Tag::PlanarConfiguration).unwrap_or(1) == 2;
+    if planar && kind == ColorType::YCbCr(8) {
+        return Err(refused("samples of its kind are not read"));
+    }
+    let mut result = DecodingResult::U8(Vec::new());
+    decoder.read_image_to_buffer(&mut result).map_err(refused)?;
+    let DecodingResult::U8(mut samples) = result else {
         return Err(refused("its samples are not bytes"));
     };
     let across = width as usize;
     if samples.len() != across * height as usize * channels {
         return Err(refused("its picture is not whole"));
+    }
+    if planar && channels > 1 {
+        let each = samples.len() / channels;
+        samples = (0..samples.len())
+            .map(|at| samples.get(at % channels * each + at / channels).copied())
+            .collect::<Option<Vec<u8>>>()
+            .ok_or_else(|| refused("its picture is not whole"))?;
     }
     let pixels = Pixels {
         samples,
