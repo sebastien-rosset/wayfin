@@ -13,7 +13,7 @@ use crate::n2k::gateway::{
 };
 use crate::n2k::pgn::is_fast;
 use crate::n2k::stream::GatewayFormat;
-use crate::n2k::{Frame, Message};
+use crate::n2k::{Frame, MAX_PAYLOAD_LEN, Message, transport};
 use crate::nmea0183::checksum;
 
 /// A received message that no `candump` line can hold.
@@ -106,12 +106,18 @@ impl Candump {
         name: &str,
         message: &Message,
     ) -> Result<Vec<String>, Unrecorded> {
-        let sequence = self
-            .sequences
-            .entry((message.source, message.pgn))
-            .or_default();
-        let frames = split(message, is_fast, *sequence).ok_or(Unrecorded)?;
-        *sequence = sequence.wrapping_add(1) & 7;
+        let length = message.data.len();
+        let frames = if length > MAX_PAYLOAD_LEN {
+            transport::frames(message).ok_or(Unrecorded)?
+        } else {
+            let sequence = self
+                .sequences
+                .entry((message.source, message.pgn))
+                .or_default();
+            let frames = split(message, is_fast, *sequence).ok_or(Unrecorded)?;
+            *sequence = sequence.wrapping_add(1) & 7;
+            frames
+        };
         frames
             .iter()
             .map(|frame| written(time, name, frame, Direction::Received))

@@ -300,3 +300,34 @@ fn the_tag_block_of_a_line_with_a_sender_carries_its_address_and_is_retimed() {
         );
     }
 }
+
+// SPEC-0107, criterion 6: a recording keeps a joined message, as a transfer of the transport protocol.
+#[test]
+fn a_joined_message_is_recorded_as_a_transfer_and_read_back() {
+    for destination in [255, 7] {
+        let data: Vec<u8> = (0..300u32).map(|n| (n % 251) as u8).collect();
+        let length = u16::try_from(13 + data.len()).expect("short").to_le_bytes();
+        // PGN 65240 (PF 0xFE) to everybody, or PGN 61184 (PF 0xEF) to one device.
+        let (ps, pf) = if destination == 255 {
+            (0xD8, 0xFE)
+        } else {
+            (0x00, 0xEF)
+        };
+        let mut frame = vec![0xD0, length[0], length[1], destination, 5, ps, pf, 6 << 2];
+        frame.extend([0; 5]);
+        frame.extend_from_slice(&data);
+        let sum = frame.iter().fold(0u8, |sum, b| sum.wrapping_add(*b));
+        frame.push(0u8.wrapping_sub(sum));
+        let mut recorder = Candump::new(GatewayFormat::ActisenseBinary, None);
+        let written = recorder.lines(AT, "gw", &frame).expect("frames");
+        assert_eq!(written.len(), 1 + 300usize.div_ceil(7));
+        let read = messages(GatewayFormat::Candump, &written);
+        assert_eq!(read.len(), 1, "{destination}");
+        assert_eq!(read[0].source, 5);
+        assert_eq!(read[0].data, data);
+        assert_eq!(
+            read[0].destination,
+            (destination != 255).then_some(destination)
+        );
+    }
+}

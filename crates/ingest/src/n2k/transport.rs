@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use super::fast::{Counters, Reassembled, Reject};
-use super::{Frame, MAX_FRAME_LEN, Message};
+use super::{CanId, Frame, MAX_FRAME_LEN, Message};
 
 /// The connection management messages.
 pub const CONNECTION: u32 = 60_416;
@@ -24,6 +24,39 @@ const ABORT: u8 = 255;
 
 /// The destination that means every device.
 const EVERYBODY: u8 = 255;
+
+/// The frames that carry this message as a transport protocol transfer, as [`TransportAssembler`]
+/// joins them back: a broadcast announcement, or a request to send to its one destination, and the
+/// data frames. For a message that a gateway gave whole and that no fast packet or single frame holds.
+/// `None` when it is too short or too long for the protocol, or no identifier has its parts.
+pub(crate) fn frames(message: &Message) -> Option<Vec<Frame>> {
+    let size = u16::try_from(message.data.len()).ok()?;
+    if message.data.len() <= MAX_FRAME_LEN || message.data.len() > MAX_TRANSPORT_LEN {
+        return None;
+    }
+    let count = u8::try_from(message.data.len().div_ceil(7)).ok()?;
+    let to = message.destination.unwrap_or(EVERYBODY);
+    let id = |pgn| CanId::from_parts(message.priority, pgn, message.source, Some(to));
+    let control = if to == EVERYBODY {
+        ANNOUNCE
+    } else {
+        REQUEST_TO_SEND
+    };
+    let [low, high] = size.to_le_bytes();
+    let [a, b, c, _] = message.pgn.to_le_bytes();
+    let mut frames = vec![Frame::new(
+        id(CONNECTION)?,
+        &[control, low, high, count, 0xFF, a, b, c],
+    )?];
+    let data = id(DATA)?;
+    for (number, chunk) in (1..=count).zip(message.data.chunks(7)) {
+        let mut bytes = [0xFF; MAX_FRAME_LEN];
+        bytes[0] = number;
+        bytes[1..=chunk.len()].copy_from_slice(chunk);
+        frames.push(Frame::new(data, &bytes)?);
+    }
+    Some(frames)
+}
 
 /// A transfer being joined.
 #[derive(Debug)]

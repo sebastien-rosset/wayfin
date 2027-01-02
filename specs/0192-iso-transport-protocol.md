@@ -78,8 +78,8 @@ None of `goals/budgets.toml` applies.
 
 ## Out of scope
 
-- Whole messages over 223 bytes from gateways that join them themselves (Actisense `0xD0`): #759.
-- The extended transport protocol (messages over 1785 bytes): no boat data is known to use it: #759.
+- Whole messages over 223 bytes from gateways that join them themselves: SPEC-0107 (Actisense `0xD0`).
+- The extended transport protocol (messages over 1785 bytes): no boat data is known to use it.
 
 ## Sources
 

@@ -42,9 +42,11 @@ connection's fast-packet assembler, as a Yacht Devices frame does.
 4. A `0x94`, `0x96` or `0xD1` frame is counted as transmitted and gives nothing; any other command is
    counted as status.
 5. A wrong checksum or length, a CAN identifier above 29 bits, more than 8 data bytes in a `0x95` frame and
-   more than 223 in a `0xD0` frame are invalid. Nothing panics (fuzz targets `n2k_stream`, `record`).
+   more than 1785 in a `0xD0` frame are invalid. Nothing panics (fuzz targets `n2k_stream`, `record`).
 6. **Given** a recording of the connection (SPEC-0095), **then** a `0x95` frame is written as the frame it
    is, and a `0xD0` message is split into frames as an NGT-1 message is.
+   A message over 223 bytes is written as the transport protocol frames that join to it (SPEC-0192): an
+   announcement, or a request to send to its one destination, then the data frames.
 7. `format = "actisense-binary"` parses where `ngt1` did, and `ngt1` is an unknown format.
 8. **Given** the public recordings of the `0x95` and `0xD0` streams, **then** every frame of them is read
    without an invalid one and they give positions.
@@ -65,10 +67,11 @@ Ordered by cost of changing later. Merging accepts them as written.
    a rename.
 2. **A frame marked sent is not delivered,** as for the other gateways (SPEC-0025, Decision 2). Cost if
    wrong: one match arm.
-3. **A message longer than 223 bytes is invalid.** The `0xD0` layout can carry a transport protocol message
-   of up to 1785 bytes; no decoder reads one, and the framer's limit is 512 bytes. Alternative: a larger
-   framer limit and message type. Recommendation: as written, with the transport protocol (#82). Cost: such
-   a message is counted and dropped, as it is from every other gateway.
+3. **A `0xD0` frame carries a message of up to 1785 bytes,** the most the transport protocol (SPEC-0192)
+   joins; the gateway has already joined it. The frames of the Actisense binary formats are held up to 1800
+   bytes, and text lines stay at 512. `0x93` frames stay at 223 bytes (SPEC-0096). Alternative: the extended
+   transport protocol's 117 MiB, which no boat data is known to use. Cost if wrong: a longer message is
+   counted and dropped.
 
 ## Budgets
 
