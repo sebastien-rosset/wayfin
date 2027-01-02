@@ -101,11 +101,11 @@ fn read_bits_gives_the_widest_unsigned_and_signed_values() {
 #[test]
 fn the_table_has_the_definitions_the_generator_reported() {
     let all = all_definitions();
-    assert_eq!(all.len(), 690);
+    assert_eq!(all.len(), 691);
     let mut numbers: Vec<u32> = all.iter().map(|d| d.pgn).collect();
     numbers.dedup();
     assert_eq!(numbers.len(), 386);
-    assert_eq!(all.iter().map(|d| d.fields.len()).sum::<usize>(), 5612);
+    assert_eq!(all.iter().map(|d| d.fields.len()).sum::<usize>(), 5623);
 }
 
 #[test]

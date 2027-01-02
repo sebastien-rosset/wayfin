@@ -70,6 +70,11 @@ const RULES: &[(u32, &[&str], Rule)] = &[
     (127489, &["engineLoad"], UNIT),
     (127489, &["engineTorque"], SIGNED_UNIT),
     (127491, &["stateOfCharge"], UNIT),
+    (
+        127495,
+        &["stateOfHealth", "maximumChargeSoc", "minimumChargeSoc"],
+        UNIT,
+    ),
     (127505, &["level"], UNIT),
     (127506, &["stateOfCharge", "stateOfHealth"], UNIT),
     (127510, &["chargeCurrentLimit"], UNIT),

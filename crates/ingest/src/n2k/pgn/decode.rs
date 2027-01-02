@@ -735,6 +735,13 @@ fn value_of_key<'a>(
         _ => Value::Unknown,
     };
     let value = match entry {
+        Some(entry) if entry.kind == FieldKind::StringFix => {
+            let value = match bytes_at(payload, start, width / 8) {
+                Some(bytes) if width.is_multiple_of(8) => Value::Text(text(bytes)),
+                _ => Value::Unknown,
+            };
+            (value, described.unit)
+        }
         Some(entry) if width <= 64 => {
             // `width` is at most 64.
             let read = sized(entry, width as u16);

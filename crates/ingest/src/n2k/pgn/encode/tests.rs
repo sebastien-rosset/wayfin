@@ -241,6 +241,9 @@ fn every_definition_writes_what_it_reads() {
             .iter()
             // Part of `spn`, which is written whole (SPEC-0176).
             .filter(|info| !(definition.pgn == 65_226 && info.id == "spnHigh"))
+            // Reserved bits are written as ones and are not given by name, also where they tell a
+            // definition apart.
+            .filter(|info| info.kind != FieldKind::Reserved)
             .filter_map(|info| {
                 let value = match info.match_value {
                     Some(wanted) => Value::Code(u64::try_from(wanted).ok()?),

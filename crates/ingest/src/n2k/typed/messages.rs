@@ -924,6 +924,8 @@ pub enum Message {
     /// PGN 130845.
     FurunoMultiSatsInViewExtended(Box<FurunoMultiSatsInViewExtended>),
     /// PGN 130845.
+    SimnetKeyValueRead(Box<SimnetKeyValueRead>),
+    /// PGN 130845.
     SimnetKeyValue(Box<SimnetKeyValue>),
     /// PGN 130846.
     SimnetParameterSet(Box<SimnetParameterSet>),
@@ -2621,6 +2623,17 @@ pub const MESSAGES: &[Entry] = &[
         130845,
         "furunoMultiSatsInViewExtended",
         &[(0, 11, 1855), (13, 3, 4)],
+    ),
+    (
+        130845,
+        "simnetKeyValueRead",
+        &[
+            (0, 11, 1857),
+            (13, 3, 4),
+            (72, 8, 0),
+            (80, 16, 65535),
+            (96, 16, 65535),
+        ],
     ),
     (130845, "simnetKeyValue", &[(0, 11, 1857), (13, 3, 4)]),
     (130846, "simnetParameterSet", &[(0, 11, 1857), (13, 3, 4)]),
@@ -4370,6 +4383,9 @@ pub(crate) fn from_decoded(d: &Decoded<'_>) -> Option<Message> {
         (130845, "furunoMultiSatsInViewExtended") => Message::FurunoMultiSatsInViewExtended(
             Box::new(navigators::furuno_multi_sats_in_view_extended(d)),
         ),
+        (130845, "simnetKeyValueRead") => {
+            Message::SimnetKeyValueRead(Box::new(navigators::simnet_key_value_read(d)))
+        }
         (130845, "simnetKeyValue") => {
             Message::SimnetKeyValue(Box::new(navigators::simnet_key_value(d)))
         }

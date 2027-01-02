@@ -178,35 +178,35 @@
     {
       "id": "canboat-pgn-database",
       "name": "canboat PGN database",
-      "dest": "third-party-data/canboat/canboat-10.1.0",
+      "dest": "third-party-data/canboat/canboat-10.2.0",
       "kind": "http",
       "files": [
         {
-          "url": "https://raw.githubusercontent.com/canboat/canboat/v10.1.0/docs/canboat.json",
+          "url": "https://raw.githubusercontent.com/canboat/canboat/v10.2.0/docs/canboat.json",
           "filename": "canboat.json",
-          "sha256": "fd69ce016185a1233f4928bb8fcca922a18ee34cbc61db408287f6983a66130c"
+          "sha256": "2343c1f87a50fc9e577f4338dc15c526c4201ba3a21422faa99df8d09d71dd3c"
         },
         {
-          "url": "https://raw.githubusercontent.com/canboat/canboat/v10.1.0/LICENSE",
+          "url": "https://raw.githubusercontent.com/canboat/canboat/v10.2.0/LICENSE",
           "filename": "LICENSE",
           "sha256": "ec0704d2efcacadb11d846ed2c353c57625756647a2dd735094682a3f7bf7721"
         }
       ],
-      "tree_sha256": "41c8ecc4dc6ce6f52c8ebc53660c57f1d0ccf3f6eb12b48d3b4bc31339023863"
+      "tree_sha256": "bb6d76616f8c3eff195d6a8c15703f0ddd414296d4f90bf77c54dc84abbc9c01"
     },
     {
       "id": "canboat-j1939-database",
       "name": "canboat J1939 database",
-      "dest": "third-party-data/canboat/canboat-j1939-10.1.0",
+      "dest": "third-party-data/canboat/canboat-j1939-10.2.0",
       "kind": "http",
       "files": [
         {
-          "url": "https://raw.githubusercontent.com/canboat/canboat/v10.1.0/docs/canboat-j1939.json",
+          "url": "https://raw.githubusercontent.com/canboat/canboat/v10.2.0/docs/canboat-j1939.json",
           "filename": "canboat-j1939.json",
-          "sha256": "d4128abb62ebd2a9420dc12136a3fc73e50a1d083f4ec2cb12f0800c9b23275a"
+          "sha256": "77ff615410adde5f1137c4ad49c6aeec7e0149ba3b3744237108dc7f320c8384"
         },
         {
-          "url": "https://raw.githubusercontent.com/canboat/canboat/v10.1.0/LICENSE",
+          "url": "https://raw.githubusercontent.com/canboat/canboat/v10.2.0/LICENSE",
           "filename": "LICENSE",
           "sha256": "ec0704d2efcacadb11d846ed2c353c57625756647a2dd735094682a3f7bf7721"
         }

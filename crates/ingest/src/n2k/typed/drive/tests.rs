@@ -36,7 +36,7 @@ fn electric_drive_information_of(p: &[u8]) -> ElectricDriveInformation {
 }
 
 const STORAGE_INFO: u32 = 127495;
-const STORAGE_INFO_LEN: usize = 21;
+const STORAGE_INFO_LEN: usize = 19;
 
 fn energy_storage_information_of(p: &[u8]) -> EnergyStorageInformation {
     match typed(STORAGE_INFO, p) {
@@ -137,8 +137,8 @@ fn every_field_of_energy_storage_status_is_read_in_si_units() {
     set(&mut p, STORAGE_STATUS, "highestCellTemperature", 303.0);
     set(&mut p, STORAGE_STATUS, "lowestCellTemperature", 304.0);
     set(&mut p, STORAGE_STATUS, "averageCellTemperature", 305.0);
-    set(&mut p, STORAGE_STATUS, "maxDischargeCurrent", -26.5);
-    set(&mut p, STORAGE_STATUS, "maxChargeCurrent", -27.5);
+    set(&mut p, STORAGE_STATUS, "maxDischargeCurrent", 26.5);
+    set(&mut p, STORAGE_STATUS, "maxChargeCurrent", 27.5);
     code(&mut p, STORAGE_STATUS, "coolingSystemStatus", 10);
     code(&mut p, STORAGE_STATUS, "heatingSystemStatus", 11);
     let v = energy_storage_status_of(&p);
@@ -169,12 +169,12 @@ fn every_field_of_energy_storage_status_is_read_in_si_units() {
         v.average_cell_temperature
     );
     assert!(
-        near(v.max_discharge_current.unwrap(), -26.5),
+        near(v.max_discharge_current.unwrap(), 26.5),
         "{:?}",
         v.max_discharge_current
     );
     assert!(
-        near(v.max_charge_current.unwrap(), -27.5),
+        near(v.max_charge_current.unwrap(), 27.5),
         "{:?}",
         v.max_charge_current
     );
@@ -366,22 +366,22 @@ fn an_out_of_range_or_reserved_value_of_electric_drive_information_is_none() {
 fn every_field_of_energy_storage_information_is_read_in_si_units() {
     let mut p = blank(STORAGE_INFO_LEN);
     code(&mut p, STORAGE_INFO, "energyStorageIdentifier", 3);
-    code(&mut p, STORAGE_INFO, "motorType", 3);
+    code(&mut p, STORAGE_INFO, "energyStorageMode", 2);
     code(&mut p, STORAGE_INFO, "storageChemistryConversion", 5);
     set(&mut p, STORAGE_INFO, "maximumTemperatureDerating", 303.0);
     set(&mut p, STORAGE_INFO, "maximumTemperatureShutOff", 304.0);
     set(&mut p, STORAGE_INFO, "minimumTemperatureDerating", 305.0);
     set(&mut p, STORAGE_INFO, "minimumTemperatureShutOff", 306.0);
     set(&mut p, STORAGE_INFO, "usableBatteryEnergy", 20.0);
-    code(&mut p, STORAGE_INFO, "stateOfHealth", 11);
+    set(&mut p, STORAGE_INFO, "stateOfHealth", 95.0);
     code(&mut p, STORAGE_INFO, "batteryCycleCounter", 309);
     code(&mut p, STORAGE_INFO, "batteryFullStatus", 1);
     code(&mut p, STORAGE_INFO, "batteryEmptyStatus", 2);
-    code(&mut p, STORAGE_INFO, "maximumChargeSoc", 15);
-    code(&mut p, STORAGE_INFO, "minimumChargeSoc", 16);
+    set(&mut p, STORAGE_INFO, "maximumChargeSoc", 80.0);
+    set(&mut p, STORAGE_INFO, "minimumChargeSoc", 20.0);
     let v = energy_storage_information_of(&p);
     assert_eq!(v.identifier, Some(3));
-    assert_eq!(v.motor_type, Some(3));
+    assert_eq!(v.mode, Some(2));
     assert_eq!(v.storage_chemistry, Some(5));
     assert!(
         near(v.derating_temperature_high.unwrap(), 303.0),
@@ -408,12 +408,24 @@ fn every_field_of_energy_storage_information_is_read_in_si_units() {
         "{:?}",
         v.usable_energy
     );
-    assert_eq!(v.state_of_health, Some(11));
+    assert!(
+        near(v.state_of_health.unwrap(), 0.95),
+        "{:?}",
+        v.state_of_health
+    );
     assert_eq!(v.cycle_count, Some(309));
     assert_eq!(v.full_status, Some(1));
     assert_eq!(v.empty_status, Some(2));
-    assert_eq!(v.maximum_charge, Some(15));
-    assert_eq!(v.minimum_charge, Some(16));
+    assert!(
+        near(v.maximum_charge.unwrap(), 0.8),
+        "{:?}",
+        v.maximum_charge
+    );
+    assert!(
+        near(v.minimum_charge.unwrap(), 0.2),
+        "{:?}",
+        v.minimum_charge
+    );
 }
 
 #[test]
@@ -428,8 +440,7 @@ fn an_unknown_or_missing_field_of_energy_storage_information_is_none_and_never_z
     let short = energy_storage_information_of(&[]);
     assert_eq!(v.identifier, None);
     assert_eq!(short.identifier, None);
-    assert_eq!(v.motor_type, None);
-    assert_eq!(short.motor_type, None);
+    assert_eq!(short.mode, None);
     assert_eq!(v.storage_chemistry, None);
     assert_eq!(short.storage_chemistry, None);
     assert_eq!(v.derating_temperature_high, None);

@@ -39,9 +39,10 @@ Part of #81, eighteenth group.
 
 Ordered by cost of changing later. Merging accepts them as written.
 
-1. **Fields with no unit and no value names stay numbers as sent:** modes, motor type, chemistry, cooling and
-   heating status, shaft torque, state of health, charge limits, full and empty status. Several look like
-   percent or N·m. Alternative: assume those units. Trade-off: a plausible unit that is wrong on some device
+1. **Fields with no unit and no value names stay numbers as sent:** drive modes, motor type, cooling and
+   heating status and shaft torque. Several look like percent or N·m. The database (10.2.0) now names the
+   storage mode, chemistry and full and empty status, which are given as their numbers, and gives the
+   state of health and the charge limits in percent, which are ratios. Alternative: assume those units. Trade-off: a plausible unit that is wrong on some device
    shows the crew a wrong value. Recommendation: as sent until a manual or a capture names the unit. Cost if
    wrong: a type change in the API.
 2. **The three fuel rates of 127497 keep the database's unit, L/h, as cubic metres per second**, including
@@ -78,5 +79,6 @@ Three lists of numbers that are not typed named some of these six. `typed/tests.
 
 ## Sources
 
-The vendored canboat 9.2.0 database: the field layouts and units of the six PGNs (legal question in SPEC-0026
+The vendored canboat database (10.2.0, which lays 127491 and 127495 out differently from 9.2.0: currents
+unsigned, no motor type in 127495): the field layouts and units of the six PGNs (legal question in SPEC-0026
 Decision 6). No NMEA standard was read or copied.
