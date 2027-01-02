@@ -6,12 +6,12 @@
 [tools]
 java = "temurin-21"                      # sdkmanager, keytool and apksigner run on it
 
-# What the app is built with, not what it needs: the oldest Android it runs on is 8.0 (API 26), set by
+# What the app is built with, not what it needs: the oldest Android it runs on is 14 (API 34), set by
 # `minSdkVersion` in crates/head-android/android/AndroidManifest.xml and `API` in tools/build_apk.py.
-# Devices on 8.0 or later, late 2026: 99.0% by Google's platform statistics
-# (https://composables.com/android-distribution-chart, 2026-10-01) and 99.2% of web traffic by
-# Statcounter (https://apilevels.com, October 2026). Lowering it to 7.0 would add under 0.5%. Raising
-# it to 9 would drop 1 to 2%, and to 10 about 3 to 6%: old tablets that can still serve on a boat.
+# Older versions usually mean old hardware, and lack newer features of Android. The cost, late 2026
+# (web traffic, Statcounter): 69% of Android devices worldwide are on 14 or later
+# (https://apilevels.com), and under a third of tablets in the United States
+# (https://gs.statcounter.com/android-version-market-share/tablet/united-states-of-america).
 [tools.android-sdk]
 version = "24.0"                         # the command-line tools, which install the packages
 packages = [
