@@ -6,7 +6,7 @@ use std::time::Duration;
 use engine_api::{
     Leg, LegMethod, Monotonic, Pace, PlaceAtTime, PointArrival, Route, RoutePoint, Whereabouts,
 };
-use geodesy::{Distance, Position, geodesic, rhumb_line};
+use geodesy::{Angle, Distance, Position, geodesic, rhumb_line};
 
 use crate::active_course::{range, stops};
 
@@ -95,6 +95,17 @@ pub fn estimate(
         .collect()
 }
 
+/// One leg of the way ahead, worked out once for every time asked.
+struct Way {
+    from: Position,
+    then: i64,
+    to: RoutePoint,
+    at: i64,
+    length: f64,
+    course: Angle,
+    sailed: f64,
+}
+
 /// Where the boat will be at each of `times`, sailing from `from` at `start` to the points, whose
 /// arrivals are `arrivals` (SPEC-0349). Times are in milliseconds since 1970-01-01 UTC.
 pub fn places(
@@ -104,61 +115,66 @@ pub fn places(
     start: Option<i64>,
     times: &[i64],
 ) -> Vec<PlaceAtTime> {
+    // The legs as far as they have an estimate.
+    let mut ways: Vec<Way> = Vec::new();
+    if let Some(start) = start {
+        let (mut here, mut then, mut sailed) = (from, start, 0.0);
+        for (point, arrival) in points.iter().zip(arrivals) {
+            let Some(at) = arrival.at else { break };
+            let (length, course) = range(here, point.position, point.leg.method);
+            ways.push(Way {
+                from: here,
+                then,
+                to: point.clone(),
+                at,
+                length,
+                course,
+                sailed,
+            });
+            (here, then, sailed) = (point.position, at, sailed + length);
+        }
+    }
+    let beyond = if ways.is_empty() || ways.len() < points.len() {
+        Whereabouts::Unknown
+    } else {
+        Whereabouts::AfterArrival
+    };
     times
         .iter()
         .map(|&time| PlaceAtTime {
             time,
-            whereabouts: start.map_or(Whereabouts::Unknown, |start| {
-                place(points, from, arrivals, start, time)
-            }),
+            whereabouts: match start {
+                None => Whereabouts::Unknown,
+                Some(start) if time < start => Whereabouts::BeforeDeparture,
+                Some(_) => {
+                    let ahead = ways.partition_point(|way| way.at < time);
+                    ways.get(ahead).map_or(beyond, |way| on(way, ahead, time))
+                }
+            },
         })
         .collect()
 }
 
-fn place(
-    points: &[RoutePoint],
-    from: Position,
-    arrivals: &[PointArrival],
-    start: i64,
-    time: i64,
-) -> Whereabouts {
-    if time < start {
-        return Whereabouts::BeforeDeparture;
-    }
-    let (mut here, mut then, mut sailed) = (from, start, 0.0);
-    for (ahead, (point, arrival)) in points.iter().zip(arrivals).enumerate() {
-        let (length, course) = range(here, point.position, point.leg.method);
-        let Some(at) = arrival.at else {
-            return Whereabouts::Unknown;
-        };
-        if time <= at {
-            // A leg of no length takes no time: the boat is at its end.
-            let part = if at > then {
-                (time - then) as f64 / (at - then) as f64
-            } else {
-                1.0
-            };
-            let gone = Distance::from_metres(length * part);
-            let position = match point.leg.method {
-                _ if part >= 1.0 => Some(point.position),
-                LegMethod::Rhumb => rhumb_line::direct(here, course, gone).ok(),
-                LegMethod::GreatCircle => {
-                    geodesic::direct(here, course, gone).ok().map(|to| to.end)
-                }
-            };
-            return position.map_or(Whereabouts::Unknown, |position| Whereabouts::At {
-                position,
-                ahead,
-                distance: sailed + length * part,
-            });
-        }
-        (here, then, sailed) = (point.position, at, sailed + length);
-    }
-    if points.is_empty() {
-        Whereabouts::Unknown
+fn on(way: &Way, ahead: usize, time: i64) -> Whereabouts {
+    // A leg of no length takes no time: the boat is at its end.
+    let part = if way.at > way.then {
+        (time - way.then) as f64 / (way.at - way.then) as f64
     } else {
-        Whereabouts::AfterArrival
-    }
+        1.0
+    };
+    let gone = Distance::from_metres(way.length * part);
+    let position = match way.to.leg.method {
+        _ if part >= 1.0 => Some(way.to.position),
+        LegMethod::Rhumb => rhumb_line::direct(way.from, way.course, gone).ok(),
+        LegMethod::GreatCircle => geodesic::direct(way.from, way.course, gone)
+            .ok()
+            .map(|to| to.end),
+    };
+    position.map_or(Whereabouts::Unknown, |position| Whereabouts::At {
+        position,
+        ahead,
+        distance: way.sailed + way.length * part,
+    })
 }
 
 /// `seconds` after `start`, when a calendar has both.
