@@ -6,6 +6,9 @@ use mapview::MapView;
 /// The zoom of one notch of a wheel.
 const NOTCH: f64 = 1.25;
 
+/// How far a finger may move, in pixels, and still tap.
+const SLIP: f64 = 12.0;
+
 /// What the screen is to show.
 pub(crate) struct Frame {
     /// The map's drawing data; none when the map cannot be read.
@@ -23,6 +26,8 @@ pub(crate) struct Controller {
     pub credit_shown: bool,
     /// Where a drag was last.
     drag: Option<(f64, f64)>,
+    /// Where the press under way began, while it can still be a tap.
+    pressed: Option<(f64, f64)>,
     pinch: Pinch,
     /// Whether the toolkit compounds the scale it reports for a pinch. Slint 1.19 multiplies it
     /// at each step by one plus the change of the fingers' ratio, which is right for a trackpad
@@ -52,6 +57,7 @@ impl Controller {
             view: MapView::new(1, 1),
             credit_shown: true,
             drag: None,
+            pressed: None,
             pinch: NO_PINCH,
             compounded: !cfg!(target_os = "macos"),
         }
@@ -80,9 +86,16 @@ impl Controller {
     pub(crate) fn press(&mut self, at: (f64, f64)) {
         self.hide_credit();
         self.drag = Some(at);
+        self.pressed = Some(at);
     }
 
     pub(crate) fn drag(&mut self, at: (f64, f64)) {
+        if self
+            .pressed
+            .is_some_and(|from| (at.0 - from.0).hypot(at.1 - from.1) > SLIP)
+        {
+            self.pressed = None;
+        }
         if let Some(from) = self.drag.replace(at) {
             self.view.camera.pan(at.0 - from.0, at.1 - from.1);
         } else {
@@ -90,8 +103,10 @@ impl Controller {
         }
     }
 
-    pub(crate) fn release(&mut self) {
+    /// Ends a press; where it was, when it was a tap.
+    pub(crate) fn release(&mut self) -> Option<(f64, f64)> {
         self.drag = None;
+        self.pressed.take()
     }
 
     pub(crate) fn wheel(&mut self, notches: f64, at: (f64, f64)) {
@@ -102,6 +117,7 @@ impl Controller {
     pub(crate) fn pinch_start(&mut self) {
         self.hide_credit();
         self.drag = None;
+        self.pressed = None;
         self.pinch = NO_PINCH;
     }
 

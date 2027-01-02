@@ -13,7 +13,7 @@ const TIME: f64 = 15.0;
 const SMALL: f64 = 11.0;
 /// How much of the sea's tint and of each darker light covers what is under it.
 const SEA: f64 = 0.08;
-const SHADE: f64 = 0.16;
+const SHADE: f64 = 0.13;
 /// The places across and down the screen at which the light is looked for.
 const LOOKS: u32 = 8;
 
@@ -161,6 +161,7 @@ pub fn zone_shapes(
     camera: &Camera,
     map: &ZoneMap,
     words: &[ZoneWords],
+    names: &[(f64, f64)],
     palette: Palette,
     scale: f64,
 ) -> Vec<PictureShape> {
@@ -189,14 +190,22 @@ pub fn zone_shapes(
             colour: colours.line,
         });
     }
-    // The middle of each label written: none lies on another.
-    let mut taken: Vec<(f64, f64)> = Vec::new();
+    // The middle of each label written, and of each name of the map: none lies on another. A
+    // label that would is moved down or up.
+    let mut taken: Vec<(f64, f64)> = names.to_vec();
     for words in words {
-        let at = camera.screen(words.at);
-        let free = taken.iter().all(|other| {
-            (at.0 - other.0).abs() >= 90.0 * scale || (at.1 - other.1).abs() >= 34.0 * scale
-        });
-        if on_screen(camera, at) && free {
+        let here = camera.screen(words.at);
+        let free = [0.0, 36.0, -36.0, 72.0, -72.0]
+            .into_iter()
+            .map(|down| (here.0, here.1 + down * scale))
+            .find(|at| {
+                taken.iter().all(|other| {
+                    (at.0 - other.0).abs() >= 90.0 * scale || (at.1 - other.1).abs() >= 30.0 * scale
+                })
+            });
+        if let Some(at) = free
+            && on_screen(camera, at)
+        {
             taken.push(at);
             let (size, small) = (TIME * scale, SMALL * scale);
             shapes.push(text(at, &words.time, size, colours.words, TextDown::Bottom));
@@ -316,6 +325,19 @@ pub fn all_day(camera: &Camera, areas: &[LightArea]) -> bool {
     !(lined || dark)
 }
 
+/// Where the words of a picture are.
+#[must_use]
+pub fn written(picture: &ChartPicture) -> Vec<(f64, f64)> {
+    picture
+        .shapes
+        .iter()
+        .filter_map(|shape| match shape {
+            PictureShape::Text { at, .. } => Some(*at),
+            _ => None,
+        })
+        .collect()
+}
+
 /// Puts the shapes of the layers over the land and water of a picture and under its names.
 pub fn put_over(picture: &mut ChartPicture, shapes: Vec<PictureShape>) {
     let names = picture
@@ -335,6 +357,12 @@ pub fn zone_card(
     clock: i32,
     change: Option<ZoneChange>,
 ) -> Vec<String> {
+    // The names of the nautical zones count the other way from their offsets.
+    let zone = if zone.starts_with("Etc/") {
+        "Open sea, nautical zone"
+    } else {
+        zone
+    };
     let mut lines = vec![
         zone.to_owned(),
         format!(

@@ -325,7 +325,7 @@ pub(crate) fn crossings(
         let [from, to]: [Place; 2] = [pair[0], pair[1]];
         let leg = rhumb_line::inverse(from, to);
         let length = leg.distance.metres();
-        if !(sailed + length <= LONGEST) {
+        if (sailed + length).is_nan() || sailed + length > LONGEST {
             return Err(bad("the route is too long"));
         }
         let point = |metres: f64| {

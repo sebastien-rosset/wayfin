@@ -65,7 +65,7 @@ fn the_zone_layer_draws_lines_sea_and_labels() {
         time: "13:00".to_owned(),
         offset: "UTC+1".to_owned(),
     }];
-    let shapes = zone_shapes(&camera, &map, &words, Palette::Day, 1.0);
+    let shapes = zone_shapes(&camera, &map, &words, &[], Palette::Day, 1.0);
     assert!(
         shapes
             .iter()
@@ -181,6 +181,10 @@ fn a_card_says_the_zone_and_the_light() {
         ]
     );
     assert_eq!(
+        zone_card("Etc/GMT-1", NOON, 3600, 3600, None)[0],
+        "Open sea, nautical zone"
+    );
+    assert_eq!(
         light_card(
             Daylight::Day,
             Some((SunEventKind::Sunset, NOON + 3_600_000)),
@@ -188,4 +192,19 @@ fn a_card_says_the_zone_and_the_light() {
         ),
         ["Day", "Sunset at 14:00"]
     );
+}
+
+/// Criterion 3: a label does not lie on a name of the map.
+#[test]
+fn a_label_moves_off_a_name() {
+    let camera = Camera::new(800, 600);
+    let words = [ZoneWords {
+        at: at(0.0, 0.0),
+        time: "13:00".to_owned(),
+        offset: "UTC+1".to_owned(),
+    }];
+    let map = ZoneMap::default();
+    let name = camera.screen(at(0.0, 0.0));
+    let shapes = zone_shapes(&camera, &map, &words, &[name], Palette::Day, 1.0);
+    assert!(matches!(shapes.first(), Some(PictureShape::Text { at, .. }) if at.1 > name.1 + 30.0));
 }

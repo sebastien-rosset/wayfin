@@ -172,6 +172,7 @@ The time zone when the choice is a named one.
 A name of the IANA time zone database, such as Europe/Paris, used when display.time_zone is named. A name that the zone file does not have leaves the computer's zone.
 
 - Type: text matching `^[A-Za-z0-9_+/-]{1,64}$`
+- Not stated: the computer's zone is shown
 - A change applies: at once
 - Related: display.time_zone
 

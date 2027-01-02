@@ -2,6 +2,7 @@
 //! sets up the toolkit's backend and calls [`run`].
 
 mod controller;
+mod layers;
 mod slider;
 
 use std::cell::RefCell;
@@ -10,7 +11,8 @@ use std::rc::Rc;
 
 use chart_render::Renderer;
 use controller::Controller;
-use engine_api::{Area, MAX_PICTURE_PIXELS, WorldMapRead};
+use engine_api::{Area, MAX_PICTURE_PIXELS, WorldMapRead, ZoneUpdate as _};
+use layers::{Clock, Layers};
 
 /// The screens, in the toolkit's language. The code generated from it carries no documentation.
 #[allow(missing_docs, clippy::all, clippy::pedantic)]
@@ -20,6 +22,7 @@ mod ui {
     import { AboutSlint, Button, Palette, ScrollView } from "std-widgets.slint";
     import { TimeSlider, Mark, Label, Band, Lane, Shade } from "slider.slint";
     export { Mark, Label, Band, Lane, Shade }
+    import { Layers } from "layers.slint";
 
         export component Screen inherits Window {
             in property <image> map;
@@ -66,6 +69,16 @@ mod ui {
         callback slider-lane-redrawn <=> slider.lane-redrawn;
         callback slider-resized();
         property <bool> about-open;
+        in-out property <bool> layers-open <=> layers.open;
+        in-out property <bool> layer-zones <=> layers.zones;
+        in-out property <bool> layer-light <=> layers.light;
+        in property <string> layer-note <=> layers.note;
+        in property <string> layer-credit <=> layers.credit;
+        in property <[string]> layer-card <=> layers.card;
+        in property <bool> layer-can-set-clock <=> layers.can-set-clock;
+        callback layer-toggled <=> layers.toggled;
+        callback layer-set-clock <=> layers.set-clock;
+        callback layer-close-card <=> layers.close-card;
             callback pressed(length, length);
             callback dragged(length, length);
             callback released();
@@ -131,6 +144,16 @@ mod ui {
             if !slider.live: Rectangle {
                 border-width: 4px;
                 border-color: #b36b00;
+            }
+
+            layers := Layers {
+                width: 100%;
+                height: 100%;
+                narrow: root.width < 900px;
+                inset-left: root.safe-area-insets.left;
+                inset-right: root.safe-area-insets.right;
+                inset-top: root.safe-area-insets.top;
+                inset-bottom: root.safe-area-insets.bottom;
             }
 
             // A tap beside the open menu closes it, and does not move the map.
@@ -259,6 +282,9 @@ mod ui {
 use slint::ComponentHandle as _;
 use ui::Screen;
 
+/// How long the map or the view time must rest before the layers are read anew.
+const REST: std::time::Duration = std::time::Duration::from_millis(250);
+
 /// The logical pixels a wheel reports for one notch.
 const NOTCH: f64 = 60.0;
 
@@ -267,6 +293,9 @@ const CREDIT_TIME: std::time::Duration = std::time::Duration::from_secs(5);
 
 struct App {
     controller: Controller,
+    layers: Layers,
+    /// The instant that the slider shows.
+    viewed: Option<i64>,
     renderer: Option<Renderer>,
     /// Whether the map has changed since it was last drawn.
     stale: bool,
@@ -287,8 +316,13 @@ fn draw(app: &mut App, screen: &Screen, map: &impl WorldMapRead) {
         return;
     }
     app.stale = false;
-    let mut frame = app.controller.frame(map, f64::from(window.scale_factor()));
-    if let Some(picture) = &frame.picture {
+    let scale = f64::from(window.scale_factor());
+    let mut frame = app.controller.frame(map, scale);
+    let camera = &app.controller.view.camera;
+    screen.set_layer_note(app.layers.note(camera).into());
+    screen.set_layer_credit(app.layers.credit().into());
+    if let Some(picture) = &mut frame.picture {
+        app.layers.draw(picture, camera, scale);
         let image = renderer
             .texture(picture)
             .map_err(|error| error.to_string())
@@ -300,6 +334,19 @@ fn draw(app: &mut App, screen: &Screen, map: &impl WorldMapRead) {
     }
     screen.set_credit(frame.credit.into());
     screen.set_note(frame.note.into());
+}
+
+/// Reads the layers for what the screen shows, and shows their card.
+fn read_layers(app: &mut App, screen: &Screen) {
+    let area = app.controller.view.camera.area();
+    if app.layers.read(&area, app.viewed) {
+        app.stale = true;
+        screen.window().request_redraw();
+    }
+    let card = app.layers.card();
+    screen.set_layer_can_set_clock(card.zone.is_some());
+    let lines: Vec<slint::SharedString> = card.lines.into_iter().map(Into::into).collect();
+    screen.set_layer_card(slint::ModelRc::new(slint::VecModel::from(lines)));
 }
 
 /// The day the world map was built; empty when there is none to read.
@@ -335,8 +382,15 @@ pub fn run(data: &Path, bundled: Option<&Path>) -> Result<(), Box<dyn std::error
         .into(),
     );
     screen.set_map_built(map_built(&map).into());
+    // A new installation has no data directory yet, and the local time is read from one.
+    let _ = std::fs::create_dir_all(data);
+    let clock = engine::local_times(data)
+        .ok()
+        .map(|times| Clock(Rc::new(times)));
     let app = Rc::new(RefCell::new(App {
         controller: Controller::new(),
+        layers: Layers::new(data, clock.clone()),
+        viewed: None,
         renderer: None,
         stale: true,
     }));
@@ -365,13 +419,39 @@ pub fn run(data: &Path, bundled: Option<&Path>) -> Result<(), Box<dyn std::error
         })
         .map_err(|error| format!("the window cannot show the map: {error}"))?;
 
-    let slider = slider::wire(&screen, data);
+    // The layers are read once the map or the view time has rested.
+    let rest = Rc::new(slint::Timer::default());
+    let settle: Rc<dyn Fn()> = {
+        let (weak, app) = (screen.as_weak(), app.clone());
+        Rc::new(move || {
+            let (weak, app) = (weak.clone(), app.clone());
+            rest.start(slint::TimerMode::SingleShot, REST, move || {
+                if let Some(screen) = weak.upgrade() {
+                    read_layers(&mut app.borrow_mut(), &screen);
+                }
+            });
+        })
+    };
+    let viewed: Rc<dyn Fn(Option<i64>)> = {
+        let (app, settle) = (app.clone(), settle.clone());
+        Rc::new(move |at| {
+            // The slider is also shown while an input of the map is under way.
+            if let Ok(mut app) = app.try_borrow_mut()
+                && app.viewed != at
+            {
+                app.viewed = at;
+                settle();
+            }
+        })
+    };
+    let slider = slider::wire(&screen, data, clock.clone(), viewed);
     let looker = slider.looker();
     looker(app.borrow().controller.middle());
 
     // Each input changes the map and asks for a frame, which draws it.
     let input = || {
         let (weak, app, looker) = (screen.as_weak(), app.clone(), looker.clone());
+        let settle = settle.clone();
         move |change: &dyn Fn(&mut Controller, f64)| {
             let Some(screen) = weak.upgrade() else {
                 return;
@@ -383,6 +463,7 @@ pub fn run(data: &Path, bundled: Option<&Path>) -> Result<(), Box<dyn std::error
             );
             app.stale = true;
             looker(app.controller.middle());
+            settle();
             // Here and not while a frame is drawn: what a frame shows is settled by then.
             screen.set_credit_shown(app.controller.credit_shown);
             screen.window().request_redraw();
@@ -393,8 +474,55 @@ pub fn run(data: &Path, bundled: Option<&Path>) -> Result<(), Box<dyn std::error
     screen.on_pressed(move |x, y| on(&|map, scale| map.press(pixels(x, y, scale))));
     let on = input();
     screen.on_dragged(move |x, y| on(&|map, scale| map.drag(pixels(x, y, scale))));
-    let on = input();
-    screen.on_released(move || on(&|map, _| map.release()));
+    let tapped = Rc::new(std::cell::Cell::new(None));
+    let (tap, on_map) = (tapped.clone(), input());
+    let (weak, shared) = (screen.as_weak(), app.clone());
+    screen.on_released(move || {
+        on_map(&|map, _| tap.set(map.release()));
+        let Some(screen) = weak.upgrade() else { return };
+        let mut app = shared.borrow_mut();
+        if let Some(at) = tapped.take()
+            && (app.layers.zones || app.layers.light)
+        {
+            let place = app.controller.view.camera.position(at);
+            app.layers.tap(place);
+            read_layers(&mut app, &screen);
+        }
+    });
+    let (weak, shared) = (screen.as_weak(), app.clone());
+    screen.on_layer_toggled(move || {
+        let Some(screen) = weak.upgrade() else { return };
+        let mut app = shared.borrow_mut();
+        app.layers.zones = screen.get_layer_zones();
+        app.layers.light = screen.get_layer_light();
+        app.stale = true;
+        read_layers(&mut app, &screen);
+        screen.window().request_redraw();
+    });
+    let (weak, shared) = (screen.as_weak(), app.clone());
+    screen.on_layer_close_card(move || {
+        let Some(screen) = weak.upgrade() else { return };
+        let mut app = shared.borrow_mut();
+        app.layers.tap(None);
+        read_layers(&mut app, &screen);
+    });
+    let (weak, shared, zone_changed) = (screen.as_weak(), app.clone(), slider.zone_changed());
+    screen.on_layer_set_clock(move || {
+        let Some(screen) = weak.upgrade() else { return };
+        let zone = shared.borrow().layers.card().zone;
+        let (Some(zone), Some(clock)) = (zone, &clock) else {
+            return;
+        };
+        if let Err(why) = clock.set_display_zone(&zone) {
+            screen.set_layer_note(why.into());
+            return;
+        }
+        zone_changed();
+        let mut app = shared.borrow_mut();
+        app.stale = true;
+        read_layers(&mut app, &screen);
+        screen.window().request_redraw();
+    });
     let on = input();
     screen.on_wheeled(move |delta, x, y| {
         on(&|map, scale| map.wheel(f64::from(delta) / NOTCH, pixels(x, y, scale)));

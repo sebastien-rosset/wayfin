@@ -1,0 +1,133 @@
+// The layers of the map: the button, the list of switches and the card of a place (SPEC-0318).
+import { Button, Palette, Switch } from "std-widgets.slint";
+
+export component Layers inherits Rectangle {
+    in property <bool> narrow;
+    in property <length> inset-left;
+    in property <length> inset-right;
+    in property <length> inset-top;
+    in property <length> inset-bottom;
+    in-out property <bool> open;
+    in-out property <bool> zones;
+    in-out property <bool> light;
+    in property <string> note;
+    in property <string> credit;
+    // The lines of the card of a tapped place; none when there is no card.
+    in property <[string]> card;
+    in property <bool> can-set-clock;
+    callback toggled();
+    callback set-clock();
+    callback close-card();
+
+    // Beside the menu button.
+    Rectangle {
+        x: root.inset-left + 64px;
+        y: root.inset-top + 8px;
+        width: 88px;
+        height: 48px;
+        border-radius: 24px;
+        background: Palette.background;
+        Text {
+            text: "Layers";
+            color: Palette.foreground;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        TouchArea {
+            clicked => { root.open = !root.open; }
+        }
+    }
+    if root.note != "": Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: root.inset-top + 8px + (parent.width < 600px ? 52px : 8px);
+        width: note-text.preferred-width + 24px;
+        height: 32px;
+        border-radius: 16px;
+        background: Palette.background;
+        note-text := Text {
+            text: root.note;
+            color: Palette.foreground;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    if root.credit != "": Rectangle {
+        x: root.inset-left + 8px;
+        y: root.inset-top + 60px;
+        width: min(360px, parent.width - root.inset-left - root.inset-right - 16px);
+        height: credit-text.preferred-height + 4px;
+        background: #ffffffc0;
+        credit-text := Text {
+            x: 2px;
+            width: parent.width - 4px;
+            wrap: word-wrap;
+            text: root.credit;
+            font-size: 10px;
+            color: #282828;
+        }
+    }
+    if root.card.length > 0: Rectangle {
+        x: root.inset-left + 8px;
+        y: root.inset-top + 130px;
+        width: 300px;
+        height: card-box.preferred-height;
+        border-radius: 8px;
+        background: Palette.background;
+        // A tap on the card is not one on the map.
+        TouchArea { }
+        card-box := VerticalLayout {
+            padding: 12px;
+            spacing: 4px;
+            for line[index] in root.card: Text {
+                text: line;
+                wrap: word-wrap;
+                font-weight: index == 0 ? 700 : 400;
+            }
+            if root.can-set-clock: Button {
+                text: "Use as boat clock";
+                clicked => { root.set-clock(); }
+            }
+            Button {
+                text: "Close";
+                clicked => { root.close-card(); }
+            }
+        }
+    }
+    // A side panel on a wide window, a sheet at the bottom on a narrow one.
+    if root.open: Rectangle {
+        x: root.narrow ? 0px : parent.width - self.width;
+        y: root.narrow ? parent.height - self.height : 0px;
+        width: root.narrow ? parent.width : 340px + root.inset-right;
+        height: root.narrow ? 220px + root.inset-bottom : parent.height;
+        background: Palette.background;
+        TouchArea {
+            scroll-event(event) => { accept }
+        }
+        VerticalLayout {
+            padding-left: 16px + (root.narrow ? root.inset-left : 0px);
+            padding-right: 16px + root.inset-right;
+            padding-top: 16px + (root.narrow ? 0px : root.inset-top);
+            padding-bottom: 16px + root.inset-bottom;
+            spacing: 12px;
+            alignment: start;
+            Text {
+                text: "Layers";
+                font-size: 22px;
+            }
+            Switch {
+                text: "Time zones";
+                checked <=> root.zones;
+                toggled => { root.toggled(); }
+            }
+            Switch {
+                text: "Day and night";
+                checked <=> root.light;
+                toggled => { root.toggled(); }
+            }
+            Button {
+                text: "Close";
+                clicked => { root.open = false; }
+            }
+        }
+    }
+}

@@ -13,6 +13,7 @@ use mapview::timeline::light::{self, Light};
 use mapview::timeline::{DAY, IDLE_SECONDS, Timeline};
 use slint::{ComponentHandle as _, Timer, TimerMode};
 
+use crate::layers::Clock;
 use crate::ui::{Band, Label, Lane, Mark, Screen, Shade, Turn};
 
 /// How often now is read again.
@@ -57,6 +58,10 @@ struct Slider<T> {
     read: Option<Read>,
     sun_times: Box<dyn SunTimes>,
     sun: Option<Sun>,
+    /// Told the instant shown, each time the slider is shown.
+    viewed: Rc<dyn Fn(Option<i64>)>,
+    /// Whether the display zone has been changed since it was read.
+    reread: bool,
 }
 
 impl<T: LocalTimes> Slider<T> {
@@ -209,6 +214,12 @@ impl<T: LocalTimes> Slider<T> {
     }
 
     fn show(&mut self, screen: &Screen) {
+        if std::mem::take(&mut self.reread) {
+            self.read_zone();
+        }
+        let width = f64::from(screen.get_slider_ruler_width());
+        let times = self.timeline.times(width, self.now);
+        (self.viewed)(times.map(|times| times.view).or(self.now));
         self.show_lanes(screen);
         self.show_light(screen);
         let offset = |at| self.offset(at);
@@ -306,12 +317,18 @@ pub(crate) type Looker = Rc<dyn Fn(Option<Position>)>;
 
 /// The timers of a slider, which must live as long as its window.
 pub(crate) struct Timers {
+    zone_changed: Rc<dyn Fn()>,
     _tick: Rc<Timer>,
     _idle: Rc<Timer>,
     looker: Looker,
 }
 
 impl Timers {
+    /// What to call when the display zone has been changed.
+    pub(crate) fn zone_changed(&self) -> Rc<dyn Fn()> {
+        self.zone_changed.clone()
+    }
+
     /// What to tell the middle of the map.
     pub(crate) fn looker(&self) -> Looker {
         self.looker.clone()
@@ -319,12 +336,17 @@ impl Timers {
 }
 
 /// Connects the slider of `screen` to the local time of a data directory.
-pub(crate) fn wire(screen: &Screen, data: &Path) -> Timers {
-    // A new installation has no data directory yet, and the local time is read from one.
-    let _ = std::fs::create_dir_all(data);
+pub(crate) fn wire(
+    screen: &Screen,
+    data: &Path,
+    clock: Option<Clock>,
+    viewed: Rc<dyn Fn(Option<i64>)>,
+) -> Timers {
     let mut slider = Slider {
         timeline: Timeline::new(),
-        times: engine::local_times(data).ok(),
+        times: clock,
+        viewed,
+        reread: false,
         zone: None,
         now: None,
         lanes: Lanes::new(),
@@ -480,6 +502,16 @@ pub(crate) fn wire(screen: &Screen, data: &Path) -> Timers {
     });
     slider.borrow_mut().show(screen);
 
+    let zone_changed: Rc<dyn Fn()> = {
+        let (weak, slider) = (screen.as_weak(), slider.clone());
+        Rc::new(move || {
+            let mut slider = slider.borrow_mut();
+            slider.reread = true;
+            if let Some(screen) = weak.upgrade() {
+                slider.show(&screen);
+            }
+        })
+    };
     let tick = Rc::new(Timer::default());
     let weak = screen.as_weak();
     let mut ticks = 0;
@@ -500,6 +532,7 @@ pub(crate) fn wire(screen: &Screen, data: &Path) -> Timers {
         }
     });
     Timers {
+        zone_changed,
         _tick: tick,
         _idle: idle,
         looker,

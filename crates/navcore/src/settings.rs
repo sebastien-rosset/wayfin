@@ -235,7 +235,7 @@ pub const DEFINITIONS: &[Definition] = &[
         default: None,
         applies: Applies::AtOnce,
         description: "The time zone when the choice is a named one.",
-        doc: Doc::new("display", "A name of the IANA time zone database, such as Europe/Paris, used when display.time_zone is named. A name that the zone file does not have leaves the computer's zone.").related(&["display.time_zone"]),
+        doc: Doc::new("display", "A name of the IANA time zone database, such as Europe/Paris, used when display.time_zone is named. A name that the zone file does not have leaves the computer's zone.").absent("the computer's zone is shown").related(&["display.time_zone"]),
     },
     Definition {
         key: ARRIVAL_RADIUS,
