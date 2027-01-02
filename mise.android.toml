@@ -4,7 +4,7 @@
 # (https://developer.android.com/studio/terms): the first install stops until
 # ANDROID_SDK_ACCEPT_LICENSES=1 says that you accept them.
 [tools]
-java = "temurin-21"                      # sdkmanager, keytool and apksigner run on it
+java = "temurin-21"                      # keytool and apksigner run on it
 
 # What the app is built with, not what it needs: the oldest Android it runs on is 14 (API 34), set by
 # `minSdkVersion` in crates/head-android/android/AndroidManifest.xml and `API` in tools/build_apk.py.
@@ -12,21 +12,39 @@ java = "temurin-21"                      # sdkmanager, keytool and apksigner run
 # (web traffic, Statcounter): 69% of Android devices worldwide are on 14 or later
 # (https://apilevels.com), and under a third of tablets in the United States
 # (https://gs.statcounter.com/android-version-market-share/tablet/united-states-of-america).
-[tools.android-sdk]
-version = "24.0"                         # the command-line tools, which install the packages
-packages = [
-  "platforms;android-37.2",
-  "build-tools;37.0.0",
-  "ndk;30.0.16248370",                   # Slint's Skia needs r30 or later
-]
+# Google's Android CLI installs the SDK packages below. It is used directly, not through the
+# command-line tools' `sdkmanager`, which is deprecated and downloads whichever CLI is newest.
+[tools."http:android-cli"]
+version = "1.1.17205650"
+bin = "android"
+version_list_url = "https://dl.google.com/android/cli/latest/linux_x86_64/METADATA"
+version_regex = "version=([0-9.]+)"
+
+[tools."http:android-cli".platforms]
+linux-x64 = { url = "https://dl.google.com/android/cli/{{version}}/linux_x86_64/android-cli" }
+linux-arm64 = { url = "https://dl.google.com/android/cli/{{version}}/linux_arm64/android-cli" }
+macos-arm64 = { url = "https://dl.google.com/android/cli/{{version}}/darwin_arm64/android-cli" }
+windows-x64 = { url = "https://dl.google.com/android/cli/{{version}}/windows_x86_64/android-cli.exe", bin = "android.exe" }
 
 [env]
-# The plugin sets ANDROID_HOME.
+# The SDK goes where Android Studio puts it, unless ANDROID_HOME already names one.
+ANDROID_HOME = "{% if env.ANDROID_HOME %}{{ env.ANDROID_HOME }}{% elif os() == 'macos' %}{{ env.HOME }}/Library/Android/sdk{% else %}{{ env.HOME }}/Android/Sdk{% endif %}"
 ANDROID_NDK_HOME = { value = "{{env.ANDROID_HOME}}/ndk/30.0.16248370", tools = true }
+# What tools/android_sdk.py installs into ANDROID_HOME.
+ANDROID_SDK_PACKAGES = """
+platforms/android-37.2
+build-tools/37.0.0
+ndk/30.0.16248370
+"""  # Slint's Skia needs NDK r30 or later
+
+[hooks]
+# After every `mise install`, so that a new package version arrives with it.
+postinstall = "python3 tools/android_sdk.py"
 
 [tasks."build:android-app"]
 description = "Build the Android app (target/android/app.apk)"
 run = [
+  "python3 tools/android_sdk.py",
   "rustup target add aarch64-linux-android",
   "python3 tools/build_apk.py",
 ]
