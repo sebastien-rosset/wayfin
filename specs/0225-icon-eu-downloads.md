@@ -45,6 +45,9 @@ resamples them and keeps the area asked for. Each download fetches the positions
 "Source: Deutscher Wetterdienst, CC BY 4.0", and a download says so and that the fields were resampled
 and cut.
 
+Cloud layers, precipitation type and visibility come with the wind where the model publishes them
+(SPEC-0355).
+
 ## Acceptance criteria
 
 1. **Given** fields on an unstructured grid with the positions of its cells, **then** they are read on a

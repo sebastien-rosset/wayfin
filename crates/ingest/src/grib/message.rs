@@ -721,7 +721,7 @@ fn product(
 /// DWD's three layers of cloud begin at 800, 400 and 0 hPa.
 fn dwd_layer(section: Section<'_>) -> Result<Option<Quantity>, Refusal> {
     if section.u8(22)? != 100 {
-        // The low layer may begin at the ground.
+        // Every layer DWD publishes begins at a pressure.
         return Ok(None);
     }
     let scale = section.u8(23)?;

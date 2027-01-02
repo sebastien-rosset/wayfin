@@ -610,3 +610,22 @@ fn another_run_than_asked_and_endless_or_whole_answers_are_refused() {
         assert_eq!(directory.open(&source).datasets().expect("datasets"), []);
     }
 }
+
+// SPEC-0355, criterion 7: a second package that ends without a layer of cloud is a failed answer.
+#[test]
+fn a_package_without_a_layer_of_cloud_is_refused() {
+    let directory = Directory::new();
+    let (source, _) = serve_ranges(|path, range| match group_of(path, "SP2") {
+        Some((first, last)) => {
+            // Without the middle cloud, which is the last in it.
+            let (bytes, messages) = packed(&SECOND, 18, first, last);
+            let end = messages[index_in(&SECOND, first, last, 3, first.max(1))].0;
+            part(&bytes[..end], range)
+        }
+        None => published(path, range),
+    });
+    let done = run(&directory, &source);
+    let why = done.products[0].failed.clone().expect("a failure").1;
+    assert!(why.contains("lacks"), "{why}");
+    assert_eq!(directory.open(&source).datasets().expect("datasets"), []);
+}

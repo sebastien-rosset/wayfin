@@ -6,7 +6,7 @@ use engine_api::{
     Measure, Position, Product, When, utc_millis,
 };
 
-use crate::forecast::testing::{Answer, Directory, paths, serve};
+use crate::forecast::testing::{Answer, Directory, paths, serve, without};
 
 const RECORDED: &[u8] = include_bytes!("../../../tests/data/hrrr/f006.grib2");
 
@@ -204,7 +204,15 @@ fn a_long_hrrr_download_asks_only_the_runs_that_go_so_far() {
 #[test]
 fn a_bad_answer_ends_an_hrrr_download_there() {
     type Server = fn(&str) -> Answer;
-    let cases: [(Server, &str); 2] = [
+    let cases: [(Server, &str); 3] = [
+        // SPEC-0355, criterion 7: an answer without visibility.
+        (
+            |path| match path.contains("wrfsfcf00") {
+                true => Answer::Body(200, without(&answer(0), 19, 0)),
+                false => published(path),
+            },
+            "lacks",
+        ),
         // Another hour than asked.
         (
             |path| match path.contains("wrfsfcf00") {

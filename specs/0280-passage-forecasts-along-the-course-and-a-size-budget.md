@@ -25,10 +25,11 @@ that distance.
 | HRRR | for each field, 200 bytes and 1.8 bytes for each point of the area at 0.03° |
 | IFS, AIFS | 650 kB for each field, whatever the area |
 | AROME | 600 kB for each field, whatever the area |
-| ICON-EU | 5.4 MB, and 1.5 MB once |
+| ICON-EU | 8.6 MB, and 1.5 MB once |
 
-Wind, with cloud cover and precipitation (SPEC-0305), is 8 fields of GFS (cloud and rain come twice,
-also as means), 6 of IFS and AROME and 5 of AIFS and HRRR; waves are three. A chart set (SPEC-0269) is estimated by its kind: 800 MB for
+Wind, with cloud cover and precipitation (SPEC-0305) and the fields of SPEC-0355, is counted as 18
+fields of GFS (cloud, rain and flags come twice, also as means), 9 of IFS, 8 of HRRR and AROME and 5
+of AIFS (a count of fields of the usual size, as many are smaller); waves are three. A chart set (SPEC-0269) is estimated by its kind: 800 MB for
 all, 200 MB for Alaska (`AK`, district 17), 100 MB for another district and 70 MB for another state.
 Tides, time zones and magnetic models are not estimated.
 

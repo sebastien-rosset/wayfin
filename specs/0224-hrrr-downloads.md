@@ -37,6 +37,9 @@ much work. HRRR takes under 2.
 The engine reads HRRR from NOAA's GRIB filter, which cuts the area. It asks for 0.1° more on each
 side and cuts that off, so that the edges of the area have values.
 
+Cloud layers, precipitation type and visibility come with the wind where the model publishes them
+(SPEC-0355).
+
 ## Acceptance criteria
 
 1. **Given** a Lambert field of a kind read, **then** it is read on a latitude and longitude grid

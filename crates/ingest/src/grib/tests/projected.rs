@@ -174,3 +174,37 @@ fn damaged_projected_messages_do_not_panic() {
         }
     }
 }
+
+// SPEC-0355, criterion 4: on a resampled grid a type is a point's own, never a mean of codes.
+#[test]
+fn a_type_on_a_projected_grid_is_that_of_the_nearest_point() {
+    for name in NAMES {
+        let pressure = message(name, 0);
+        let count = u32::from_be_bytes(section(&pressure, 3)[6..10].try_into().expect("4"));
+        // Rain and snow in turn, simple packed in whole numbers: a mean would be freezing rain.
+        let mut five = vec![0, 0, 0, 0, 5];
+        five.extend(count.to_be_bytes());
+        five.extend([0, 0]);
+        five.extend(0.0_f32.to_be_bytes());
+        five.extend([0, 0, 0, 0, 8, 0]);
+        let mut seven = vec![0, 0, 0, 0, 7];
+        seven.extend((0..count).map(|at| if at % 2 == 0 { 1_u8 } else { 5 }));
+        let changed: Vec<Vec<u8>> = sections(&pressure)
+            .into_iter()
+            .map(|part| match part[4] {
+                5 => five.clone(),
+                7 => seven.clone(),
+                _ => part,
+            })
+            .collect();
+        let types = assemble(pressure[6], &changed);
+        let types = patch(&patch(&types, 4, 9, &[1, 19]), 4, 22, &[1]);
+        let field = of(&types, Quantity::PrecipitationType);
+        let mut seen = [false; 2];
+        for value in field.values.iter().flatten() {
+            assert!(*value == 1.0 || *value == 3.0, "{name}: {value}");
+            seen[usize::from(*value == 3.0)] = true;
+        }
+        assert_eq!(seen, [true, true], "{name}");
+    }
+}

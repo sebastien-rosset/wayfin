@@ -8,7 +8,7 @@ mod edition1;
 mod hostile;
 /// SPEC-0224: Lambert conformal grids.
 mod lambert;
-/// SPEC-0305: cloud cover and precipitation.
+/// SPEC-0355: cloud layers, precipitation type and visibility.
 mod layers;
 /// SPEC-0341: polar stereographic and Mercator grids.
 mod projected;
@@ -16,6 +16,7 @@ mod projected;
 mod reading;
 /// Criteria 6 and 7: what is skipped or refused.
 mod skipping;
+/// SPEC-0305: cloud cover and precipitation.
 mod sky;
 /// The `*.expected` parser and the GRIB2 byte editing the other modules use.
 mod support;
