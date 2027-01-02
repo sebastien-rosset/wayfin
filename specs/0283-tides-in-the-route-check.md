@@ -15,7 +15,7 @@ and a bridge that high water makes too low blocks.
 
 The check of SPEC-0193 takes its water level from the tide stations kept in the data directory
 (SPEC-0256, SPEC-0257). It applies to `check_route` and to what `plan_route` says of the route it
-found. The search for a route still uses charted depths.
+found. What the search for a route does with the water is SPEC-0346.
 
 **Which stations.** A piece of a leg (SPEC-0193) uses every tide height station within 10 NM of it.
 With none, nothing changes: depths are as charted and water is not above a clearance's datum.
@@ -93,12 +93,10 @@ Ordered by cost of changing later. Merging accepts them as written.
    water gives, which costs waiting, not safety.
 3. **A fall of the water counts whatever the datums are.** It errs to caution where the chart's datum
    is lower than the station's. Where the chart's datum is higher (such as mean sea level against a
-   station above LAT) a real fall can be missed, as it is today: #1242. Converting between datums
-   needs data that is not kept. Where the chart's datum is higher (such as mean sea level against a
-   station above LAT) a real fall can be missed, as it is today: #1240. Converting between datums
-   needs data that is not kept.
-4. **The search for a route does not see the tide yet.** A planned route can come with a finding that
-   blocks at low water. Alternative: wait until the router uses levels too.
+   station above LAT) a real fall can be missed by the depth used; SPEC-0346 reports such places.
+   Converting between datums needs data that is not kept.
+4. **The search for a route sees charted depths.** A route that a low tide leaves too shallow is
+   searched again for a deeper boat (SPEC-0346).
 
 ## Tests
 
@@ -111,9 +109,8 @@ Ordered by cost of changing later. Merging accepts them as written.
 
 ## Out of scope
 
-- The router's search using water levels: #1239.
 - Bridge opening times: #1240.
 - Levels of imported S-104 datasets: #1241.
-- Other datums above a station's, such as mean low water, or mean lower low water beside a station
-  above LAT: #1242.
+- Converting between datums. Where a chart's datum may be above a station's, the check reports it
+  (SPEC-0346).
 - A screen: #987.

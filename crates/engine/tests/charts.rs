@@ -14,9 +14,9 @@ use database::chart::{Charts, Sources};
 use database::tides::{Kept, Term};
 use engine_api::{
     Area, BoatDimensions, ChartQueryError, ChartRead, ChartShape, ChartedDepth, CheckPoint,
-    CheckedSimplifyError, Distance, FindingKind, Fit, Id, Leg, LegMethod, MAX_CHART_FEATURES,
-    Position, Route, RouteAnswer, RoutePoint, RouteTiming, RoutingProblem, Saved, Simplify, Stop,
-    TideKind, TideStation, When,
+    CheckedSimplifyError, Distance, FindingKind, Fit, Id, Leg, LegMethod, LegSet,
+    MAX_CHART_FEATURES, Position, Route, RouteAnswer, RoutePoint, RouteTiming, RoutingProblem,
+    Saved, Simplify, Stop, TideKind, TideStation, When,
 };
 
 #[path = "charts/picture.rs"]
@@ -773,4 +773,71 @@ fn a_planned_route_keeps_out_of_water_that_a_low_tide_leaves_too_shallow() {
         route.checked.check.findings
     );
     assert!(route.points.len() > 2, "{:?}", route.points);
+}
+
+fn planned_between(dir: &Dir) -> engine_api::PlannedRoute {
+    let asked = RoutingProblem {
+        start: at(10.47, 50.55),
+        goal: at(10.63, 50.55),
+        boat: Some(BoatDimensions {
+            draft: 2.0,
+            air_draft: 15.0,
+            beam: 4.0,
+        }),
+        profile: None,
+        timing: RouteTiming::Any,
+        course: None,
+    };
+    let planned = open(dir).plan_route(&asked, &Stop::default()).unwrap();
+    match planned {
+        RouteAnswer::Route(route) => *route,
+        other => unreachable!("{other:?}"),
+    }
+}
+
+// SPEC-0346, criterion 1: with no way that keeps the water, no margin is given up to find one.
+#[test]
+fn with_no_way_round_the_first_route_and_its_findings_stand() {
+    let dir = Dir::new();
+    // 5.2 m everywhere, which a fall of 3 m leaves too shallow for the margins of a 2 m boat.
+    dir.add(&cell("C1", 10.0, 50.0, 5.2, 0, None));
+    tide_station(&dir, at(10.55, 50.55), 0.0, 3.0);
+    let route = planned_between(&dir);
+    assert!(!route.checked.check.clear);
+    assert!(
+        route
+            .points
+            .iter()
+            .all(|point| point.set != Some(LegSet::BelowMinimum))
+    );
+}
+
+// SPEC-0346, criterion 1: the fall that counts where the chart sounds from mean sea level.
+#[test]
+fn a_planned_route_keeps_the_water_below_mean_sea_level() {
+    let shoal = with("C1", Class::DepthArea, Some(4.5), false);
+    let from_mean = Header {
+        sounding_datum: Value::Given(3),
+        ..header("C1", None)
+    };
+    let dir = Dir::new();
+    dir.add(
+        &Cell::new(
+            from_mean,
+            shoal.nodes().to_vec(),
+            shoal.edges().to_vec(),
+            Vec::new(),
+            shoal.features().to_vec(),
+        )
+        .unwrap(),
+    );
+    // Never below the station's datum, and 2.5 m below mean sea level.
+    tide_station(&dir, at(10.55, 50.55), 3.0, 2.5);
+    let route = planned_between(&dir);
+    assert!(
+        route.checked.check.clear,
+        "{:?}",
+        route.checked.check.findings
+    );
+    assert!(route.points.len() > 2);
 }

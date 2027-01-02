@@ -15,8 +15,10 @@ so that I do not ground on a route that was called clear.
 
 **The search.** The search sees charted depths (SPEC-0283). Where the route it finds has water that
 blocks for being shallow once the tide is counted, it is searched again for a boat deeper by the
-amount that the water falls below the stations' datum on that route, at most twice. Where no route
-keeps such water, the first route found is given, with its findings.
+amount that the water falls below the stations' datum on that route, and if that is not enough by
+the amount it falls below their mean sea level. A route searched again is taken only if it is clear
+and gives up no margin (routing profile margin set) that the first did not. Otherwise the first
+route found is given, with its findings.
 
 **Datums.** A chart may sound from a datum above the one that a station's heights are from: mean
 low water beside a station above mean lower low water, or the same station beside a chart above
@@ -53,10 +55,16 @@ Ordered by cost of changing later. Merging accepts them as written.
 1. **One fall for the whole route, not one for each place.** Alternative: give the router the level
    of each place, which is exact and a much larger change. One fall also keeps the route off water
    that only needs the margin far from the station. Where that leaves no way, the first route and its
-   findings are given, so nothing is hidden.
+   findings are given, so nothing is hidden. If this is wrong, a route that a finer search would
+   have cleared is given with findings.
 2. **A report, not a block, where the datums differ.** Alternative: block. The fall below mean sea
    level is the most the water can be below the chart's datum and usually far more than it is, so
-   blocking would close much water that is deep enough.
+   blocking would close much water that is deep enough. If this is wrong, a crew that ignores the
+   report can ground by the difference between the datums.
+3. **Margins are not lowered to keep water.** Alternative: let the deeper search lower them as it
+   would for a deeper boat. That can call a route clear only because it gave up under-keel
+   clearance. If this is wrong, a narrow deep passage that needs lowered margins is not taken and the
+   first route is shown with its findings.
 
 ## Out of scope
 

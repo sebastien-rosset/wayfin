@@ -92,10 +92,12 @@ pub(crate) fn at(
         let leg = told.get_or_insert_with(|| LegWater {
             lowest,
             highest,
+            lowest_from_mean: above_mean,
             stations: Vec::new(),
         });
         leg.lowest = leg.lowest.min(lowest);
         leg.highest = leg.highest.max(highest);
+        leg.lowest_from_mean = leg.lowest_from_mean.min(above_mean);
         if !leg.stations.contains(&station.id) {
             leg.stations.push(station.id.clone());
         }

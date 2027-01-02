@@ -469,7 +469,8 @@ impl<'b> Around<'_, 'b> {
         let shared = water.datum.is_some_and(|datum| {
             let below = datum == MEAN_LOWER_LOW_WATER
                 && charted == ChartValue::Given(LOWEST_ASTRONOMICAL_TIDE);
-            below || charted == ChartValue::Given(datum) && !self.sounded_otherwise.contains(&cell)
+            (below || charted == ChartValue::Given(datum))
+                && !self.sounded_otherwise.contains(&cell)
         });
         (!shared && water.above_mean < self.water_level(cell)).then_some(water.above_mean)
     }
@@ -528,13 +529,10 @@ fn hazard(around: &Around<'_, '_>, feature: &Stored<'_>, lit: &[Position]) -> Op
         let nearest = around.distance(feature);
         let (kind, by_depth) = match depth {
             None => (FindingKind::UnknownDepth, false),
-            Some(depth) => match around.too_shallow(feature, depth, nearest) {
-                Some(by_margin) => (FindingKind::Shallow { depth }, by_margin),
-                None if around.shallow_on_datum(feature.cell, depth) => {
-                    (FindingKind::ShallowOnDatum { depth }, false)
-                }
-                None => return None,
-            },
+            Some(depth) => (
+                FindingKind::Shallow { depth },
+                around.too_shallow(feature, depth, nearest)?,
+            ),
         };
         (kind, limits.dangers, by_depth, nearest)
     } else {
@@ -544,8 +542,6 @@ fn hazard(around: &Around<'_, '_>, feature: &Stored<'_>, lit: &[Position]) -> Op
                 // near enough to matter on a coarse chart.
                 let clear_by = limits.beam / 2.0 + limits.dangers;
                 let mut found: Option<(f64, f64, f64, bool, bool)> = None;
-                // The shallowest that is so only on a datum above the tide's.
-                let mut hidden: Option<(f64, f64, f64)> = None;
                 for piece in feature.pieces {
                     let Shape::Soundings(soundings) = &piece.shape else {
                         continue;
@@ -555,12 +551,6 @@ fn hazard(around: &Around<'_, '_>, feature: &Stored<'_>, lit: &[Position]) -> Op
                             nearest(&around.plane, &Shape::Point(point), around.a, around.b);
                         let Some(by_depth) = around.too_shallow(feature, depth, (distance, at))
                         else {
-                            if hidden.is_none_or(|(least, ..)| depth < least)
-                                && around.shallow_on_datum(feature.cell, depth)
-                                && around.within(feature, at, distance, clear_by)
-                            {
-                                hidden = Some((depth, at, distance));
-                            }
                             continue;
                         };
                         let beyond = !around.within(feature, at, distance, clear_by);
@@ -572,16 +562,13 @@ fn hazard(around: &Around<'_, '_>, feature: &Stored<'_>, lit: &[Position]) -> Op
                         }
                     }
                 }
-                let (kind, by_depth, nearest) = match (found, hidden) {
-                    (Some((depth, at, distance, by_depth, _)), _) => {
-                        (FindingKind::Shallow { depth }, by_depth, (distance, at))
-                    }
-                    (None, Some((depth, at, distance))) => {
-                        (FindingKind::ShallowOnDatum { depth }, false, (distance, at))
-                    }
-                    (None, None) => return None,
-                };
-                (kind, limits.dangers, by_depth, nearest)
+                let (depth, at, distance, by_depth, _) = found?;
+                (
+                    FindingKind::Shallow { depth },
+                    limits.dangers,
+                    by_depth,
+                    (distance, at),
+                )
             }
             Class::Land | Class::Coastline => (
                 FindingKind::Land,
@@ -633,6 +620,54 @@ fn hazard(around: &Around<'_, '_>, feature: &Stored<'_>, lit: &[Position]) -> Op
         distance,
         at,
     })
+}
+
+/// The shallowest depth of the feature, within the clearance of dangers, that is too little
+/// only on a datum above the tide's, and where (SPEC-0346); none where the feature has a depth
+/// that is too little anyway, which is reported as that.
+fn hidden(around: &Around<'_, '_>, feature: &Stored<'_>) -> Option<(f64, f64, f64)> {
+    // Most checks have no tide to hide anything.
+    around.hidden_level(feature.cell)?;
+    let values = &feature.record.values;
+    let depth = match feature.class {
+        Class::DepthArea | Class::DredgedArea => values.area_depth(),
+        Class::DepthContour => given(&values.contour_depth),
+        Class::UnderwaterRock | Class::Wreck | Class::Obstruction => given(&values.sounding_depth),
+        _ => None,
+    };
+    let places: Vec<(f64, (f64, f64))> = match depth {
+        Some(depth) => vec![(depth, around.distance(feature))],
+        None if feature.class == Class::Soundings => feature
+            .pieces
+            .iter()
+            .filter_map(|piece| match &piece.shape {
+                Shape::Soundings(soundings) => Some(soundings),
+                _ => None,
+            })
+            .flatten()
+            .map(|&(point, depth)| {
+                let point = Shape::Point(point);
+                (depth, nearest(&around.plane, &point, around.a, around.b))
+            })
+            .collect(),
+        None => return None,
+    };
+    let clear_by = around.limits.beam / 2.0 + around.limits.dangers;
+    let mut found: Option<(f64, f64, f64)> = None;
+    for (depth, (distance, at)) in places {
+        if !around.within(feature, at, distance, clear_by) {
+            continue;
+        }
+        if around.too_shallow(feature, depth, (distance, at)).is_some() {
+            return None;
+        }
+        if around.shallow_on_datum(feature.cell, depth)
+            && found.is_none_or(|(least, ..)| depth < least)
+        {
+            found = Some((depth, distance, at));
+        }
+    }
+    found
 }
 
 /// The charted clearance that says whether the boat passes under the feature, if it is a thing
@@ -966,6 +1001,17 @@ fn look(
                 let kind = FindingKind::DredgedDepthTaken { depth };
                 found.add(finding(kind, at, distance, Some(feature), false));
             }
+        }
+        // Said beside whatever else the feature counts as.
+        if let Some((depth, distance, at)) = hidden(&around, feature)
+            && !(less_detailed && superseded(distance))
+        {
+            if let Some(cell) = cells.iter().find(|c| c.name == feature.cell) {
+                found.cell(cell);
+            }
+            let kind = FindingKind::ShallowOnDatum { depth };
+            let data = distance > hull + around.limits.dangers;
+            found.add(finding(kind, at, distance, Some(feature), data));
         }
         if let Some(hazard) = hazard(&around, feature, &lit) {
             let clear_by = hull + hazard.clearance;

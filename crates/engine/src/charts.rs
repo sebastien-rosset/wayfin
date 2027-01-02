@@ -79,25 +79,44 @@ fn other_day(at: i64, until: Option<i64>, today: i64) -> bool {
     day(at) != day(today) || until.is_some_and(|until| day(until) > day(at))
 }
 
-/// How many times a search is made again for water that falls further.
-const TRIES: usize = 2;
-
-/// How far below its datum the water falls on a route that it leaves too shallow somewhere, m.
-fn low_water(answer: &RouteAnswer) -> Option<f64> {
+/// How much deeper to search for, least first, where a route is too shallow for the water that
+/// was found: the fall below the stations' datum, then below their mean sea level, which is what
+/// counts where a chart sounds from it (SPEC-0346).
+fn low_water(answer: &RouteAnswer) -> Vec<f64> {
     let RouteAnswer::Route(route) = answer else {
-        return None;
+        return Vec::new();
     };
     let checked = &route.checked;
     let shallow = checked.check.findings.iter().any(|finding| {
         matches!(finding.kind, engine_api::FindingKind::Shallow { .. }) && finding.kind.blocks()
     });
-    let lowest = checked
-        .water
-        .iter()
-        .flatten()
-        .map(|water| water.lowest)
+    if !shallow {
+        return Vec::new();
+    }
+    let water = || checked.water.iter().flatten();
+    let datum = -water().map(|water| water.lowest).fold(0.0, f64::min);
+    let mean = -water()
+        .map(|water| water.lowest_from_mean)
         .fold(0.0, f64::min);
-    (shallow && lowest < 0.0).then_some(-lowest)
+    let mut falls = vec![datum, mean];
+    falls.retain(|&fall| fall > 0.0);
+    falls.sort_by(f64::total_cmp);
+    falls.dedup();
+    falls
+}
+
+/// Whether a route searched again keeps the water, without giving up a margin that the first
+/// did not.
+fn keeps_the_water(again: &RouteAnswer, first: &RouteAnswer) -> bool {
+    let (RouteAnswer::Route(again), RouteAnswer::Route(first)) = (again, first) else {
+        return false;
+    };
+    let had = |set| first.points.iter().any(|point| point.set == set);
+    again.checked.check.clear
+        && again
+            .points
+            .iter()
+            .all(|point| point.set.is_none() || had(point.set))
 }
 
 impl Charts {
@@ -442,26 +461,20 @@ impl ChartRead for Charts {
         let solve = |wanted: &route::router::Problem| {
             self.solved(wanted, problem, &boat, &profile, &timing, &halted)
         };
-        let mut answer = solve(&wanted)?;
-        // The search sees charted depths. Where the water found falls so low that the route is
-        // too shallow, it is searched again for a boat that much deeper (SPEC-0346).
-        let mut deeper = 0.0;
-        for _ in 0..TRIES {
-            let Some(fall) = low_water(&answer).filter(|&fall| fall > deeper) else {
-                break;
-            };
-            deeper = fall;
+        let first = solve(&wanted)?;
+        // The search sees charted depths. Where the water found leaves the route too shallow,
+        // it is searched again for a boat that much deeper (SPEC-0346).
+        for deeper in low_water(&first) {
             let mut wanted = wanted;
             wanted.day.draft += deeper;
             wanted.night.draft += deeper;
             let again = solve(&wanted)?;
-            match &again {
-                // None that keeps the water: the first stands, and says where it is too shallow.
-                RouteAnswer::NoRoute(_) => break,
-                RouteAnswer::Route(_) => answer = again,
+            if keeps_the_water(&again, &first) {
+                return Ok(again);
             }
         }
-        Ok(answer)
+        // None that keeps the water: the first stands, and says where it is too shallow.
+        Ok(first)
     }
 
     fn check_route(
