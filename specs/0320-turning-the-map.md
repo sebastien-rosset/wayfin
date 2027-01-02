@@ -43,7 +43,7 @@ Not implemented: #1252, criteria 5
 
 ## Design
 
-No frames: a round button at the top right with a needle to north, as map apps have it. It is
+No frames: a round button beside the menu button with a needle to north, as map apps have it. It is
 there only while the map is turned.
 
 ## Tests
@@ -58,7 +58,9 @@ desktop window; two fingers on a touch screen have not been tried (#1252).
 
 ## Out of scope
 
+- A time zone label in sight on a turned map: a zone is labelled at the middle of its part of the
+  box around the screen, which may lie off it (SPEC-0318): #1310.
 - Heading up and course up, which turn the map by itself; turning with a mouse; moving the map by
-  the keyboard.
-- Turning by a trackpad on Windows and Linux, whose windowing reports no such gesture.
+  the keyboard: #1311.
+- Turning by a trackpad on Windows and Linux, whose windowing reports no such gesture: #1312.
 - iOS: its shell and packaging, #1270.

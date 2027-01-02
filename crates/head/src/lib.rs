@@ -111,7 +111,8 @@ mod ui {
                 }
             }
             callback wheeled(length, length, length);
-            callback pinch-started();
+            // With the twist that the gesture begins at, in degrees.
+            callback pinch-started(float);
             callback pinched(float, float, length, length);
             // The true direction that is up on the screen, in degrees.
             in property <float> bearing;
@@ -150,7 +151,7 @@ mod ui {
                 started => {
                     root.holding = false;
                     root.settling = false;
-                    root.pinch-started();
+                    root.pinch-started(self.rotation / 1deg);
                 }
                 ended => { root.settling = true; }
                 cancelled => { root.settling = true; }
@@ -214,7 +215,8 @@ mod ui {
 
             // Says that north is not up, and puts it back.
             if root.bearing != 0: compass := Rectangle {
-                x: parent.width - root.safe-area-insets.right - self.width - 8px;
+                // Beside the menu button, where no panel lies over it.
+                x: root.safe-area-insets.left + 64px;
                 y: root.safe-area-insets.top + 8px;
                 width: 48px;
                 height: 48px;
@@ -245,6 +247,9 @@ mod ui {
                     }
                     Close { }
                 }
+                accessible-role: button;
+                accessible-label: "North up";
+                accessible-action-default => { root.north-up(); }
                 TouchArea {
                     clicked => { root.north-up(); }
                 }
@@ -725,7 +730,12 @@ pub fn run(data: &Path, bundled: Option<&Path>) -> Result<(), Box<dyn std::error
         on(&|map, scale| map.wheel(f64::from(delta) / NOTCH, pixels(x, y, scale)));
     });
     let on = input();
-    screen.on_pinch_started(move || on(&|map, _| map.pinch_start()));
+    screen.on_pinch_started(move |twist| {
+        on(&|map, _| {
+            map.pinch_start();
+            map.twist_from(f64::from(twist));
+        });
+    });
     let on = input();
     screen.on_pinch_ended(move || on(&|map, _| map.pinch_end()));
     let on = input();

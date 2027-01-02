@@ -103,6 +103,8 @@ pub(crate) struct Controller {
 /// How far the fingers of a gesture have twisted.
 #[derive(Clone, Copy, Default)]
 struct Twist {
+    /// What the toolkit reported when the gesture began, which is not always nothing.
+    from: f64,
     /// At the last step, in degrees clockwise since the gesture began.
     last: f64,
     /// Whether it has gone far enough to turn the map.
@@ -196,6 +198,10 @@ impl Controller {
     }
 
     pub(crate) fn pinch_start(&mut self) {
+        // A gesture that follows at once ends the one before.
+        if self.pinching {
+            self.pinch_end();
+        }
         self.hide_credit();
         self.drag = None;
         self.pressed = None;
@@ -204,11 +210,20 @@ impl Controller {
         self.twist = Twist::default();
     }
 
-    /// `reported` is how far the gesture has twisted, in degrees clockwise.
+    /// The twist that the toolkit reports as the gesture begins, from which it is measured. On
+    /// a trackpad it may still hold what was left of the gesture before.
+    pub(crate) fn twist_from(&mut self, reported: f64) {
+        if reported.is_finite() {
+            self.twist.from = reported;
+        }
+    }
+
+    /// `reported` is the toolkit's twist of the gesture so far, in degrees clockwise.
     pub(crate) fn twist(&mut self, reported: f64, middle: (f64, f64)) {
         if !reported.is_finite() {
             return;
         }
+        let reported = reported - self.twist.from;
         if self.twist.turning {
             self.view.camera.turn(reported - self.twist.last, middle);
         } else {

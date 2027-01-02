@@ -43,6 +43,32 @@ fn a_gesture_that_ends_near_north_ends_north_up() {
     assert_eq!(controller.bearing(), before);
 }
 
+/// Criterion 3.
+#[test]
+fn a_twist_is_measured_from_where_its_gesture_begins() {
+    let mut controller = zoomed();
+    controller.pinch_start();
+    // Left over from the gesture before.
+    controller.twist_from(40.0);
+    controller.twist(45.0, MIDDLE);
+    assert_eq!(controller.bearing(), 0.0);
+    controller.twist(52.0, MIDDLE);
+    controller.twist(62.0, MIDDLE);
+    assert!((controller.bearing() - 350.0).abs() < 1e-9);
+}
+
+/// Criterion 3.
+#[test]
+fn a_gesture_that_follows_at_once_still_leaves_north_up() {
+    let mut controller = zoomed();
+    controller.pinch_start();
+    controller.twist(11.0, MIDDLE);
+    controller.twist(13.0, MIDDLE);
+    assert!(controller.bearing() > 0.0);
+    controller.pinch_start();
+    assert_eq!(controller.bearing(), 0.0);
+}
+
 /// Criterion 4.
 #[test]
 fn the_keys_of_each_system_turn_and_zoom_the_map() {
