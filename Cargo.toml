@@ -72,6 +72,8 @@ serialport = { version = "4", default-features = false }
 # ADR-0031: gzip for recorded files (engine writes, transport reads). Rust back end.
 # ADR-0052: also the compression of chart pictures (chart).
 flate2 = "1.1"
+# The triangles of chart areas (ADR-0006).
+earcut = "0.4.13"
 image-webp = "0.2.5"
 tiff = { version = "0.11.3", default-features = false, features = ["deflate", "jpeg", "lzw"] }
 # ADR-0044: signatures of S-100 exchange sets (chart-compiler).

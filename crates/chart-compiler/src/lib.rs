@@ -10,6 +10,7 @@ pub mod s100;
 pub mod s101;
 pub mod s57;
 pub mod s63;
+pub mod tiles;
 mod utm;
 
 use std::path::Path;

@@ -11,6 +11,7 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::tiles;
 use chart::model::{Behind, Header, Staleness};
 use database::chart::{Added, ChartError, Charts, MAX_FILE, Protection, Sources};
 use engine_api::{ChartImported, ChartOutcome, ChartSigning};
@@ -565,10 +566,7 @@ fn applied(
     }
     sources.retain(|&number, _| number <= to);
     sources.insert(0, base);
-    let added = match &protection {
-        Some(permit) => charts.add_protected(&cell, &sources, permit)?,
-        None => charts.add(&cell, &sources)?,
-    };
+    let added = charts.add_with(&cell, &sources, protection.as_ref(), &tiles::of(&cell))?;
     let outcome = match added {
         Added::Replaced => Outcome::Replaced,
         Added::New => Outcome::Added,
@@ -868,10 +866,8 @@ fn compile_listed(
             let as_held = base.opened.as_ref();
             let bytes = protected::kept_as(as_held, Some(bytes)).unwrap_or_default();
             let sources = kept(bytes, held, update);
-            let added = match as_held.and_then(|held| held.permit.as_ref()) {
-                Some(permit) => charts.add_protected(&cell, &sources, permit),
-                None => charts.add(&cell, &sources),
-            };
+            let permit = as_held.and_then(|held| held.permit.as_ref());
+            let added = charts.add_with(&cell, &sources, permit, &tiles::of(&cell));
             let outcome = match added {
                 Ok(Added::New) => Outcome::Added,
                 Ok(Added::Replaced) => Outcome::Replaced,
