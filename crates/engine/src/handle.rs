@@ -1428,6 +1428,8 @@ struct Documents {
     no_actions: bool,
     /// The ids of the connections, which recordings name.
     connections: Vec<String>,
+    /// Whether the connections have been read once.
+    settled: bool,
     /// Whether the recording documents could not be read, which was said.
     unreadable: bool,
     /// What could not be read or opened the last time, so that it is said once.
@@ -1467,6 +1469,7 @@ impl Documents {
             display_problems: BTreeSet::new(),
             no_actions: false,
             connections: Vec::new(),
+            settled: false,
             unreadable: false,
             failed: BTreeSet::new(),
         }
@@ -1506,6 +1509,16 @@ impl Documents {
             .iter()
             .for_each(|problem| said.push(Event::Problem(problem.clone())));
         self.connections = update.connections.iter().map(|c| c.id.clone()).collect();
+        // Once, on the first reading: what was restored of a connection that is gone has no one
+        // left to end it. A document that cannot be read may be that connection, so then nothing is.
+        if !std::mem::replace(&mut self.settled, true) && update.problems.is_empty() {
+            let configured = update
+                .connections
+                .iter()
+                .flat_map(crate::inputs::documents::Connection::names)
+                .collect();
+            inputs.settle_restored(&configured);
+        }
         inputs.apply(&update.connections)
     }
 

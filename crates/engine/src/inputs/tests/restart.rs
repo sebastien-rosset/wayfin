@@ -137,3 +137,50 @@ fn a_rule_that_does_not_repeat_runs_for_a_restored_alert() {
     assert_eq!(actions.announce(&found, ms(1000)).len(), 1);
     assert!(p.take_restored().is_none());
 }
+
+// SPEC-0214, criterion 15.
+#[test]
+fn restored_alerts_of_a_connection_that_is_gone_are_ended() {
+    let of_device = |source: &str| Identity {
+        kind: "device".into(),
+        subject: Subject::Instance("pump".into()),
+        origin: engine_api::Origin::Device {
+            source: source.into(),
+            id: 1,
+        },
+    };
+    let datum = |source: &str| Identity {
+        kind: "datum.not-wgs84".into(),
+        subject: Subject::Source(source.into()),
+        origin: engine_api::Origin::Engine("datum".into()),
+    };
+    let saved = [
+        of_device("nmea2000:bus:0"),
+        of_device("nmea2000:gone:0"),
+        of_device("nmea2000:bus:10-0-0-7/0"),
+        datum("nmea0183:gps:GPDTM"),
+        datum("nmea0183:gone:GPDTM"),
+        engine_alert("mob", "beacons", Subject::OwnVessel),
+    ];
+    let saved: Vec<Alert> = saved
+        .into_iter()
+        .zip(1..)
+        .map(|(identity, id)| restored(id, identity))
+        .collect();
+    let mut p = Pipeline::new(&[]);
+    p.restore_alerts(saved, 6, ms(0));
+    let configured = ["bus", "gps"].map(str::to_owned).into_iter().collect();
+    p.settle_restored(&configured, ms(100));
+    p.tick(ms(200));
+    for (id, ended) in [
+        (1, false),
+        (2, true),
+        (3, false),
+        (4, false),
+        (5, true),
+        (6, false),
+    ] {
+        let now = condition(&p, id);
+        assert_eq!(now == Some(Condition::Ended), ended, "{id}: {now:?}");
+    }
+}

@@ -202,6 +202,20 @@ impl Slot {
     }
 }
 
+/// The connection whose input an alert is about: of the device that sent it, or of the source it
+/// names. `None` for one that no connection speaks for.
+fn connection_of(identity: &Identity) -> Option<&str> {
+    let name = match (&identity.origin, &identity.subject) {
+        (engine_api::Origin::Device { source, .. }, _) => source,
+        (_, Subject::Source(source)) => source,
+        _ => return None,
+    };
+    let rest = name
+        .strip_prefix("nmea0183:")
+        .or_else(|| name.strip_prefix("nmea2000:"))?;
+    rest.split(':').next()
+}
+
 /// The sender that a recorded line names: in its tag block, or as the interface of a frame.
 fn recorded_sender(line: &[u8]) -> Option<IpAddr> {
     let text = std::str::from_utf8(line).ok()?;
@@ -1353,6 +1367,26 @@ impl Pipeline {
         self.to_announce = Some(restored);
     }
 
+    /// Ends the restored alerts of the connections that are not among `configured`: nothing will
+    /// ever speak for them (SPEC-0214).
+    pub fn settle_restored(&mut self, configured: &BTreeSet<String>, now: Monotonic) {
+        let gone: Vec<Identity> = self
+            .alerts
+            .cell()
+            .load()
+            .iter()
+            .map(|alert| &alert.identity)
+            .filter(|identity| self.alerts.restored(identity))
+            .filter(|identity| {
+                connection_of(identity).is_some_and(|name| !configured.contains(name))
+            })
+            .cloned()
+            .collect();
+        for identity in &gone {
+            self.alerts.end(identity, now);
+        }
+    }
+
     /// Whether an alert was restored and its producer has not spoken of it since.
     pub fn alert_restored(&self, identity: &Identity) -> bool {
         self.alerts.restored(identity)
@@ -2180,6 +2214,12 @@ impl Inputs {
     /// The arrival radius where a leg says none.
     pub fn set_arrival_radius(&mut self, metres: f64) {
         self.pipeline.set_arrival_radius(metres);
+    }
+
+    /// Ends the restored alerts of connections that are not configured any more.
+    pub fn settle_restored(&mut self, configured: &BTreeSet<String>) {
+        let now = self.now();
+        self.pipeline.settle_restored(configured, now);
     }
 
     /// Takes the anchor watch.
