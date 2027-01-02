@@ -20,6 +20,7 @@ tungstenite        # ADR-0039: the WebSocket of the Signal K server (signalk cra
 httparse           # ADR-0039: request heads of the Signal K server (signalk crate)
 serde_json         # ADR-0039: the JSON of Signal K (signalk crate)
 toml_edit          # ADR-0040: changing a saved document in place (engine crate)
+earcut             # ADR-0006: the triangles of chart areas in the vector tiles (chart-compiler)
 spade              # ADR-0041: the triangulation of the routing mesh (chart crate)
 aws-lc-rs          # ADR-0044: signatures of S-100 exchange sets (chart-compiler), and under TLS (engine)
 x509-cert          # ADR-0044: the certificates of S-100 exchange sets (chart-compiler)

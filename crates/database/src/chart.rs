@@ -17,6 +17,7 @@ use chart::pieces::{
     pieces, qualities, runs,
 };
 use chart::record::{self, Record};
+use chart::tiles::{self, Address, Tile};
 use engine_api::{Area, RasterChart};
 use flate2::Compression;
 use flate2::read::GzDecoder;
@@ -44,7 +45,8 @@ const STORE: Store = Store {
     // 10: a cell says whether who signed it was established.
     // 11: raster charts and their tiles.
     // 12: the shared edges of each cell are kept.
-    version: 14,
+    // 15: the vector tiles of each cell are kept.
+    version: 15,
     shrinks: true,
     checked: true,
     waits: store::BUSY,
@@ -126,6 +128,14 @@ const STORE: Store = Store {
             runs BLOB NOT NULL,
             PRIMARY KEY (cell, place)) WITHOUT ROWID;
         CREATE VIRTUAL TABLE box USING rtree_i32(id, west, east, south, north);
+        -- The vector display tiles of each cell (ADR-0006, SPEC-0322), compressed.
+        CREATE TABLE vtile(
+            cell INTEGER NOT NULL,
+            zoom INTEGER NOT NULL,
+            x INTEGER NOT NULL,
+            y INTEGER NOT NULL,
+            bytes BLOB NOT NULL,
+            PRIMARY KEY (cell, zoom, x, y)) WITHOUT ROWID;
         CREATE TABLE raster(
             number TEXT PRIMARY KEY,
             name TEXT NOT NULL,
@@ -144,6 +154,12 @@ const STORE: Store = Store {
             picture BLOB NOT NULL,
             PRIMARY KEY (number, zoom, x, y));",
 };
+
+/// The most one stored vector tile may unpack to.
+const MAX_TILE: u64 = 1 << 26;
+
+/// The vector tiles of a cell (SPEC-0322).
+pub type CellTiles = BTreeMap<Address, Tile>;
 
 /// The tiles of a raster chart, by zoom, x and y.
 pub type Tiles = BTreeMap<(u8, u32, u32), Vec<u8>>;
@@ -502,6 +518,7 @@ fn delete(connection: &Connection, name: &str) -> Result<bool, ChartError> {
         "DELETE FROM piece WHERE cell = ?1",
         "DELETE FROM edge WHERE cell = ?1",
         "DELETE FROM boundary WHERE cell = ?1",
+        "DELETE FROM vtile WHERE cell = ?1",
         "DELETE FROM feature WHERE cell = ?1",
         "DELETE FROM source WHERE cell = ?1",
         "DELETE FROM cell WHERE id = ?1",
@@ -642,6 +659,23 @@ fn insert(
                 bounds.north
             ])?;
         }
+    }
+    Ok(())
+}
+
+fn insert_tiles(connection: &Connection, name: &str, tiles: &CellTiles) -> Result<(), ChartError> {
+    let mut row = connection.prepare(
+        "INSERT INTO vtile(cell, zoom, x, y, bytes) \
+         VALUES ((SELECT id FROM cell WHERE name = ?1), ?2, ?3, ?4, ?5)",
+    )?;
+    for (at, tile) in tiles {
+        row.execute(params![
+            name,
+            at.zoom,
+            at.x,
+            at.y,
+            pack(&tiles::encode(tile))?
+        ])?;
     }
     Ok(())
 }
@@ -809,7 +843,7 @@ impl Charts {
     ///
     /// The stored cell of the name is another agency's, or the database failed. Nothing is changed.
     pub fn add(&mut self, cell: &Cell, sources: &Sources) -> Result<Added, ChartError> {
-        self.add_with(cell, sources, None)
+        self.add_with(cell, sources, None, &CellTiles::new())
     }
 
     /// As [`Charts::add`], of a protected cell (SPEC-0218), whose `sources` are as received.
@@ -823,14 +857,21 @@ impl Charts {
         sources: &Sources,
         permit: &Protection,
     ) -> Result<Added, ChartError> {
-        self.add_with(cell, sources, Some(permit))
+        self.add_with(cell, sources, Some(permit), &CellTiles::new())
     }
 
-    fn add_with(
+    /// As [`Charts::add`] and [`Charts::add_protected`], with the vector tiles of the cell,
+    /// which are kept and replaced with it (SPEC-0322).
+    ///
+    /// # Errors
+    ///
+    /// As [`Charts::add`].
+    pub fn add_with(
         &mut self,
         cell: &Cell,
         sources: &Sources,
         permit: Option<&Protection>,
+        tiles: &CellTiles,
     ) -> Result<Added, ChartError> {
         let added = store::change(&mut self.connection, |change| {
             let mut header = cell.header().clone();
@@ -839,6 +880,7 @@ impl Charts {
             }
             let Some(old) = header_in(change, &header.name)? else {
                 insert(change, cell, &header, known_to(&header), sources)?;
+                insert_tiles(change, &header.name, tiles)?;
                 protect(change, &header.name, permit)?;
                 return Ok(Added::New);
             };
@@ -881,6 +923,7 @@ impl Charts {
             }
             delete(change, &header.name)?;
             insert(change, cell, &header, newest, sources)?;
+            insert_tiles(change, &header.name, tiles)?;
             protect(change, &header.name, permit)?;
             Ok::<_, ChartError>(Added::Replaced)
         })?;
@@ -1316,6 +1359,31 @@ impl Charts {
             topology.features.insert(place, runs);
         }
         Ok(Some(WholeCell { features, topology }))
+    }
+
+    /// The vector tiles of a cell; none for a cell that is not held or has none.
+    ///
+    /// # Errors
+    ///
+    /// A stored tile is damaged, or the database failed.
+    pub fn vector_tiles(&self, cell: &str) -> Result<CellTiles, ChartError> {
+        let mut statement = self.connection.prepare(
+            "SELECT zoom, x, y, bytes FROM vtile \
+             WHERE cell = (SELECT id FROM cell WHERE name = ?1)",
+        )?;
+        let mut rows = statement.query([cell])?;
+        let mut found = CellTiles::new();
+        while let Some(row) = rows.next()? {
+            let address = Address {
+                zoom: row.get(0)?,
+                x: row.get(1)?,
+                y: row.get(2)?,
+            };
+            let packed: Vec<u8> = row.get(3)?;
+            let tile = tiles::decode(&unpack(&packed, MAX_TILE)?).ok_or_else(|| damaged("tile"))?;
+            found.insert(address, tile);
+        }
+        Ok(found)
     }
 
     /// One feature with all its pieces.

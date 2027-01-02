@@ -250,7 +250,7 @@ impl<T> Files<T> {
 
 /// The lines of a feature that a style runs along: its edges that are to be drawn, joined where
 /// one goes on from the last, or the lines of its pieces when the store has no edges for it.
-fn lines(feature: &Stored<'_>, topology: &Topology, named: &[u32]) -> Vec<Vec<Point>> {
+pub(super) fn lines(feature: &Stored<'_>, topology: &Topology, named: &[u32]) -> Vec<Vec<Point>> {
     let Some(runs) = topology.features.get(&feature.place) else {
         let pieces = feature.pieces.iter().filter(|_| named.is_empty());
         return pieces
@@ -330,7 +330,7 @@ fn styled(
 
 /// Where on a feature its symbol goes.
 /// The area of the box about rings; nothing for none.
-fn box_size(rings: &[Vec<At>]) -> f64 {
+pub(super) fn box_size(rings: &[Vec<At>]) -> f64 {
     let (mut low, mut high) = ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN));
     for &(x, y) in rings.iter().flatten() {
         low = (low.0.min(x), low.1.min(y));
@@ -655,7 +655,7 @@ fn draw_one(
     drawn
 }
 
-fn place(draw: &Draw) -> Place {
+pub(super) fn place(draw: &Draw) -> Place {
     match draw {
         Draw::Fill(place, ..)
         | Draw::Line(place, _)

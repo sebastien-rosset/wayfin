@@ -84,7 +84,7 @@ commands: waypoints | routes | tracks | import FILE | delete ID
           [--palette day|dusk|night] [--safety-contour M] [--four-shades]
           [--shallow-contour M] [--deep-contour M] [--hide LAYER,LAYER] [--show LAYER,LAYER]
           [--category base|standard|all] [--boundaries plain|symbolized] [--symbols paper|simplified]
-          [--full-light-lines] [--no-shallow-water-dangers]
+          [--full-light-lines] [--no-shallow-water-dangers] [--tiles [--frames N]]
           [--currents S111_CATALOGUE TIME] [--at TIME] [--until TIME]  (dated features as of then)
 with no command, the engine runs and prints the live values
 with --interactive, it also reads commands about alerts, the anchor watch and the course from the input";

@@ -15,6 +15,7 @@ mod arrivals;
 mod beacons;
 mod chart;
 mod chart_catalogue;
+mod chart_mesh;
 mod chart_picture;
 mod course;
 mod date;
@@ -64,6 +65,11 @@ pub use arrivals::*;
 pub use beacons::*;
 pub use chart::*;
 pub use chart_catalogue::*;
+pub use chart_mesh::{
+    ChartMesh, ChartMeshCorner, ChartMeshLevel, ChartMeshLine, ChartMeshPattern, ChartMeshShape,
+    ChartMeshStamp, ChartMeshSymbol, ChartMeshText, ChartMeshes, ChartView, MOST_PATTERNS,
+    TILE_UNITS,
+};
 pub use chart_picture::{
     ChartCurrents, ChartLayer, ChartPicture, ChartPictureError, ChartPictureRequest, ChartPictures,
     DisplayCategory, MAX_PICTURE_CELLS, MAX_PICTURE_PIXELS, MIN_PICTURE_PIXELS, Palette,

@@ -211,3 +211,27 @@ fn the_picture_is_drawn_by_the_renderer() {
         .unwrap();
     assert_eq!(super::png(&picture).unwrap(), drawn);
 }
+
+/// SPEC-0323, criterion 7.
+#[test]
+fn a_picture_from_tiles_and_its_frames_are_asked_for() {
+    let read = of("draw US5 rules out.png --tiles --frames 30").unwrap();
+    assert!(read.tiles && read.frames == 30);
+    assert!(!of("draw US5 rules out.png").unwrap().tiles);
+    // Frames are of the tiles.
+    assert!(of("draw US5 rules out.png --frames 30").is_none());
+    assert!(of("draw US5 rules out.png --tiles --frames 20000").is_none());
+}
+
+/// SPEC-0323, criterion 7.
+#[test]
+fn the_times_of_frames_are_summed_up() {
+    let mut times: Vec<_> = (1..=201)
+        .rev()
+        .map(std::time::Duration::from_millis)
+        .collect();
+    assert_eq!(
+        super::timing(&mut times),
+        "201 frames: median 101.0 ms, 99th percentile 199.0 ms"
+    );
+}

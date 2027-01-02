@@ -72,3 +72,10 @@ path = "fuzz_targets/world.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "tile"
+path = "fuzz_targets/tile.rs"
+test = false
+doc = false
+bench = false

@@ -11,8 +11,8 @@ use crate::text::{Gpu, Writer};
 use crate::turned::outlined;
 
 /// The samples of each pixel, for softened edges.
-const SAMPLES: u32 = 4;
-const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+pub(crate) const SAMPLES: u32 = 4;
+pub(crate) const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const STENCIL: wgpu::TextureFormat = wgpu::TextureFormat::Stencil8;
 /// The corners of one buffer: a whole number of triangles, under the smallest limit.
 const CORNERS: usize = 3 * 1_000_000;
@@ -70,7 +70,7 @@ impl std::error::Error for RenderError {}
 
 /// Waits for a future. Those of wgpu on a machine's own drivers are ready at once or when the
 /// device is polled.
-fn wait<F: Future>(future: F) -> F::Output {
+pub(crate) fn wait<F: Future>(future: F) -> F::Output {
     let mut future = pin!(future);
     let mut context = Context::from_waker(Waker::noop());
     loop {
@@ -83,8 +83,8 @@ fn wait<F: Future>(future: F) -> F::Output {
 
 /// A device with what it needs to draw pictures.
 pub struct Renderer {
-    device: wgpu::Device,
-    queue: wgpu::Queue,
+    pub(crate) device: wgpu::Device,
+    pub(crate) queue: wgpu::Queue,
     /// In the order of [`STEPS`].
     pipelines: Vec<wgpu::RenderPipeline>,
     glyphs: glyphon::Cache,
@@ -173,7 +173,7 @@ fn pipeline(
     })
 }
 
-fn device_error(error: impl std::fmt::Display) -> RenderError {
+pub(crate) fn device_error(error: impl std::fmt::Display) -> RenderError {
     RenderError::Device(error.to_string())
 }
 
@@ -239,6 +239,20 @@ impl Renderer {
     ///
     /// The size is out of range, or the device fails.
     pub fn texture(&self, picture: &ChartPicture) -> Result<wgpu::Texture, RenderError> {
+        let sides = 1..=MAX_PICTURE_PIXELS;
+        if !(sides.contains(&picture.width) && sides.contains(&picture.height)) {
+            return Err(RenderError::Size);
+        }
+        self.texture_over(picture, 1.0)
+    }
+
+    /// As [`Renderer::texture`], over a background that covers so much. With a cover of nothing
+    /// and a black background, the colours of what is drawn are multiplied by their cover.
+    pub(crate) fn texture_over(
+        &self,
+        picture: &ChartPicture,
+        cover: f64,
+    ) -> Result<wgpu::Texture, RenderError> {
         let sides = 1..=MAX_PICTURE_PIXELS;
         if !(sides.contains(&picture.width) && sides.contains(&picture.height)) {
             return Err(RenderError::Size);
@@ -314,7 +328,7 @@ impl Renderer {
                     depth_slice: None,
                     resolve_target: Some(&target),
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a: 1.0 }),
+                        load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a: cover }),
                         store: wgpu::StoreOp::Discard,
                     },
                 })],
@@ -375,11 +389,20 @@ impl Renderer {
     /// The size is out of range, or the device fails.
     pub fn pixels(&self, picture: &ChartPicture) -> Result<Vec<[u8; 3]>, RenderError> {
         let resolved = self.texture(picture)?;
+        self.read(&resolved, picture.width)
+    }
+
+    /// The pixels of a drawn texture, row by row from the top.
+    pub(crate) fn read(
+        &self,
+        resolved: &wgpu::Texture,
+        width: u32,
+    ) -> Result<Vec<[u8; 3]>, RenderError> {
         let scope = self.device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
-        let row = (picture.width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let row = (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
         let read = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
-            size: u64::from(row) * u64::from(picture.height),
+            size: u64::from(row) * u64::from(resolved.height()),
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
@@ -415,7 +438,7 @@ impl Renderer {
         let data = read.get_mapped_range(..).map_err(device_error)?;
         Ok(data
             .chunks_exact(row as usize)
-            .flat_map(|line| line.as_chunks::<4>().0.iter().take(picture.width as usize))
+            .flat_map(|line| line.as_chunks::<4>().0.iter().take(width as usize))
             .map(|&[r, g, b, _]| [r, g, b])
             .collect())
     }
