@@ -39,11 +39,13 @@ foggy over the times of the slider.
 4. **Given** the sun is below the horizon at a symbol's time, **then** it has a moon, not a sun.
 5. **Given** the view time, **then** the lane's value says in words what the sky is then, with the
    amount of precipitation, the visibility or the cloud cover.
-6. **Given** a forecast without visibility, **then** the lane says that it has no fog forecast.
-   **Given** a value that a forecast lacks, **then** nothing is taken for it: a time with neither
-   cloud cover, precipitation nor fog has no icon.
+6. **Given** a forecast without visibility, or without precipitation and its type, **then** the
+   lane says that it has no fog data, or no rain data, in words that are not cut short. **Given** a
+   value that a forecast lacks, **then** nothing is taken for it: a time with neither cloud cover,
+   precipitation nor fog has no icon.
 7. **Given** several forecasts, times past their ends, their source and age, **then** the lane does
-   as SPEC-0313 says (criteria 7 to 9), choosing by the total cloud cover.
+   as SPEC-0313 says (criteria 7 to 9), choosing by the total cloud cover. A symbol whose own time
+   has no value has no icon, whatever the times around it say.
 
 ## Design
 
@@ -63,5 +65,5 @@ The drawing is checked by screenshots on a desktop window.
 
 ## Out of scope
 
-- A thunder icon.
-- Keeping and reordering the lanes: #1277.
+- A thunder icon: #1385.
+- Keeping and reordering the lanes: #1384.

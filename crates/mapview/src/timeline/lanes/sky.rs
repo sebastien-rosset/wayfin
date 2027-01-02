@@ -153,6 +153,20 @@ impl Seen {
     }
 }
 
+/// What a screen says of a forecast that says nothing of rain or of fog, by whether it `has` them:
+/// a clear sun would otherwise be taken to mean that there is neither.
+fn missing(has: impl Fn(Measure) -> bool) -> String {
+    let rain = has(Measure::Precipitation) || has(Measure::PrecipitationType);
+    let fog = has(Measure::Visibility);
+    match (rain, fog) {
+        (true, true) => "",
+        (true, false) => "no fog data",
+        (false, true) => "no rain data",
+        (false, false) => "no rain or fog data",
+    }
+    .to_owned()
+}
+
 /// Whether the sun is below the horizon at `time`; not where its changes are unknown.
 fn night(sun: Option<&SunEvents>, time: i64) -> bool {
     let Some(sun) = sun else { return false };
@@ -176,9 +190,9 @@ pub(super) fn fill(face: &mut LaneFace, data: &Data, ruler: &Ruler<'_>, now: i64
         Measure::PrecipitationType,
         Measure::Visibility,
     ];
-    let Some(chosen) = measures
+    let Some((measure, chosen)) = measures
         .into_iter()
-        .find_map(|measure| chosen(data, times, measure))
+        .find_map(|measure| Some((measure, chosen(data, times, measure)?)))
     else {
         face.value = unread(data);
         return;
@@ -190,21 +204,22 @@ pub(super) fn fill(face: &mut LaneFace, data: &Data, ruler: &Ruler<'_>, now: i64
             .iter()
             .find(|sample| sample.dataset == chosen.dataset)
     };
-    let all = || (0..times.all.len()).filter_map(own);
-    let has = |measure| all().any(|sample| of(sample, measure).is_some_and(|v| v.amount.is_some()));
-    // A clear sun over a fog that no one forecast would mislead, so its absence is said.
-    if (has(Measure::CloudCover) || has(Measure::Precipitation)) && !has(Measure::Visibility) {
-        face.source.push_str(" · no fog forecast");
-    }
-
     let view = times.at(times.view).and_then(own);
+    face.note = missing(|measure| {
+        let has = |sample| of(sample, measure).is_some_and(|value| value.amount.is_some());
+        let anywhere = (0..times.all.len()).filter_map(own).any(has);
+        let clouded = view.is_some_and(|sample| {
+            of(sample, Measure::CloudCover).is_some_and(|value| value.amount.is_some())
+        });
+        anywhere && (!clouded || view.is_some_and(has))
+    });
     let seen = Seen::of(view.into_iter());
     face.value = match seen.sky() {
         Some(sky) => seen.words(sky, night(data.sun.as_ref(), times.view)),
-        None => super::absent(view, Measure::CloudCover),
+        None => super::absent(view, measure),
     };
     hatch_past(face, ruler, |index| {
-        own(index).and_then(|sample| of(sample, Measure::CloudCover))
+        own(index).and_then(|sample| of(sample, measure))
     });
 
     if face.drawing == Drawing::Curve {
@@ -221,7 +236,19 @@ pub(super) fn fill(face: &mut LaneFace, data: &Data, ruler: &Ruler<'_>, now: i64
         let to = times
             .all
             .partition_point(|&t| t < time.saturating_add(half));
-        let seen = Seen::of((from..to).filter_map(own));
+        // Only where the forecast reaches this time: its neighbours do not stand in for it.
+        let here = times.at(time).and_then(own);
+        if !here.is_some_and(|sample| sample.values.iter().any(|v| v.amount.is_some())) {
+            continue;
+        }
+        // The view time is read besides the even steps, and would weigh in the mean.
+        let even = |index: &usize| {
+            times
+                .all
+                .get(*index)
+                .is_some_and(|t| t.rem_euclid(times.step) == 0)
+        };
+        let seen = Seen::of((from..to).filter(even).filter_map(own));
         let Some(sky) = seen.sky() else { continue };
         let x = ruler.x(time);
         let night = night(data.sun.as_ref(), time);

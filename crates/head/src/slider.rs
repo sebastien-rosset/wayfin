@@ -306,6 +306,7 @@ fn drawn(face: lanes::LaneFace) -> Lane {
         name: face.name.into(),
         value: face.value.into(),
         source: face.source.into(),
+        note: face.note.into(),
         drawing: drawing.into(),
         curve: face.curve.into(),
         lines: face.lines.into(),

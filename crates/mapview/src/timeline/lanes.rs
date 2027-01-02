@@ -461,6 +461,8 @@ pub struct LaneFace {
     pub source: String,
     /// The credit to give.
     pub credit: String,
+    /// What the forecast does not say and a reader might take it to.
+    pub note: String,
     /// The curve.
     pub curve: String,
     /// Lines of symbols.
@@ -498,6 +500,7 @@ impl LaneFace {
             value: String::new(),
             source: String::new(),
             credit: String::new(),
+            note: String::new(),
             curve: String::new(),
             lines: String::new(),
             fills: String::new(),
