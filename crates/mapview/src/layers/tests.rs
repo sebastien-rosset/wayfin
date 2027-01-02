@@ -1,8 +1,8 @@
 //! SPEC-0318.
 
 use engine_api::{
-    ChartPicture, Daylight, LightArea, Palette, PictureShape, Position, SunEventKind, ZoneChange,
-    ZoneLabel, ZoneMap,
+    ChartPicture, Daylight, LightArea, Palette, PictureShape, Position, SunEventKind, TextDown,
+    ZoneChange, ZoneLabel, ZoneMap,
 };
 
 use super::*;
@@ -209,4 +209,272 @@ fn a_label_moves_off_a_name() {
     let name = camera.screen(at(0.0, 0.0));
     let shapes = zone_shapes(&camera, &map, &words, &[name], Palette::Day, 1.0);
     assert!(matches!(shapes.first(), Some(PictureShape::Text { at, .. }) if at.1 > name.1 + 30.0));
+}
+
+/// A screen that shows 22.5 degrees of longitude on each side of the meridian of Greenwich.
+fn close() -> Camera {
+    let mut camera = Camera::new(800, 600);
+    camera.zoom(8.0, (400.0, 300.0));
+    camera
+}
+
+fn one_line(from: Position, to: Position) -> ZoneMap {
+    ZoneMap {
+        lines: vec![vec![from, to]],
+        ..ZoneMap::default()
+    }
+}
+
+fn said(at: Position) -> ZoneWords {
+    ZoneWords {
+        at,
+        time: "13:00".to_owned(),
+        offset: "UTC+1".to_owned(),
+    }
+}
+
+/// Criterion 3: what is off the screen is not drawn.
+#[test]
+fn only_the_lines_and_labels_on_the_screen_are_drawn() {
+    let camera = close();
+    for (from, to) in [
+        // Right of it, left of it, above it and below it.
+        (at(0.0, 30.0), at(1.0, 31.0)),
+        (at(0.0, -31.0), at(1.0, -30.0)),
+        (at(40.0, 0.0), at(41.0, 1.0)),
+        (at(-41.0, 0.0), at(-40.0, 1.0)),
+    ] {
+        let map = one_line(from, to);
+        let words = [said(from)];
+        let shapes = zone_shapes(&camera, &map, &words, &[], Palette::Day, 1.0);
+        assert_eq!(shapes, Vec::new(), "{from:?}");
+    }
+    let (from, to) = (at(0.0, 0.0), at(5.0, 30.0));
+    let shapes = zone_shapes(&camera, &one_line(from, to), &[], &[], Palette::Day, 2.0);
+    let [
+        PictureShape::Stroke {
+            segments, width, ..
+        },
+    ] = shapes.as_slice()
+    else {
+        panic!("{shapes:?}");
+    };
+    assert_eq!(*width, 3.0);
+    assert_eq!(segments, &[[camera.screen(from), camera.screen(to)]]);
+    let map = ZoneMap {
+        labels: vec![ZoneLabel {
+            at: from,
+            zone: "Etc/GMT".to_owned(),
+            offset: 0,
+            sea: true,
+        }],
+        ..one_line(from, to)
+    };
+    // A line in view: no note.
+    assert_eq!(everywhere(&camera, &map), None);
+}
+
+/// Criterion 3: two offsets in view are not one note.
+#[test]
+fn two_offsets_are_not_said_as_one() {
+    let label = |offset| ZoneLabel {
+        at: at(0.0, 0.0),
+        zone: "Etc/GMT".to_owned(),
+        offset,
+        sea: true,
+    };
+    let map = ZoneMap {
+        labels: vec![label(0), label(3600)],
+        ..ZoneMap::default()
+    };
+    assert_eq!(everywhere(&close(), &map), None);
+}
+
+/// Criterion 3: where the words of a label are, and how they make room.
+#[test]
+fn a_label_makes_room_down_then_up() {
+    let camera = close();
+    let here = camera.screen(at(0.0, 0.0));
+    let placed_at = |names: &[(f64, f64)]| {
+        let words = [said(at(0.0, 0.0))];
+        let shapes = zone_shapes(
+            &camera,
+            &ZoneMap::default(),
+            &words,
+            names,
+            Palette::Day,
+            2.0,
+        );
+        match shapes.as_slice() {
+            [
+                PictureShape::Text { at, size, down, .. },
+                PictureShape::Text {
+                    at: below,
+                    size: small,
+                    down: other,
+                    ..
+                },
+            ] => {
+                assert_eq!((*size, *small), (30.0, 22.0));
+                assert_eq!((*down, *other), (TextDown::Bottom, TextDown::Top));
+                assert_eq!(at, below);
+                Some((at.0 - here.0, at.1 - here.1))
+            }
+            [] => None,
+            other => panic!("{other:?}"),
+        }
+    };
+    let name = |x: f64, y: f64| (here.0 + x, here.1 + y);
+    assert_eq!(placed_at(&[]), Some((0.0, 0.0)));
+    // Near across and down, on either side.
+    for (x, y) in [(179.0, 0.0), (-179.0, 0.0), (0.0, 59.0), (0.0, -59.0)] {
+        assert_ne!(placed_at(&[name(x, y)]), Some((0.0, 0.0)), "{x} {y}");
+    }
+    for (x, y) in [(181.0, 0.0), (-181.0, 0.0), (0.0, 61.0), (0.0, -61.0)] {
+        assert_eq!(placed_at(&[name(x, y)]), Some((0.0, 0.0)), "{x} {y}");
+    }
+    let mut names = vec![name(0.0, 0.0)];
+    for down in [72.0, -72.0, 144.0, -144.0] {
+        assert_eq!(placed_at(&names), Some((0.0, down)));
+        names.push(name(0.0, down));
+    }
+    assert_eq!(placed_at(&names), None);
+}
+
+/// Criterion 4: the boundary's name is at its own height, and nothing is drawn of no boundary.
+#[test]
+fn a_boundary_is_named_at_its_height_of_the_screen() {
+    let camera = close();
+    let upright = |x: f64| -> Vec<Position> {
+        (0..=60)
+            .map(|row| {
+                camera
+                    .position((x, f64::from(row) * 10.0))
+                    .expect("on the world")
+            })
+            .collect()
+    };
+    let area = |dusk: f64, dawn: Option<f64>| LightArea {
+        inside: Daylight::Night,
+        rings: Vec::new(),
+        dusk: vec![upright(dusk)],
+        dawn: dawn.map(upright).into_iter().collect(),
+    };
+    let shapes = light_shapes(
+        &camera,
+        &[area(100.0, None), area(200.0, Some(300.0))],
+        Palette::Day,
+        2.0,
+    );
+    let names: Vec<(&str, f64, f64, f64)> = shapes
+        .iter()
+        .filter_map(|shape| match shape {
+            PictureShape::Text { text, at, size, .. } => {
+                Some((text.as_str(), at.0.round(), at.1.round(), *size))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("dusk", 100.0, 150.0, 22.0),
+            ("dusk", 200.0, 240.0, 22.0),
+            ("dawn", 300.0, 240.0, 22.0),
+        ]
+    );
+    let strokes: Vec<f64> = shapes
+        .iter()
+        .filter_map(|shape| match shape {
+            PictureShape::Stroke { width, .. } => Some(*width),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(strokes, [2.0, 2.0, 2.0]);
+    assert!(
+        !shapes
+            .iter()
+            .any(|shape| matches!(shape, PictureShape::Fill { .. }))
+    );
+}
+
+#[test]
+fn a_point_is_inside_a_slanted_ring_or_not() {
+    // From (100, 50): 400 across the top, then down to a point at (100, 450).
+    let ring = vec![(100.0, 50.0), (500.0, 50.0), (100.0, 450.0), (100.0, 50.0)];
+    let hole = vec![
+        (150.0, 100.0),
+        (200.0, 100.0),
+        (200.0, 150.0),
+        (150.0, 150.0),
+        (150.0, 100.0),
+    ];
+    let rings = [ring, hole];
+    for row in 0..50 {
+        for column in 0..60 {
+            let (x, y) = (f64::from(column) * 10.0 + 3.0, f64::from(row) * 10.0 + 4.0);
+            let in_triangle = x > 100.0 && y > 50.0 && x + y < 550.0;
+            let in_hole = (150.0..200.0).contains(&x) && (100.0..150.0).contains(&y);
+            assert_eq!(inside(&rings, (x, y)), in_triangle && !in_hole, "{x} {y}");
+        }
+    }
+}
+
+/// Criterion 4: darkness anywhere on the screen, or a boundary across it.
+#[test]
+fn any_darkness_in_view_is_not_all_day() {
+    let camera = close();
+    let spot = |x: f64, y: f64| -> Vec<Position> {
+        [
+            (x - 9.0, y - 9.0),
+            (x + 9.0, y - 9.0),
+            (x + 9.0, y + 9.0),
+            (x - 9.0, y + 9.0),
+            (x - 9.0, y - 9.0),
+        ]
+        .into_iter()
+        .map(|point| camera.position(point).expect("on the world"))
+        .collect()
+    };
+    let area = |ring: Vec<Position>| {
+        [LightArea {
+            inside: Daylight::CivilTwilight,
+            rings: vec![ring],
+            dusk: Vec::new(),
+            dawn: Vec::new(),
+        }]
+    };
+    for (x, y) in [
+        (300.0, 225.0),
+        (700.0, 525.0),
+        (100.0, 75.0),
+        (500.0, 450.0),
+    ] {
+        assert!(!all_day(&camera, &area(spot(x, y))), "{x} {y}");
+    }
+    // Between the places that are looked at.
+    assert!(all_day(&camera, &area(spot(350.0, 262.0))));
+    let lined = [LightArea {
+        inside: Daylight::CivilTwilight,
+        rings: Vec::new(),
+        dusk: Vec::new(),
+        dawn: vec![vec![at(0.0, 0.0), at(5.0, 5.0)]],
+    }];
+    assert!(!all_day(&camera, &lined));
+}
+
+#[test]
+fn the_places_of_the_words_of_a_picture() {
+    let picture = ChartPicture {
+        shapes: vec![
+            PictureShape::Stroke {
+                segments: Vec::new(),
+                width: 1.0,
+                colour: [0, 0, 0],
+            },
+            text((3.0, 4.0), "Brest", 13.0, [0, 0, 0], TextDown::Centre),
+        ],
+        ..ChartPicture::default()
+    };
+    assert_eq!(written(&picture), [(3.0, 4.0)]);
 }

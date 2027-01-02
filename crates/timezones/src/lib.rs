@@ -3,7 +3,10 @@
 //! The file is read from bytes. There is no clock, network or file access here: the caller gives
 //! the bytes, the position and the instant. The format is written by `tools/build_zone_file.py`.
 
+mod map;
 mod read;
+
+pub use map::{Bounds, Crossing, Label, Map, MapError};
 
 use std::collections::BTreeMap;
 
@@ -216,45 +219,7 @@ impl ZoneFile {
     }
 }
 
-/// One polygon of the zone map, in degrees.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Polygon<'a> {
-    /// The name of its zone.
-    pub zone: &'a str,
-    /// Its outline and holes: longitude and latitude. Each closes on itself.
-    pub rings: Vec<Vec<(f64, f64)>>,
-}
-
 impl ZoneFile {
-    /// The polygons whose bounding box meets a box of degrees. `west` is not above `east`.
-    #[must_use]
-    pub fn polygons_in(&self, south: f64, north: f64, west: f64, east: f64) -> Vec<Polygon<'_>> {
-        #[allow(clippy::cast_precision_loss)]
-        let degrees = |value: i64| value as f64 / SCALE;
-        self.areas
-            .iter()
-            .filter(|area| {
-                degrees(area.west) <= east
-                    && degrees(area.east) >= west
-                    && degrees(area.south) <= north
-                    && degrees(area.north) >= south
-            })
-            .filter_map(|area| {
-                let zone = self.names.get(area.zone)?;
-                let rings = area
-                    .rings
-                    .iter()
-                    .map(|ring| {
-                        ring.iter()
-                            .map(|&(x, y)| (degrees(x), degrees(y)))
-                            .collect()
-                    })
-                    .collect();
-                Some(Polygon { zone, rings })
-            })
-            .collect()
-    }
-
     /// The first instant after `unix_seconds` at which a zone's offset changes, with the offset
     /// from then; `None` for a zone that keeps one offset, or a name the file does not have.
     #[must_use]
