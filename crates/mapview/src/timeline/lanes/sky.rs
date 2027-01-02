@@ -45,7 +45,8 @@ impl Seen {
                 _ => None,
             };
             for (sum, measure) in sums.iter_mut().zip(layers) {
-                if let Some(cover) = number(measure) {
+                // The engine gives a part of the sky from 0 to 1; the rules are in percent.
+                if let Some(cover) = number(measure).map(|part| part * 100.0) {
                     *sum = (sum.0 + cover, sum.1 + 1);
                 }
             }
