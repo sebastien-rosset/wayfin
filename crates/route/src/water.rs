@@ -75,15 +75,16 @@ pub(crate) fn at(
         let above = station
             .high_water
             .map_or(rise, |high| (highest - high).max(0.0));
+        let above_mean = lowest - station.mean;
         let water = found.get_or_insert(Water {
             level: lowest,
-            above_mean: lowest - station.mean,
+            above_mean,
             datum: station.datum,
             rise,
             rise_above_high_water: above,
         });
         water.level = water.level.min(lowest);
-        water.above_mean = water.above_mean.min(lowest - station.mean);
+        water.above_mean = water.above_mean.min(above_mean);
         water.datum = water.datum.filter(|&datum| station.datum == Some(datum));
         water.rise = water.rise.max(rise);
         water.rise_above_high_water = water.rise_above_high_water.max(above);
