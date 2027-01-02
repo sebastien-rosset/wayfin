@@ -157,7 +157,10 @@ fn secrets_of(data: &Path) -> Secrets {
 impl Session {
     /// The password; empty when the account has none.
     fn password(&self) -> &str {
-        self.password.as_ref().map_or("", Secret::expose)
+        self.password
+            .as_ref()
+            .map(Secret::expose)
+            .unwrap_or_default()
     }
 }
 
