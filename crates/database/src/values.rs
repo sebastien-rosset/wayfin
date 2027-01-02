@@ -23,6 +23,7 @@ const STORE: Store = Store {
     version: 1,
     shrinks: true,
     checked: true,
+    waits: store::BUSY,
     schema: "
         CREATE TABLE meta(changes INTEGER NOT NULL);
         INSERT INTO meta VALUES (0);

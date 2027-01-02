@@ -211,9 +211,10 @@ fn published(
     said: Vec<u8>,
 ) -> (JobState, Option<String>, Vec<String>) {
     let (address, asked) = serve_published("world-map.bin", body, said);
-    let mut queue = Queue::open(&data.0).expect("a queue");
+    let mut queue = Queue::open(&data.0)
+        .expect("a queue")
+        .with_bundled(bundled.map(std::path::Path::to_owned));
     queue.from = Some(address);
-    queue.bundled = bundled.map(std::path::Path::to_owned);
     let mut policy = queue.policy().expect("a policy");
     policy.connection = ConnectionClass::Free;
     queue.set_policy(&policy).expect("set");
@@ -235,7 +236,7 @@ fn published(
     (job.state, job.problem, asked)
 }
 
-// SPEC-0292, criterion 1
+// SPEC-0292, criteria 1 and 10
 #[test]
 fn a_map_already_held_or_beside_the_program_is_not_fetched() {
     let new = map("2027-02-01");

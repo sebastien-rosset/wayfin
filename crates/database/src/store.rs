@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 use rusqlite::config::DbConfig;
 use rusqlite::{Connection, ErrorCode, OpenFlags, Transaction, TransactionBehavior};
 
-/// How long a writer waits for another one.
-const BUSY: Duration = Duration::from_secs(5);
+/// How long a writer of most stores waits for another one.
+pub(crate) const BUSY: Duration = Duration::from_secs(5);
 
 /// What a store is.
 pub struct Store {
@@ -27,6 +27,9 @@ pub struct Store {
     /// Whether all of it is read at each opening to find damage. A store that holds gigabytes is
     /// not: damage there is found by what reads it.
     pub checked: bool,
+    /// How long a change waits for another one: at least [`BUSY`], and more where one change of
+    /// the store can be long.
+    pub waits: Duration,
     /// What makes an empty one.
     pub schema: &'static str,
 }
@@ -85,7 +88,7 @@ fn open_once(data: &Path, store: &Store) -> Result<Connection, Unusable> {
         )));
     }
     let mut connection = Connection::open(&path)?;
-    connection.busy_timeout(BUSY)?;
+    connection.busy_timeout(store.waits)?;
     // Closing a file that is refused must not move its log into it.
     connection.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
     // Nothing is written before the file is known to be this store's, or empty.

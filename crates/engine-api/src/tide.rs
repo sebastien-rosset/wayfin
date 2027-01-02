@@ -102,6 +102,18 @@ pub struct TidesDownloaded {
     pub stopped: bool,
     /// Whether it ended early because the server no longer answered.
     pub unanswered: bool,
+    /// Whether nothing was fetched because the database release that the registry lists is the one
+    /// already imported for this area (SPEC-0257).
+    pub current: bool,
+}
+
+/// Which kept stations to remove (SPEC-0256).
+#[derive(Debug, Clone, PartialEq)]
+pub enum TideRemoval {
+    /// Those in an area.
+    Area(Area),
+    /// The one of an id.
+    Id(String),
 }
 
 /// Why something about tides was not done.
@@ -185,4 +197,11 @@ pub trait TideChange {
     ///
     /// When the area is not one, the file is refused or the store fails.
     fn import(&mut self, database: &[u8], area: Area) -> Result<TidesDownloaded, TideError>;
+
+    /// Removes kept stations, tide and current, and says how many there were.
+    ///
+    /// # Errors
+    ///
+    /// When the area is not one, no station has the id, or the store fails.
+    fn remove(&mut self, which: &TideRemoval) -> Result<usize, TideError>;
 }

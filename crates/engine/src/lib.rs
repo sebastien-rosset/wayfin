@@ -131,6 +131,22 @@ pub fn jobs(
     jobs::Queue::open(data)
 }
 
+/// [`jobs`], for a client that came with a world map and gives its path, as to [`world_map`]: the
+/// job that fetches a newer one counts it as held (SPEC-0292).
+///
+/// # Errors
+///
+/// When the store cannot be read; it is left as it is.
+pub fn jobs_beside(
+    data: &Path,
+    bundled: &Path,
+) -> Result<
+    impl engine_api::JobRead + engine_api::JobChange + std::fmt::Debug + use<>,
+    engine_api::JobError,
+> {
+    jobs::Queue::open(data).map(|queue| queue.with_bundled(Some(bundled.to_owned())))
+}
+
 /// Makes a data directory, for its owner only (SPEC-0311, criterion 15); one that is there is left
 /// as it is.
 ///

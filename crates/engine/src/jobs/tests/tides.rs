@@ -83,6 +83,7 @@ fn a_tide_job_keeps_the_stations() {
 fn what_a_tide_download_came_to() {
     let done = |stations, failed: usize, stopped, unanswered| {
         super::super::tides_ended(&Ok(TidesDownloaded {
+            current: false,
             stations,
             failed: vec![("1".to_owned(), "why".to_owned()); failed],
             stopped,

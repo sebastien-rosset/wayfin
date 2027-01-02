@@ -16,6 +16,9 @@ pub const OFFSETS: std::ops::RangeInclusive<i32> = -12 * 3600..=14 * 3600;
 pub enum When {
     /// The engine's date when the request is made.
     Now,
+    /// So many milliseconds after the engine's date when the request is made, or before it when
+    /// negative.
+    FromNow(i64),
     /// An instant.
     Utc(i64),
     /// A date and time of day of a zone.
@@ -153,7 +156,7 @@ impl fmt::Display for WhenTextError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Form => {
-                "a time is `now`, `2027-06-01T21:00Z`, or a local date and time with an offset \
+                "a time is `now`, `now+2:30`, `2027-06-01T21:00Z`, or a local date and time with an offset \
                  or a zone, such as `2027-06-01T14:00[America/Los_Angeles]`"
             }
             Self::NoTime => "a time of day is needed with the date",
@@ -196,6 +199,27 @@ fn offset(text: &str) -> Result<i32, WhenTextError> {
         .ok_or(WhenTextError::Offset)
 }
 
+/// `+H:MM` or `-H:MM` of up to four digits of hours, as milliseconds.
+fn from_now(text: &str) -> Result<i64, WhenTextError> {
+    let (sign, rest) = match text.split_at_checked(1) {
+        Some(("+", rest)) => (1, rest),
+        Some(("-", rest)) => (-1, rest),
+        _ => return Err(WhenTextError::Form),
+    };
+    let (hours, minutes) = rest.split_once(':').ok_or(WhenTextError::Form)?;
+    let digits = |t: &str| t.bytes().all(|b| b.is_ascii_digit());
+    if !(1..=4).contains(&hours.len()) || minutes.len() != 2 || !digits(hours) || !digits(minutes) {
+        return Err(WhenTextError::Form);
+    }
+    let (Ok(hours), Ok(minutes)) = (hours.parse::<i64>(), minutes.parse::<i64>()) else {
+        return Err(WhenTextError::Form);
+    };
+    if minutes >= 60 {
+        return Err(WhenTextError::Form);
+    }
+    Ok(sign * (hours * 60 + minutes) * 60_000)
+}
+
 /// What is in the brackets.
 fn zone(text: &str) -> Result<Zone, WhenTextError> {
     if text == "display" {
@@ -226,6 +250,9 @@ impl FromStr for When {
         }
         if !text.is_ascii() {
             return Err(WhenTextError::Form);
+        }
+        if let Some(span) = text.strip_prefix("now") {
+            return from_now(span).map(Self::FromNow);
         }
         let (head, bracket) = match text.strip_suffix(']') {
             Some(open) => {

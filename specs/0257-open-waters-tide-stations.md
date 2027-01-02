@@ -40,6 +40,10 @@ corrections are Schureman's for every station, though a source may name another 
 6. **Given** the tool, **then** `tide download ... --source openwaters` and `tide import FILE` do the
    above, and `tide stations` and `tide at` say the datum and the credit.
 
+7. **Given** a download of an area whose release the registry still lists as the one last imported
+   for that area, **then** only the list of releases is fetched and the answer says that nothing is
+   new. Removing any station forgets what was imported.
+
 ## Tests
 
 `crates/engine/src/tides/testdata` (two real stations).
@@ -48,7 +52,7 @@ corrections are Schureman's for every station, though a source may name another 
 | --- | --- | --- |
 | 1, 2, 3 | `engine::tides::tests::stations_of_an_open_waters_file_are_kept_and_predicted` | integration |
 | 4 | `engine::tides::tests::a_file_that_is_not_the_database_is_refused`, fuzz `tcdb_tides` | integration, fuzz |
-| 5 | `engine::tides::tests::the_database_is_downloaded_from_the_registry` | integration |
+| 5, 7 | `engine::tides::tests::the_database_is_downloaded_from_the_registry` | integration |
 | 6 | `cli/tests/tide.rs::a_database_file_is_imported_and_read` | integration |
 | 2 | `envstore/tests/tides.rs::a_defined_line_is_predicted_as_the_one_it_names` | integration |
 | 2, 4 | `engine::tides::openwaters::tests::a_line_made_of_lines_adds_their_arguments_and_takes_their_corrections` | unit |

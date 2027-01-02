@@ -40,10 +40,11 @@ pub struct Kept {
 const STORE: Store = Store {
     file: FILE,
     backup: "tides.backup.sqlite",
-    version: 3,
+    version: 4,
     shrinks: false,
     checked: true,
     // `flood` is null for a tide station.
+    waits: store::BUSY,
     schema: "
         CREATE TABLE meta (changes INTEGER NOT NULL);
         INSERT INTO meta VALUES (0);
@@ -65,6 +66,7 @@ const STORE: Store = Store {
             phase REAL NOT NULL,
             line TEXT,
             PRIMARY KEY (station, name));
+        CREATE TABLE fetched (area TEXT PRIMARY KEY, version TEXT NOT NULL);
     ",
 };
 
@@ -197,6 +199,61 @@ impl Tides {
                 .try_for_each(|kept| put_one(transaction, kept))
         })
         .map_err(|error: Failure| error.0)
+    }
+
+    /// The database release last imported by a download of an area.
+    ///
+    /// # Errors
+    ///
+    /// When the store fails.
+    pub fn fetched(&self, area: &str) -> Result<Option<String>, TideError> {
+        self.connection
+            .query_row(
+                "SELECT version FROM fetched WHERE area = ?1",
+                [area],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|error| Failure::from(error).0)
+    }
+
+    /// Records the release that a download of an area imported.
+    ///
+    /// # Errors
+    ///
+    /// When the store fails.
+    pub fn note_fetched(&mut self, area: &str, version: &str) -> Result<(), TideError> {
+        store::change(&mut self.connection, |transaction| {
+            transaction.execute(
+                "INSERT OR REPLACE INTO fetched VALUES (?1, ?2)",
+                [area, version],
+            )?;
+            Ok(())
+        })
+        .map_err(|error: Failure| error.0)
+    }
+
+    /// Removes the stations of these ids and says how many there were. When any was, what was
+    /// recorded as fetched is forgotten, so that a download brings them back.
+    ///
+    /// # Errors
+    ///
+    /// When the store fails.
+    pub fn remove(&mut self, ids: &[String]) -> Result<usize, TideError> {
+        let mut removed = 0;
+        store::change(&mut self.connection, |transaction| {
+            removed = 0;
+            let mut delete = transaction.prepare("DELETE FROM station WHERE id = ?1")?;
+            for id in ids {
+                removed += delete.execute([id])?;
+            }
+            if removed > 0 {
+                transaction.execute("DELETE FROM fetched", [])?;
+            }
+            Ok(())
+        })
+        .map_err(|error: Failure| error.0)?;
+        Ok(removed)
     }
 
     /// Every height station with its mean high water, by id.

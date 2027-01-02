@@ -11,8 +11,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use chart::catalogue;
 use engine_api::{
-    Area, CatalogueCell, ChartCatalogue, ChartCell, ChartChange as _, ChartImportError,
-    ChartOutcome, Installation, Stop,
+    Area, CatalogueCell, ChartCatalogue, ChartCell, ChartImportError, ChartOutcome, Installation,
+    Stop,
 };
 
 use super::{CHART_SETS, FRESH, Files, Outcome};
@@ -64,7 +64,11 @@ impl Selection<'_> {
     }
 }
 
-/// Says of each cell whether it is among the installed ones.
+/// NOAA's number as a producing agency (IHO S-62).
+const NOAA: u16 = 550;
+
+/// Says of each cell whether it is among the installed ones, and which installed cells of NOAA's
+/// the catalogue does not have in force.
 pub(crate) fn mark(catalogue: &mut ChartCatalogue, installed: &[ChartCell]) {
     let installed: BTreeMap<&str, &ChartCell> = installed
         .iter()
@@ -82,6 +86,12 @@ pub(crate) fn mark(catalogue: &mut ChartCatalogue, installed: &[ChartCell]) {
             Some(_) => Installation::Current,
         };
     }
+    let published: BTreeSet<&str> = catalogue.cells.iter().map(|c| c.name.as_str()).collect();
+    catalogue.withdrawn = installed
+        .values()
+        .filter(|held| held.agency == NOAA && !published.contains(held.name.as_str()))
+        .map(|held| held.name.clone())
+        .collect();
 }
 
 /// The catalogue a data directory holds; none before the first download.
@@ -339,7 +349,9 @@ impl Files<'_> {
             Err(why) => return Err(Fetched::Run(Outcome::Short(why.to_string()))),
         }
         let stop = Stop::default();
-        let added = crate::chart_library(&self.data, self.compiler().as_deref()).add_set(
+        let mut library =
+            crate::charts::library::Library::new(&self.data, self.compiler().as_deref());
+        let added = library.add_set_watched(
             &into,
             &mut |_| {
                 if !go_on() {
@@ -369,7 +381,7 @@ impl Files<'_> {
     }
 
     /// The compiler the tests give; the one beside the program otherwise.
-    fn compiler(&self) -> Option<PathBuf> {
+    pub(super) fn compiler(&self) -> Option<PathBuf> {
         #[cfg(test)]
         return self.compiler.clone();
         #[cfg(not(test))]

@@ -11,8 +11,8 @@ const MEMBER: &[u8] = b"package/dist/generated/slackwater.tcdb";
 /// The most a package unpacks to; today's is under 40 MB.
 const MOST_UNPACKED: u64 = 256 << 20;
 
-/// The address of the current beta release's package, which must be on the registry itself.
-pub(crate) fn address(list: &[u8], registry: &str) -> Result<String, String> {
+/// The current beta release and the address of its package, which must be on the registry itself.
+pub(crate) fn release(list: &[u8], registry: &str) -> Result<(String, String), String> {
     let list: Value = serde_json::from_slice(list).map_err(|error| error.to_string())?;
     let version = list["dist-tags"]["beta"]
         .as_str()
@@ -25,7 +25,7 @@ pub(crate) fn address(list: &[u8], registry: &str) -> Result<String, String> {
         .strip_prefix(registry)
         .is_some_and(|rest| rest.starts_with('/'));
     if there {
-        Ok(address.to_owned())
+        Ok((version.to_owned(), address.to_owned()))
     } else {
         Err("the package is not on the registry".to_owned())
     }

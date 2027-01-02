@@ -203,7 +203,11 @@ pub fn read(bytes: &[u8]) -> Result<ChartCatalogue, CatalogueRefused> {
         return Err(Damaged);
     }
     cells.sort_by(|a, b| a.name.cmp(&b.name));
-    Ok(ChartCatalogue { made, cells })
+    Ok(ChartCatalogue {
+        made,
+        cells,
+        withdrawn: Vec::new(),
+    })
 }
 
 /// Whether an area is one: south not above north, and both within the globe.

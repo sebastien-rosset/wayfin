@@ -187,6 +187,10 @@ impl<N: Fn() -> Option<i64>, F: Fn(Option<i64>) -> Facts> Asking<N, F> {
     pub fn instant(&self, file: &ZoneFile, when: &When) -> Result<i64, WhenError> {
         let (clock, zone) = match when {
             When::Now => return in_calendar(self.now().ok_or(WhenError::UnknownDate)?),
+            When::FromNow(span) => {
+                let now = self.now().ok_or(WhenError::UnknownDate)?;
+                return in_calendar(now.checked_add(*span).ok_or(WhenError::OutOfRange)?);
+            }
             When::Utc(millis) => return in_calendar(*millis),
             When::Local { clock, zone } => (in_calendar(*clock)?, zone),
         };

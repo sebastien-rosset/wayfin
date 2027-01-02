@@ -96,9 +96,6 @@ impl Files<'_> {
 
     /// The map that came with the program.
     fn bundled(&self) -> Option<PathBuf> {
-        #[cfg(test)]
-        return self.bundled.clone();
-        #[cfg(not(test))]
-        crate::world::beside_program()
+        self.bundled.clone().or_else(crate::world::beside_program)
     }
 }

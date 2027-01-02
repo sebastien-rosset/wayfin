@@ -48,6 +48,9 @@ pub struct ChartCatalogue {
     pub made: String,
     /// The cells in force, in the order of their names.
     pub cells: Vec<CatalogueCell>,
+    /// The installed cells of the publisher that it no longer has in force, cancelled or replaced,
+    /// in the order of their names; all of them whatever area was asked (SPEC-0285).
+    pub withdrawn: Vec<String>,
 }
 
 /// The names of the cells a job is for.

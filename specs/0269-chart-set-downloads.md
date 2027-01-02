@@ -43,6 +43,8 @@ names that leave the folder, encrypted or ZIP64 archives, more than 100,000 file
    still its set.
 9. **Given** several chart set jobs, **then** they run one at a time, and one waiting for the server
    can still be stopped. A wait the server asks for holds for files too.
+10. **Given** a job stopped while the compiler unpacks a set and reports nothing, **then** the
+    compiler is ended within seconds, before its first cell, and what it was unpacking is removed.
 
 ## Budgets
 
@@ -67,9 +69,9 @@ None set. The archive is read from disk one file at a time.
 | 9 | `engine/src/jobs/tests.rs::one_chart_set_runs_at_a_time` | integration |
 | 9 | `engine/src/download/file/tests.rs::a_wait_asked_of_a_file_is_kept` | integration |
 | 9 | `engine/src/download/file/tests.rs::a_file_waiting_for_the_server_can_be_stopped` | integration |
+| 10 | `engine/src/jobs/selection/tests.rs::a_compile_is_stopped_while_it_says_nothing` | integration |
 
 ## Out of scope
 
 - Reading which sets and cells are due from NOAA's product catalogue, other publishers, and removing
   cells that left a set.
-- Stopping during unpacking: #1184.

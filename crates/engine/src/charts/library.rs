@@ -6,7 +6,7 @@ use std::io::{BufRead as _, BufReader, Read as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use chart::report::{Line, read};
 use engine_api::{
@@ -22,6 +22,8 @@ const LINES_AHEAD: usize = 64;
 
 /// How often a stop is looked for while the compiler says nothing.
 const LOOK_EVERY: Duration = Duration::from_millis(100);
+/// How long a compiler is silent before whoever watches it is told.
+const TELL_EVERY: Duration = Duration::from_secs(1);
 
 /// The charts of one data directory, changed.
 #[derive(Debug)]
@@ -31,6 +33,84 @@ pub(crate) struct Library {
 }
 
 impl Library {
+    /// [`ChartChange::add_set`], and `watch` is also told `None` about every second while the
+    /// compiler says nothing, so that a job can be stopped while a set is unpacked (SPEC-0269).
+    pub(crate) fn add_set_watched(
+        &mut self,
+        folder: &Path,
+        watch: &mut dyn FnMut(Option<&ChartImported>),
+        stop: &Stop,
+    ) -> Result<Vec<ChartImported>, ChartImportError> {
+        let mut done = Vec::new();
+        if stop.stopped() {
+            return Err(ChartImportError::Cancelled { done });
+        }
+        let not_run = |error: std::io::Error| ChartImportError::NoCompiler(error.to_string());
+        let mut child = Command::new(self.compiler().map_err(not_run)?)
+            .args(["compile", "--report"])
+            .args([folder, &self.data])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(not_run)?;
+        // The report is read on a thread of its own, so that a stop is heard while the compiler
+        // says nothing.
+        let (send, lines) = mpsc::sync_channel(LINES_AHEAD);
+        if let Some(out) = child.stdout.take() {
+            std::thread::spawn(move || report(out, &send));
+        }
+        let mut told = Instant::now();
+        let end = loop {
+            if told.elapsed() >= TELL_EVERY {
+                watch(None);
+                told = Instant::now();
+            }
+            if stop.stopped() {
+                // Neither can fail in a way that changes the answer.
+                let _ = child.kill();
+                let _ = child.wait();
+                // A compiler that was killed leaves what it was unpacking.
+                let unpacking = format!("unpacking-{}", child.id());
+                let _ = std::fs::remove_dir_all(self.data.join(&unpacking));
+                let _ = std::fs::remove_file(self.data.join(format!("{unpacking}.lock")));
+                // What it had said by then is done, and in the store.
+                while let Ok(Line::Cell(cell)) = lines.recv_timeout(LOOK_EVERY) {
+                    watch(Some(&cell));
+                    done.push(cell);
+                }
+                return Err(ChartImportError::Cancelled { done });
+            }
+            match lines.recv_timeout(LOOK_EVERY) {
+                Ok(Line::Cell(cell)) => {
+                    told = Instant::now();
+                    watch(Some(&cell));
+                    done.push(cell);
+                }
+                Ok(end) => break Some(end),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => break None,
+            }
+        };
+        // A compiler that says what is not a report may not end by itself.
+        if end.is_none() {
+            let _ = child.kill();
+        }
+        let status = child.wait();
+        match end {
+            Some(Line::Done) => Ok(done),
+            Some(Line::NotASet(why)) => Err(ChartImportError::NotAnExchangeSet(why)),
+            Some(Line::Store(why)) => Err(ChartImportError::Store(why)),
+            _ => Err(ChartImportError::Stopped {
+                done,
+                why: match status {
+                    Ok(status) => status.to_string(),
+                    Err(error) => error.to_string(),
+                },
+            }),
+        }
+    }
+
     pub(crate) fn new(data: &Path, compiler: Option<&Path>) -> Self {
         Self {
             data: data.to_owned(),
@@ -123,68 +203,12 @@ impl ChartChange for Library {
         progress: &mut dyn FnMut(&ChartImported),
         stop: &Stop,
     ) -> Result<Vec<ChartImported>, ChartImportError> {
-        let mut done = Vec::new();
-        if stop.stopped() {
-            return Err(ChartImportError::Cancelled { done });
-        }
-        let not_run = |error: std::io::Error| ChartImportError::NoCompiler(error.to_string());
-        let mut child = Command::new(self.compiler().map_err(not_run)?)
-            .args(["compile", "--report"])
-            .args([folder, &self.data])
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(not_run)?;
-        // The report is read on a thread of its own, so that a stop is heard while the compiler
-        // says nothing.
-        let (send, lines) = mpsc::sync_channel(LINES_AHEAD);
-        if let Some(out) = child.stdout.take() {
-            std::thread::spawn(move || report(out, &send));
-        }
-        let end = loop {
-            if stop.stopped() {
-                // Neither can fail in a way that changes the answer.
-                let _ = child.kill();
-                let _ = child.wait();
-                // A compiler that was killed leaves what it was unpacking.
-                let unpacking = format!("unpacking-{}", child.id());
-                let _ = std::fs::remove_dir_all(self.data.join(&unpacking));
-                let _ = std::fs::remove_file(self.data.join(format!("{unpacking}.lock")));
-                // What it had said by then is done, and in the store.
-                while let Ok(Line::Cell(cell)) = lines.recv_timeout(LOOK_EVERY) {
-                    progress(&cell);
-                    done.push(cell);
-                }
-                return Err(ChartImportError::Cancelled { done });
-            }
-            match lines.recv_timeout(LOOK_EVERY) {
-                Ok(Line::Cell(cell)) => {
-                    progress(&cell);
-                    done.push(cell);
-                }
-                Ok(end) => break Some(end),
-                Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => break None,
+        let mut told = |cell: Option<&ChartImported>| {
+            if let Some(cell) = cell {
+                progress(cell);
             }
         };
-        // A compiler that says what is not a report may not end by itself.
-        if end.is_none() {
-            let _ = child.kill();
-        }
-        let status = child.wait();
-        match end {
-            Some(Line::Done) => Ok(done),
-            Some(Line::NotASet(why)) => Err(ChartImportError::NotAnExchangeSet(why)),
-            Some(Line::Store(why)) => Err(ChartImportError::Store(why)),
-            _ => Err(ChartImportError::Stopped {
-                done,
-                why: match status {
-                    Ok(status) => status.to_string(),
-                    Err(error) => error.to_string(),
-                },
-            }),
-        }
+        self.add_set_watched(folder, &mut told, stop)
     }
 
     fn add_raster(&mut self, file: &Path, stop: &Stop) -> Result<RasterChart, RasterError> {

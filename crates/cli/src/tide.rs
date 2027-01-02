@@ -192,7 +192,12 @@ fn read(path: &Path) -> Result<Vec<u8>, String> {
 
 /// What a download or an import kept; an error when not every station was.
 fn write_done(out: &mut impl Write, done: &TidesDownloaded) -> Result<io::Result<()>, String> {
-    let written = writeln!(out, "{} stations kept", done.stations).and_then(|()| {
+    let summary = if done.current {
+        "nothing new: this release is already imported".to_owned()
+    } else {
+        format!("{} stations kept", done.stations)
+    };
+    let written = writeln!(out, "{summary}").and_then(|()| {
         done.failed
             .iter()
             .try_for_each(|(id, why)| writeln!(out, "{}: {}", shown(id), shown(why)))

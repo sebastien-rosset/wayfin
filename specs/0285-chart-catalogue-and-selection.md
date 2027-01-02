@@ -57,6 +57,9 @@ used, and a name is 1 to 8 capital letters and digits.
    refreshed, **then** it is kept and used, and the job is tried again rather than done.
 9. **Given** the `cli` commands, **then** they list the catalogue and add these jobs. An empty area,
    no name, over 500 names or a malformed name is refused.
+10. **Given** an installed cell of NOAA's that the held catalogue does not have in force, cancelled or
+    replaced, **then** reading the catalogue names it, whatever area is asked, and `catalogue` lists
+    it. It is not removed by itself.
 
 ## Design
 
@@ -74,13 +77,15 @@ the cells 790 MB in all, the largest 1.8 MB.
 | 1 | `chart/src/catalogue/tests.rs`, fuzz target `catalogue` | unit and fuzz |
 | 2 | `chart/src/catalogue/tests.rs` | unit |
 | 3 to 8 | `engine/src/jobs/selection/tests.rs` | integration |
+| 10 | `engine/src/jobs/selection/tests.rs::each_cell_says_whether_it_is_installed` | integration |
 | 9 | `cli/tests/jobs.rs` | integration |
 
 ## Out of scope
 
 - An area that is not a box (a polygon, or a corridor along a route), a limit on the scales taken, and
   other publishers: #1231.
-- Removing cells that NOAA cancels, or that a narrower selection no longer holds: #1232.
+- Removing cells by itself, cancelled ones or ones that a narrower selection no longer holds. A
+  cancelled cell is reported (criterion 10); a client removes it by name.
 
 ## Decisions
 

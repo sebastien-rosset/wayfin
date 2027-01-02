@@ -33,6 +33,7 @@ fn stopped() -> Handle {
         std::thread::sleep(Duration::from_millis(1));
     }
     Handle {
+        bundled: std::sync::Arc::default(),
         data: std::path::PathBuf::new(),
         replayed: None,
         clock: None,

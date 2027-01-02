@@ -86,3 +86,22 @@ fn a_text_that_names_no_instant_is_refused() {
         assert_eq!(text.parse::<When>(), Err(why), "{text:?}");
     }
 }
+
+/// SPEC-0293, criteria 10 and 17.
+#[test]
+fn a_time_from_now_reads_as_milliseconds_ahead_or_back() {
+    assert_eq!("now+2:30".parse(), Ok(When::FromNow(9_000_000)));
+    assert_eq!("now-0:15".parse(), Ok(When::FromNow(-900_000)));
+    assert_eq!("now+1000:00".parse(), Ok(When::FromNow(3_600_000_000)));
+    for text in [
+        "now+",
+        "now+2",
+        "now+2:5",
+        "now+2:60",
+        "now+12345:00",
+        "now 2:30",
+        "nows",
+    ] {
+        assert_eq!(text.parse::<When>(), Err(WhenTextError::Form), "{text}");
+    }
+}

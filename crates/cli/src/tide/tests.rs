@@ -86,6 +86,7 @@ fn a_download_and_a_prediction_are_said() {
         (result, text(out))
     };
     let mut done = TidesDownloaded {
+        current: false,
         stations: 2,
         ..TidesDownloaded::default()
     };

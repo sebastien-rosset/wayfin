@@ -6,7 +6,7 @@ use std::time::Duration;
 use database::tides::{Kept, Term, Tides as Store};
 use engine_api::{
     Area, JobRequest, TideChange, TideError, TideEvent, TideEventKind, TideEvents, TideKind,
-    TidePrediction, TideRead, TideSource, TideStation, TidesDownloaded, When,
+    TidePrediction, TideRead, TideRemoval, TideSource, TideStation, TidesDownloaded, When,
 };
 use envstore::harmonic::{Event, Harmonics, Kind};
 
@@ -247,6 +247,25 @@ impl TideChange for Tides {
         done.stations = kept.len();
         Ok(done)
     }
+
+    fn remove(&mut self, which: &TideRemoval) -> Result<usize, TideError> {
+        let ids = match which {
+            TideRemoval::Id(id) => vec![id.clone()],
+            TideRemoval::Area(area) => {
+                let area = checked(*area)?;
+                self.store
+                    .stations()?
+                    .into_iter()
+                    .filter(|station| inside(area, station.position))
+                    .map(|station| station.id)
+                    .collect()
+            }
+        };
+        match (self.store.remove(&ids)?, which) {
+            (0, TideRemoval::Id(id)) => Err(TideError::NotFound(id.clone())),
+            (removed, _) => Ok(removed),
+        }
+    }
 }
 
 impl Tides {
@@ -357,11 +376,19 @@ impl Tides {
         }
         let releases = format!("{}/@slackwater/database", source.registry);
         let releases = ask(&mut line, &releases, MOST_RELEASES)?;
-        let address =
-            package::address(&releases, &source.registry).map_err(TideError::Unfetched)?;
+        let (version, address) =
+            package::release(&releases, &source.registry).map_err(TideError::Unfetched)?;
         line.told(1);
         if line.stopped {
             return Ok(stopped);
+        }
+        let asked = format!("{},{},{},{}", area.south, area.west, area.north, area.east);
+        if self.store.fetched(&asked)?.as_ref() == Some(&version) {
+            line.told(1);
+            return Ok(TidesDownloaded {
+                current: true,
+                ..TidesDownloaded::default()
+            });
         }
         let bytes = match line.get_large(&address, MOST_PACKAGE, PACKAGE_WITHIN) {
             Err(Failed::Stopped) => return Ok(stopped),
@@ -369,6 +396,7 @@ impl Tides {
         };
         let database = package::database(&bytes).map_err(TideError::Unfetched)?;
         let done = self.import(&database, area)?;
+        self.store.note_fetched(&asked, &version)?;
         line.told(1);
         Ok(done)
     }

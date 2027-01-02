@@ -563,3 +563,27 @@ fn deleting_one_dataset_of_an_answer_forgets_the_answer() {
     store.delete(datasets[0].id).expect("deleted");
     assert!(!store.has_answer("asked").expect("read"));
 }
+
+// SPEC-0220, criterion 13
+#[test]
+fn another_writer_waits_for_a_long_import() {
+    let data = directory("long-import");
+    let mut store = Forecasts::open(&data).expect("open");
+    let kept = add(&mut store, vec![pressure(100_000.0)]).datasets[0];
+    let (holds, held) = std::sync::mpsc::channel();
+    let path = data.clone();
+    let long = std::thread::spawn(move || {
+        let mut store = Forecasts::open(&path).expect("open");
+        let slow = std::iter::once_with(move || {
+            holds.send(()).expect("told");
+            // Longer than the other stores' wait.
+            #[allow(clippy::disallowed_methods)]
+            std::thread::sleep(std::time::Duration::from_secs(6));
+            Ok(filled(MODEL, PRESSURE, T + HOUR, 100_100.0))
+        });
+        store.add(slow).expect("the long import");
+    });
+    held.recv().expect("the import has the store");
+    store.delete(kept).expect("the deletion waits");
+    long.join().expect("no panic");
+}
