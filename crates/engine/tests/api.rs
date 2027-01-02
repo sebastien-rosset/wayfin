@@ -800,6 +800,15 @@ fn a_course_is_set_kept_over_a_restart_and_stopped() {
         engine.read().get(&position()).map(|_| ())
     });
     let unknown = Id::parse(&"f".repeat(32)).expect("an id");
+    // The course needs a fresh position at each call, and the disk work between the calls can take
+    // longer than a fix stays fresh (#1038): fixes keep coming until the engine is gone.
+    let mut feed = peer.try_clone().expect("a second writer");
+    let fixes = line.clone();
+    let feeding = std::thread::spawn(move || {
+        while feed.write_all(fixes.as_bytes()).is_ok() {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    });
     assert_eq!(
         safety.follow(&unknown, false, 0),
         Err(CourseRefused::UnknownRoute)
@@ -826,7 +835,6 @@ fn a_course_is_set_kept_over_a_restart_and_stopped() {
         let course = engine.read().course().cloned()?;
         course.route?.differs.then_some(())
     });
-    peer.write_all(line.as_bytes()).expect("written");
     assert_eq!(safety.apply_route_changes(), Ok(()));
     let course = engine.read().course().cloned().expect("a course");
     assert_eq!(course.destination.name, "Uno");
@@ -835,6 +843,7 @@ fn a_course_is_set_kept_over_a_restart_and_stopped() {
     assert_eq!(safety.next_point(), Ok(()));
 
     drop(engine);
+    feeding.join().expect("the fixes stop with the engine");
     assert_eq!(safety.stop_course(), Err(CourseRefused::EngineStopped));
     let engine = engine::start(&data).expect("it starts again");
     let restored = engine.read().course().cloned().expect("the course");
