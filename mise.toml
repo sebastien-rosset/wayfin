@@ -238,7 +238,10 @@ run = [
 hide = true
 description = "The run of `mutants` without the gate, for the nightly shards"
 # cargo-mutants exits 2 when a mutant survives and 3 on a timeout; tools/mutation-score.py decides.
-run = "rc=0; cargo mutants --package ingest --package transport --no-shuffle --profile mutants ${SHARD:+--shard $SHARD --sharding round-robin} || rc=$?; [ $rc -eq 0 ] || [ $rc -eq 2 ] || [ $rc -eq 3 ] || exit $rc"
+# Both runs limit each process to 8 GiB of address space: a mutant can make a loop allocate without
+# end, which takes a runner down before any timeout. Under the limit it aborts and counts as caught.
+# (macOS does not have the limit, and the run goes on without it.)
+run = "ulimit -v 8388608 2>/dev/null || true; rc=0; cargo mutants --package ingest --package transport --no-shuffle --profile mutants ${SHARD:+--shard $SHARD --sharding round-robin} || rc=$?; [ $rc -eq 0 ] || [ $rc -eq 2 ] || [ $rc -eq 3 ] || exit $rc"
 
 # The diff against BASE (default origin/main); one shard when SHARD=k/n is set (k from 0). CI runs the
 # shards in parallel and judges them together. With TIMEOUT (seconds for a mutant's tests) the
@@ -249,7 +252,7 @@ hide = true
 description = "The run of `mutants:diff` without the gate, for CI's shards"
 run = [
   "git diff -U0 ${BASE:-origin/main}...HEAD -- crates > mutants.diff",
-  "rc=0; cargo mutants --in-diff mutants.diff --no-shuffle -j 2 --profile mutants --test-tool nextest --cargo-test-arg=--no-tests=pass ${SHARD:+--shard $SHARD --sharding round-robin} ${TIMEOUT:+--baseline skip --timeout $TIMEOUT} --exclude 'crates/chart-render/**' --exclude 'crates/head/**' || rc=$?; [ $rc -eq 0 ] || [ $rc -eq 2 ] || [ $rc -eq 3 ] || exit $rc",
+  "ulimit -v 8388608 2>/dev/null || true; rc=0; cargo mutants --in-diff mutants.diff --no-shuffle -j 2 --profile mutants --test-tool nextest --cargo-test-arg=--no-tests=pass ${SHARD:+--shard $SHARD --sharding round-robin} ${TIMEOUT:+--baseline skip --timeout $TIMEOUT} --exclude 'crates/chart-render/**' --exclude 'crates/head/**' || rc=$?; [ $rc -eq 0 ] || [ $rc -eq 2 ] || [ $rc -eq 3 ] || exit $rc",
 ]
 
 # The mutants that `mutants:diff:run` would test, as JSON, from which CI plans its shards.
