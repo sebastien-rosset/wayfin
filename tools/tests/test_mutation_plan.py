@@ -24,7 +24,7 @@ class PlanTests(unittest.TestCase):
         self.assertEqual((planned["any"], planned["total"], planned["shards"]), ("false", "0", "[]"))
 
     def test_the_shards_follow_the_number_of_mutants(self):
-        for count, shards in [(1, 1), (25, 1), (26, 2), (200, 8)]:
+        for count, shards in [(1, 1), (15, 1), (16, 2), (200, 14)]:
             planned = PLAN.plan(mutants(count))
             self.assertEqual(planned["total"], str(shards), count)
             self.assertEqual(json.loads(planned["shards"]), list(range(shards)))

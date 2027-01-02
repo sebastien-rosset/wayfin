@@ -13,8 +13,9 @@ use crate::n2k::gateway::{
 };
 use crate::n2k::pgn::is_fast;
 use crate::n2k::stream::GatewayFormat;
-use crate::n2k::{Frame, Message};
+use crate::n2k::{Frame, MAX_PAYLOAD_LEN, Message, transport};
 use crate::nmea0183::checksum;
+use crate::nmea0183::tag::MAX_TAG_BLOCK_LEN;
 
 /// A received message that no `candump` line can hold.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -106,12 +107,18 @@ impl Candump {
         name: &str,
         message: &Message,
     ) -> Result<Vec<String>, Unrecorded> {
-        let sequence = self
-            .sequences
-            .entry((message.source, message.pgn))
-            .or_default();
-        let frames = split(message, is_fast, *sequence).ok_or(Unrecorded)?;
-        *sequence = sequence.wrapping_add(1) & 7;
+        let length = message.data.len();
+        let frames = if length > MAX_PAYLOAD_LEN {
+            transport::frames(message).ok_or(Unrecorded)?
+        } else {
+            let sequence = self
+                .sequences
+                .entry((message.source, message.pgn))
+                .or_default();
+            let frames = split(message, is_fast, *sequence).ok_or(Unrecorded)?;
+            *sequence = sequence.wrapping_add(1) & 7;
+            frames
+        };
         frames
             .iter()
             .map(|frame| written(time, name, frame, Direction::Received))
@@ -133,10 +140,12 @@ fn written(
 }
 
 /// A sentence behind a tag block with the time it was received and its connection, byte for byte. A
-/// line that has a tag block keeps it and gets no second one.
+/// line that has a tag block keeps it and gets no second one: the sender's address is added to it.
 pub fn tagged(time: Duration, source: &str, sender: Option<IpAddr>, line: &[u8]) -> Vec<u8> {
     if line.starts_with(b"\\") {
-        return line.to_vec();
+        return sender
+            .and_then(|address| addressed(line, address))
+            .unwrap_or_else(|| line.to_vec());
     }
     let mut block = format!("s:{source},c:{}", time.as_millis());
     if let Some(address) = sender {
@@ -145,6 +154,28 @@ pub fn tagged(time: Duration, source: &str, sender: Option<IpAddr>, line: &[u8])
     let mut out = format!("\\{block}*{:02X}\\", checksum(&block)).into_bytes();
     out.extend_from_slice(line);
     out
+}
+
+/// A line with `a:` added to the tag block it came with, or `None` to keep it as it is: a block that
+/// is not sound, that has an `a` already, or that would get too long.
+fn addressed(line: &[u8], address: IpAddr) -> Option<Vec<u8>> {
+    let mut parts = line.strip_prefix(b"\\")?.splitn(2, |&byte| byte == b'\\');
+    let (block, sentence) = (std::str::from_utf8(parts.next()?).ok()?, parts.next()?);
+    let (content, digits) = block.rsplit_once('*')?;
+    if u8::from_str_radix(digits, 16).ok()? != checksum(content)
+        || content.split(',').any(|entry| entry.starts_with("a:"))
+    {
+        return None;
+    }
+    let comma = if content.is_empty() { "" } else { "," };
+    let content = format!("{content}{comma}a:{address}");
+    let block = format!("{content}*{:02X}", checksum(&content));
+    if block.len() > MAX_TAG_BLOCK_LEN {
+        return None;
+    }
+    let mut out = format!("\\{block}\\").into_bytes();
+    out.extend_from_slice(sentence);
+    Some(out)
 }
 
 /// A line of a recording with its time moved by `shift` milliseconds (SPEC-0156): the time of a

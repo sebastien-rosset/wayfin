@@ -958,3 +958,33 @@ fn a_position_in_another_datum_keeps_its_mark_in_sentences() {
     let out = text(&send(0, record, Protocol::Nmea0183));
     assert!(!out.iter().any(|line| line.contains("DSE")), "{out:?}");
 }
+
+// SPEC-0164, criterion 11: on the NMEA 2000 bus too, as an expansion field of PGN 129808.
+#[test]
+fn a_position_in_another_datum_keeps_its_mark_in_129808() {
+    for datum in [None, Some(OtherDatum::Wgs72), Some(OtherDatum::Other)] {
+        for call in [distress(), relayed_distress()] {
+            let call = Call { datum, ..call };
+            let record = RelayRecord::Call {
+                call: &call,
+                expanded: false,
+            };
+            let out = send(0, record, Protocol::Nmea2000);
+            let Some(Outgoing::Message(message)) = out.first() else {
+                panic!("a message");
+            };
+            let message = Message {
+                pgn: message.pgn(),
+                priority: message.priority(),
+                source: 1,
+                destination: None,
+                time: Default::default(),
+                data: message.data().to_vec(),
+            };
+            let Some(CallNews::Received(read)) = crate::mapping::dsc::said_n2k(&message) else {
+                panic!("a call");
+            };
+            assert_eq!(read.datum, datum.filter(|_| call.position.is_some()));
+        }
+    }
+}

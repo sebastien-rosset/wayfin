@@ -12,9 +12,9 @@ import math
 import pathlib
 import sys
 
-# A shard builds the tree once (about 5 minutes) and then takes up to about a minute a mutant of
-# `engine`, so 25 leaves room within the 30-minute limit.
-PER_SHARD = 25
+# A shard builds the tree once (about 7 minutes) and then takes up to about 100 seconds a mutant of
+# `engine` that builds, so 15 leaves room within the 30-minute limit.
+PER_SHARD = 15
 # More shards than this would hold every runner of the account for one pull request.
 MOST_SHARDS = 36
 

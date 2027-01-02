@@ -724,7 +724,13 @@ fn a_broken_binary_frame_is_dropped_and_the_next_one_read() {
     // A stray 0x10 before the start mark.
     let stray = [&b"\x10"[..], good].concat();
     assert_eq!(binary_frames(&[&stray]).0, [vec![1, 2]]);
-    let long = [&b"\x10\x02"[..], &[5; 2 * MAX_LINE_LEN], b"\x10\x03", good].concat();
+    let long = [
+        &b"\x10\x02"[..],
+        &[5; 2 * MAX_BINARY_FRAME_LEN],
+        b"\x10\x03",
+        good,
+    ]
+    .concat();
     let (frames, stats) = binary_frames(&[&long]);
     assert_eq!(frames, [vec![1, 2]]);
     assert_eq!(stats.overflowed, 1);
@@ -774,7 +780,7 @@ fn framed(framing: Framing, bytes: &[u8], size: usize) -> Vec<Vec<u8>> {
     let mut frames = Vec::new();
     for chunk in bytes.chunks(size) {
         framer.push(chunk, |frame| frames.push(frame.to_vec()));
-        assert!(framer.buffered() <= MAX_LINE_LEN);
+        assert!(framer.buffered() <= MAX_BINARY_FRAME_LEN);
     }
     frames
 }
@@ -808,7 +814,7 @@ fn ebl_records_give_their_frames_with_a_checksum() {
 #[test]
 fn an_unended_or_over_long_record_is_dropped_and_the_next_one_read() {
     let mut bytes = vec![0x1B, 0x01, 0x07, 0x95];
-    bytes.extend([0x55; 2 * MAX_LINE_LEN]);
+    bytes.extend([0x55; 2 * MAX_BINARY_FRAME_LEN]);
     bytes.extend([0x1B, 0x0A, 0x1B, 0x01, 0x07, 0x95, 0x01]);
     // Cut by the start of another.
     bytes.extend([0x1B, 0x01, 0x07, 0xA0, 0x00, 0x1B, 0x0A]);
@@ -851,7 +857,7 @@ fn a_binary_log_counts_noise_cuts_and_long_records() {
     let mut long = Vec::new();
     for _ in 0..2 {
         long.extend([0x1B, 0x01]);
-        long.extend([0x55; MAX_LINE_LEN]);
+        long.extend([0x55; MAX_BINARY_FRAME_LEN]);
     }
     let (_, counted) = stats(&long);
     assert_eq!(counted.overflowed, 2);

@@ -42,7 +42,8 @@ of an engine bus connection gave the paths under `propulsion.engine{n}`, `n` 0 o
 | PGN | Fields | At most | Written when |
 |---|---|---|---|
 | 127488 | instance `n`, speed, boost pressure | 10 a second | a new speed is read |
-| 127489 | instance `n`, oil pressure and temperature, temperature, alternator potential, fuel rate, total hours, coolant pressure, fuel pressure, load, torque, both discrete status fields as 0 | 2 a second | a new value of one of these is read |
+| 127489 | instance `n`, oil pressure and temperature, temperature, alternator potential, fuel rate, total hours, coolant pressure, fuel pressure, load, torque, the first status word from the fault codes, the second as 0 | 2 a second | a new value of one of these is read |
+| 127493 | instance `n`, gear, transmission oil pressure and temperature, status from the transmission's fault codes | 2 a second | a new value of one of these is read |
 
 A field whose path has no fresh and good value from that device is written as not available. Load, torque
 and fuel rate are worked out by the engine's own computer and count like the rest.
@@ -66,6 +67,20 @@ and fuel rate are worked out by the engine's own computer and count like the res
 7. **Given** the engine stops, **then** nothing more is written and no `relay.stopped` caution is raised; a
    write that fails raises it as for other kinds.
 8. **Given** a log being played, **then** nothing is written.
+9. **Given** fault codes (PGN 65226) of the engine on its bus, **then** the first status word of the next
+   127489 has "check engine" set, and for the codes below also the bit that names the fault; 127493 has the
+   same for a transmission's codes. A list not repeated for 5 s raises nothing.
+
+   | Fault (SPN, too high: FMI 0, 15, 16; too low: FMI 1, 17, 18) | Bit |
+   |---|---|
+   | coolant temperature high (110); oil pressure low (100); oil level low (98) | over temperature; low oil pressure; low oil level |
+   | fuel delivery pressure low (94); battery potential low (158, 168); coolant level low (111) | low fuel pressure; low system voltage; low coolant level |
+   | water in fuel high (97); charging potential low (167); boost high (102); speed high (190) | water in fuel; charge indicator; high boost pressure; rev limit exceeded |
+   | transmission oil temperature high (177); pressure low (127); level low (124) | over temperature; low oil pressure; low oil level |
+
+10. **Given** a J1939 gear, transmission oil pressure or temperature on an engine bus, **then** one 127493
+    is written that reads back to the same values; another live source of 127493 silences it as in
+    criterion 5.
 
 ## Decisions
 
@@ -82,10 +97,11 @@ Ordered by cost of changing later. Merging accepts them as written.
    it goes stale (5 s). This needs the change to ADR-0013 rule 6 that goes with this spec. Alternative:
    only the new values, and gauges that flicker. Cost if wrong: a value up to 5 s old on a gauge.
    The limits are 10 a second, the rate of 127488, and 2 a second, the rate of 127489.
-3. **Warnings are written as none raised.** The fields have no "not available", and all ones raises every
-   warning on a display. Engine gateways write 0 when they have nothing to say. Alternative: leave 127489
-   out, and lose temperatures and pressures. Cost if wrong: a skipper watching only the chartplotter sees no
-   warning flag for a fault; the value itself, such as a high temperature, is shown. Flags are #1101.
+3. **The warnings are the fault codes that name them.** The two status words have no "not available", and
+   all ones raises every warning. Any listed code raises "check engine", and a code whose number and failure
+   mode say which fault it is raises that bit too; the lamps of 65226 raise nothing more, since they are for
+   the whole list. Alternative: only "check engine", which tells a skipper less. Cost if wrong: a maker that
+   uses these numbers otherwise raises the wrong flag; the alert still names the code.
 4. **Engines 0 and 1.** More than two engines on J1939 is not a yacht. Cost if wrong: a third engine is
    read and not relayed.
 5. **A silent engine is not a fault.** An engine that is switched off says nothing, and the watchdog of the
@@ -107,11 +123,11 @@ None of `goals/budgets.toml` applies.
 | --- | --- |
 | 1 | `engine::inputs::documents::tests` |
 | 2, 3 | `ingest::output::relay::tests` |
-| 2 to 8 | `engine::inputs::tests` |
+| 2 to 10 | `engine::inputs::tests` |
+| 9 | `ingest::output::relay::tests` |
 
 ## Out of scope
 
-- Transmission data (127493) and engine warnings: #1101.
 - A test with a real engine and chartplotter: #74.
 - NMEA 0183 sentences for engine values.
 

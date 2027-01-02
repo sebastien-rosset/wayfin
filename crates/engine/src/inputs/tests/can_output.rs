@@ -127,7 +127,9 @@ fn the_engine_joins_the_bus_and_then_writes_the_values() {
     let claim = tick(&mut p, 1000);
     assert_eq!(groups(&claim), [60_928]);
     echo(&mut p, 1000, &claim);
-    assert!(tick(&mut p, 2000).is_empty());
+    let asked = tick(&mut p, 2000);
+    assert_eq!(groups(&asked), [59_904]);
+    echo(&mut p, 2000, &asked);
     depth(&mut p, 2100);
     let values = tick(&mut p, 2100);
     assert_eq!(groups(&values), [128_267]);

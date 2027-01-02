@@ -8,6 +8,9 @@ use super::{CanId, Frame, MAX_PAYLOAD_LEN as MAX_MESSAGE_LEN, Message};
 /// The longest line the parsers accept, as the framer's limit.
 pub const MAX_LINE_LEN: usize = 512;
 
+/// The longest message of the ISO 11783 transport protocol.
+const MAX_JOINED_LEN: usize = 1785;
+
 /// Why a line was not read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LineError {
@@ -273,7 +276,7 @@ fn ngt_message(body: &[u8]) -> Result<Message, LineError> {
     if *priority > 7 || pgn > 0x3FFFF || data.len() != usize::from(*count) {
         return Err(LineError::Invalid);
     }
-    binary_message(pgn, *priority, *source, *destination, data)
+    binary_message(pgn, *priority, *source, *destination, data, MAX_MESSAGE_LEN)
 }
 
 /// The body of a `0xD0` frame: the identifier's parts, a control byte, a time and the data.
@@ -298,7 +301,8 @@ fn n2k_message(body: &[u8]) -> Result<Message, LineError> {
     let extension = if *format >= 240 { *specific } else { 0 };
     let pgn = u32::from_le_bytes([extension, *format, page_and_priority & 3, 0]);
     let priority = page_and_priority >> 2 & 7;
-    binary_message(pgn, priority, *source, *destination, data)
+    // The gateway hands over a message it has already joined, whatever sent it (SPEC-0192).
+    binary_message(pgn, priority, *source, *destination, data, MAX_JOINED_LEN)
 }
 
 /// The body of a `0x95` frame: a time, the identifier and the data.
@@ -316,8 +320,9 @@ fn binary_message(
     source: u8,
     destination: u8,
     data: &[u8],
+    longest: usize,
 ) -> Result<Message, LineError> {
-    if data.len() > MAX_MESSAGE_LEN {
+    if data.len() > longest {
         return Err(LineError::Invalid);
     }
     Ok(Message {

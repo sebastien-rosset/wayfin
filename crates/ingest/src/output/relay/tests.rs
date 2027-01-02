@@ -68,7 +68,9 @@ fn expected(value: RelayValue) -> Vec<(&'static str, f64)> {
         RelayValue::WaterTemperature(kelvin) => vec![("environment.water.temperature", kelvin)],
         RelayValue::Rudder(angle) => vec![("steering.rudderAngle", angle.radians())],
         // Checked apart: these name an engine.
-        RelayValue::EngineRapid { .. } | RelayValue::EngineDynamic(_) => vec![],
+        RelayValue::EngineRapid { .. }
+        | RelayValue::EngineDynamic(_)
+        | RelayValue::Transmission(_) => vec![],
     }
 }
 
@@ -252,6 +254,7 @@ fn engine_values_read_back_as_they_were_written() {
         fuel_pressure: Some(400_000.0),
         load: Some(0.4),
         torque: Some(0.3),
+        warnings: 0,
     });
     for (value, wanted) in [
         (
@@ -365,5 +368,54 @@ fn the_two_headings_are_limited_apart() {
             magnetic,
         };
         assert!(written(&mut g, 1_000, value), "magnetic {magnetic}");
+    }
+}
+
+/// SPEC-0252, criterion 9: a code raises the first bit, and the bit that names it when it says.
+#[test]
+fn fault_codes_raise_their_status_bits() {
+    use engine_api::EnginePart::{Engine, Transmission};
+    let code = |spn: u32, fmi: u32| spn * 32 + fmi;
+    assert_eq!(engine_warnings(Engine, []), 0);
+    for (spn, fmi, bit) in [
+        (110, 0, 1),
+        (100, 1, 2),
+        (98, 18, 3),
+        (94, 1, 4),
+        (168, 17, 5),
+        (111, 1, 6),
+        (97, 16, 8),
+        (167, 1, 9),
+        (102, 15, 11),
+        (190, 0, 12),
+    ] {
+        assert_eq!(
+            engine_warnings(Engine, [code(spn, fmi)]),
+            1 | 1 << bit,
+            "{spn}"
+        );
+    }
+    for (spn, fmi, bit) in [(177, 0, 1), (127, 1, 2), (124, 18, 3)] {
+        assert_eq!(
+            engine_warnings(Transmission, [code(spn, fmi)]),
+            1 | 1 << bit,
+            "{spn}"
+        );
+    }
+    // A coolant sensor that is broken (FMI 3) says nothing of the temperature, nor does a code
+    // of the older layout of what it is.
+    assert_eq!(engine_warnings(Engine, [code(110, 3), (1 << 24) + 1]), 1);
+    assert_eq!(engine_warnings(Engine, [code(110, 0), code(100, 1)]), 0b111);
+}
+
+/// SPEC-0252, criterion 9: a code whose failure says something else names no fault.
+#[test]
+fn a_code_of_another_failure_only_raises_the_first_bit() {
+    use engine_api::EnginePart::{Engine, Transmission};
+    for spn in [110, 100, 98, 94, 158, 111, 97, 167, 102, 190] {
+        assert_eq!(engine_warnings(Engine, [spn * 32 + 3]), 1, "{spn}");
+    }
+    for spn in [177, 127, 124] {
+        assert_eq!(engine_warnings(Transmission, [spn * 32 + 3]), 1, "{spn}");
     }
 }

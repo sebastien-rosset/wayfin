@@ -8,10 +8,10 @@
 
 use std::time::Duration;
 
-use ingest::n2k::transport::MAX_TRANSPORT_LEN;
 use ingest::n2k::fast::Limits;
 use ingest::n2k::stream::{GatewayFormat, GatewayReader};
-use ingest::stream::frame::{Framing, LineFramer, MAX_LINE_LEN};
+use ingest::n2k::transport::MAX_TRANSPORT_LEN;
+use ingest::stream::frame::{Framing, LineFramer, MAX_BINARY_FRAME_LEN, MAX_LINE_LEN};
 use libfuzzer_sys::fuzz_target;
 
 fn every_pgn(_: u32) -> bool {
@@ -31,10 +31,10 @@ fuzz_target!(|data: &[u8]| {
         GatewayFormat::Candump,
         GatewayFormat::ActisenseBinary,
     ] {
-        let framing = if format == GatewayFormat::ActisenseBinary {
-            Framing::ActisenseBinary
+        let (framing, bound) = if format == GatewayFormat::ActisenseBinary {
+            (Framing::ActisenseBinary, MAX_BINARY_FRAME_LEN)
         } else {
-            Framing::Text
+            (Framing::Text, MAX_LINE_LEN)
         };
         let mut framer = LineFramer::with_framing(framing);
         let mut reader = GatewayReader::new(format, limits, every_pgn);
@@ -46,7 +46,7 @@ fuzz_target!(|data: &[u8]| {
                     assert!(message.data.len() <= MAX_TRANSPORT_LEN);
                 }
             });
-            assert!(framer.buffered() <= MAX_LINE_LEN);
+            assert!(framer.buffered() <= bound);
             assert!(reader.open() <= limits.max_messages);
         }
         framer.finish(|line| {

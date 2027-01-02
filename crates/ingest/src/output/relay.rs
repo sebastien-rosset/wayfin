@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use engine_api::EnginePart;
 use geodesy::{Angle, Position};
 
 use super::{
@@ -144,6 +145,54 @@ pub enum RelayValue {
     },
     /// What else is known of one engine.
     EngineDynamic(EngineValues),
+    /// The transmission of one engine.
+    Transmission(TransmissionValues),
+}
+
+/// The values of one engine's transmission, SI units; `None` is written as not available.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub struct TransmissionValues {
+    /// Which engine, 0 or 1.
+    pub instance: u8,
+    /// 0 forward, 1 neutral, 2 reverse.
+    pub gear: Option<u8>,
+    /// Pa.
+    pub oil_pressure: Option<f64>,
+    /// K.
+    pub oil_temperature: Option<f64>,
+    /// The status bits of 127493, see [`engine_warnings`].
+    pub warnings: u8,
+}
+
+/// The status bits that an engine's or a transmission's fault codes raise (SPEC-0252): the first
+/// bit for any code, and the bit that names the fault for a code that says which it is. A code is
+/// `SPN * 32 + FMI`, as a fault alert keeps it. The bits are those of the first status word of
+/// 127489, or of the status of 127493.
+pub fn engine_warnings(part: EnginePart, codes: impl IntoIterator<Item = u32>) -> u16 {
+    // The failure modes that say "too high" and "too low".
+    const HIGH: [u32; 3] = [0, 15, 16];
+    const LOW: [u32; 3] = [1, 17, 18];
+    codes.into_iter().fold(0, |bits, code| {
+        let (spn, fmi) = (code / 32, code % 32);
+        let (high, low) = (HIGH.contains(&fmi), LOW.contains(&fmi));
+        let named = match (part, spn) {
+            (EnginePart::Engine, 110) if high => Some(1),
+            (EnginePart::Engine, 100) if low => Some(2),
+            (EnginePart::Engine, 98) if low => Some(3),
+            (EnginePart::Engine, 94) if low => Some(4),
+            (EnginePart::Engine, 158 | 168) if low => Some(5),
+            (EnginePart::Engine, 111) if low => Some(6),
+            (EnginePart::Engine, 97) if high => Some(8),
+            (EnginePart::Engine, 167) if low => Some(9),
+            (EnginePart::Engine, 102) if high => Some(11),
+            (EnginePart::Engine, 190) if high => Some(12),
+            (EnginePart::Transmission, 177) if high => Some(1),
+            (EnginePart::Transmission, 127) if low => Some(2),
+            (EnginePart::Transmission, 124) if low => Some(3),
+            _ => None,
+        };
+        bits | 1 | named.map_or(0, |bit| 1 << bit)
+    })
 }
 
 /// The slower values of one engine, SI units; `None` is written as not available.
@@ -171,6 +220,8 @@ pub struct EngineValues {
     pub load: Option<f64>,
     /// Ratio.
     pub torque: Option<f64>,
+    /// The first status word of 127489, see [`engine_warnings`].
+    pub warnings: u16,
 }
 
 impl RelayValue {
@@ -185,7 +236,9 @@ impl RelayValue {
             RelayValue::Wind { .. } => RelayKind::Wind,
             RelayValue::WaterTemperature(_) => RelayKind::WaterTemperature,
             RelayValue::Rudder(_) => RelayKind::Rudder,
-            RelayValue::EngineRapid { .. } | RelayValue::EngineDynamic(_) => RelayKind::Engine,
+            RelayValue::EngineRapid { .. }
+            | RelayValue::EngineDynamic(_)
+            | RelayValue::Transmission(_) => RelayKind::Engine,
         }
     }
 }
@@ -207,6 +260,7 @@ impl OutputGuard {
             RelayValue::Heading { magnetic: true, .. } => 1,
             RelayValue::EngineRapid { instance, .. } => usize::from(instance.min(1)),
             RelayValue::EngineDynamic(engine) => SLOW + usize::from(engine.instance.min(1)),
+            RelayValue::Transmission(of) => SLOW + 2 + usize::from(of.instance.min(1)),
             _ => 0,
         };
         self.judge(now, kind, super::Origin::Engine, age, slot, |channel| {
@@ -314,7 +368,9 @@ fn sentence(talker: Talker, value: RelayValue) -> Option<String> {
         RelayValue::WaterTemperature(kelvin) => ("MTW", vec![fixed(kelvin - 273.15, 1)?, w("C")]),
         RelayValue::Rudder(angle) => ("RSA", vec![fixed(angle.degrees(), 1)?, w("A"), e(), e()]),
         // No sentence carries these here.
-        RelayValue::EngineRapid { .. } | RelayValue::EngineDynamic(_) => return None,
+        RelayValue::EngineRapid { .. }
+        | RelayValue::EngineDynamic(_)
+        | RelayValue::Transmission(_) => return None,
     };
     let body = format!("{}{formatter},{}", talker.as_str(), fields.join(","));
     let text = format!("${body}*{:02X}", checksum(&body));
@@ -402,7 +458,7 @@ fn message(value: RelayValue) -> Option<OutputMessage> {
             let mut values = vec![
                 ("instance", code(u64::from(engine.instance))),
                 // Neither field can say "not available", and all ones raises every warning.
-                ("discreteStatus1", code(0)),
+                ("discreteStatus1", code(u64::from(engine.warnings))),
                 ("discreteStatus2", code(0)),
             ];
             values.extend(known([
@@ -418,6 +474,20 @@ fn message(value: RelayValue) -> Option<OutputMessage> {
                 ("engineTorque", engine.torque),
             ]));
             (127_489, values)
+        }
+        RelayValue::Transmission(of) => {
+            let mut values = vec![
+                ("instance", code(u64::from(of.instance))),
+                ("discreteStatus1", code(u64::from(of.warnings))),
+            ];
+            if let Some(gear) = of.gear {
+                values.push(("transmissionGear", code(u64::from(gear))));
+            }
+            values.extend(known([
+                ("oilPressure", of.oil_pressure),
+                ("oilTemperature", of.oil_temperature),
+            ]));
+            (127_493, values)
         }
         RelayValue::Rudder(position) => (
             127_245,

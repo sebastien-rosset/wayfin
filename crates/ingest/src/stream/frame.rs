@@ -7,6 +7,11 @@ use crate::nmea0183::tag::MAX_TAG_BLOCK_LEN;
 /// Decision 3).
 pub const MAX_LINE_LEN: usize = 512;
 
+/// Longest frame of an Actisense binary stream or file: a `0xD0` frame of the longest message the
+/// transport protocol carries, 1785 bytes, with its command, length, header and checksum, and room
+/// for a file's record type (SPEC-0107).
+pub const MAX_BINARY_FRAME_LEN: usize = 1800;
+
 /// What the framer has seen so far.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct FramerStats {
@@ -51,7 +56,7 @@ pub enum Framing {
 ///
 /// A line starts at `$`, `!` or `\` (a tag block) and ends at a carriage return or a line feed; a
 /// start character before an end cuts the line (SPEC-0020, Decision 2). Nothing is allocated per line
-/// and no more than [`MAX_LINE_LEN`] bytes are held.
+/// and no more than [`MAX_LINE_LEN`] bytes are held, or [`MAX_BINARY_FRAME_LEN`] of a binary frame.
 #[derive(Debug, Clone, Default)]
 pub struct LineFramer {
     framing: Framing,
@@ -116,7 +121,7 @@ impl LineFramer {
         self.stats
     }
 
-    /// Bytes held at the moment; never more than [`MAX_LINE_LEN`].
+    /// Bytes held at the moment; never more than the framing's limit.
     pub fn buffered(&self) -> usize {
         self.buf.len()
     }
@@ -270,7 +275,7 @@ impl LineFramer {
         match data {
             Some(data) if self.in_frame => {
                 self.buf.push(data);
-                if self.buf.len() >= MAX_LINE_LEN {
+                if self.buf.len() >= MAX_BINARY_FRAME_LEN {
                     self.stats.overflowed += 1;
                     self.reset();
                 }
@@ -318,7 +323,7 @@ impl LineFramer {
 
     fn record_data(&mut self, byte: u8) {
         self.buf.push(byte);
-        if self.buf.len() >= MAX_LINE_LEN {
+        if self.buf.len() >= MAX_BINARY_FRAME_LEN {
             self.stats.overflowed += 1;
             self.reset();
         }

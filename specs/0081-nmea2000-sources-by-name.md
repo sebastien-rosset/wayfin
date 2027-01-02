@@ -74,8 +74,8 @@ Ordered by cost of changing later. Merging accepts them as written.
    believe the newcomer at once; a competing claim would then make an estimated position live. Cost if wrong: a
    position of a new device is missing for one GNSS message.
 
-5. **A device is named by what it was last heard to say.** The engine does not ask (decision 1), so on a
-   bus where nothing asks, no product name is known. `engine-api` gives the devices beside the values and does
+5. **A device is named by what it was last heard to say.** The engine asks only where it is a device of the
+   bus (SPEC-0190, criterion 14); elsewhere, on a bus where nothing asks, no product name is known. `engine-api` gives the devices beside the values and does
    not change the sources' names, which priority settings are written against. Alternative: put the product
    name into the source's name; a setting would then stop matching when the name is first heard.
 
@@ -100,4 +100,5 @@ None of `goals/budgets.toml` changes.
 ## Out of scope
 
 - Asking devices for their claims, and keeping names across restarts: #294.
-- Asking a device for its product information, which is heard only when a device on the bus asks: #942.
+- Asking a device for its product information is done only where the engine is a device of the bus: SPEC-0190,
+  criterion 14. A connection that only listens asks nothing.

@@ -6,8 +6,8 @@ use engine_api::{Call, CallCategory, CallFormat, DistressNature, Expansion, Othe
 use crate::n2k::Message;
 use crate::n2k::typed::messages::{self, Named};
 use crate::nmea0183::dsc::{
-    CallEvent, Category, Datum, Dsc, Dse, ExpansionValue, Format, Nature, PositionFix, Telecommand,
-    TimeFix, address_mmsi,
+    CallEvent, Category, DataSet, Datum, Dsc, Dse, ExpansionValue, Format, Nature, PositionFix,
+    Telecommand, TimeFix, address_mmsi,
 };
 
 fn mmsi(text: Option<&str>) -> Option<u32> {
@@ -86,7 +86,10 @@ fn call(dsc: &Dsc, position: Option<Position>, expansion: Expansion) -> Call {
 
 /// The datum that an expansion names, if it is not WGS 84.
 fn other_datum(expansions: &[Dse]) -> Option<OtherDatum> {
-    let mut sets = expansions.iter().flat_map(|dse| &dse.sets);
+    named_datum(expansions.iter().flat_map(|dse| dse.sets.iter().cloned()))
+}
+
+fn named_datum(mut sets: impl Iterator<Item = DataSet>) -> Option<OtherDatum> {
     sets.find_map(|set| match set.value()? {
         ExpansionValue::PositionSource { datum, .. } => match datum {
             Datum::Wgs84 => None,
@@ -139,6 +142,7 @@ pub fn news(events: Vec<CallEvent>) -> Vec<CallNews> {
 /// sentences plus 100, and the MMSIs are followed by a 0 as theirs are.
 pub fn said_n2k(message: &Message) -> Option<CallNews> {
     let decoded = messages::decode(message.pgn, &message.data)?;
+    let datum = datum_of(&decoded);
     let fields = match &decoded {
         messages::Message::DscDistressCallInformation(m) => Bus {
             // The format says which message it is.
@@ -183,7 +187,51 @@ pub fn said_n2k(message: &Message) -> Option<CallNews> {
         },
         _ => return None,
     };
-    bus_call(&fields).map(CallNews::Received)
+    bus_call(&fields).map(|call| CallNews::Received(Call { datum, ..call }))
+}
+
+/// The datum that the expansion fields of the message name, if it is not WGS 84. Their codes are
+/// those of `DSE` plus 100, and their data is written as `DSE` writes it.
+fn datum_of(message: &messages::Message) -> Option<OtherDatum> {
+    let sets: Vec<(Option<Named>, Option<&String>)> = match message {
+        messages::Message::DscDistressCallInformation(m) => m
+            .items
+            .iter()
+            .map(|i| {
+                (
+                    i.dsc_expansion_field_symbol,
+                    i.dsc_expansion_field_data.as_ref(),
+                )
+            })
+            .collect(),
+        messages::Message::DscDistressAcknowledgementOrRelay(m) => m
+            .items
+            .iter()
+            .map(|i| {
+                (
+                    i.dsc_expansion_field_symbol,
+                    i.dsc_expansion_field_data.as_ref(),
+                )
+            })
+            .collect(),
+        messages::Message::DscCallInformation(m) => m
+            .items
+            .iter()
+            .map(|i| {
+                (
+                    i.dsc_expansion_field_symbol,
+                    i.dsc_expansion_field_data.as_ref(),
+                )
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    named_datum(sets.into_iter().filter_map(|(symbol, data)| {
+        Some(DataSet {
+            code: Some(bus_code(symbol)?),
+            data: Some(data?.clone()),
+        })
+    }))
 }
 
 /// The fields of the three forms of the message.

@@ -215,8 +215,31 @@ fn the_last_claim_can_be_made_again() {
 #[test]
 fn a_claim_of_another_address_does_not_move_it() {
     let mut claimer = joined();
-    assert!(claimer.hear(ms(3000), &claim(99, 1)).is_empty());
+    let asked = claimer.hear(ms(3000), &claim(99, 1));
+    // It is only asked who it is.
+    assert_eq!(pgns(&asked), [59_904]);
     assert_eq!(claimer.address(), Some(100));
+}
+
+// SPEC-0190, criterion 14: everybody is asked once the address is held, and a newcomer once.
+#[test]
+fn product_information_is_asked_of_all_once_and_of_each_newcomer_once() {
+    let mut claimer = Claimer::new(identity());
+    claimer.start(ms(0));
+    claimer.hear(ms(500), &claim(5, 1));
+    claimer.tick(ms(1000));
+    let asked = claimer.tick(ms(2000));
+    assert_eq!(pgns(&asked), [59_904]);
+    assert_eq!(asked[0].destination, None);
+    assert_eq!(asked[0].source, 100);
+    assert_eq!(asked[0].data, [0x14, 0xF0, 0x01]);
+    // One heard while joining is not asked again, also when it claims again or moves.
+    assert!(claimer.hear(ms(3000), &claim(5, 1)).is_empty());
+    assert!(claimer.hear(ms(3000), &claim(6, 1)).is_empty());
+    let newcomer = claimer.hear(ms(4000), &claim(7, 2));
+    assert_eq!(pgns(&newcomer), [59_904]);
+    assert_eq!(newcomer[0].destination, Some(7));
+    assert!(claimer.hear(ms(5000), &claim(7, 2)).is_empty());
 }
 
 /// Criterion 5: the lists go to who asked, or to all when the asker has no address.

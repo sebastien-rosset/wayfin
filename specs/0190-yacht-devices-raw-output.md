@@ -77,6 +77,9 @@ its address while it holds it, is not used or relayed.
 11. **Given** the connection is lost and opened again, **then** the engine joins again before sending.
 12. **Given** the output is switched off, or a log is replayed, **then** no course or value is written.
 13. No sequence of frames panics the address claimer (fuzz target `n2k_claim`).
+14. **Given** the engine has just taken its address, **then** it asks every device for its product
+    information (an ISO request for PGN 126996), once; a device that claims for the first time after that is
+    asked by itself, once (SPEC-0081).
 
 ## Decisions
 

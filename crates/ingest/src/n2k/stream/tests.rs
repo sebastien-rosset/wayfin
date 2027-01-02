@@ -8,6 +8,7 @@ use proptest::prelude::*;
 
 use super::*;
 use crate::n2k::fast::Limits;
+use crate::stream::frame::{Framing, LineFramer};
 
 /// PGN 129029 (GNSS position data) is a fast packet; nothing else is, in these tests.
 fn only_129029(pgn: u32) -> bool {
@@ -571,10 +572,10 @@ fn wrong_binary_frames_are_invalid() {
         // A header cut short.
         summed(vec![0xD0, 7, 0, 255, 11, 1, 0xF8]),
         summed(vec![0x95, 5, 0, 0, 0x09, 0x1A, 0xF1]),
-        // An identifier of 30 bits, nine data bytes, 224 data bytes.
+        // An identifier of 30 bits, nine data bytes, 1786 data bytes.
         raw(0x95, 0x2000_0000, &[1; 8]),
         raw(0x95, 0x19F1_1A09, &[1; 9]),
-        n2k(0xD0, [255, 11, 0x01, 0xF8, 0x09], &[0; 224]),
+        n2k(0xD0, [255, 11, 0x01, 0xF8, 0x09], &[0; 1786]),
     ];
     let count = bad.len() as u64;
     let mut reader = binary_reader(|_| false);
@@ -583,11 +584,36 @@ fn wrong_binary_frames_are_invalid() {
     }
     assert_eq!(reader.counters().invalid, count);
     // The limits are inclusive.
-    let longest = n2k(0xD0, [255, 11, 0x01, 0xF8, 0x09], &[0; 223]);
+    let longest = n2k(0xD0, [255, 11, 0x01, 0xF8, 0x09], &[0; 1785]);
     assert!(reader.line(Duration::ZERO, &longest).is_some());
     assert!(
         reader
             .line(Duration::ZERO, &raw(0x95, 0x1FFF_FFFF, &[]))
             .is_some()
     );
+}
+
+// SPEC-0107, criteria 1 and 5: a message the gateway joined from a transport protocol transfer.
+#[test]
+fn a_joined_message_is_read_whole_from_a_split_stream() {
+    let data: Vec<u8> = (0..1785u32).map(|n| (n % 251) as u8).collect();
+    let frame = n2k(0xD0, [255, 11, 0x01, 0xF8, 0x09], &data);
+    let mut wire = vec![0x10, 0x02];
+    for byte in &frame {
+        wire.extend(std::iter::repeat_n(
+            *byte,
+            if *byte == 0x10 { 2 } else { 1 },
+        ));
+    }
+    wire.extend([0x10, 0x03]);
+    let mut framer = LineFramer::with_framing(Framing::ActisenseBinary);
+    let mut frames: Vec<Vec<u8>> = Vec::new();
+    for piece in wire.chunks(97) {
+        framer.push(piece, |frame| frames.push(frame.to_vec()));
+    }
+    let mut reader = binary_reader(|_| false);
+    let message = reader
+        .line(Duration::ZERO, &frames[0])
+        .expect("the message");
+    assert_eq!(message.data, data);
 }

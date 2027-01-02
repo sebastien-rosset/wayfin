@@ -141,6 +141,8 @@ pub struct Relay {
     heard: Vec<Heard>,
     /// AIS reports and calls (SPEC-0164).
     records: Records,
+    /// The warnings of the fault codes on an engine's bus (SPEC-0252).
+    warned: Vec<engine::Warned>,
     /// What was written to which connection in the last [`ECHO`].
     sent: Vec<(ConnectionId, Monotonic, RelayValue)>,
     /// A connection that is wanted is not there.
@@ -528,7 +530,9 @@ fn repeats(value: RelayValue, statements: &[Statement]) -> bool {
         RelayValue::WaterTemperature(kelvin) => near(WATER_TEMPERATURE, kelvin, KELVIN_WITHIN),
         RelayValue::Rudder(angle) => turned(RUDDER, angle),
         // What is written of an engine is not looked for on the way back.
-        RelayValue::EngineRapid { .. } | RelayValue::EngineDynamic(_) => false,
+        RelayValue::EngineRapid { .. }
+        | RelayValue::EngineDynamic(_)
+        | RelayValue::Transmission(_) => false,
     }
 }
 
