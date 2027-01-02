@@ -319,7 +319,10 @@ fn a_stop_ends_every_connection_thread_within_two_seconds() {
 
     let start = Instant::now();
     drop(inputs);
-    assert!(start.elapsed() < Duration::from_secs(2));
+    // A refused connection takes Windows 2 s to report, and a stop waits that long for a thread
+    // that is connecting before it leaves it to end by itself.
+    let within = Duration::from_millis(if cfg!(windows) { 2_500 } else { 2_000 });
+    assert!(start.elapsed() < within, "{:?}", start.elapsed());
     peer.set_read_timeout(Some(Duration::from_secs(2)))
         .expect("timeout");
     let mut byte = [0];
@@ -913,14 +916,15 @@ fn a_connection_that_is_disabled_or_removed_is_written_to_no_more() {
         run_with_fixes(&mut inputs, &mut gps, Duration::from_millis(500));
         assert!(hears_the_course(&mut peer, Duration::from_secs(2)));
 
+        // Before the change: macOS refuses an option of a connection that was reset.
+        peer.set_read_timeout(Some(Duration::from_secs(2)))
+            .expect("timeout");
         let mut wanted = vec![gps_connection];
         wanted.extend(change(pilot));
         assert!(inputs.apply(&wanted).is_empty());
         run_with_fixes(&mut inputs, &mut gps, Duration::from_millis(1500));
         assert!(!output_cautioned(&inputs));
         // What was sent before is read; the connection then ends, with nothing after.
-        peer.set_read_timeout(Some(Duration::from_secs(2)))
-            .expect("timeout");
         let mut rest = Vec::new();
         let _ = peer.read_to_end(&mut rest);
         assert!(rest.len() < 200, "{}", String::from_utf8_lossy(&rest));

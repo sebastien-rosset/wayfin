@@ -373,14 +373,18 @@ impl Rig {
         stream.write_all(head).expect("sent");
         let mut answer = Vec::new();
         let started = Instant::now();
-        loop {
+        'open: loop {
             self.poll();
-            let mut bytes = [0; 4096];
-            match stream.read(&mut bytes) {
-                Ok(0) => break,
-                Ok(count) => answer.extend_from_slice(&bytes[..count]),
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
-                Err(_) => break,
+            // All that has arrived, so that a large answer does not take a poll for each piece and
+            // outlast the server's patience where a sleep is long.
+            loop {
+                let mut bytes = [0; 4096];
+                match stream.read(&mut bytes) {
+                    Ok(0) => break 'open,
+                    Ok(count) => answer.extend_from_slice(&bytes[..count]),
+                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                    Err(_) => break 'open,
+                }
             }
             assert!(started.elapsed() < Duration::from_secs(10), "no close");
         }
@@ -400,9 +404,8 @@ impl Rig {
 
     fn stream(&mut self, query: &str) -> WebSocket<TcpStream> {
         let stream = TcpStream::connect(self.address).expect("connected");
-        stream
-            .set_read_timeout(Some(Duration::from_millis(5)))
-            .expect("a timeout");
+        // Not a read timeout: Windows reports one as a failure, and leaves the socket unusable.
+        stream.set_nonblocking(true).expect("nonblocking");
         let url = format!("ws://{}/signalk/v1/stream{query}", self.address);
         let mut handshake = tungstenite::client(url, stream);
         loop {

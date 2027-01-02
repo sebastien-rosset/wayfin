@@ -134,6 +134,10 @@ fn text_datagrams_give_their_lines_and_the_last_one_needs_no_end() {
 
 // SPEC-0090 criterion 1. The group is in the administratively scoped block, so it leaves no boat.
 #[test]
+#[cfg_attr(
+    target_os = "macos",
+    ignore = "GitHub's macOS runners have no route for multicast"
+)]
 fn lines_sent_to_a_multicast_group_arrive() {
     let port = UdpSocket::bind("0.0.0.0:0")
         .unwrap()
@@ -225,8 +229,13 @@ fn a_sentence_is_sent_to_the_destination_and_lines_keep_arriving() {
 #[test]
 fn a_destination_that_is_refused_is_a_failed_write_and_reading_goes_on() {
     let address = free_port();
-    // A socket of one family cannot be made to send to port 0.
-    let endpoint = Udp::new(address.clone()).sending_to("127.0.0.1:0".parse().unwrap());
+    // A datagram the system refuses to send: to port 0, which Windows takes, or there to no address.
+    let refused = if cfg!(windows) {
+        "0.0.0.0:9"
+    } else {
+        "127.0.0.1:0"
+    };
+    let endpoint = Udp::new(address.clone()).sending_to(refused.parse().unwrap());
     let (tx, rx) = channel(64);
     let handle = spawn(1, endpoint, quick_config(), Instant::now(), tx).unwrap();
     collect_until(&rx, |e| states(e).contains(&State::Connected));

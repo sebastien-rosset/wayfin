@@ -15,6 +15,8 @@ use engine_api::{
 };
 
 fn data(name: &str) -> PathBuf {
+    // A time of day is part of some names, and Windows takes no colon in a file name.
+    let name = name.replace(':', "-");
     let directory = std::env::temp_dir().join(format!("sun-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).expect("directory");

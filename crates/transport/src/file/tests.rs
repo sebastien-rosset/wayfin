@@ -97,7 +97,8 @@ fn a_ratio_holds_lines_back_until_their_time() {
         .collect();
     assert_eq!(at.len(), 3);
     assert!(at[1] - at[0] >= Duration::from_millis(90), "{at:?}");
-    assert!(at[2] - at[1] >= Duration::from_millis(90), "{at:?}");
+    // From the start, not from the line before: a late wake releases two lines close together.
+    assert!(at[2] - at[0] >= Duration::from_millis(190), "{at:?}");
     assert!(at[2] - at[0] < Duration::from_secs(2), "{at:?}");
     handle.stop();
 }

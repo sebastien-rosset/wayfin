@@ -398,12 +398,12 @@ impl Endpoint for LogFile {
 
     fn open(&mut self, baud: Option<u32>) -> io::Result<LogReader> {
         let _ = baud;
-        let file = File::open(&self.path)?;
-        // A directory opens on some systems and fails at the first read.
-        if file.metadata()?.is_dir() {
+        // Asked before the open: a directory opens on some systems and fails at the first read, and
+        // on others the open fails with an error of its own.
+        if self.path.is_dir() {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        self.reader(file)
+        self.reader(File::open(&self.path)?)
     }
 
     fn kind(&self) -> Kind {
