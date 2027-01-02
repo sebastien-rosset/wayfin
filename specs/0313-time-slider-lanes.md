@@ -73,5 +73,5 @@ Criteria 10 and 12 are checked by hand and screenshots on a desktop window.
 ## Out of scope
 
 - The sky lane: SPEC-0356.
-- Keeping and reordering the lanes: #1277.
+- Keeping and reordering the lanes: #1384.
 - A place other than the middle of the map (the boat, a pin), and a route: #1278.

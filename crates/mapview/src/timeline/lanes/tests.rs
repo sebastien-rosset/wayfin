@@ -1283,11 +1283,13 @@ fn a_missing_value_is_said_and_never_made_up() {
     let lanes = only(LaneKind::Sky);
     let full = under(FAIR);
     assert_eq!(full.source, "NOAA · 6 h old");
+    assert_eq!(full.note, "");
     let blind = face(
         &lanes,
         &sky(|_| vec![(Measure::CloudCover, Amount::Number(0.1))]),
     );
-    assert_eq!(blind.source, "NOAA · 6 h old · no fog forecast");
+    assert_eq!(blind.source, "NOAA · 6 h old");
+    assert_eq!(blind.note, "no rain or fog data");
     assert_eq!(blind.value, "Clear · 10 %");
     // Rain is drawn without cloud cover, and a dry time without it has no icon.
     let wet = face(
@@ -1297,6 +1299,7 @@ fn a_missing_value_is_said_and_never_made_up() {
             vec![(Measure::Precipitation, Amount::Number(rain / 3600.0))]
         }),
     );
+    assert_eq!(wet.note, "no fog data");
     assert!(captions(&wet) == ["rain"] && wet.numbers.len() < times().symbols.len());
 
     let past = face(&lanes, &forecast(Measure::CloudCover, |_| None));
@@ -1304,4 +1307,73 @@ fn a_missing_value_is_said_and_never_made_up() {
     assert!(!past.hatched.is_empty() && past.numbers.is_empty());
     let none = face(&lanes, &Data::default());
     assert_eq!(none.value, "no forecast here");
+}
+
+/// SPEC-0356, criterion 3: the cloud of an icon is the mean of its values.
+#[test]
+fn the_cloud_of_an_icon_is_the_average() {
+    let symbol = NOW + 4 * HOUR;
+    // Of the eight quarter hours around the symbol, half are covered and half clear.
+    let data = sky(|time| {
+        Weather {
+            cloud: if time < symbol { 0.0 } else { 100.0 },
+            ..FAIR
+        }
+        .amounts()
+    });
+    let face = face(&only(LaneKind::Sky), &data);
+    let index = times().symbols.iter().position(|&t| t == symbol);
+    assert_eq!(face.numbers[index.expect("a symbol")].1, "50%");
+}
+
+/// SPEC-0356, criterion 7: an icon is only where the forecast is, whatever its neighbours say.
+#[test]
+fn no_icon_is_drawn_past_the_end_of_the_forecast() {
+    // The forecast ends half an hour before a symbol.
+    let end = NOW + 4 * HOUR - HOUR / 2;
+    let mut data = sky(|_| FAIR.amounts());
+    for (at, &time) in data.forecasts.iter_mut().zip(&times().all) {
+        if time > end {
+            for value in &mut at[0].values {
+                (value.quality, value.amount) = (ForecastQuality::BeyondHorizon, None);
+            }
+        }
+    }
+    let face = face(&only(LaneKind::Sky), &data);
+    let before = times().symbols.iter().filter(|&&t| t <= end).count();
+    assert_eq!(face.numbers.len(), before);
+    assert!(!face.hatched.is_empty());
+}
+
+/// SPEC-0356, criterion 7: a forecast without cloud cover is hatched past its end too.
+#[test]
+fn a_forecast_of_rain_alone_says_when_it_is_past() {
+    let past = face(
+        &only(LaneKind::Sky),
+        &forecast(Measure::Precipitation, |_| None),
+    );
+    assert_eq!(past.value, "past the forecast");
+    assert!(!past.hatched.is_empty());
+}
+
+/// SPEC-0356, criterion 7: the forecast with cloud cover is taken before a later one without.
+#[test]
+fn the_sky_lane_takes_the_forecast_that_has_cloud_cover() {
+    let mut data = sky(|_| {
+        Weather {
+            cloud: 10.0,
+            ..FAIR
+        }
+        .amounts()
+    });
+    for at in &mut data.forecasts {
+        at.push(sample(
+            2,
+            NOW - HOUR,
+            Measure::Precipitation,
+            Some(Amount::Number(1.0 / 3600.0)),
+        ));
+    }
+    let face = face(&only(LaneKind::Sky), &data);
+    assert_eq!(face.value, "Clear · 10 %");
 }
