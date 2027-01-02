@@ -1,6 +1,6 @@
 //! What input does to the map, apart from any toolkit.
 
-use engine_api::{ChartPicture, Palette, WorldMapRead};
+use engine_api::{ChartPicture, Palette, Position, WorldMapRead};
 use mapview::MapView;
 
 /// The zoom of one notch of a wheel.
@@ -64,6 +64,13 @@ impl Controller {
             self.view.camera.resize(width, height);
         }
         changed
+    }
+
+    /// The place at the middle of the screen; none above or below the world.
+    pub(crate) fn middle(&self) -> Option<Position> {
+        let (width, height) = self.view.camera.screen_size();
+        let middle = (f64::from(width) / 2.0, f64::from(height) / 2.0);
+        self.view.camera.position(middle)
     }
 
     pub(crate) fn hide_credit(&mut self) {
