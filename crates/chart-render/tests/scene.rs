@@ -41,6 +41,7 @@ fn mesh() -> ChartMesh {
             opaque,
             translucent: Vec::new(),
             lines: vec![line],
+            ..ChartMeshLevel::default()
         }],
         bounds: [0.0, 0.0, 1.0, 1.0],
         ..ChartMesh::default()

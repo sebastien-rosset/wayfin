@@ -104,6 +104,45 @@ struct Stamped {
     return Stamped(placed(pivot + turned, look.x), corner_of + corner * reach.zw);
 }
 
+struct Pattern { vectors: vec4<f32>, reach: vec4<f32>, slot: vec4<f32> }
+@group(0) @binding(3) var<uniform> patterns: array<Pattern, 64>;
+
+struct Filled {
+    @builtin(position) at: vec4<f32>,
+    // Pixels from the level's origin, which the lattice is set from.
+    @location(0) within: vec2<f32>,
+    @location(1) @interpolate(flat) pattern: u32,
+}
+
+@vertex fn patterned(@location(0) at: vec2<f32>, @location(1) look: vec2<u32>) -> Filled {
+    let pixels = (at + view.offset) * view.scale;
+    return Filled(placed(pixels, look.y), at * view.scale, look.x);
+}
+
+// The repeats about a place: those of the row and the column it is in, and of their neighbours.
+@fragment fn filled(filled: Filled) -> @location(0) vec4<f32> {
+    let pattern = patterns[filled.pattern];
+    let one = pattern.vectors.xy;
+    let two = pattern.vectors.zw;
+    let det = one.x * two.y - one.y * two.x;
+    let p = filled.within;
+    let across = floor((p.x * two.y - p.y * two.x) / det);
+    let down = floor((one.x * p.y - one.y * p.x) / det);
+    let size = vec2<f32>(textureDimensions(atlas));
+    var colour = vec4<f32>(0.0, 0.0, 0.0, 0.0);
+    for (var j = -1.0; j <= 2.0; j += 1.0) {
+        for (var i = -1.0; i <= 2.0; i += 1.0) {
+            let local = p - one * (across + i) - two * (down + j) - pattern.reach.xy;
+            if all(local >= vec2<f32>(0.0, 0.0)) && all(local < pattern.reach.zw) {
+                let uv = (pattern.slot.xy + local) / size;
+                let texel = textureSampleLevel(atlas, nearby, uv, 0.0);
+                colour = texel + colour * (1.0 - texel.a);
+            }
+        }
+    }
+    return colour;
+}
+
 // The atlas holds colours multiplied by their cover.
 @fragment fn sampled(stamped: Stamped) -> @location(0) vec4<f32> {
     let size = vec2<f32>(textureDimensions(atlas));
@@ -123,6 +162,7 @@ struct Level {
     opaque: (wgpu::Buffer, u32),
     translucent: (wgpu::Buffer, u32),
     lines: (wgpu::Buffer, u32),
+    patterned: (wgpu::Buffer, u32),
 }
 
 /// A mesh on the device.
@@ -185,10 +225,14 @@ impl Renderer {
         let scope = self.device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
         let mut levels = Vec::new();
         for level in &mesh.levels {
-            let corners = words(level.corners.iter().flat_map(|corner| {
-                let [x, y] = corner.at.map(f32::to_ne_bytes);
-                [x, y, pair(corner.colour, corner.rank)]
-            }));
+            let bytes_of = |corners: &[engine_api::ChartMeshCorner]| {
+                words(corners.iter().flat_map(|corner| {
+                    let [x, y] = corner.at.map(f32::to_ne_bytes);
+                    [x, y, pair(corner.colour, corner.rank)]
+                }))
+            };
+            let corners = bytes_of(&level.corners);
+            let patterned = bytes_of(&level.patterned);
             let lines = words(level.lines.iter().flat_map(|line| {
                 let [fx, fy] = line.from.map(f32::to_ne_bytes);
                 let [tx, ty] = line.to.map(f32::to_ne_bytes);
@@ -210,6 +254,10 @@ impl Renderer {
                 lines: (
                     self.stored(&lines, wgpu::BufferUsages::VERTEX)?,
                     u32::try_from(level.lines.len()).unwrap_or(0),
+                ),
+                patterned: (
+                    self.stored(&patterned, wgpu::BufferUsages::VERTEX)?,
+                    u32::try_from(level.patterned.len()).unwrap_or(0),
                 ),
             });
         }
@@ -326,6 +374,7 @@ impl Renderer {
                     })
                     .collect(),
                 symbols: mesh.symbols.clone(),
+                patterns: Vec::new(),
                 stamps: Vec::new(),
                 stamp_origin: mesh.stamp_origin,
                 bounds: mesh.bounds,
@@ -468,6 +517,7 @@ impl Renderer {
                 pass.draw(0..6, 0..buffers.lines.1);
                 areas(&mut pass, translucent, &buffers.translucent);
                 if let Some(stamps) = &scene.stamps {
+                    stamps.fill(&mut pass, &buffers.patterned.0, buffers.patterned.1);
                     stamps.draw(&mut pass);
                 }
             }

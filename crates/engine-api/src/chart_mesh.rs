@@ -11,6 +11,8 @@ use crate::{
 
 /// The units to the side of a tile, which the places of a level are in.
 pub const TILE_UNITS: f64 = 4096.0;
+/// The most patterns of a mesh, which a renderer holds as shader inputs.
+pub const MOST_PATTERNS: usize = 64;
 /// The largest size a level is drawn at: so many times that of 256 pixels a tile.
 const MOST_ENLARGED: f64 = 4.0;
 
@@ -97,6 +99,17 @@ pub struct ChartMeshStamp {
     pub rank: u16,
 }
 
+/// A symbol repeated over areas (SPEC-0352).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ChartMeshPattern {
+    /// A place in [`ChartMesh::symbols`].
+    pub symbol: u32,
+    /// From one repeat to the next of its row, in pixels, y down.
+    pub v1: [f32; 2],
+    /// From one row to the next.
+    pub v2: [f32; 2],
+}
+
 /// The geometry of one level.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ChartMeshLevel {
@@ -112,6 +125,9 @@ pub struct ChartMeshLevel {
     pub translucent: Vec<u32>,
     /// The lines, in the order they are drawn.
     pub lines: Vec<ChartMeshLine>,
+    /// Three corners for each triangle of the areas that have a pattern, in the order they are
+    /// drawn; [`ChartMeshCorner::colour`] is a place in [`ChartMesh::patterns`].
+    pub patterned: Vec<ChartMeshCorner>,
 }
 
 /// One cell, ready for a renderer.
@@ -126,6 +142,8 @@ pub struct ChartMesh {
     pub levels: Vec<ChartMeshLevel>,
     /// The symbols that are stamped.
     pub symbols: Vec<ChartMeshSymbol>,
+    /// The patterns, no more than [`MOST_PATTERNS`].
+    pub patterns: Vec<ChartMeshPattern>,
     /// The stamps, in the order they are drawn. They are the same at every level.
     pub stamps: Vec<ChartMeshStamp>,
     /// The place on the world that the stamps' places are from.

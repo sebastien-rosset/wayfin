@@ -3,13 +3,15 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use engine_api::{
-    ChartMesh, ChartMeshCorner, ChartMeshLevel, ChartMeshLine, ChartMeshShape, ChartMeshStamp,
-    ChartMeshSymbol, ChartMeshText, ChartPictureError, ChartPictureRequest, TILE_UNITS,
+    ChartMesh, ChartMeshCorner, ChartMeshLevel, ChartMeshLine, ChartMeshPattern, ChartMeshShape,
+    ChartMeshStamp, ChartMeshSymbol, ChartMeshText, ChartPictureError, ChartPictureRequest,
+    MOST_PATTERNS, TILE_UNITS,
 };
 
 use super::Sheet;
 use super::catalogue::Catalogue;
 use super::instructions::{self, Draw, Label, LineStyle, Place, Symbol};
+use super::patterns;
 use super::picture::{Files, PIXELS_A_MILLIMETRE, place as placed};
 use super::symbols::{self, Part};
 use crate::tiles::{Address, Tile};
@@ -24,13 +26,19 @@ mod stamps;
 /// The order of a drawing: by plane, then by priority, then by kind.
 type Key = (u8, i32, u8);
 
-/// The kind of a symbol, which lies over a line and a fill of its priority.
-const SYMBOL: u8 = 2;
-/// The kind of a text, which lies over a symbol of its priority.
-const TEXT: u8 = 3;
+/// The kinds of drawing of one priority, each over those before it: fills, patterns, lines,
+/// symbols and texts.
+const PATTERN: u8 = 1;
+const LINE: u8 = 2;
+const SYMBOL: u8 = 3;
+const TEXT: u8 = 4;
 
 fn key(place: Place, line: bool) -> Key {
-    (place.plane as u8, place.priority, u8::from(line))
+    (
+        place.plane as u8,
+        place.priority,
+        if line { LINE } else { 0 },
+    )
 }
 
 struct Fill {
@@ -47,6 +55,9 @@ struct Styles {
     /// The symbols that are stamped, each at its scale, and their stamps.
     symbols: Vec<stamps::Drawing>,
     stamps: Vec<(Key, stamps::Stamp)>,
+    /// The patterns, and those of each feature, by its place.
+    patterns: Vec<ChartMeshPattern>,
+    patterned: HashMap<u32, Vec<(Key, u16)>>,
 }
 
 /// The colours in the order they are first asked for.
@@ -100,6 +111,9 @@ pub fn mesh_cell(
     let directory = request.catalogue.join("Symbols");
     let mut files = Files::new(&directory, "svg", symbols::read);
     let mut known = stamps::Known::default();
+    let lattices = request.catalogue.join("AreaFills");
+    let mut lattices = Files::new(&lattices, "xml", patterns::read);
+    let mut placed_patterns = stamps::Patterns::default();
     for (feature, said) in sheet.features.iter().zip(&portrayed.instructions) {
         let Some(said) = said else {
             continue;
@@ -192,7 +206,25 @@ pub fn mesh_cell(
                     let stamps = stamps::stamps(feature.pieces, &middle, shown);
                     styles.stamps.extend(stamps.map(|stamp| (key, stamp)));
                 }
-                Draw::Pattern(..) => count("AreaFillReference", 1),
+                Draw::Pattern(at, name) => {
+                    let shown = placed_patterns.place(
+                        &name,
+                        &mut lattices,
+                        &mut known,
+                        &mut files,
+                        &mut styles,
+                    );
+                    let Some(shown) = shown else {
+                        count("AreaFillReference", 1);
+                        continue;
+                    };
+                    let key = (at.plane as u8, at.priority, PATTERN);
+                    styles
+                        .patterned
+                        .entry(place)
+                        .or_default()
+                        .push((key, shown));
+                }
                 Draw::Styled(..) => count("LineInstruction", 1),
                 Draw::Augmented(..) => count("AugmentedRay", 1),
             }
@@ -224,6 +256,7 @@ fn built(
         .map(|fill| fill.key)
         .chain(styles.edges.values().flatten().map(|line| line.0))
         .chain(styles.stamps.iter().map(|stamp| stamp.0))
+        .chain(styles.patterned.values().flatten().map(|one| one.0))
         .collect();
     let ranks: HashMap<Key, u16> = keys.into_iter().zip(0..=u16::MAX).collect();
     let mut table = Table {
@@ -255,6 +288,7 @@ fn built(
         let unit = 1.0 / (side as f64 * TILE_UNITS);
         // The areas, each with its order, to draw them by it.
         let mut areas: Vec<(u16, bool, Vec<u32>)> = Vec::new();
+        let mut patterned: Vec<(u16, Vec<ChartMeshCorner>)> = Vec::new();
         for (address, tile) in here() {
             let shift = [
                 (column(address.x) - west) as f64 * TILE_UNITS,
@@ -289,6 +323,21 @@ fn built(
                     }));
                     let triangles = area.triangles.iter().map(|&i| first + i).collect();
                     areas.push((rank, fill.cover >= 1.0, triangles));
+                }
+                for (key, pattern) in styles.patterned.get(&area.feature).into_iter().flatten() {
+                    let Some(&rank) = ranks.get(key) else {
+                        continue;
+                    };
+                    let corners = area.triangles.iter().filter_map(|&i| {
+                        let at = on(*area.corners.get(i as usize)?);
+                        reach(at);
+                        Some(ChartMeshCorner {
+                            at,
+                            colour: *pattern,
+                            rank,
+                        })
+                    });
+                    patterned.push((rank, corners.collect()));
                 }
             }
             for line in &tile.lines {
@@ -330,6 +379,8 @@ fn built(
             }
         }
         level.lines.sort_by_key(|line| line.rank);
+        patterned.sort_by_key(|one| one.0);
+        level.patterned = patterned.into_iter().flat_map(|one| one.1).collect();
         mesh.levels.push(level);
     }
     mesh.bounds = bounds.unwrap_or_default();

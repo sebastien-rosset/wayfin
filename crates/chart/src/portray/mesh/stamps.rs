@@ -7,6 +7,7 @@ use super::*;
 use crate::pieces::{Piece, Point, Shape};
 use crate::portray::canvas::At;
 use crate::portray::instructions::Symbol;
+use crate::portray::patterns::Pattern;
 use crate::portray::picture::box_size;
 use crate::portray::placement::{self, Anchor};
 
@@ -69,6 +70,45 @@ impl Known {
         *self.texts.entry(looks).or_insert_with(|| {
             let place = u32::try_from(symbols.len()).ok()?;
             symbols.push(Drawing::Text(label.clone()));
+            Some(place)
+        })
+    }
+}
+
+/// The patterns that are placed, by name; none is one that the catalogue lacks.
+#[derive(Default)]
+pub(super) struct Patterns(HashMap<String, Option<u16>>);
+
+impl Patterns {
+    /// The place of the pattern among those of the styles, added when it is new.
+    pub(super) fn place(
+        &mut self,
+        name: &str,
+        lattices: &mut Files<Pattern>,
+        known: &mut Known,
+        files: &mut Files<Vec<Part>>,
+        styles: &mut Styles,
+    ) -> Option<u16> {
+        *self.0.entry(name.to_owned()).or_insert_with(|| {
+            let pattern = lattices.get(name)?;
+            if styles.patterns.len() >= MOST_PATTERNS {
+                return None;
+            }
+            let symbol = Symbol {
+                name: pattern.symbol.clone(),
+                at: None,
+                offset: (0.0, 0.0),
+                rotation: 0.0,
+                along: false,
+                scale: 1.0,
+                place: 0.5,
+            };
+            // Up is up the picture, where y runs down.
+            let pixels = |(x, y): At| [x, -y].map(|part| (part * PIXELS_A_MILLIMETRE) as f32);
+            let (v1, v2) = (pixels(pattern.v1), pixels(pattern.v2));
+            let symbol = known.place(&symbol, files, &mut styles.symbols)?;
+            let place = u16::try_from(styles.patterns.len()).ok()?;
+            styles.patterns.push(ChartMeshPattern { symbol, v1, v2 });
             Some(place)
         })
     }
@@ -219,6 +259,7 @@ pub(super) fn build(
             },
         })
         .collect();
+    mesh.patterns.clone_from(&styles.patterns);
     let [west, north, ..] = mesh.bounds;
     mesh.stamp_origin = [west, north];
     mesh.stamps = styles

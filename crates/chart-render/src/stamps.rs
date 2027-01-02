@@ -2,6 +2,7 @@
 //! covers nothing where no symbol is, and every stamp is one box of it. Another palette draws the
 //! atlas again; the stamps stay on the device.
 
+use engine_api::MOST_PATTERNS;
 use engine_api::{
     ChartMesh, ChartMeshShape, ChartMeshSymbol, ChartMeshText, ChartPicture, MAX_PICTURE_PIXELS,
     PictureShape,
@@ -153,6 +154,9 @@ pub(crate) struct Stamps {
     instances: wgpu::Buffer,
     count: u32,
     pipeline: wgpu::RenderPipeline,
+    /// The areas with a pattern, and the patterns as shader inputs.
+    filling: wgpu::RenderPipeline,
+    patterns: wgpu::Buffer,
     layout: wgpu::BindGroupLayout,
     view: wgpu::Buffer,
     sampler: wgpu::Sampler,
@@ -168,7 +172,7 @@ impl Stamps {
         view: &wgpu::Buffer,
         mesh: &ChartMesh,
     ) -> Result<Option<Self>, RenderError> {
-        if mesh.stamps.is_empty() {
+        if mesh.stamps.is_empty() && mesh.patterns.is_empty() {
             return Ok(None);
         }
         let (slots, width, height) = pack(&mesh.symbols);
@@ -206,6 +210,32 @@ impl Stamps {
                 }),
         );
         let instances = renderer.stored(&bytes, wgpu::BufferUsages::VERTEX)?;
+        // The size of the shader's array, whatever the mesh holds.
+        let mut patterns = vec![0.0_f32; MOST_PATTERNS * 12];
+        for (inputs, pattern) in patterns
+            .as_chunks_mut::<12>()
+            .0
+            .iter_mut()
+            .zip(&mesh.patterns)
+        {
+            let slot = slots
+                .get(pattern.symbol as usize)
+                .copied()
+                .unwrap_or_default();
+            // Vectors along one line make no lattice.
+            let lattice = pattern.v1[0] * pattern.v2[1] - pattern.v1[1] * pattern.v2[0];
+            if lattice.abs() < 1.0 {
+                continue;
+            }
+            let [a, b] = pattern.v1;
+            let [c, d] = pattern.v2;
+            let [x, y] = slot.low;
+            let [w, h] = slot.size;
+            let [u, v] = slot.from;
+            inputs.copy_from_slice(&[a, b, c, d, x, y, w, h, u, v, 0.0, 0.0]);
+        }
+        let bytes = words(patterns.iter().map(|number| number.to_ne_bytes()));
+        let patterns = renderer.stored(&bytes, wgpu::BufferUsages::UNIFORM)?;
         let device = &renderer.device;
         let entry = |binding, visibility, ty| wgpu::BindGroupLayoutEntry {
             binding,
@@ -240,6 +270,15 @@ impl Stamps {
                     fragment,
                     wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                 ),
+                entry(
+                    3,
+                    fragment,
+                    wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                ),
             ],
         });
         let shared = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -247,49 +286,61 @@ impl Stamps {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let attributes = wgpu::vertex_attr_array![
+
+        let pipeline = |entries: [&str; 2], attributes, stride, step_mode| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: None,
+                layout: Some(&shared),
+                vertex: wgpu::VertexState {
+                    module: shader,
+                    entry_point: Some(entries[0]),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    buffers: &[Some(wgpu::VertexBufferLayout {
+                        array_stride: stride,
+                        step_mode,
+                        attributes,
+                    })],
+                },
+                primitive: wgpu::PrimitiveState::default(),
+                // A symbol lies under what is drawn over it, and hides nothing by its box.
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: DEPTH,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                    stencil: wgpu::StencilState::default(),
+                    bias: wgpu::DepthBiasState::default(),
+                }),
+                multisample: wgpu::MultisampleState {
+                    count: SAMPLES,
+                    ..wgpu::MultisampleState::default()
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: shader,
+                    entry_point: Some(entries[1]),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: FORMAT,
+                        blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let stamped = wgpu::vertex_attr_array![
             0 => Float32x2, 1 => Float32x2, 2 => Float32, 3 => Float32x4, 4 => Float32x2,
             5 => Uint16x2
         ];
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: None,
-            layout: Some(&shared),
-            vertex: wgpu::VertexState {
-                module: shader,
-                entry_point: Some("stamp"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: STRIDE,
-                    step_mode: wgpu::VertexStepMode::Instance,
-                    attributes: &attributes,
-                })],
-            },
-            primitive: wgpu::PrimitiveState::default(),
-            // A symbol lies under what is drawn over it, and hides nothing by its box.
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
-            }),
-            multisample: wgpu::MultisampleState {
-                count: SAMPLES,
-                ..wgpu::MultisampleState::default()
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: shader,
-                entry_point: Some("sampled"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: FORMAT,
-                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+        let corner = wgpu::vertex_attr_array![0 => Float32x2, 1 => Uint16x2];
+        let instance = wgpu::VertexStepMode::Instance;
+        let filling = pipeline(
+            ["patterned", "filled"],
+            &corner,
+            12,
+            wgpu::VertexStepMode::Vertex,
+        );
+        let pipeline = pipeline(["stamp", "sampled"], &stamped, STRIDE, instance);
         // Texels are pixels for an upright symbol; a turned one is read between them.
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             mag_filter: wgpu::FilterMode::Linear,
@@ -302,6 +353,8 @@ impl Stamps {
             instances,
             count,
             pipeline,
+            filling,
+            patterns,
             layout,
             view: view.clone(),
             sampler,
@@ -362,6 +415,10 @@ impl Stamps {
                     binding: 2,
                     resource: wgpu::BindingResource::Sampler(&self.sampler),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: self.patterns.as_entire_binding(),
+                },
             ],
         });
         if let Some(error) = wait(scope.pop()) {
@@ -369,6 +426,18 @@ impl Stamps {
         }
         self.bind = Some(bind);
         Ok(())
+    }
+
+    /// The patterns over the areas of one level, whose corners these are.
+    pub(crate) fn fill(&self, pass: &mut wgpu::RenderPass<'_>, corners: &wgpu::Buffer, count: u32) {
+        if let Some(bind) = &self.bind
+            && count > 0
+        {
+            pass.set_pipeline(&self.filling);
+            pass.set_bind_group(0, bind, &[]);
+            pass.set_vertex_buffer(0, corners.slice(..));
+            pass.draw(0..count, 0..1);
+        }
     }
 
     pub(crate) fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {

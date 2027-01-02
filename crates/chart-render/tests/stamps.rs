@@ -4,8 +4,8 @@
 
 use chart_render::Renderer;
 use engine_api::{
-    ChartMesh, ChartMeshCorner, ChartMeshLevel, ChartMeshShape, ChartMeshStamp, ChartMeshSymbol,
-    ChartMeshText, ChartView, TextAcross, TextDown, TextFace,
+    ChartMesh, ChartMeshCorner, ChartMeshLevel, ChartMeshPattern, ChartMeshShape, ChartMeshStamp,
+    ChartMeshSymbol, ChartMeshText, ChartView, TextAcross, TextDown, TextFace,
 };
 
 /// A square of 10 pixels about the pivot, covering what is east of it twice as wide.
@@ -148,4 +148,59 @@ fn a_text_keeps_its_size_and_takes_the_colours() {
         .unwrap();
     let blue = renderer.view_pixels(&scene, &view(100.0)).unwrap();
     assert_eq!(inked(&blue, (20, 20), [0, 0, 255]), ink);
+}
+
+/// SPEC-0352, criteria 1 to 3.
+#[test]
+fn a_pattern_repeats_inside_its_area_only() {
+    let renderer = Renderer::new().unwrap();
+    let mut with = mesh(&[]);
+    // A square of 10 pixels about the pivot every 20.
+    let ring = [
+        [-5.0, -5.0],
+        [5.0, -5.0],
+        [5.0, 5.0],
+        [-5.0, 5.0],
+        [-5.0, -5.0],
+    ];
+    with.symbols[0].shapes[0].runs = vec![ring.to_vec()];
+    with.patterns = vec![ChartMeshPattern {
+        symbol: 0,
+        v1: [20.0, 0.0],
+        v2: [0.0, 20.0],
+    }];
+    // The pattern over the green of the south half, which is under it.
+    let level = &mut with.levels[0];
+    level.patterned = level
+        .opaque
+        .iter()
+        .map(|&i| ChartMeshCorner {
+            colour: 0,
+            rank: 2,
+            ..level.corners[i as usize]
+        })
+        .collect();
+    let mut scene = renderer.scene(&with).unwrap();
+    let pixels = renderer.view_pixels(&scene, &view(100.0)).unwrap();
+    let at = |pixels: &[[u8; 3]], x: usize, y: usize| pixels[y * 100 + x];
+    // The lattice starts at the level's origin.
+    assert_eq!(at(&pixels, 40, 60), RED);
+    assert_eq!(at(&pixels, 50, 60), GREEN);
+    assert_eq!(at(&pixels, 62, 78), RED);
+    assert_eq!(at(&pixels, 40, 40), WHITE);
+    // Twice as near, at the same spacing.
+    let near = renderer.view_pixels(&scene, &view(200.0)).unwrap();
+    assert_eq!(at(&near, 40, 99), WHITE);
+    let near = ChartView {
+        origin: [0.0, 0.25],
+        ..view(200.0)
+    };
+    let near = renderer.view_pixels(&scene, &near).unwrap();
+    assert_eq!(at(&near, 40, 50), RED);
+    assert_eq!(at(&near, 50, 50), GREEN);
+    renderer
+        .set_colours(&mut scene, [1, 1, 1], &[[9, 0, 0, 255], [0, 9, 0, 255]])
+        .unwrap();
+    let dark = renderer.view_pixels(&scene, &view(100.0)).unwrap();
+    assert_eq!(at(&dark, 40, 60), [9, 0, 0]);
 }
