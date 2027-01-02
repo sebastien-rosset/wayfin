@@ -297,3 +297,58 @@ fn a_fault_raises_its_bits_in_127489_and_ends_with_the_list() {
     let said = tick(&mut p, 6000);
     assert_eq!(said[0].data[20..22], [0, 0]);
 }
+
+/// Oil pressure too low, SPN 100 FMI 1.
+const OIL: &str = "18FECA00#10FF64000101FFFF";
+
+/// SPEC-0252, criterion 9: a device's next list replaces its last one.
+#[test]
+fn a_new_list_of_faults_replaces_the_last() {
+    let mut p = pipeline();
+    can(&mut p, 0, 100, OVERHEAT);
+    can(&mut p, 0, 200, OIL);
+    can(&mut p, 0, 300, COOLANT);
+    let said = tick(&mut p, 300);
+    // Check engine and low oil pressure, and no longer over temperature.
+    assert_eq!(said[0].data[20..22], [0b101, 0]);
+}
+
+/// SPEC-0252, criterion 9: the list of another device drops nothing of the engine's.
+#[test]
+fn the_faults_of_another_device_leave_the_engines_standing() {
+    let mut p = pipeline();
+    can(&mut p, 0, 100, OVERHEAT);
+    // The transmission's own, SPN 177 FMI 0, from address 3.
+    can(&mut p, 0, 200, "18FECA03#10FFB1000001FFFF");
+    can(&mut p, 0, 300, COOLANT);
+    let said = tick(&mut p, 300);
+    assert_eq!(said[0].data[20..22], [0b11, 0]);
+}
+
+/// SPEC-0252, criterion 10: neutral and reverse as NMEA 2000 numbers them.
+#[test]
+fn neutral_and_reverse_are_written() {
+    for (frame, gear) in [
+        ("18F00503#7DFFFF7DFFFFFFFF", 1),
+        ("18F00503#7DFFFF7CFFFFFFFF", 2),
+    ] {
+        let mut p = pipeline();
+        can(&mut p, 0, 100, frame);
+        let said = tick(&mut p, 100);
+        assert_eq!(said[0].data[1] & 0x03, gear, "{frame}");
+    }
+}
+
+/// SPEC-0252, criteria 4 and 10: the transmission's message heard again from the network is not
+/// taken for another gearbox.
+#[test]
+fn the_transmissions_message_heard_again_stops_nothing() {
+    let mut p = pipeline();
+    can(&mut p, 0, 100, GEAR);
+    let said = tick(&mut p, 100);
+    let data: String = said[0].data.iter().map(|b| format!("{b:02X}")).collect();
+    can(&mut p, 2, 200, &format!("09F20523#{data}"));
+    tick(&mut p, 200);
+    can(&mut p, 0, 700, GEAR);
+    assert_eq!(groups(&tick(&mut p, 700)), [127_493]);
+}

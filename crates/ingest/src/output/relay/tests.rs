@@ -407,3 +407,15 @@ fn fault_codes_raise_their_status_bits() {
     assert_eq!(engine_warnings(Engine, [code(110, 3), (1 << 24) + 1]), 1);
     assert_eq!(engine_warnings(Engine, [code(110, 0), code(100, 1)]), 0b111);
 }
+
+/// SPEC-0252, criterion 9: a code whose failure says something else names no fault.
+#[test]
+fn a_code_of_another_failure_only_raises_the_first_bit() {
+    use engine_api::EnginePart::{Engine, Transmission};
+    for spn in [110, 100, 98, 94, 158, 111, 97, 167, 102, 190] {
+        assert_eq!(engine_warnings(Engine, [spn * 32 + 3]), 1, "{spn}");
+    }
+    for spn in [177, 127, 124] {
+        assert_eq!(engine_warnings(Transmission, [spn * 32 + 3]), 1, "{spn}");
+    }
+}

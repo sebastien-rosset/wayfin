@@ -273,3 +273,24 @@ proptest! {
         }
     }
 }
+
+/// SPEC-0252, criterion 10: only a message too long for a frame and no longer than a transfer
+/// holds is split.
+#[test]
+fn only_a_message_that_a_transfer_holds_is_split() {
+    let split = |len: usize| {
+        frames(&Message {
+            pgn: 65_226,
+            priority: 6,
+            source: 1,
+            destination: None,
+            time: None,
+            data: payload(len),
+        })
+        .is_some()
+    };
+    assert!(!split(MAX_FRAME_LEN));
+    assert!(split(MAX_FRAME_LEN + 1));
+    assert!(split(MAX_TRANSPORT_LEN));
+    assert!(!split(MAX_TRANSPORT_LEN + 1));
+}
