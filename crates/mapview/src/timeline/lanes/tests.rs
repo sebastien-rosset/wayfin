@@ -1,8 +1,8 @@
 use engine_api::{
-    Amount, Area, CurrentDepth, DatasetId, Download, EmailRequest, ForecastError, ForecastQuality,
-    ForecastRead, ForecastSample, Measure, ModelRun, Position, Sampled, Source, TideError,
-    TideEvent, TideEventKind, TideEvents, TideKind, TidePrediction, TideRead, TideStation,
-    WaterProduct, WaterRun, When,
+    Amount, Area, CurrentDepth, DatasetId, Daylight, Download, EmailRequest, ForecastError,
+    ForecastQuality, ForecastRead, ForecastSample, Measure, ModelRun, Position, PrecipitationType,
+    Sampled, Source, SunEvent, SunEventKind, SunEvents, TideError, TideEvent, TideEventKind,
+    TideEvents, TideKind, TidePrediction, TideRead, TideStation, WaterProduct, WaterRun, When,
 };
 
 use super::{Data, Drawing, LaneFace, LaneKind, Lanes, Station, Times, faces, gutter, place, read};
@@ -1035,4 +1035,262 @@ fn just_before_high_water_the_tide_is_still_rising() {
     assert_eq!(face.value, "1.0 m rising · high 12:00");
     assert!(data.turned(view, NOW));
     assert!(!data.turned(view, NOW - 1) && !data.turned(NOW, LAST));
+}
+
+/// One dataset with these amounts of each measure at a time.
+fn sky(at: impl Fn(i64) -> Vec<(Measure, Amount)>) -> Data {
+    let forecasts = times()
+        .all
+        .iter()
+        .map(|&time| {
+            let mut sample = sample(1, NOW - 6 * HOUR, Measure::CloudCover, None);
+            sample.values = at(time)
+                .into_iter()
+                .map(|(measure, amount)| Sampled {
+                    measure,
+                    quality: ForecastQuality::Interpolated,
+                    amount: Some(amount),
+                })
+                .collect();
+            vec![sample]
+        })
+        .collect();
+    Data {
+        forecasts,
+        ..Data::default()
+    }
+}
+
+/// Total cloud, low, middle, millimetres an hour, type and visibility in metres.
+#[derive(Clone, Copy)]
+struct Weather {
+    cloud: f64,
+    low: f64,
+    middle: f64,
+    rain: f64,
+    kind: PrecipitationType,
+    seen: f64,
+}
+
+const FAIR: Weather = Weather {
+    cloud: 0.0,
+    low: 0.0,
+    middle: 0.0,
+    rain: 0.0,
+    kind: PrecipitationType::None,
+    seen: 20_000.0,
+};
+
+impl Weather {
+    fn amounts(self) -> Vec<(Measure, Amount)> {
+        vec![
+            (Measure::CloudCover, Amount::Number(self.cloud)),
+            (Measure::LowCloud, Amount::Number(self.low)),
+            (Measure::MiddleCloud, Amount::Number(self.middle)),
+            (Measure::Precipitation, Amount::Number(self.rain / 3600.0)),
+            (Measure::PrecipitationType, Amount::Precipitation(self.kind)),
+            (Measure::Visibility, Amount::Number(self.seen)),
+        ]
+    }
+}
+
+/// The face of a sky lane in the same weather all along.
+fn under(weather: Weather) -> LaneFace {
+    face(&only(LaneKind::Sky), &sky(|_| weather.amounts()))
+}
+
+fn words(face: &LaneFace) -> Vec<&str> {
+    let mut words: Vec<&str> = face.numbers.iter().map(|(_, word)| word.as_str()).collect();
+    words.dedup();
+    words
+}
+
+/// SPEC-0356, criterion 1.
+#[test]
+fn a_sky_lane_is_added_as_icons_or_a_curve_of_cloud() {
+    assert!(!Lanes::new().has(LaneKind::Sky));
+    let mut lanes = only(LaneKind::Sky);
+    assert_eq!(lanes.shown(), [(LaneKind::Sky, Drawing::Icons)]);
+    let cloudy = sky(|_| {
+        Weather {
+            cloud: 90.0,
+            ..FAIR
+        }
+        .amounts()
+    });
+    lanes.next_drawing(LaneKind::Sky);
+    let curve = face(&lanes, &cloudy);
+    assert_eq!(curve.drawing, Drawing::Curve);
+    assert!(curve.curve.starts_with('M'), "{}", curve.curve);
+    assert!(curve.lines.is_empty() && curve.sun.is_empty() && curve.numbers.is_empty());
+    assert_eq!(curve.value, "Cloudy · 90 %");
+}
+
+/// SPEC-0356, criteria 2 and 5.
+#[test]
+fn the_first_rule_that_holds_chooses_the_icon_and_its_words() {
+    use PrecipitationType::{FreezingRain, IcePellets, Mixed, Rain, Snow};
+    let of = |weather| {
+        let face = under(weather);
+        let word = words(&face).join(",");
+        (word, face.value.clone())
+    };
+    let wet = |kind, rain| {
+        of(Weather {
+            cloud: 100.0,
+            rain,
+            kind,
+            seen: 500.0,
+            ..FAIR
+        })
+    };
+    for (kind, word, name) in [
+        (FreezingRain, "freezing", "Freezing rain"),
+        (Snow, "snow", "Snow"),
+        (IcePellets, "pellets", "Ice pellets"),
+        (Mixed, "sleet", "Sleet"),
+    ] {
+        assert_eq!(wet(kind, 2.0), (word.into(), format!("{name} · 2.0 mm/h")));
+    }
+    assert_eq!(
+        wet(Rain, 7.5),
+        ("heavy".into(), "Heavy rain · 7.5 mm/h".into())
+    );
+    assert_eq!(wet(Rain, 0.1), ("rain".into(), "Rain · 0.1 mm/h".into()));
+    // Too little to be rain: the fog shows.
+    assert_eq!(wet(Rain, 0.05), ("fog".into(), "Fog · 500 m".into()));
+    let dry = |cloud, low, middle| {
+        of(Weather {
+            cloud,
+            low,
+            middle,
+            ..FAIR
+        })
+    };
+    assert_eq!(
+        dry(90.0, 10.0, 10.0),
+        ("90%".into(), "Veiled sun · 90 %".into())
+    );
+    assert_eq!(dry(90.0, 30.0, 0.0), ("90%".into(), "Cloudy · 90 %".into()));
+    assert_eq!(
+        dry(75.0, 0.0, 0.0),
+        ("75%".into(), "Partly cloudy · 75 %".into())
+    );
+    assert_eq!(
+        dry(25.0, 0.0, 0.0),
+        ("25%".into(), "Partly cloudy · 25 %".into())
+    );
+    assert_eq!(dry(24.0, 0.0, 0.0), ("24%".into(), "Clear · 24 %".into()));
+
+    // The sun is drawn for itself, water in its own colour.
+    let clear = under(FAIR);
+    assert!(!clear.sun.is_empty() && clear.lines.is_empty() && clear.wet.is_empty());
+    let rain = under(Weather {
+        cloud: 100.0,
+        rain: 1.0,
+        ..FAIR
+    });
+    assert!(!rain.wet.is_empty() && !rain.lines.is_empty() && rain.sun.is_empty());
+    assert_eq!(rain.numbers.len(), times().symbols.len());
+    // A type of rain is rain where no amount is published.
+    let typed = face(
+        &only(LaneKind::Sky),
+        &sky(|_| vec![(Measure::PrecipitationType, Amount::Precipitation(Rain))]),
+    );
+    assert_eq!(words(&typed), ["rain"]);
+}
+
+/// SPEC-0356, criterion 3.
+#[test]
+fn an_icon_has_the_worst_of_its_time_and_the_average_cloud() {
+    // Symbols are 2 hours apart: rain, then fog, between two of them.
+    let symbol = NOW + 4 * HOUR;
+    let data = sky(|time| {
+        let mut weather = Weather {
+            cloud: if time < symbol { 20.0 } else { 60.0 },
+            ..FAIR
+        };
+        if time == symbol - HOUR / 2 {
+            weather.rain = 2.0;
+        }
+        if time == symbol + 2 * HOUR - HOUR / 2 {
+            weather.seen = 200.0;
+        }
+        weather.amounts()
+    });
+    let face = face(&only(LaneKind::Sky), &data);
+    let at = |time: i64| {
+        let symbols = times().symbols;
+        let index = symbols.iter().position(|&t| t == time).expect("a symbol");
+        face.numbers[index].1.clone()
+    };
+    assert_eq!(at(symbol), "rain");
+    assert_eq!(at(symbol + 2 * HOUR), "fog");
+    assert_eq!(at(symbol - 2 * HOUR), "20%");
+    assert_eq!(at(symbol + 4 * HOUR), "60%");
+}
+
+/// SPEC-0356, criterion 4.
+#[test]
+fn a_moon_takes_the_suns_place_while_it_is_down() {
+    let day = under(FAIR);
+    let mut data = sky(|_| FAIR.amounts());
+    data.sun = Some(SunEvents {
+        at_start: Daylight::Night,
+        events: vec![],
+    });
+    let night = face(&only(LaneKind::Sky), &data);
+    assert_ne!(night.sun, day.sun);
+    assert_eq!(night.numbers, day.numbers);
+    assert_eq!(night.value, "Clear · 0 %");
+
+    data.sun = Some(SunEvents {
+        at_start: Daylight::Night,
+        events: vec![SunEvent {
+            kind: SunEventKind::Sunrise,
+            time: FIRST - HOUR,
+        }],
+    });
+    assert_eq!(face(&only(LaneKind::Sky), &data).sun, day.sun);
+
+    let veiled = Weather {
+        cloud: 100.0,
+        ..FAIR
+    };
+    let mut data = sky(|_| veiled.amounts());
+    data.sun = Some(SunEvents {
+        at_start: Daylight::Night,
+        events: vec![],
+    });
+    let night = face(&only(LaneKind::Sky), &data);
+    assert_eq!(night.value, "Veiled moon · 100 %");
+}
+
+/// SPEC-0356, criteria 6 and 7.
+#[test]
+fn a_missing_value_is_said_and_never_made_up() {
+    let lanes = only(LaneKind::Sky);
+    let full = under(FAIR);
+    assert_eq!(full.source, "NOAA · 6 h old");
+    let blind = face(
+        &lanes,
+        &sky(|_| vec![(Measure::CloudCover, Amount::Number(10.0))]),
+    );
+    assert_eq!(blind.source, "NOAA · 6 h old · no fog forecast");
+    assert_eq!(blind.value, "Clear · 10 %");
+    // Rain is drawn without cloud cover, and a dry time without it has no icon.
+    let wet = face(
+        &lanes,
+        &sky(|time| {
+            let rain = if time < NOW { 1.0 } else { 0.0 };
+            vec![(Measure::Precipitation, Amount::Number(rain / 3600.0))]
+        }),
+    );
+    assert!(words(&wet) == ["rain"] && wet.numbers.len() < times().symbols.len());
+
+    let past = face(&lanes, &forecast(Measure::CloudCover, |_| None));
+    assert_eq!(past.value, "past the forecast");
+    assert!(!past.hatched.is_empty() && past.numbers.is_empty());
+    let none = face(&lanes, &Data::default());
+    assert_eq!(none.value, "no forecast here");
 }
