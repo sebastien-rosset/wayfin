@@ -2014,3 +2014,5 @@ fn a_source_of_a_connection_comes_before_one_of_none_on_a_key_without_a_list() {
         assert_eq!(snapshot(&store).selected(&sog()), Some(&source("two:gps")));
     }
 }
+
+mod plausibility;

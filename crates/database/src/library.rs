@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use engine_api::{
     Area, Extras, Id, Invalid, Leg, LegMargins, LegMethod, LibraryChange, LibraryError,
     LibraryRead, LoggedPoint, Path as Signal, Points, Report, Route, RoutePoint, Saved,
-    SavedCourse, SavedRoute, Simplified, Simplify, Summary, TimeRefused, Times, Track,
-    TrackSummary, Waypoint, When, WhenError, Within,
+    SavedCourse, SavedRoute, Simplified, Simplify, Summary, Thinned, Thinning, TimeRefused, Times,
+    Track, TrackSummary, Waypoint, When, WhenError, Within,
 };
 use geodesy::Position;
 use route::extent::{check_area, check_tolerance};
@@ -15,6 +15,7 @@ use route::gpx::{self, Item, PointFix};
 use route::library::{
     check_route, check_track, check_track_name, check_waypoint, length, simplified,
 };
+use route::rtz;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 
 use crate::store::{self, Store, Unusable};
@@ -22,6 +23,7 @@ use crate::values::{self, ValuesStore};
 
 mod extent;
 mod long;
+mod thin;
 
 use extent::TrackRows;
 
@@ -1141,6 +1143,17 @@ impl LibraryRead for Library {
         Ok(extent::track_lines(&read, id, area, tolerance)?)
     }
 
+    fn export_rtz(&self, id: &Id) -> Result<String, LibraryError> {
+        let route =
+            find_route(&self.connection, id)?.ok_or_else(|| LibraryError::NotFound(id.clone()))?;
+        if route.data.points.len() < 2 {
+            return Err(LibraryError::Refused(
+                "an RTZ route has two points or more".to_owned(),
+            ));
+        }
+        Ok(rtz::write(&route.data))
+    }
+
     fn export(&self, ids: &[Id], times: Times<When>) -> Result<String, LibraryError> {
         let times = times
             .try_map(|what, when| (self.resolve)(&self.data, what, when))
@@ -1378,6 +1391,15 @@ impl LibraryChange for Library {
         )?)
     }
 
+    fn thin_track(
+        &mut self,
+        id: &Id,
+        revision: u64,
+        rule: &Thinning,
+    ) -> Result<Thinned, LibraryError> {
+        thin::track(&mut self.connection, id, revision, rule)
+    }
+
     fn finish_track(&mut self) -> Result<(), LibraryError> {
         store::change(&mut self.connection, |change| -> Result<_, Failure> {
             extent::close(change)?;
@@ -1392,7 +1414,12 @@ impl LibraryChange for Library {
     }
 
     fn import(&mut self, gpx: &[u8]) -> Result<Report, LibraryError> {
-        let file = gpx::read(gpx).map_err(|why| LibraryError::Refused(why.to_string()))?;
+        let read = if rtz::is_rtz(gpx) {
+            rtz::read
+        } else {
+            gpx::read
+        };
+        let file = read(gpx).map_err(|why| LibraryError::Refused(why.to_string()))?;
         let mut report = store::change(&mut self.connection, |change| -> Result<_, Failure> {
             let mut report = Report {
                 skipped: file.skipped.clone(),

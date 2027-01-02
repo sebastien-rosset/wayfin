@@ -13,6 +13,7 @@
 
 mod cell;
 mod clock;
+mod plausibility;
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -178,6 +179,8 @@ pub struct Config {
     following: BTreeMap<Key, Key>,
     /// Whether a report must keep the contract of its path.
     contracts: bool,
+    /// Whether values that cannot be true are marked suspect (SPEC-0370).
+    plausibility: bool,
 }
 
 impl Config {
@@ -193,7 +196,14 @@ impl Config {
             addressed: Vec::new(),
             following: BTreeMap::new(),
             contracts: false,
+            plausibility: false,
         }
+    }
+
+    /// Marks suspect what cannot be true, given what its source said before (SPEC-0370).
+    pub fn with_plausibility(mut self) -> Self {
+        self.plausibility = true;
+        self
     }
 
     /// Takes a report only when its path has a contract and its value keeps it (SPEC-0138, rule R6).
@@ -632,6 +642,8 @@ struct Track {
     lost: bool,
     /// Its recovery has been told and has not broken since.
     told: bool,
+    /// What its values are judged against (SPEC-0370).
+    history: plausibility::History,
 }
 
 impl Track {
@@ -1340,6 +1352,7 @@ impl Store {
                 connection: self.config.device_rank(source),
                 lost: was_lost.is_some(),
                 told: false,
+                history: plausibility::History::default(),
             });
             path.sources.len().saturating_sub(1)
         });
@@ -1355,6 +1368,15 @@ impl Store {
         state.last_arrival = at;
         match report {
             Report::Value { value, quality } => {
+                let check = plausibility::Check::of(key.path.as_str()).filter(|_| {
+                    self.config.plausibility
+                        && quality == Quality::Good
+                        && key.context == Context::SelfVessel
+                });
+                let quality = match (check, entry.tracks.get_mut(index)) {
+                    (Some(check), Some(track)) => track.history.judge(check, &value, at),
+                    _ => quality,
+                };
                 state.sample = Some(Sample {
                     value,
                     quality,

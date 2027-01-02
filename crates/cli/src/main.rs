@@ -39,7 +39,8 @@ const LOOK_EVERY: Duration = Duration::from_millis(50);
 
 const USAGE: &str = "usage: engine [--data-dir PATH] [--interactive | COMMAND]
 commands: waypoints | routes | tracks | import FILE | delete ID
-          export [--deltas | --vtk] [--from TIME] [--to TIME] [ID...]
+          thin ID [--tolerance M] [--every S] [--before TIME]  (drops points; no undo)
+          export [--deltas | --vtk | --rtz] [--from TIME] [--to TIME] [ID...]
           values [--from TIME] [--to TIME] [PATH...]
           variation LAT LON [TIME]
           TIME is now, 2027-06-01T21:00Z, or a local date and time with an offset or a zone:

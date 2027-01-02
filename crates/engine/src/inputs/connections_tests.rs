@@ -33,6 +33,7 @@ fn connection(name: &str, kind: Kind) -> Connection {
         format: None,
         interface: None,
         late: Duration::ZERO,
+        late_from_tags: false,
         transducers: Vec::new(),
         course_output: Vec::new(),
         course_bearings: Default::default(),

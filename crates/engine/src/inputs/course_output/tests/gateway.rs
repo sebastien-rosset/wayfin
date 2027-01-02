@@ -164,12 +164,14 @@ fn the_side_of_the_cross_track_error_is_that_of_the_boat() {
         ("4811.000,N,01131.000,E", -1.0),
     ] {
         let mut p = steering(&[CourseSentence::Xte]);
+        // Ten minutes on, so that the boat can have sailed there.
+        p.tick(ms(599_900));
         line(
             &mut p,
-            100,
-            &format!("GPRMC,123519,A,{position},022.4,045.0,230394,003.1,W"),
+            600_000,
+            &format!("GPRMC,124519,A,{position},022.4,045.0,230394,003.1,W"),
         );
-        let messages = said(&mut p, 100);
+        let messages = said(&mut p, 600_000);
         let xte = number(&messages[0], "xte").expect("xte");
         assert!(xte * sign > 1000.0, "{position}: {xte}");
     }

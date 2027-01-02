@@ -5,7 +5,12 @@ use engine_api::View;
 use super::*;
 
 fn at(latitude: &str, millis: u64, p: &mut Pipeline) {
-    let body = format!("GPGLL,{latitude},N,01131.000,E,123519,A");
+    // The fix's own time moves on with the arrival, or it is a repeat of an old fix.
+    let seconds = millis / 1000;
+    let time = format!("12{:02}{:02}", 35 + seconds / 60, seconds % 60);
+    let body = format!("GPGLL,{latitude},N,01131.000,E,{time},A");
+    // The store takes nothing from far ahead of where it was last told the time is.
+    p.tick(ms(millis.saturating_sub(100)));
     line(p, 0, millis, sentence(&body));
     p.tick(ms(millis));
 }
@@ -20,15 +25,15 @@ fn the_way_back_is_from_where_the_boat_is_to_where_the_button_was_pressed() {
     at("4807.000", 1000, &mut p);
     p.raise_mob("crew", ms(1000)).expect("raised");
     let id = p.alerts().load()[0].id;
-    // A mile north of the place: it is due south.
-    at("4808.000", 2000, &mut p);
-    let way = view(&p, 2000).way_to(id).expect("a way back");
+    // A mile north of the place, late enough to have sailed there: it is due south.
+    at("4808.000", 41_000, &mut p);
+    let way = view(&p, 41_000).way_to(id).expect("a way back");
     assert!((way.distance - 1853.0).abs() < 3.0, "{way:?}");
     assert!((way.bearing.radians() - std::f64::consts::PI).abs() < 1e-6);
     assert_eq!(way.magnetic_bearing, None);
     assert!((way.to.latitude_degrees() - (48.0 + 7.0 / 60.0)).abs() < 1e-9);
     // A position that is no longer fresh leads nowhere.
-    assert_eq!(view(&p, 60_000).way_to(id), None);
+    assert_eq!(view(&p, 100_000).way_to(id), None);
 }
 
 #[test]

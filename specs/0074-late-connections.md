@@ -84,5 +84,5 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
 
 ## Out of scope
 
-- The times of the sentences themselves: #268.
+- The times of the sentences themselves: SPEC-0372.
 - Saving a setting that a head changes: #275.
