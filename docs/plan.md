@@ -8,7 +8,7 @@ Build an intuitive sailing tool for cruisers and racers on a **Rust navigation e
 
 1. **Engine/head split.** One headless engine owns charts, sensors, navigation state and alarms. The desktop app, a Raspberry Pi helm display and a phone repeater are all clients of the same engine API.
 2. **Rust for the core.** Chart files, NMEA, AIS and plugins are all untrusted input. Memory safety removes a whole class of bugs, and cross-compiling to aarch64, Android and iOS is easy.
-3. **GPU-native chart engine on wgpu.** Charts are compiled once into a tiled, indexed store. Portrayal settings (safety depth, palette, display category) are shader inputs, so restyling is instant and the map runs at 60 fps on a Pi 5.
+3. **GPU-native chart engine on wgpu.** Charts are compiled once into a tiled, indexed store. Palette and display category are shader inputs, so restyling is instant; a safety depth change reruns the portrayal rules (ADR-0006), and the map runs at 60 fps on a Pi 5.
 4. **One portrayal model for S-52 and S-101.** Both feed a shared drawing-instruction layer. S-101 is a planned workstream, not a later rewrite.
 5. **WebAssembly component plugins.** Plugins are sandboxed and versioned through WIT interfaces, and one binary runs on every platform.
 6. **Touch-first, map-first UX.** The chart fills the screen. Work is organised into Plan, Navigate, Anchor and Review modes, with day, dusk, night and rough-weather modes built into the design system.
@@ -185,7 +185,7 @@ Charts are compiled once, when added, into a store built for the GPU. The runtim
 ### Runtime rendering
 
 - **Projection in the vertex shader.** Mercator by default; polar stereographic and transverse Mercator as options. Course-up and head-up rotation costs nothing.
-- **Mariner settings as uniforms.** Safety depth, safety, shallow and deep contours, two- or four-shade depths, display category and palette are shader inputs. Each depth area carries its DRVAL1/2 values, so changing draft recolours the chart within one frame.
+- **Mariner settings.** Display category, layers, dates, scale minimum and palette are shader inputs. Safety depth and contours and two- or four-shade depths rerun the portrayal rules over the same tiles (ADR-0006).
 - **Safety contour.** Chosen per cell at runtime from that cell’s available contours, as S-52 requires, and drawn bold.
 - **Draw order.** S-52 display priority, viewing group and the over-radar flag map to ordered draw buckets.
 - **Symbols and text.** Instanced from an atlas; symbols rasterised from the SVG sources with resvg, text shaped with cosmic-text into SDF glyphs. Text declutters; **navigation-aid symbols never do**.
