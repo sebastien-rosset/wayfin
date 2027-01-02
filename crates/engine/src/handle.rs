@@ -222,7 +222,9 @@ pub(crate) fn start_on(data: &Path, clock: Option<Arc<RunClock>>) -> Result<Hand
         .map_err(|error| format!("the engine could not start: {error}"))?;
     // A replay downloads nothing. The runner is not waited for when the engine stops: it stops at
     // the next request, and a job it leaves running is taken up again.
+    let bundled = Arc::new(Mutex::new(None));
     if clock.is_none() {
+        let given = Arc::clone(&bundled);
         let (data, stopped) = (data.to_owned(), Arc::clone(&stop));
         let boat = Arc::clone(&shared);
         std::thread::Builder::new()
@@ -232,12 +234,14 @@ pub(crate) fn start_on(data: &Path, clock: Option<Arc<RunClock>>) -> Result<Hand
                     let known = lock(&boat).position;
                     known.filter(|(_, fresh)| *fresh).map(|(at, _)| at)
                 };
-                crate::jobs::run_while(&data, &stopped, &here);
+                let bundled = || given.lock().unwrap_or_else(PoisonError::into_inner).clone();
+                crate::jobs::run_while(&data, &stopped, &here, &bundled);
             })
             .map_err(|error| format!("the engine could not start: {error}"))?;
     }
     Ok(Handle {
         data: data.to_owned(),
+        bundled,
         replayed: None,
         clock,
         signal_k,
@@ -304,6 +308,8 @@ impl ReplayControl for Handle {
 pub struct Handle {
     /// The data directory the engine runs on.
     data: PathBuf,
+    /// The world map that came with the program, as the client gave it (SPEC-0292).
+    bundled: Arc<Mutex<Option<PathBuf>>>,
     /// The working directory of a replay instance, removed when the handle is dropped; `None` for
     /// an engine on a boat's own directory.
     replayed: Option<Scratch>,
@@ -344,7 +350,18 @@ impl Handle {
     pub fn jobs(&self) -> Result<impl JobRead + JobChange + std::fmt::Debug + use<>, JobError> {
         let known = lock(&self.shared).position;
         let here = known.filter(|(_, fresh)| *fresh).map(|(at, _)| at);
-        crate::jobs::Queue::open_at(&self.data, here)
+        let bundled = self
+            .bundled
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        crate::jobs::Queue::open_at(&self.data, here).map(|queue| queue.with_bundled(bundled))
+    }
+
+    /// Says where the world map that came with the program is, as it is given to
+    /// [`crate::world_map`], so that the download job counts it as held (SPEC-0292).
+    pub fn bundled_world_map(&self, path: &Path) {
+        *self.bundled.lock().unwrap_or_else(PoisonError::into_inner) = Some(path.to_owned());
     }
 
     /// The operations of the *safety* group for a client that is named `client` (SPEC-0104). Whoever

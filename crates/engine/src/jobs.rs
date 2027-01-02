@@ -73,8 +73,8 @@ pub(crate) struct Queue {
     /// The chart compiler of the tests.
     #[cfg(test)]
     compiler: Option<PathBuf>,
-    /// The world map the tests have beside the program.
-    #[cfg(test)]
+    /// The world map that came with the program, when the client gave its path; none means the
+    /// one beside the program.
     bundled: Option<PathBuf>,
 }
 
@@ -88,7 +88,6 @@ impl Queue {
             from: None,
             #[cfg(test)]
             compiler: None,
-            #[cfg(test)]
             bundled: None,
         })
     }
@@ -96,6 +95,11 @@ impl Queue {
     /// As [`Queue::open`], with where the boat is.
     pub(crate) fn open_at(data: &Path, here: Option<Position>) -> Result<Self, JobError> {
         Self::open(data).map(|queue| Self { here, ..queue })
+    }
+
+    /// This queue, with the path of the world map that came with the program (SPEC-0292).
+    pub(crate) fn with_bundled(self, bundled: Option<PathBuf>) -> Self {
+        Self { bundled, ..self }
     }
 
     /// The lock of the directory's one runner; `None` when another has it.
@@ -674,7 +678,6 @@ impl Queue {
             from: self.from.clone(),
             #[cfg(test)]
             compiler: self.compiler.clone(),
-            #[cfg(test)]
             bundled: self.bundled.clone(),
         };
         let download =
@@ -696,7 +699,6 @@ struct Files<'a> {
     /// The chart compiler of the tests.
     #[cfg(test)]
     compiler: Option<PathBuf>,
-    #[cfg(test)]
     bundled: Option<PathBuf>,
 }
 
@@ -1010,12 +1012,14 @@ pub(crate) fn run_while(
     data: &Path,
     stop: &Arc<AtomicBool>,
     here: &(dyn Fn() -> Option<Position> + Sync),
+    bundled: &(dyn Fn() -> Option<PathBuf> + Sync),
 ) {
     let go_on = || !stop.load(Ordering::Acquire);
     while go_on() {
         if data.join(store::FILE).exists() {
             // A client that reads the jobs is told what is wrong with their store.
-            let _ = Queue::open(data).and_then(|mut queue| queue.run_from(here, &go_on));
+            let _ = Queue::open(data)
+                .and_then(|queue| queue.with_bundled(bundled()).run_from(here, &go_on));
         }
         wait(LOOK);
     }

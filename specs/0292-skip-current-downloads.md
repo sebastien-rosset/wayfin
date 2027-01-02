@@ -54,6 +54,8 @@ by its run and hour (SPEC-0265).
    also publishes when the `.sha256` is missing.
 9. **Given** a published world map older than the downloaded one, **then** it is fetched once and not
    again while the published SHA-256 is the same.
+10. **Given** a bundled world map whose path a client gives, to its queue or to a running engine,
+    that has the published SHA-256, **then** the job is complete and fetches only the SHA-256.
 
 ## Design
 
@@ -71,14 +73,14 @@ None in `goals/budgets.toml`. A download that finds nothing new is one request o
 | 5 | the tests of SPEC-0155, 0174 and 0286, whose server publishes no `.sha256` | integration |
 | 6 | `engine/src/download/published/tests.rs`, fuzz target `published_hash` | unit, property and fuzz |
 | 8 | `tools/tests/test_published_sums.py` | unit |
-| 9 | `engine/src/jobs/world/tests.rs` | integration |
+| 9, 10 | `engine/src/jobs/world/tests.rs` | integration |
 
 ## Out of scope
 
-- The Open Waters tide database, whose registry gives a version and a hash of its own: #1256.
+- The Open Waters tide database, whose registry gives a version and a hash of its own: SPEC-0257,
+  criterion 7.
 - Telling a client that a newer file is published without being asked to download it.
 - Putting the published world map in a release package: #1234.
-- A bundled world map whose path a client gives, rather than one beside the program: #1259.
 
 ## Decisions
 
