@@ -59,9 +59,9 @@ between connections (SPEC-0031, Rules). Each place of a TCP server is a connecti
 9. **Given** a source change, **then** the loop takes the store's events and counts them, so their queue does
    not grow.
 10. **Given** lines dropped because the engine was slow, **then** the count is readable for each connection.
-11. **Given** a stop, **then** every connection thread ends within 2 s, except one inside a TCP connect, which
-    cannot be told to stop: it ends by itself when the connect does, at most 3 s after it began (SPEC-0021,
-    criterion 10).
+11. **Given** a stop, **then** every connection thread ends within 2 s, except one inside a TCP connect or
+    the lookup of a host name, which cannot be told to stop: it ends by itself when that returns, for a connect at
+    most 3 s after it began (SPEC-0021, criterion 10).
 12. **Given** the binary with a log connection, **then** it prints each path with its value, unit, source and age,
     marks a stale value as stale and a fresh one that the store does not use as `not used` (SPEC-0063), and exits after the log ends.
 
