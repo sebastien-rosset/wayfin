@@ -654,3 +654,51 @@ fn the_events_of_a_kept_station_are_read() {
         Err(TideError::BadRequest(_))
     ));
 }
+
+// SPEC-0257, criterion 8
+#[test]
+fn with_no_source_named_noaa_is_used_where_it_has_stations_and_the_database_elsewhere() {
+    let address = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let base = std::sync::Arc::clone(&address);
+    let (mut tides, asked, _) = serving(move |path| {
+        if let Some(body) = noaa(path) {
+            return Answer::Body(200, body.into_bytes());
+        }
+        match path {
+            "/@slackwater/database" => {
+                let base = base.lock().expect("address").clone();
+                Answer::Body(
+                    200,
+                    format!(
+                        r#"{{"dist-tags":{{"beta":"2"}},"versions":{{"2":{{"dist":{{"tarball":"{base}/database-2.tgz"}}}}}}}}"#
+                    )
+                    .into_bytes(),
+                )
+            }
+            "/database-2.tgz" => Answer::Body(200, package()),
+            _ => Answer::Body(404, Vec::new()),
+        }
+    });
+    address
+        .lock()
+        .expect("address")
+        .clone_from(&tides.source.registry);
+    assert_eq!(TideSource::default(), TideSource::Automatic);
+
+    let done = tides
+        .download(NORTH, TideSource::Automatic, &mut |_, _| true)
+        .expect("fetched");
+    assert_eq!(done.stations, 2, "{done:?}");
+    assert!(done.failed.is_empty(), "{done:?}");
+
+    let before = asked.lock().expect("log").len();
+    let done = tides
+        .download(SEATTLE, TideSource::Automatic, &mut |_, _| true)
+        .expect("fetched");
+    assert_eq!(done.stations, 2, "{done:?}");
+    let asked = asked.lock().expect("log");
+    assert!(
+        !asked[before..].iter().any(|(_, path, _)| path.contains("database")),
+        "NOAA has stations there"
+    );
+}
