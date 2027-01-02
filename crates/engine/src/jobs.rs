@@ -105,7 +105,9 @@ impl Queue {
     /// The lock of the directory's one runner; `None` when another has it.
     fn alone(&self) -> Result<Option<File>, JobError> {
         let unusable = |error: std::io::Error| JobError::Failed(error.to_string());
+        // Windows locks only a file that is open for reading or writing, and appending is neither.
         let lock = File::options()
+            .read(true)
             .append(true)
             .create(true)
             .open(self.data.join("jobs.lock"))
