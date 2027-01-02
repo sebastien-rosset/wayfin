@@ -7,6 +7,7 @@ mod gpu;
 mod mesh;
 mod png;
 mod scene;
+mod stamps;
 mod text;
 mod turned;
 

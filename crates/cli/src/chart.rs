@@ -220,7 +220,7 @@ fn from_tiles(
         .map_err(|error| format!("{}: {error}", request.to.display()))?;
     let level = mesh.level_for(view.pixels);
     say(&format!(
-        "{}: {} by {}, from level {}: {} triangles, {} line parts",
+        "{}: {} by {}, from level {}: {} triangles, {} line parts, {} symbols",
         request.to.display(),
         view.width,
         view.height,
@@ -228,6 +228,7 @@ fn from_tiles(
         level.map_or(0, |level| (level.opaque.len() + level.translucent.len())
             / 3),
         level.map_or(0, |level| level.lines.len()),
+        mesh.stamps.len(),
     ));
     for (name, count) in &mesh.left_out {
         say(&format!("not drawn: {count} {name}"));

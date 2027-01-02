@@ -330,7 +330,7 @@ fn styled(
 
 /// Where on a feature its symbol goes.
 /// The area of the box about rings; nothing for none.
-fn box_size(rings: &[Vec<At>]) -> f64 {
+pub(super) fn box_size(rings: &[Vec<At>]) -> f64 {
     let (mut low, mut high) = ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN));
     for &(x, y) in rings.iter().flatten() {
         low = (low.0.min(x), low.1.min(y));

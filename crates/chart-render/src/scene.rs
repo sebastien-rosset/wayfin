@@ -7,8 +7,9 @@ use engine_api::{ChartMesh, ChartView, MAX_PICTURE_PIXELS, TILE_UNITS};
 
 use crate::RenderError;
 use crate::gpu::{FORMAT, Renderer, SAMPLES, device_error, wait};
+use crate::stamps::Stamps;
 
-const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth24Plus;
+pub(crate) const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth24Plus;
 /// The colours that the shader takes.
 const COLOURS: usize = 256;
 /// The bytes of the view, before the colours.
@@ -16,7 +17,7 @@ const VIEW: usize = 32;
 
 const SHADER: &str = "
 struct View {
-    offset: vec2<f32>, size: vec2<f32>, scale: f32, a: f32, b: f32, c: f32,
+    offset: vec2<f32>, size: vec2<f32>, scale: f32, world: f32, stamps: vec2<f32>,
     colours: array<vec4<f32>, 256>,
 }
 @group(0) @binding(0) var<uniform> view: View;
@@ -66,6 +67,49 @@ fn placed(pixels: vec2<f32>, rank: u32) -> vec4<f32> {
     return Drawn(placed(pixels, look.y), view.colours[look.x], distance, dash);
 }
 
+@group(0) @binding(1) var atlas: texture_2d<f32>;
+@group(0) @binding(2) var nearby: sampler;
+
+struct Stamped {
+    @builtin(position) at: vec4<f32>,
+    @location(0) texel: vec2<f32>,
+}
+
+// A stamp is its symbol's box of the atlas, turned about the pivot.
+@vertex fn stamp(
+    @builtin(vertex_index) index: u32,
+    @location(0) at: vec2<f32>,
+    @location(1) offset: vec2<f32>,
+    @location(2) turn: f32,
+    @location(3) reach: vec4<f32>,
+    @location(4) corner_of: vec2<f32>,
+    @location(5) look: vec2<u32>,
+) -> Stamped {
+    var corners = array<vec2<f32>, 6>(
+        vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 0.0), vec2<f32>(1.0, 1.0),
+        vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 1.0), vec2<f32>(0.0, 1.0),
+    );
+    let corner = corners[index];
+    var pivot = (at + view.stamps) * view.world + offset;
+    // An upright symbol is put on whole pixels, as its texels are, to keep it sharp.
+    if turn == 0.0 {
+        pivot = floor(pivot + vec2<f32>(0.5, 0.5));
+    }
+    let local = reach.xy + corner * reach.zw;
+    let angle = radians(turn);
+    let turned = vec2<f32>(
+        local.x * cos(angle) - local.y * sin(angle),
+        local.x * sin(angle) + local.y * cos(angle),
+    );
+    return Stamped(placed(pivot + turned, look.x), corner_of + corner * reach.zw);
+}
+
+// The atlas holds colours multiplied by their cover.
+@fragment fn sampled(stamped: Stamped) -> @location(0) vec4<f32> {
+    let size = vec2<f32>(textureDimensions(atlas));
+    return textureSample(atlas, nearby, stamped.texel / size);
+}
+
 @fragment fn colour(drawn: Drawn) -> @location(0) vec4<f32> {
     if drawn.dash.y > 0.0 && fract(drawn.along / drawn.dash.y) * drawn.dash.y > drawn.dash.x {
         discard;
@@ -90,6 +134,7 @@ pub struct Scene {
     bind: wgpu::BindGroup,
     /// Opaque areas, lines, and the areas that let them through.
     pipelines: [wgpu::RenderPipeline; 3],
+    stamps: Option<Stamps>,
 }
 
 /// What one size of view draws into.
@@ -99,18 +144,22 @@ struct Targets {
     resolved: wgpu::Texture,
 }
 
-fn words(numbers: impl Iterator<Item = [u8; 4]>) -> Vec<u8> {
+pub(crate) fn words(numbers: impl Iterator<Item = [u8; 4]>) -> Vec<u8> {
     numbers.flatten().collect()
 }
 
-fn pair(a: u16, b: u16) -> [u8; 4] {
+pub(crate) fn pair(a: u16, b: u16) -> [u8; 4] {
     let ([a0, a1], [b0, b1]) = (a.to_ne_bytes(), b.to_ne_bytes());
     [a0, a1, b0, b1]
 }
 
 impl Renderer {
     /// A buffer that holds the bytes, and at least one word.
-    fn stored(&self, bytes: &[u8], usage: wgpu::BufferUsages) -> Result<wgpu::Buffer, RenderError> {
+    pub(crate) fn stored(
+        &self,
+        bytes: &[u8],
+        usage: wgpu::BufferUsages,
+    ) -> Result<wgpu::Buffer, RenderError> {
         let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
             size: bytes.len().max(4) as u64,
@@ -261,7 +310,9 @@ impl Renderer {
         if let Some(error) = wait(scope.pop()) {
             return Err(device_error(error));
         }
+        let stamps = Stamps::new(self, &shader, &view, mesh)?;
         let mut scene = Scene {
+            stamps,
             mesh: ChartMesh {
                 background: mesh.background,
                 colours: Vec::new(),
@@ -274,6 +325,9 @@ impl Renderer {
                         ..engine_api::ChartMeshLevel::default()
                     })
                     .collect(),
+                symbols: mesh.symbols.clone(),
+                stamps: Vec::new(),
+                stamp_origin: mesh.stamp_origin,
                 bounds: mesh.bounds,
                 left_out: mesh.left_out.clone(),
             },
@@ -282,12 +336,21 @@ impl Renderer {
             bind,
             pipelines,
         };
-        self.set_colours(&mut scene, mesh.background, &mesh.colours);
+        self.set_colours(&mut scene, mesh.background, &mesh.colours)?;
         Ok(scene)
     }
 
     /// Other colours in the places of the mesh's, such as another palette's.
-    pub fn set_colours(&self, scene: &mut Scene, background: [u8; 3], colours: &[[u8; 4]]) {
+    ///
+    /// # Errors
+    ///
+    /// The device fails to draw the symbols in them; their old colours are then kept.
+    pub fn set_colours(
+        &self,
+        scene: &mut Scene,
+        background: [u8; 3],
+        colours: &[[u8; 4]],
+    ) -> Result<(), RenderError> {
         scene.mesh.background = background;
         let bytes = words(
             colours
@@ -296,6 +359,10 @@ impl Renderer {
                 .flat_map(|colour| colour.map(|part| (f32::from(part) / 255.0).to_ne_bytes())),
         );
         self.queue.write_buffer(&scene.view, VIEW as u64, &bytes);
+        match &mut scene.stamps {
+            Some(stamps) => stamps.paint(self, &scene.mesh.symbols, colours),
+            None => Ok(()),
+        }
     }
 
     fn targets(&self, view: &ChartView) -> Result<Targets, RenderError> {
@@ -349,9 +416,9 @@ impl Renderer {
                 view.width as f32,
                 view.height as f32,
                 (view.pixels / units) as f32,
-                0.0,
-                0.0,
-                0.0,
+                view.pixels as f32,
+                (scene.mesh.stamp_origin[0] - view.origin[0]) as f32,
+                (scene.mesh.stamp_origin[1] - view.origin[1]) as f32,
             ];
             let bytes = words(numbers.iter().map(|number| number.to_ne_bytes()));
             self.queue.write_buffer(&scene.view, 0, &bytes);
@@ -400,6 +467,9 @@ impl Renderer {
                 pass.set_vertex_buffer(0, buffers.lines.0.slice(..));
                 pass.draw(0..6, 0..buffers.lines.1);
                 areas(&mut pass, translucent, &buffers.translucent);
+                if let Some(stamps) = &scene.stamps {
+                    stamps.draw(&mut pass);
+                }
             }
         }
         self.queue.submit([encoder.finish()]);

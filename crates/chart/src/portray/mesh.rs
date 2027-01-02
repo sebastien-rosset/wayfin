@@ -3,14 +3,15 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use engine_api::{
-    ChartMesh, ChartMeshCorner, ChartMeshLevel, ChartMeshLine, ChartPictureError,
-    ChartPictureRequest, TILE_UNITS,
+    ChartMesh, ChartMeshCorner, ChartMeshLevel, ChartMeshLine, ChartMeshShape, ChartMeshStamp,
+    ChartMeshSymbol, ChartPictureError, ChartPictureRequest, TILE_UNITS,
 };
 
 use super::Sheet;
 use super::catalogue::Catalogue;
 use super::instructions::{self, Draw, LineStyle, Place};
-use super::picture::{PIXELS_A_MILLIMETRE, place as placed};
+use super::picture::{Files, PIXELS_A_MILLIMETRE, place as placed};
+use super::symbols::{self, Part};
 use crate::tiles::{Address, Tile};
 
 /// The token of the colour where nothing is charted.
@@ -18,8 +19,13 @@ const NO_DATA: &str = "NODTA";
 /// The most colours of a mesh, which a renderer holds as shader inputs.
 const MOST_COLOURS: usize = 256;
 
-/// The order of a drawing: by plane, then by priority, and a line over a fill.
+mod stamps;
+
+/// The order of a drawing: by plane, then by priority, then by kind.
 type Key = (u8, i32, u8);
+
+/// The kind of a symbol, which lies over a line and a fill of its priority.
+const SYMBOL: u8 = 2;
 
 fn key(place: Place, line: bool) -> Key {
     (place.plane as u8, place.priority, u8::from(line))
@@ -36,6 +42,9 @@ struct Fill {
 struct Styles {
     fills: HashMap<u32, Vec<Fill>>,
     edges: HashMap<u32, Vec<(Key, LineStyle)>>,
+    /// The symbols that are stamped, each at its scale, and their stamps.
+    symbols: Vec<(Vec<Part>, f64)>,
+    stamps: Vec<(Key, stamps::Stamp)>,
 }
 
 /// The colours in the order they are first asked for.
@@ -86,6 +95,9 @@ pub fn mesh_cell(
     let mut left_out = BTreeMap::<String, usize>::new();
     let mut count = |name: &str, by: usize| *left_out.entry(name.to_owned()).or_default() += by;
     let mut styles = Styles::default();
+    let directory = request.catalogue.join("Symbols");
+    let mut files = Files::new(&directory, "svg", symbols::read);
+    let mut known = stamps::Known::default();
     for (feature, said) in sheet.features.iter().zip(&portrayed.instructions) {
         let Some(said) = said else {
             continue;
@@ -147,7 +159,15 @@ pub fn mesh_cell(
                         lines.push((key(at, true), style.clone()));
                     }
                 }
-                Draw::Symbol(..) => count("PointInstruction", 1),
+                Draw::Symbol(at, symbol) => {
+                    let Some(shown) = known.place(&symbol, &mut files, &mut styles.symbols) else {
+                        count("PointInstruction", 1);
+                        continue;
+                    };
+                    let key = (at.plane as u8, at.priority, SYMBOL);
+                    let stamps = stamps::stamps(feature.pieces, &symbol, shown);
+                    styles.stamps.extend(stamps.map(|stamp| (key, stamp)));
+                }
                 Draw::Text(..) => count("TextInstruction", 1),
                 Draw::Pattern(..) => count("AreaFillReference", 1),
                 Draw::Styled(..) => count("LineInstruction", 1),
@@ -180,6 +200,7 @@ fn built(
         .flatten()
         .map(|fill| fill.key)
         .chain(styles.edges.values().flatten().map(|line| line.0))
+        .chain(styles.stamps.iter().map(|stamp| stamp.0))
         .collect();
     let ranks: HashMap<Key, u16> = keys.into_iter().zip(0..=u16::MAX).collect();
     let mut table = Table {
@@ -288,8 +309,9 @@ fn built(
         level.lines.sort_by_key(|line| line.rank);
         mesh.levels.push(level);
     }
-    mesh.colours = table.colours;
     mesh.bounds = bounds.unwrap_or_default();
+    stamps::build(&mut mesh, styles, &ranks, &mut table);
+    mesh.colours = table.colours;
     mesh
 }
 

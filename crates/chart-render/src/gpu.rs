@@ -243,6 +243,20 @@ impl Renderer {
         if !(sides.contains(&picture.width) && sides.contains(&picture.height)) {
             return Err(RenderError::Size);
         }
+        self.texture_over(picture, 1.0)
+    }
+
+    /// As [`Renderer::texture`], over a background that covers so much. With a cover of nothing
+    /// and a black background, the colours of what is drawn are multiplied by their cover.
+    pub(crate) fn texture_over(
+        &self,
+        picture: &ChartPicture,
+        cover: f64,
+    ) -> Result<wgpu::Texture, RenderError> {
+        let sides = 1..=MAX_PICTURE_PIXELS;
+        if !(sides.contains(&picture.width) && sides.contains(&picture.height)) {
+            return Err(RenderError::Size);
+        }
         let picture = outlined(picture);
         let picture = picture.as_ref();
         let scope = self.device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
@@ -314,7 +328,7 @@ impl Renderer {
                     depth_slice: None,
                     resolve_target: Some(&target),
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a: 1.0 }),
+                        load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a: cover }),
                         store: wgpu::StoreOp::Discard,
                     },
                 })],

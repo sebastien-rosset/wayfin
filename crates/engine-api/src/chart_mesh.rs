@@ -41,6 +41,40 @@ pub struct ChartMeshLine {
     pub rank: u16,
 }
 
+/// One shape of a symbol, in pixels from its pivot, y down.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChartMeshShape {
+    /// Its runs of places. Those of a fill close on themselves, and the places inside an odd
+    /// number of them are filled.
+    pub runs: Vec<Vec<[f32; 2]>>,
+    /// The width of the stroke along the runs; zero for a fill.
+    pub width: f32,
+    /// A place in [`ChartMesh::colours`].
+    pub colour: u16,
+}
+
+/// A symbol as it is drawn upright, the shapes in the order they are drawn.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ChartMeshSymbol {
+    /// Its shapes.
+    pub shapes: Vec<ChartMeshShape>,
+}
+
+/// One place of a symbol.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ChartMeshStamp {
+    /// The place on the world, from [`ChartMesh::stamp_origin`].
+    pub at: [f32; 2],
+    /// How far from there its pivot is, in pixels, y down.
+    pub offset: [f32; 2],
+    /// How far it is turned about its pivot, in degrees clockwise.
+    pub turn: f32,
+    /// A place in [`ChartMesh::symbols`].
+    pub symbol: u32,
+    /// As [`ChartMeshCorner::rank`].
+    pub rank: u16,
+}
+
 /// The geometry of one level.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ChartMeshLevel {
@@ -68,6 +102,12 @@ pub struct ChartMesh {
     pub colours: Vec<[u8; 4]>,
     /// The levels, the finest first.
     pub levels: Vec<ChartMeshLevel>,
+    /// The symbols that are stamped.
+    pub symbols: Vec<ChartMeshSymbol>,
+    /// The stamps, in the order they are drawn. They are the same at every level.
+    pub stamps: Vec<ChartMeshStamp>,
+    /// The place on the world that the stamps' places are from.
+    pub stamp_origin: [f64; 2],
     /// The west, north, east and south of what it holds, on the world.
     pub bounds: [f64; 4],
     /// What the rules ask for and this does not hold, by name.

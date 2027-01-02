@@ -843,6 +843,7 @@ fn a_planned_route_keeps_the_water_below_mean_sea_level() {
 }
 
 /// SPEC-0323, criterion 1: the tiles of an installed cell, filled and lined as the rules say.
+/// SPEC-0350, criteria 1 and 5: and its symbols.
 #[test]
 fn a_compiled_cell_is_given_as_a_mesh() {
     let dir = Dir::new();
@@ -880,8 +881,13 @@ fn a_compiled_cell_is_given_as_a_mesh() {
     let finest = &mesh.levels[0];
     assert!(!finest.opaque.is_empty());
     assert!(!mesh.colours.is_empty());
-    // The rock is a symbol, which is not drawn from tiles.
-    assert!(mesh.left_out.contains_key("PointInstruction"));
+    // The rock is a symbol, stamped at its place (SPEC-0350, criterion 1).
+    assert!(
+        !mesh.stamps.is_empty() && !mesh.symbols.is_empty(),
+        "{:?}",
+        mesh.left_out
+    );
+    assert!(!mesh.left_out.contains_key("PointInstruction"));
     // The request's display category holds (SPEC-0321).
     let mut base = request.clone();
     base.category = engine_api::DisplayCategory::Base;
@@ -891,6 +897,7 @@ fn a_compiled_cell_is_given_as_a_mesh() {
         "{:?}",
         less.left_out
     );
+    assert!(less.stamps.len() <= mesh.stamps.len());
     // One cell only.
     let mut two = request.clone();
     two.cells.push("C2".to_owned());

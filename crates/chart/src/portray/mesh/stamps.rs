@@ -1,0 +1,199 @@
+//! Where the symbols of a mesh are stamped (SPEC-0350). The places are on the world, as those of
+//! a mesh, so they are worked out once for every view.
+
+use std::collections::HashMap;
+
+use super::*;
+use crate::pieces::{Piece, Point, Shape};
+use crate::portray::canvas::At;
+use crate::portray::instructions::Symbol;
+use crate::portray::picture::box_size;
+use crate::portray::placement::{self, Anchor};
+
+/// One stamp before the mesh has its origin and its order.
+pub(super) struct Stamp {
+    /// The place on the world, one unit across.
+    pub at: At,
+    /// Pixels from there, y down.
+    pub offset: [f32; 2],
+    /// Degrees clockwise.
+    pub turn: f32,
+    /// A place in the symbols of the styles.
+    pub symbol: u32,
+}
+
+/// The symbols that are placed, by name and scale; none is one that the catalogue lacks.
+#[derive(Default)]
+pub(super) struct Known(HashMap<(String, u64), Option<u32>>);
+
+impl Known {
+    /// The place of the symbol among those to draw, added when it is new.
+    pub(super) fn place(
+        &mut self,
+        symbol: &Symbol,
+        files: &mut Files<Vec<Part>>,
+        symbols: &mut Vec<(Vec<Part>, f64)>,
+    ) -> Option<u32> {
+        let key = (symbol.name.clone(), symbol.scale.to_bits());
+        *self.0.entry(key).or_insert_with(|| {
+            let parts = files.get(&symbol.name)?.clone();
+            let place = u32::try_from(symbols.len()).ok()?;
+            symbols.push((parts, symbol.scale));
+            Some(place)
+        })
+    }
+}
+
+/// Web Mercator, one unit across, east of 180° west and south of its northern edge.
+fn world(longitude: f64, latitude: f64) -> At {
+    let latitude = latitude.clamp(-85.05, 85.05).to_radians();
+    (
+        (longitude + 180.0) / 360.0,
+        (1.0 - latitude.tan().asinh() / std::f64::consts::PI) / 2.0,
+    )
+}
+
+fn on_world(at: Point) -> At {
+    let (longitude, latitude) = at.degrees();
+    world(longitude, latitude)
+}
+
+/// A line or a ring, unbroken where it crosses the 180° meridian.
+fn run(points: &[Point]) -> Vec<At> {
+    let mut last: Option<f64> = None;
+    points
+        .iter()
+        .map(|&point| {
+            let (mut x, y) = on_world(point);
+            if let Some(last) = last {
+                x -= (x - last).round();
+            }
+            last = Some(x);
+            (x, y)
+        })
+        .collect()
+}
+
+/// Where on a feature its symbol goes, as in a picture (SPEC-0295), by the whole of its areas.
+fn anchors(pieces: &[Piece], symbol: &Symbol) -> Vec<Anchor> {
+    let upright = |at| Anchor { at, heading: 0.0 };
+    if let Some((longitude, latitude)) = symbol.at {
+        return vec![upright(world(longitude, latitude))];
+    }
+    let mut anchors = Vec::new();
+    let mut line = Vec::new();
+    let mut area: Option<(f64, At)> = None;
+    for piece in pieces {
+        match &piece.shape {
+            Shape::Point(at) => anchors.push(upright(on_world(*at))),
+            Shape::Soundings(all) => {
+                anchors.extend(all.iter().map(|(at, _)| upright(on_world(*at))));
+            }
+            // The pieces of one line follow one another.
+            Shape::Line(points) => line.extend(run(points)),
+            Shape::Area(rings) => {
+                let rings: Vec<_> = rings.iter().map(|ring| run(ring)).collect();
+                let size = box_size(&rings);
+                if size > 0.0 && area.is_none_or(|(largest, _)| size > largest) {
+                    area = placement::inside(&rings).map(|at| (size, at)).or(area);
+                }
+            }
+        }
+    }
+    anchors.extend(placement::along(&line, symbol.place));
+    anchors.extend(area.map(|(_, at)| upright(at)));
+    anchors
+}
+
+/// The stamps of one instruction on one feature, of the symbol at `place`.
+pub(super) fn stamps(
+    pieces: &[Piece],
+    symbol: &Symbol,
+    place: u32,
+) -> impl Iterator<Item = Stamp> + use<> {
+    let (right, up) = symbol.offset;
+    let offset = [right, -up].map(|millimetres| (millimetres * PIXELS_A_MILLIMETRE) as f32);
+    let (rotation, along) = (symbol.rotation, symbol.along);
+    anchors(pieces, symbol).into_iter().map(move |anchor| {
+        let turn = rotation + if along { anchor.heading } else { 0.0 };
+        Stamp {
+            at: anchor.at,
+            offset,
+            turn: turn.rem_euclid(360.0) as f32,
+            symbol: place,
+        }
+    })
+}
+
+/// The shapes of a symbol about its pivot, in pixels.
+fn shapes(parts: &[Part], scale: f64, table: &mut Table<'_>) -> Vec<ChartMeshShape> {
+    let size = PIXELS_A_MILLIMETRE * scale;
+    let mut shapes = Vec::new();
+    for part in parts {
+        let runs: Vec<Vec<[f32; 2]>> = part
+            .runs
+            .iter()
+            .map(|run| {
+                let pixels = |&(x, y): &At| [(x * size) as f32, (y * size) as f32];
+                run.iter().map(pixels).collect()
+            })
+            .collect();
+        if let Some((token, cover)) = &part.fill
+            && let Some(colour) = table.place(token, *cover)
+        {
+            shapes.push(ChartMeshShape {
+                runs: runs.clone(),
+                width: 0.0,
+                colour,
+            });
+        }
+        if let Some((token, width)) = &part.stroke
+            && let Some(colour) = table.place(token, 1.0)
+        {
+            shapes.push(ChartMeshShape {
+                runs,
+                width: (width * size) as f32,
+                colour,
+            });
+        }
+    }
+    shapes
+}
+
+/// Puts the symbols and their stamps in the mesh, whose bounds are set.
+pub(super) fn build(
+    mesh: &mut ChartMesh,
+    styles: &Styles,
+    ranks: &HashMap<Key, u16>,
+    table: &mut Table<'_>,
+) {
+    mesh.symbols = styles
+        .symbols
+        .iter()
+        .map(|(parts, scale)| ChartMeshSymbol {
+            shapes: shapes(parts, *scale, table),
+        })
+        .collect();
+    let [west, north, ..] = mesh.bounds;
+    mesh.stamp_origin = [west, north];
+    mesh.stamps = styles
+        .stamps
+        .iter()
+        .filter_map(|(key, stamp)| {
+            // The nearer way round from the origin.
+            let east = stamp.at.0 - west;
+            let east = east - east.round();
+            Some(ChartMeshStamp {
+                at: [east as f32, (stamp.at.1 - north) as f32],
+                offset: stamp.offset,
+                turn: stamp.turn,
+                symbol: stamp.symbol,
+                rank: *ranks.get(key)?,
+            })
+        })
+        .collect();
+    mesh.stamps.sort_by_key(|stamp| stamp.rank);
+}
+
+#[cfg(test)]
+mod tests;

@@ -38,7 +38,7 @@ build machine's software driver, which is neither; the figures are in the pull r
 
 ## Out of scope
 
-- Symbols, patterns, line styles of the catalogue, texts, light sectors, current arrows, more than
+- Symbols (SPEC-0350), patterns, line styles of the catalogue, texts, light sectors, current arrows, more than
   one cell, and scale minimum. The display category and hidden layers of a request are applied when
   the mesh is built, not as shader inputs: #1341.
 - Depth settings that rerun the rules are a new mesh, not an update of one.

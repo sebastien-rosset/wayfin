@@ -43,7 +43,7 @@ fn mesh() -> ChartMesh {
             lines: vec![line],
         }],
         bounds: [0.0, 0.0, 1.0, 1.0],
-        left_out: Default::default(),
+        ..ChartMesh::default()
     }
 }
 
@@ -82,7 +82,7 @@ fn a_scene_is_drawn_from_any_view_in_any_colours() {
     assert_eq!(at(&moved, 30, 50), WHITE);
     // Other colours in the same places.
     let night = [[9, 0, 0, 255], [0, 9, 0, 255], [0, 0, 9, 255]];
-    renderer.set_colours(&mut scene, [1, 1, 1], &night);
+    renderer.set_colours(&mut scene, [1, 1, 1], &night).unwrap();
     let dark = renderer.view_pixels(&scene, &view(0.0)).unwrap();
     assert_eq!(at(&dark, 10, 50), [9, 0, 0]);
     assert_eq!(at(&dark, 80, 50), [1, 1, 1]);
